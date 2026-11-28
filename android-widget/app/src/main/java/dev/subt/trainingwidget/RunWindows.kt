@@ -32,11 +32,14 @@ object RunWindows {
         val weights: Map<String, Double> = emptyMap(),
         /** Open-Meteo 15-minute slots for today and tomorrow (empty when that forecast isn't there). */
         val m15: List<Weather.Hour> = emptyList(),
+        /** Observed "now" (satellite, station, your tap) that corrects the current and next hours' cloud. */
+        val obs: List<Weather.Obs> = emptyList(),
+        val obsNow: Long = 0L,
     ) {
-        val all: List<Weather.Combined> by lazy { Weather.combine(src, now, aqi, weights) }
-        val rb: List<Weather.Combined> by lazy { if (rbHours.isEmpty()) emptyList() else Weather.combine(mapOf("rainbow" to rbHours), now, aqi) }
+        val all: List<Weather.Combined> by lazy { Weather.applyObs(Weather.combine(src, now, aqi, weights), obs, obsNow) }
+        val rb: List<Weather.Combined> by lazy { if (rbHours.isEmpty()) emptyList() else Weather.applyObs(Weather.combine(mapOf("rainbow" to rbHours), now, aqi), obs, obsNow) }
         /** The 15-minute slots as full samples: window edges and the scrub steps for today and tomorrow. */
-        val fine: List<Weather.Combined> by lazy { runCatching { Weather.fineCombined(m15, all, now) }.getOrDefault(emptyList()) }
+        val fine: List<Weather.Combined> by lazy { runCatching { Weather.applyObs(Weather.fineCombined(m15, all, now), obs, obsNow) }.getOrDefault(emptyList()) }
         val lastFetch: Long get() = fetched.values.maxOrNull() ?: 0L
     }
 
@@ -51,14 +54,17 @@ object RunWindows {
     fun data(ctx: Context): WxData? {
         val caches = IDS.associateWith { RwStore.cache(ctx, it) }
         val weights = Scoring.weights(ctx)
-        val key = caches.entries.joinToString("|") { "${it.key}:${it.value?.second}" } + "|w" + weights.toSortedMap().toString()
+        val key0 = caches.entries.joinToString("|") { "${it.key}:${it.value?.second}" } + "|w" + weights.toSortedMap().toString()
+        val obs = SkyObs.load(ctx)
+        val nowSec = System.currentTimeMillis() / 1000
+        val key = key0 + "|o" + SkyObs.stamp(ctx) + "|n" + nowSec / 60
         memo?.let { if (it.first == key) return it.second }
-        val d = runCatching { build(caches, weights) }.getOrNull() ?: return null
+        val d = runCatching { build(caches, weights, obs, nowSec) }.getOrNull() ?: return null
         memo = key to d
         return d
     }
 
-    private fun build(caches: Map<String, Pair<String, Long>?>, weights: Map<String, Double>): WxData? {
+    private fun build(caches: Map<String, Pair<String, Long>?>, weights: Map<String, Double>, obs: List<Weather.Obs>, nowSec: Long): WxData? {
         val src = LinkedHashMap<String, List<Weather.Hour>>()
         var suns: List<Weather.Sun> = emptyList()
         val fetched = HashMap<String, Long>()
@@ -75,7 +81,7 @@ object RunWindows {
         val m15 = if (src.isEmpty()) emptyList<Weather.Hour>()
         else caches["om15"]?.takeIf { omT - it.second < 3 * 3600_000L }?.let { (body, _) -> Weather.parseMinutely15(body) }.orEmpty()
         if (src.isEmpty()) return null
-        return WxData(src, rbHours, now, aqi, suns, fetched, weights, m15)
+        return WxData(src, rbHours, now, aqi, suns, fetched, weights, m15, obs, nowSec)
     }
 
     /** "as of 14:05" when the newest data is older than 3 hours; null when fresh. */
@@ -235,6 +241,21 @@ object RunWindows {
         if (!hasLocation(ctx) || Weather.quiet(LocalTime.now().hour)) return
         val age = System.currentTimeMillis() - (data(ctx)?.lastFetch ?: 0L)
         if (age > 60 * 60_000L) refreshAsync(ctx, manual = false) { done() }
+        else observeAsync(ctx, done)
+    }
+
+    @Volatile private var observing = false
+
+    /** On app open with a fresh forecast: a stale (over 30 min) sky observation is re-read in daylight, then [done] runs on the main thread. */
+    fun observeAsync(ctx: Context, done: () -> Unit) {
+        if (observing || busy || !SkyObs.stale(ctx)) return
+        observing = true
+        val app = ctx.applicationContext
+        Thread {
+            runCatching { Scoring.observeTile(app, data(app)) }
+            observing = false
+            if (!SkyObs.stale(app)) Handler(Looper.getMainLooper()).post { runCatching { RwWidgets.renderAll(app) }; done() }
+        }.start()
     }
 
     /** On a day with a planned run still ahead: check hourly from 05:00 until its window starts. */

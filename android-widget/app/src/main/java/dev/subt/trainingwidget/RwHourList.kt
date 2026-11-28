@@ -51,6 +51,13 @@ object RwHourList {
         }
     }
 
+    /** "cloud 85% (observed)" when an observation corrected this hour; "(blended with observed)" for the hours after. Null otherwise. */
+    fun obsNote(h: Weather.Combined): String? {
+        val src = h.obsSrc ?: return null
+        val pct = h.cloud?.roundToInt() ?: return null
+        return if (h.obsW >= 1.0) "cloud $pct% " + (if (src == "you") "(your report)" else "(observed)") else "cloud $pct% (blend w/ observed)"
+    }
+
     /** Separator pills placed before the row of hour [t]: sunrise, sunset, and where each window starts. */
     fun separators(p: Weather.DayPlan, t: Long, zone: ZoneId): List<Pair<String, Int>> {
         val out = ArrayList<Pair<String, Int>>()
@@ -147,6 +154,10 @@ object RwHourList {
             val pillRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
             pill(pillRow, r.sky + " " + r.label, Color.WHITE, bg = 0x59000000, sp = 11.5f)
             sky.addView(pillRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+            obsNote(r.hour)?.let { n ->
+                sky.addView(TextView(ctx).apply { text = n; setTextColor(0xCCFFFFFF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f); maxLines = 1 },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
+            }
             // WRAP_CONTENT: a MATCH_PARENT child inside a wrap-height row collapses and clipped the condition pill
             row.addView(sky, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.4f))
 

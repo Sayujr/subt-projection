@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -1132,6 +1133,58 @@ class RulesTest {
         assertEquals("Rainbow counts double: 10, 20, 50×2, 70, 80, 90", 50.0, c.cloud!!, 1e-9)
         assertEquals(6, c.total)
         assertEquals("3 cloudy, 3 clear → 3 agree with a clear median", 3, c.agree)
+    }
+
+    // ---- observed "now"
+    private fun obsHours(t0: Long): List<Weather.Combined> {
+        val src = mapOf("a" to (0..4).map { Weather.Hour(t0 + it * 3600L, temp = 15.0, cloud = 36.0, uv = 1.0, rainMm = 0.0) })
+        return Weather.combine(src)
+    }
+
+    @Test fun observationOverridesCurrentHourAndBlends() {
+        val t0 = 1_700_000_000L - Math.floorMod(1_700_000_000L, 3600L)
+        val now = t0 + 600
+        val out = Weather.applyObs(obsHours(t0), listOf(Weather.Obs("tile", 90.0, now - 60)), now)
+        assertEquals(90.0, out[0].cloud!!, 1e-9)
+        assertEquals("70% observed + 30% forecast", 0.7 * 90 + 0.3 * 36, out[1].cloud!!, 1e-9)
+        assertEquals("40/60", 0.4 * 90 + 0.6 * 36, out[2].cloud!!, 1e-9)
+        assertEquals("forecast only from +3 h", 36.0, out[3].cloud!!, 1e-9)
+        assertEquals("observed", "satellite", out[0].obsSrc)
+        assertNull(out[3].obsSrc)
+    }
+
+    @Test fun staleObservationIsIgnored() {
+        val t0 = 1_700_000_000L - Math.floorMod(1_700_000_000L, 3600L)
+        val now = t0 + 600
+        val hrs = obsHours(t0)
+        assertSame(hrs, Weather.applyObs(hrs, listOf(Weather.Obs("tile", 90.0, now - 91 * 60)), now))
+        assertNotNull(Weather.pickObs(listOf(Weather.Obs("tile", 90.0, now - 89 * 60)), now))
+    }
+
+    @Test fun userTapBeatsSatelliteForFifteenMinutes() {
+        val now = 1_700_000_000L
+        val sat = Weather.Obs("tile", 90.0, now - 300)
+        val st = Weather.Obs("station", 70.0, now - 600)
+        assertEquals("station + satellite average", 80.0, Weather.pickObs(listOf(sat, st), now)!!.cloud, 1e-9)
+        assertEquals("station alone when the tile is missing", 70.0, Weather.pickObs(listOf(st), now)!!.cloud, 1e-9)
+        val tap = Weather.Obs("user", 10.0, now - 600)
+        assertEquals("your tap wins", 10.0, Weather.pickObs(listOf(sat, st, tap), now)!!.cloud, 1e-9)
+        assertEquals("after 15 min the tap lapses to satellite/station", 80.0, Weather.pickObs(listOf(sat, st, tap), now + 400)!!.cloud, 1e-9)
+        assertNull("tap alone lapses to the forecast", Weather.pickObs(listOf(tap), now + 400))
+    }
+
+    @Test fun nwsCloudLayerMapping() {
+        assertEquals(0.0, Weather.nwsCloudPct(listOf("CLR"))!!, 1e-9)
+        assertEquals(0.0, Weather.nwsCloudPct(listOf("SKC"))!!, 1e-9)
+        assertEquals(20.0, Weather.nwsCloudPct(listOf("FEW"))!!, 1e-9)
+        assertEquals(40.0, Weather.nwsCloudPct(listOf("SCT"))!!, 1e-9)
+        assertEquals(75.0, Weather.nwsCloudPct(listOf("FEW", "BKN"))!!, 1e-9)
+        assertEquals("max layer", 100.0, Weather.nwsCloudPct(listOf("SCT", "OVC", "FEW"))!!, 1e-9)
+        assertNull(Weather.nwsCloudPct(emptyList()))
+        val json = """{"properties":{"timestamp":"2026-11-28T18:53:00+00:00","cloudLayers":[{"amount":"SCT"},{"amount":"BKN"}]}}"""
+        val o = Weather.parseNwsObs(json)!!
+        assertEquals(75.0, o.first, 1e-9)
+        assertEquals(Weather.parseInstant("2026-11-28T18:53:00Z"), o.second)
     }
 
     @Test fun rwCombineTrustsRainbowMore() {

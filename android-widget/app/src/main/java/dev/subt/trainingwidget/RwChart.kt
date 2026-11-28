@@ -516,7 +516,7 @@ object RwChart {
         // cloud, UV (coloured), temperature
         var cx = x
         fun part(t: String, color: Int) { tp.color = color; c.drawText(t, cx, y, tp); cx += tp.measureText(t) }
-        part("☁️ ${h?.cloud?.roundToInt() ?: "–"}% · ", 0xFFF2F4F8.toInt())
+        part("☁️ ${h?.cloud?.roundToInt() ?: "–"}%" + (if (h?.obsSrc != null) (if (h.obsW >= 1.0) " (obs)" else " (blend)") else "") + " · ", 0xFFF2F4F8.toInt())
         part("UV ${h?.let { RwText.num1(it.uv) } ?: "–"}", if (h != null) uvColor(h.uv, h.cloud, spec.uvFree, spec.uvLim, spec.uvCloud) else DIM)
         part(" · 🌡 ${h?.temp?.roundToInt() ?: "–"}° (feels ${(h?.feels ?: h?.temp)?.roundToInt() ?: "–"}°)", 0xFFF2F4F8.toInt())
         tp.color = 0xFFF2F4F8.toInt()

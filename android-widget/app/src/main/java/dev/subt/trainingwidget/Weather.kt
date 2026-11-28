@@ -9,6 +9,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -364,7 +365,99 @@ object Weather {
         val othersCloudy: Boolean? = null,
         val rbWet: Boolean? = null,
         val othersWet: Boolean? = null,
+        /** Set when the cloud figure was corrected by a "now" observation: who observed ("satellite", "station", "you") and how much it counts (1 = fully, <1 = blended with the forecast). */
+        val obsSrc: String? = null,
+        val obsW: Double = 0.0,
     )
+
+    // ---------------------------------------------------------------- observed "now"
+
+    /** One observation of the sky: [src] is "user", "station" or "tile"; [cloud] is 0..100 %; [t] when it was seen (epoch s). */
+    data class Obs(val src: String, val cloud: Double, val t: Long)
+
+    /** A satellite or station observation counts for this long. */
+    const val OBS_TTL_SEC = 90 * 60L
+    /** Your "Sky now" tap counts for only this long: the weather changes quickly. */
+    const val USER_OBS_TTL_SEC = 15 * 60L
+    /** How much of the observation the hour [k] hours after the current one keeps; later hours are pure forecast. */
+    private val OBS_BLEND = doubleArrayOf(1.0, 0.7, 0.4)
+
+    fun obsEncode(o: Obs): String = "${o.cloud},${o.t}"
+    fun obsDecode(src: String, s: String?): Obs? {
+        val p = s?.split(",") ?: return null
+        val c = p.getOrNull(0)?.toDoubleOrNull() ?: return null
+        val t = p.getOrNull(1)?.toLongOrNull() ?: return null
+        return Obs(src, c.coerceIn(0.0, 100.0), t)
+    }
+
+    /**
+     * The observation to use at [nowSec], or null. Anything older than [OBS_TTL_SEC] is ignored. Your tap (valid 15 min) beats everything;
+     * otherwise satellite and station are averaged when both are fresh, and either one alone when the other is missing.
+     */
+    fun pickObs(obs: List<Obs>, nowSec: Long): Obs? {
+        val fresh = obs.filter { nowSec - it.t in -600 until (if (it.src == "user") USER_OBS_TTL_SEC else OBS_TTL_SEC) }
+        fresh.filter { it.src == "user" }.maxByOrNull { it.t }?.let { return it }
+        val st = fresh.filter { it.src == "station" }.maxByOrNull { it.t }
+        val ti = fresh.filter { it.src == "tile" }.maxByOrNull { it.t }
+        return when {
+            st != null && ti != null -> Obs("station+satellite", (st.cloud + ti.cloud) / 2, max(st.t, ti.t))
+            st != null -> st
+            else -> ti
+        }
+    }
+
+    /** "you", "station", "satellite" for the marker in the hour list. */
+    fun obsLabel(src: String): String = when (src) { "user" -> "you"; "tile" -> "satellite"; else -> src }
+
+    /**
+     * Corrects the cloud of the current hour with the observation ([pickObs]): that hour takes the observed value, the next
+     * hours blend toward the forecast (70 % observed, then 40 %), later ones are untouched. Works on hourly and 15-minute lists.
+     */
+    fun applyObs(list: List<Combined>, obs: List<Obs>, nowSec: Long): List<Combined> {
+        val o = pickObs(obs, nowSec) ?: return list
+        val anchor = hourFloor(nowSec)
+        val label = obsLabel(o.src)
+        return list.map { c ->
+            val k = ((hourFloor(c.t) - anchor) / 3600L).toInt()
+            if (k < 0 || k >= OBS_BLEND.size) c else {
+                val w = OBS_BLEND[k]
+                val cl = o.cloud * w + (c.cloud ?: o.cloud) * (1 - w)
+                c.copy(cloud = cl, obsSrc = label, obsW = w)
+            }
+        }
+    }
+
+    /** NWS cloud layer amount → cloud %: SKC/CLR 0, FEW 20, SCT 40, BKN 75, OVC and VV 100. */
+    fun nwsLayerPct(amount: String): Double? = when (amount.trim().uppercase(Locale.US)) {
+        "SKC", "CLR", "NCD", "NSC" -> 0.0
+        "FEW" -> 20.0
+        "SCT" -> 40.0
+        "BKN" -> 75.0
+        "OVC", "VV" -> 100.0
+        else -> null
+    }
+
+    /** The cloudiest layer; null when there are none. */
+    fun nwsCloudPct(amounts: List<String>): Double? = amounts.mapNotNull { nwsLayerPct(it) }.maxOrNull()
+
+    /** A station's /observations/latest answer → (cloud %, observation time). Null without layers or a time. */
+    fun parseNwsObs(json: String): Pair<Double, Long>? = runCatching {
+        val p = JSONObject(json).optJSONObject("properties") ?: return null
+        val layers = p.optJSONArray("cloudLayers") ?: return null
+        val amounts = (0 until layers.length()).mapNotNull { layers.optJSONObject(it)?.optString("amount") }
+        val pct = nwsCloudPct(amounts) ?: return null
+        val t = parseInstant(p.optString("timestamp")) ?: return null
+        pct to t
+    }.getOrNull()
+
+    /** /points answer → the observationStations list URL. */
+    fun parseNwsStationsUrl(json: String): String? =
+        runCatching { JSONObject(json).optJSONObject("properties")?.optString("observationStations") }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    /** Station list answer → the first (nearest) station id. */
+    fun parseNwsFirstStation(json: String): String? = runCatching {
+        JSONObject(json).optJSONArray("features")?.optJSONObject(0)?.optJSONObject("properties")?.optString("stationIdentifier")
+    }.getOrNull()?.takeIf { it.isNotBlank() }
 
     /** The UV rule: UV ≤ [RwSettings.uvFree] under any sky; up to [RwSettings.uvLimit] only with at least [RwSettings.uvCloud] % cloud; never above. */
     fun uvOk(uv: Double, cloud: Double?, s: RwSettings): Boolean = when {

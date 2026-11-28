@@ -157,7 +157,11 @@ object WeatherApi {
      * the position, decodes the WebP and reads the pixels around it (see [CloudTile] for the cloudy-or-not rule).
      * Two Rainbow calls. Null when anything fails; never throws.
      */
-    fun cloudTileCloudy(ctx: Context, key: String, lat: Double, lon: Double): Boolean? = if (rainbowPaused(ctx)) null else try {
+    fun cloudTileCloudy(ctx: Context, key: String, lat: Double, lon: Double): Boolean? =
+        cloudTileDensity(ctx, key, lat, lon)?.let { it >= CloudTile.CLOUDY_AT }
+
+    /** The same read as [cloudTileCloudy] but the mean cloud density 0..1 of the sampled pixels. */
+    fun cloudTileDensity(ctx: Context, key: String, lat: Double, lon: Double): Double? = if (rainbowPaused(ctx)) null else try {
         val hdr = mapOf("Ocp-Apim-Subscription-Key" to key)
         RwStore.addCall(ctx)
         val snap = http("https://$RAINBOW_HOST/tiles/v1/snapshot?layer=clouds", hdr)
@@ -174,7 +178,31 @@ object WeatherApi {
                 val w = minOf(5, bmp.width - x0); val h = minOf(5, bmp.height - y0)
                 val px = IntArray(w * h)
                 bmp.getPixels(px, 0, w, x0, y0, w, h)
-                CloudTile.cloudy(px)
+                CloudTile.density(px)
+            }
+        }
+    } catch (e: Exception) { null }
+
+    /**
+     * The nearest NWS station's current sky as (cloud %, observation time): US only, no key. The station id is cached per
+     * position. Null (silently) outside the US or when anything fails.
+     */
+    fun stationCloud(ctx: Context, lat: Double, lon: Double): Pair<Double, Long>? = try {
+        val here = "${f4(lat)},${f4(lon)}"
+        if (RwStore.getStr(ctx, "rw_nws_skip") == here) null else {
+            val hdr = mapOf("Accept" to "application/geo+json")
+            var id = if (RwStore.getStr(ctx, "rw_nws_station_loc") == here) RwStore.getStr(ctx, "rw_nws_station") else null
+            if (id == null) {
+                val p = http("https://api.weather.gov/points/$here", hdr)
+                if (p.code == 404) RwStore.putStr(ctx, "rw_nws_skip", here)
+                val url = if (p.code == 200) Weather.parseNwsStationsUrl(p.body) else null
+                val l = if (url != null) http(url, hdr) else null
+                id = if (l != null && l.code == 200) Weather.parseNwsFirstStation(l.body) else null
+                if (id != null) { RwStore.putStr(ctx, "rw_nws_station", id); RwStore.putStr(ctx, "rw_nws_station_loc", here) }
+            }
+            if (id == null) null else {
+                val r = http("https://api.weather.gov/stations/$id/observations/latest", hdr)
+                if (r.code == 200) Weather.parseNwsObs(r.body) else null
             }
         }
     } catch (e: Exception) { null }
