@@ -67,7 +67,7 @@ class GymDetailActivity : Activity() {
         sv.addView(col)
         setContentView(sv)
         render()
-        if (GymPlan.stale(this, 10)) GymSync.refreshAsync(this) { runOnUiThread { if (!isFinishing) render() } }
+        if (GymSync.stale(this, 10)) GymSync.refreshAsync(this) { runOnUiThread { if (!isFinishing) render() } }
     }
 
     private fun render() {

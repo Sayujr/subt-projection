@@ -52,7 +52,7 @@ class GymActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (Prefs.credentials(this) != null && GymPlan.stale(this, 15) && !syncing) {
+        if (Prefs.credentials(this) != null && GymSync.stale(this, 15) && !syncing) {
             syncing = true
             GymSync.refreshAsync(this) { err -> runOnUiThread { syncing = false; syncError = err; if (!isFinishing) render() } }
         }
