@@ -86,6 +86,10 @@ object GymStore {
     fun setAvoid(ctx: Context, d: LocalDate, s: Set<Gym.Body>) = sp(ctx).edit().putString("gym_avoid_$d", s.joinToString(",") { it.name }).apply()
 
     /** Activities whose load was already copied from the plan (so a failed or repeated pass never writes twice). */
+    /** The training max each lift's upcoming event description was last written for. */
+    fun descTm(ctx: Context, l: Gym.Lift): Double? = sp(ctx).getString("gym_desc_tm_${l.name}", null)?.toDoubleOrNull()
+    fun setDescTm(ctx: Context, l: Gym.Lift, tm: Double) = sp(ctx).edit().putString("gym_desc_tm_${l.name}", tm.toString()).apply()
+
     fun copied(ctx: Context): Set<String> = (sp(ctx).getString("gym_copied", "") ?: "").split(",").filter { it.isNotBlank() }.toSet()
     fun addCopied(ctx: Context, id: String) = sp(ctx).edit().putString("gym_copied", (copied(ctx) + id).toList().takeLast(300).joinToString(",")).apply()
 
@@ -424,7 +428,30 @@ object GymSync {
                 runCatching { GymStore.saveRoutines(ctx, api.routines()) }
             } catch (e: Exception) { problem = (problem?.plus("; ") ?: "") + "Hevy: ${e.message}" }
         }
+        runCatching { refreshDescriptions(ctx, creds) }
         if (problem != null) throw IOException(problem)
+    }
+
+    /**
+     * When a lift's training max has changed since its description was last written, the description of the next upcoming planned
+     * event for that lift is rewritten with the new weights (description only: name, date and load stay). Logged in the history.
+     */
+    private fun refreshDescriptions(ctx: Context, creds: Credentials?) {
+        if (creds == null) return
+        val b = GymPlan.build(ctx)
+        val api = GymIcu(creds)
+        for (l in Gym.Lift.entries) {
+            val tm = b.targets.tm.getValue(l).tm
+            val prev = GymStore.descTm(ctx, l)
+            if (prev == null) { GymStore.setDescTm(ctx, l, tm); continue }
+            if (Math.abs(prev - tm) < 0.01) continue
+            val s = b.sessions.values.filter { it.kind == Gym.Kind.COMPOUND && it.lift == l && !it.date.isBefore(b.today) }.minByOrNull { it.date }
+            val ev = s?.let { b.plannedGym(it.date) }
+            if (s == null || ev?.eventId == null) { GymStore.setDescTm(ctx, l, tm); continue }
+            api.editEvent(ev.eventId!!, ev.name, GymPlan.describe(b, s), null)
+            GymStore.setDescTm(ctx, l, tm)
+            GymStore.addHistory(ctx, "Training max ${l.label} now ${Gym.n1(tm)} lb: updated description of ${ev.name} (${ev.date})")
+        }
     }
 
     /**
