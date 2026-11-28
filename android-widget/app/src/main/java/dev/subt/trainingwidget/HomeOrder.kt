@@ -11,12 +11,13 @@ object HomeOrder {
         "power" to "Today's power targets",
         "window" to "Best run window",
         "coach" to "Coach replied",
+        "gym" to "Gym today",
         "deviations" to "Your numbers vs intervals.icu",
         "recent" to "Recent workouts",
         "checklist" to "This week's checklist",
         "streak" to "Streak",
     )
-    val DEFAULT = listOf("verdict", "today", "power", "window", "coach", "deviations", "recent", "checklist", "streak")
+    val DEFAULT = listOf("verdict", "today", "power", "window", "coach", "gym", "deviations", "recent", "checklist", "streak")
     private const val K = "home_order"
 
     /** Saved order; cards added in later versions are appended in their default place, unknown keys dropped. */

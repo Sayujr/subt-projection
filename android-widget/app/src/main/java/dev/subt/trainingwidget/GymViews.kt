@@ -1,0 +1,492 @@
+package dev.subt.trainingwidget
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import java.time.LocalDate
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+object GymColors {
+    const val TEXT = 0xFFF2F4F8.toInt()
+    const val DIM = 0xFF9AA3B2.toInt()
+    const val FAINT = 0xFF6B7386.toInt()
+    const val GOOD = 0xFF3DD68C.toInt()
+    const val WARN = 0xFFFFC53D.toInt()
+    const val BAD = 0xFFFF7A7A.toInt()
+    const val LINK = 0xFF4EA1FF.toInt()
+    const val TRACK = 0xFF2A3040.toInt()
+    const val ORANGE = 0xFFF7933F.toInt()
+    const val HEART = 0xFFFF7A8A.toInt()
+    const val GREY = 0xFF9AA3B2.toInt()
+
+    fun of(v: Gym.Verdict) = when (v) { Gym.Verdict.GREEN -> GOOD; Gym.Verdict.AMBER -> WARN; Gym.Verdict.RED -> BAD; Gym.Verdict.NONE -> DIM }
+
+    fun lift(l: Gym.Lift?) = when (l) {
+        Gym.Lift.SQUAT -> 0xFF3A6EA5.toInt(); Gym.Lift.DEADLIFT -> 0xFF8E5BD9.toInt(); Gym.Lift.PRESS -> 0xFFD9822B.toInt(); Gym.Lift.BENCH -> 0xFFC2506B.toInt(); null -> 0xFF4A5060.toInt()
+    }
+}
+
+/** Small view-building helpers shared by the Gym screens: the same cards, labels, chips and ⓘ notes as the run pages. */
+class GymUi(val a: Activity) {
+    val d = a.resources.displayMetrics.density
+    fun dp(v: Int) = (v * d).roundToInt()
+    fun dpf(v: Float) = v * d
+
+    fun text(parent: LinearLayout, t: CharSequence, sp: Float = 14f, color: Int = GymColors.TEXT, bold: Boolean = false, top: Int = 0): TextView {
+        val tv = TextView(a).apply {
+            text = t; setTextSize(TypedValue.COMPLEX_UNIT_SP, sp); setTextColor(color)
+            if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setLineSpacing(dp(2).toFloat(), 1f); setPadding(0, dp(top), 0, 0)
+        }
+        parent.addView(tv)
+        return tv
+    }
+
+    fun card(parent: LinearLayout): LinearLayout {
+        val c = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setBackgroundResource(R.drawable.tile_bg); setPadding(dp(14), dp(12), dp(14), dp(14)) }
+        parent.addView(c, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        return c
+    }
+
+    /** "LABEL ............ ⓘ" row; the ⓘ folds a note open under the card's heading. */
+    fun label(parent: LinearLayout, t: String, note: String? = null, right: CharSequence? = null, rightColor: Int = GymColors.DIM) {
+        val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        r.addView(TextView(a).apply { text = t.uppercase(); letterSpacing = 0.08f; setTextColor(GymColors.DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f) },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (right != null) r.addView(TextView(a).apply { text = right; setTextColor(rightColor); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f); setPadding(0, 0, dp(6), 0) })
+        val body = TextView(a).apply { text = note ?: ""; setTextColor(GymColors.DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f); setPadding(0, dp(6), 0, 0); visibility = View.GONE }
+        if (note != null) r.addView(TextView(a).apply {
+            text = "ⓘ"; setTextColor(GymColors.FAINT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); setPadding(dp(8), 0, 0, 0)
+            contentDescription = "Explain"
+            setOnClickListener { body.visibility = if (body.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+        })
+        parent.addView(r)
+        if (note != null) parent.addView(body)
+    }
+
+    fun chip(t: String, selected: Boolean, onClick: () -> Unit) = TextView(a).apply {
+        text = t; setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); setTextColor(if (selected) GymColors.TEXT else GymColors.DIM); maxLines = 1
+        setBackgroundResource(if (selected) R.drawable.chip_on else R.drawable.chip_off)
+        setPadding(dp(12), dp(8), dp(12), dp(8)); gravity = Gravity.CENTER
+        setOnClickListener { onClick() }
+    }
+
+    fun chipRow(parent: LinearLayout, chips: List<TextView>) {
+        val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
+        chips.forEach { r.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }) }
+        parent.addView(r)
+    }
+
+    fun button(parent: LinearLayout, t: String, primary: Boolean = false, enabled: Boolean = true, onClick: () -> Unit): TextView {
+        val b = TextView(a).apply {
+            text = t; setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); gravity = Gravity.CENTER
+            setTextColor(if (!enabled) GymColors.FAINT else if (primary) 0xFF0B0E13.toInt() else GymColors.TEXT)
+            if (primary && enabled) {
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                background = android.graphics.drawable.GradientDrawable().apply { setColor(GymColors.GOOD); cornerRadius = dp(12).toFloat() }
+            } else setBackgroundResource(R.drawable.input_bg)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            if (enabled) setOnClickListener { onClick() }
+        }
+        parent.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        return b
+    }
+
+    fun header(parent: LinearLayout, title: String, sub: String, onBack: (() -> Unit)? = null) {
+        val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, dp(10)) }
+        r.addView(TextView(a).apply { text = "‹"; textSize = 28f; setTextColor(GymColors.TEXT); setPadding(dp(4), 0, dp(14), 0); setOnClickListener { if (onBack != null) onBack() else a.finish() } })
+        val t = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        t.addView(TextView(a).apply { text = title; textSize = 19f; setTextColor(GymColors.TEXT); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); maxLines = 2 })
+        if (sub.isNotEmpty()) t.addView(TextView(a).apply { text = sub; textSize = 13f; setTextColor(GymColors.DIM) })
+        r.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        parent.addView(r)
+    }
+
+    fun row(parent: LinearLayout, left: CharSequence, right: CharSequence, rightColor: Int = GymColors.TEXT, sub: CharSequence? = null) {
+        val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(9), 0, dp(3)) }
+        val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        r.addView(TextView(a).apply { text = left; setTextColor(GymColors.TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        r.addView(TextView(a).apply { text = right; setTextColor(rightColor); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); gravity = Gravity.END })
+        box.addView(r)
+        if (sub != null) box.addView(TextView(a).apply { text = sub; setTextColor(GymColors.FAINT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) })
+        parent.addView(box)
+    }
+
+    fun toast(t: String) = Toast.makeText(a, t, Toast.LENGTH_LONG).show()
+
+    fun addView(parent: LinearLayout, v: View, h: Int = ViewGroup.LayoutParams.WRAP_CONTENT, top: Int = 0) =
+        parent.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h).apply { topMargin = dp(top) })
+}
+
+// ======================================================================== chart views
+
+private fun paint(color: Int, sp: Float = 0f, d: Float = 1f, align: Paint.Align = Paint.Align.LEFT) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    this.color = color; textAlign = align; if (sp > 0) textSize = sp * d
+}
+
+/** Range bar as in the mockup: track, target band, avg marker (white) and max marker (a green ▲, or amber / red per the verdict). */
+class RangeBarView(ctx: Context, private val lo: Double, private val hi: Double, private val bandLo: Double, private val bandHi: Double,
+                   private val avg: Double?, private val mx: Double?, private val color: Int, private val fmt: (Double) -> String) : View(ctx) {
+    private val d = resources.displayMetrics.density
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(getDefaultSize(0, w), (50 * d).roundToInt())
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat()
+        fun x(v: Double) = ((v - lo) / (hi - lo)).coerceIn(0.0, 1.0).toFloat() * w
+        val ty = 24 * d; val th = 8 * d
+        c.drawRoundRect(RectF(0f, ty, w, ty + th), th / 2, th / 2, paint(GymColors.TRACK))
+        c.drawRoundRect(RectF(x(bandLo), ty, x(bandHi), ty + th), th / 2, th / 2, paint((GymColors.GOOD and 0x00FFFFFF) or 0x8C000000.toInt()))
+        val lab = paint(GymColors.FAINT, 10f, d)
+        lab.textAlign = Paint.Align.LEFT; c.drawText(fmt(lo), 0f, 48 * d, lab)
+        lab.textAlign = Paint.Align.RIGHT; c.drawText(fmt(hi), w, 48 * d, lab)
+        lab.textAlign = Paint.Align.CENTER
+        if (x(bandLo) > 34 * d) c.drawText(fmt(bandLo), x(bandLo), 48 * d, lab)
+        if (x(bandHi) < w - 34 * d) c.drawText(fmt(bandHi), x(bandHi), 48 * d, lab)
+        val avgLeft = avg != null && mx != null && avg <= mx
+        if (avg != null) {
+            c.drawRoundRect(RectF(x(avg) - 1.5f * d, ty - 6 * d, x(avg) + 1.5f * d, ty + th + 6 * d), d, d, paint(0xFFFFFFFF.toInt()))
+            val p = paint(0xFFFFFFFF.toInt(), 10.5f, d, if (avgLeft) Paint.Align.RIGHT else Paint.Align.LEFT)
+            c.drawText("avg " + fmt(avg), x(avg) + (if (avgLeft) -4 else 4) * d, 14 * d, p)
+        }
+        if (mx != null) {
+            val mxp = x(mx)
+            c.drawRoundRect(RectF(mxp - 1.5f * d, ty - 6 * d, mxp + 1.5f * d, ty + th + 6 * d), d, d, paint(color))
+            val tri = Path().apply { moveTo(mxp - 5 * d, ty - 7 * d); lineTo(mxp, ty - 14 * d); lineTo(mxp + 5 * d, ty - 7 * d); close() }
+            c.drawPath(tri, paint(color))
+            val p = paint(color, 10.5f, d, if (avgLeft) Paint.Align.LEFT else Paint.Align.RIGHT)
+            c.drawText("max " + fmt(mx), mxp + (if (avgLeft) 8 else -8) * d, 14 * d, p)
+        }
+    }
+}
+
+class DotSet(val label: String, val rpe: Double?, val warmup: Boolean, val color: Int)
+
+/** RPE per set as dots (warm-ups grey) over the target band; each dot has its RPE above and "weight×reps" below. */
+class SetDotsView(ctx: Context, private val sets: List<DotSet>, private val bandLo: Double, private val bandHi: Double) : View(ctx) {
+    private val d = resources.displayMetrics.density
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(getDefaultSize(0, w), (104 * d).roundToInt())
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat()
+        val top = 22 * d; val bot = 80 * d
+        fun y(r: Double) = bot - ((r - 5.0) / 5.5).coerceIn(0.0, 1.0).toFloat() * (bot - top)
+        c.drawRoundRect(RectF(36 * d, y(bandHi), w, y(bandLo)), 4 * d, 4 * d, paint((GymColors.GOOD and 0x00FFFFFF) or 0x1F000000))
+        c.drawText("RPE", 0f, 12 * d, paint(GymColors.FAINT, 10f, d))
+        c.drawText("target ${Gym.n1(bandLo)}–${Gym.n1(bandHi)}", 58 * d, 12 * d, paint(GymColors.GOOD, 9.5f, d))
+        if (sets.isEmpty()) return
+        val slot = (w - 40 * d) / sets.size
+        for ((i, s) in sets.withIndex()) {
+            val cx = 40 * d + slot * (i + 0.5f)
+            val cy = y(s.rpe ?: 8.0)
+            c.drawCircle(cx, cy, (if (s.warmup) 6 else 7) * d, paint(s.color))
+            if (!s.warmup && s.rpe != null) c.drawText(Gym.n1(s.rpe), cx, cy - 11 * d, paint(s.color, 10f, d, Paint.Align.CENTER))
+            c.drawText(s.label, cx, 98 * d, paint(0xFFC9D0DC.toInt(), 10.5f, d, Paint.Align.CENTER))
+        }
+    }
+}
+
+class HrBlock(val from: Float, val to: Float, val label: String, val color: Int)
+
+/** Heart rate over the session with the exercise blocks shaded. */
+class HrView(ctx: Context, private val hr: List<Int>, private val blocks: List<HrBlock>) : View(ctx) {
+    private val d = resources.displayMetrics.density
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(getDefaultSize(0, w), (116 * d).roundToInt())
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val x0 = 30 * d; val top = 10 * d; val bot = 92 * d
+        for (b in blocks) {
+            c.drawRect(x0 + (w - x0) * b.from, top, x0 + (w - x0) * b.to, bot, paint((b.color and 0x00FFFFFF) or 0x30000000))
+            c.drawText(b.label, x0 + (w - x0) * (b.from + b.to) / 2, 108 * d, paint(b.color, 10f, d, Paint.Align.CENTER))
+        }
+        if (hr.size < 2) return
+        val step = max(1, hr.size / 240)
+        val pts = hr.filterIndexed { i, v -> i % step == 0 && v > 0 }
+        if (pts.size < 2) return
+        val lo = pts.min(); val hi = max(pts.max(), lo + 5)
+        val path = Path()
+        for ((i, v) in pts.withIndex()) {
+            val x = x0 + (w - x0) * i / (pts.size - 1); val y = bot - (v - lo).toFloat() / (hi - lo) * (bot - top)
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        c.drawPath(path, paint(GymColors.HEART).apply { style = Paint.Style.STROKE; strokeWidth = 2 * d; strokeJoin = Paint.Join.ROUND })
+        val t = paint(GymColors.FAINT, 10f, d)
+        c.drawText("$hi", 0f, top + 8 * d, t); c.drawText("$lo", 0f, bot, t)
+    }
+}
+
+class PathSeries(val label: String, val color: Int, val values: List<Double>)
+
+/** Working weight per month: "every session clears" against "one repeat a month". */
+class PathChartView(ctx: Context, private val months: List<String>, private val series: List<PathSeries>) : View(ctx) {
+    private val d = resources.displayMetrics.density
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(getDefaultSize(0, w), (120 * d).roundToInt())
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val x0 = 34 * d; val top = 10 * d; val bot = 98 * d
+        val all = series.flatMap { it.values }
+        if (all.isEmpty()) return
+        val lo = Math.floor(all.min() / 5) * 5; val hi = max(Math.ceil(all.max() / 5) * 5, lo + 10)
+        fun y(v: Double) = bot - ((v - lo) / (hi - lo)).toFloat() * (bot - top)
+        val g = paint(GymColors.TRACK).apply { strokeWidth = d }
+        for (k in 0..2) { val yy = top + (bot - top) * k / 2; c.drawLine(x0, yy, w, yy, g) }
+        val t = paint(GymColors.FAINT, 10f, d)
+        c.drawText(Gym.n1(hi), 0f, top + 8 * d, t); c.drawText(Gym.n1(lo), 0f, bot, t)
+        val n = months.size
+        for (s in series) {
+            val path = Path()
+            for ((i, v) in s.values.withIndex()) { val x = x0 + (w - x0) * i / max(1, n - 1); if (i == 0) path.moveTo(x, y(v)) else path.lineTo(x, y(v)) }
+            c.drawPath(path, paint(s.color).apply { style = Paint.Style.STROKE; strokeWidth = 2.2f * d; strokeJoin = Paint.Join.ROUND })
+        }
+        for ((i, m) in months.withIndex()) if (n <= 8 || i % 2 == 0) c.drawText(m, x0 + (w - x0) * i / max(1, n - 1), 114 * d, paint(GymColors.FAINT, 10f, d, Paint.Align.CENTER))
+    }
+}
+
+// ======================================================================== Today card and suggestions
+
+object GymCards {
+    private fun dayWord(d: LocalDate, today: LocalDate) = when (d) { today -> "Today"; today.plusDays(1) -> "Tomorrow"; else -> Gym.dayLabel(d) }
+
+    /** Fatigue / missed prompts for the plan (the "How do you feel?" card is built separately). */
+    fun suggestions(ctx: Context, b: GymPlan.Built): List<Gym.Suggestion> {
+        val snap = Prefs.snapshot(ctx)
+        val last = snap?.days?.lastOrNull()
+        val hrvs = snap?.days?.takeLast(29)?.dropLast(1)?.mapNotNull { it.hrv }.orEmpty()
+        val reason = Gym.fatigueReason(last?.form, last?.hrv, if (hrvs.size >= 7) hrvs.average() else null)
+        val dismissed = ctx.getSharedPreferences("training_widget", Context.MODE_PRIVATE)
+        val out = ArrayList<Gym.Suggestion>()
+        Gym.fatigueSuggestion(b.days, b.sessions, b.today, reason)?.let { out += it }
+        Gym.missedSuggestion(b.days, b.sessions, b.today, GymPlan.doneDates(b))?.let { out += it }
+        return out.filter { !dismissed.getBoolean("gym_dismiss_${it.kind}_${b.today}", false) && it.options.isNotEmpty() }
+    }
+
+    private val selected = HashMap<String, Int>()
+
+    /** One suggestion as a card: the options, Apply (with a confirm dialog listing every change) and Keep plan. */
+    fun suggestionCard(ui: GymUi, parent: LinearLayout, b: GymPlan.Built, s: Gym.Suggestion, onChange: () -> Unit) {
+        val a = ui.a
+        val c = ui.card(parent)
+        ui.label(c, "Gym · suggested change", "A change is only written to intervals.icu when you tap Apply and confirm. Events are renamed or added, never deleted; Undo puts them back.")
+        ui.text(c, s.title, 20f, GymColors.WARN, bold = true, top = 4)
+        ui.text(c, s.why, 13f, GymColors.DIM, top = 2)
+        val key = "${s.kind}_${b.today}"
+        val sel = (selected[key] ?: 0).coerceIn(0, s.options.size - 1)
+        if (s.options.size > 1) for ((i, o) in s.options.withIndex()) {
+            val r = ui.text(c, "Option ${i + 1} · ${o.title}", 13.5f, if (i == sel) GymColors.TEXT else GymColors.DIM, bold = i == sel, top = 8)
+            r.setOnClickListener { selected[key] = i; onChange() }
+        } else ui.text(c, s.options[0].title.let { if (it == "Apply") "The next hard day takes this lift." else it }, 13.5f, GymColors.TEXT, top = 8)
+        val btnRow = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+        val applyBtn = ui.button(btnRow, "Apply in intervals.icu", primary = true) { confirmApply(ui, b, s, s.options[sel], onChange) }
+        val keep = ui.button(btnRow, "Keep plan") {
+            a.getSharedPreferences("training_widget", Context.MODE_PRIVATE).edit().putBoolean("gym_dismiss_${s.kind}_${b.today}", true).apply(); onChange()
+        }
+        applyBtn.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f).apply { topMargin = ui.dp(8); marginEnd = ui.dp(6) }
+        keep.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { topMargin = ui.dp(8) }
+        c.addView(btnRow)
+        ui.text(c, "Applied changes can be undone from the Gym tab.", 11.5f, GymColors.FAINT, top = 6)
+    }
+
+    fun confirmApply(ui: GymUi, b: GymPlan.Built, s: Gym.Suggestion, o: Gym.Option, onChange: () -> Unit) {
+        val desired = LinkedHashMap(b.sessions)
+        for (e in o.edits) desired[e.date] = e.session
+        val changes = GymFlow.diff(b, desired, o.edits.map { it.date }.toSet())
+        runApply(ui, "${s.title}: ${o.title}".take(80), changes) { applied ->
+            if (applied) for (e in o.edits) if (e.session.avoid.isNotEmpty()) GymStore.setAvoid(ui.a, e.date, e.session.avoid)
+            onChange()
+        }
+    }
+
+    /** Confirm dialog listing every change; on OK the changes are written on a background thread. */
+    fun runApply(ui: GymUi, label: String, changes: List<GymFlow.Change>, done: (Boolean) -> Unit) {
+        val a = ui.a
+        if (changes.isEmpty()) { ui.toast("Nothing needs to change in intervals.icu"); done(false); return }
+        AlertDialog.Builder(a)
+            .setTitle("Apply in intervals.icu?")
+            .setMessage("These changes will be made in your intervals.icu calendar:\n\n" + changes.joinToString("\n") { "• " + GymFlow.describe(it) } +
+                "\n\nNothing is deleted. Undo puts renamed events back as they were.")
+            .setPositiveButton("Apply") { _, _ ->
+                Thread {
+                    var ok = true
+                    val msg = try { GymFlow.apply(a.applicationContext, label, changes) } catch (e: Exception) { ok = false; "Couldn't apply: ${e.message ?: e.javaClass.simpleName}. Anything already done was put back." }
+                    GymSync.refreshAsync(a.applicationContext) { a.runOnUiThread { done(ok) } }
+                    a.runOnUiThread { ui.toast(msg) }
+                }.start()
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    /** "How do you feel?": Good / Tired / Something hurts → body part, adjusting the next gym day. Applied only after confirming. */
+    fun feelCard(ui: GymUi, parent: LinearLayout, b: GymPlan.Built, onChange: () -> Unit) {
+        val next = b.sessions.values.filter { it.kind != Gym.Kind.NONE && !it.date.isBefore(b.today) && !it.date.isAfter(b.today.plusDays(2)) }.minByOrNull { it.date } ?: return
+        val c = ui.card(parent)
+        ui.label(c, "How do you feel?", "Tell the plan how you feel before ${Gym.dayLabel(next.date)}'s session. Something hurts changes that day only (knee: isometric leg extension / curl only; back: no squat or deadlift; shoulder: no press or bench; calf / Achilles: no calf raises).")
+        val row = LinearLayout(ui.a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(8), 0, 0) }
+        val lp = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = ui.dp(6) } }
+        row.addView(ui.chip("😊 Good", false) { ui.toast("Great: the plan stays as it is") }, lp())
+        row.addView(ui.chip("😐 Tired", false) {
+            val desired = LinkedHashMap(b.sessions)
+            if (next.kind == Gym.Kind.COMPOUND) desired[next.date] = next.copy(technique = true)
+            runApply(ui, "Tired: ${Gym.dayLabel(next.date)} ${if (next.kind == Gym.Kind.COMPOUND) "technique" else "stays isometric"}", GymFlow.diff(b, desired, setOf(next.date))) { onChange() }
+        }, lp())
+        c.addView(row)
+        ui.text(c, "Tired: a compound day becomes technique (2×3 at about 85%). Something hurts, where?", 12f, GymColors.FAINT, top = 6)
+        val parts = LinearLayout(ui.a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(4), 0, 0) }
+        val hs = android.widget.HorizontalScrollView(ui.a).apply { isHorizontalScrollBarEnabled = false }
+        for (p in Gym.Body.entries) parts.addView(ui.chip("🤕 " + p.label, false) {
+            val s2 = Gym.afterFeel(next, p)
+            val desired = LinkedHashMap(b.sessions); desired[next.date] = s2
+            runApply(ui, "${p.label.replaceFirstChar { it.uppercase() }} hurts: ${Gym.dayLabel(next.date)} adjusted", GymFlow.diff(b, desired, setOf(next.date))) { ok ->
+                if (ok) GymStore.setAvoid(ui.a, next.date, s2.avoid)
+                onChange()
+            }
+        }, lp())
+        hs.addView(parts)
+        c.addView(hs)
+    }
+
+    fun undoCard(ui: GymUi, parent: LinearLayout, onChange: () -> Unit) {
+        val u = GymFlow.lastUndo(ui.a) ?: return
+        val c = ui.card(parent)
+        ui.text(c, "Last change in intervals.icu: ${u.label}", 13f, GymColors.DIM)
+        ui.text(c, "${u.renames.size} renamed, ${u.created.size} added (${u.at}). Undo puts them back; only events this app added are removed.", 12f, GymColors.FAINT, top = 2)
+        ui.button(c, "Undo") {
+            Thread {
+                val msg = try { GymFlow.undo(ui.a.applicationContext) } catch (e: Exception) { "Couldn't undo: ${e.message ?: e.javaClass.simpleName}" }
+                GymSync.refreshAsync(ui.a.applicationContext) { ui.a.runOnUiThread { onChange() } }
+                ui.a.runOnUiThread { ui.toast(msg) }
+            }.start()
+        }
+    }
+
+    // ---------------------------------------------------------------- the Today card
+
+    /** The gym card for Today: gym chips, the day's session, when to do it, Start in Hevy, Swap to isometric, last time. */
+    fun today(a: Activity, col: LinearLayout, onChange: () -> Unit) {
+        val ui = GymUi(a)
+        if (Prefs.credentials(a) == null) return
+        val b = runCatching { GymPlan.build(a) }.getOrNull() ?: return
+        val s = b.session(b.today)
+        if (GymPlan.stale(a)) GymSync.refreshAsync(a) { a.runOnUiThread { onChange() } }
+        val c = ui.card(col)
+        val open = { GymDetailActivity.open(a, b.today) }
+        c.setOnClickListener { open() }
+        val head = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(TextView(a).apply { text = "GYM · TODAY"; letterSpacing = 0.08f; setTextColor(GymColors.DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        for (g in listOf("Potrock", "Fox")) head.addView(ui.chip(g, GymStore.defaultGym(a) == g) { GymStore.setDefaultGym(a, g); onChange() }.apply { setPadding(ui.dp(10), ui.dp(5), ui.dp(10), ui.dp(5)); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(6) })
+        c.addView(head)
+        if (s == null || s.kind == Gym.Kind.NONE) {
+            ui.text(c, "No gym today", 22f, GymColors.TEXT, bold = true, top = 4)
+            GymPlan.nextCompound(b)?.let { ui.text(c, it, 13f, GymColors.DIM, top = 2) }
+            ui.text(c, Gym.streakText(thisWeekCount(b), Gym.streakWeeks(GymPlan.doneDates(b), b.today)), 12f, GymColors.FAINT, top = 4)
+            return
+        }
+        val done = GymStore.isDone(a, b.today) || b.logged.contains(b.today)
+        ui.text(c, (if (s.kind == Gym.Kind.COMPOUND) "Compound · ${s.lift!!.label}" else "Isometric") + if (done) "  ✓" else "", 22f, GymColors.TEXT, bold = true, top = 4)
+        val summary = if (s.kind == Gym.Kind.COMPOUND) {
+            val p = GymPlan.workPlanFor(b, s).let { if (s.technique) Gym.techniquePlan(it) else it }
+            "${s.lift!!.main} ${p.text}" + (if (s.technique) " · technique" else "") + (if (s.capRpe8) " · cap RPE 8" else "") + " · 25 min"
+        } else "Machines in priority order, 2×12 then holds · ${GymStore.defaultGym(a)} · 25 min"
+        ui.text(c, summary, 13.5f, GymColors.DIM, top = 2)
+        val run = b.byDate[b.today]?.run
+        val after = GymPlan.afterRunMin(b, b.today)
+        ui.text(c, "🏃 ${run?.label ?: "Rest"}  ·  " + (if (after != null) "after your run, from about ${GymPlan.hhmm(after)}" else "after your run"), 12.5f, GymColors.FAINT, top = 3)
+        GymPlan.lastTime(b, s)?.let { ui.text(c, it, 12.5f, GymColors.GOOD, top = 3) }
+        if (s.kind == Gym.Kind.ISO) GymPlan.nextCompound(b)?.let { ui.text(c, it, 12.5f, GymColors.DIM, top = 2) }
+        if (!done) {
+            ui.button(c, "▶  Start in Hevy", primary = true) { GymDetailActivity.startInHevy(ui, b, s) }
+            if (s.kind == Gym.Kind.COMPOUND) ui.button(c, "Swap to isometric") { GymDetailActivity.swapToIso(ui, b, s) { onChange() } }
+        }
+        ui.text(c, Gym.streakText(thisWeekCount(b), Gym.streakWeeks(GymPlan.doneDates(b), b.today)), 12f, GymColors.FAINT, top = 6)
+        val sug = suggestions(a, b)
+        if (sug.isNotEmpty()) suggestionCard(ui, col, b, sug.first(), onChange)
+    }
+
+    fun thisWeekCount(b: GymPlan.Built): Int = Gym.weeklyCounts(GymPlan.doneDates(b))[Gym.weekStart(b.today)] ?: 0
+}
+
+/** Three standards (Novice / Intermediate / Advanced) on one bar with the current e1RM marker. */
+class StandardsView(ctx: Context, private val e1rm: Double, private val n: Double, private val i: Double, private val adv: Double) : View(ctx) {
+    private val d = resources.displayMetrics.density
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(getDefaultSize(0, w), (52 * d).roundToInt())
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val top = adv * 1.1
+        fun x(v: Double) = (v / top).coerceIn(0.0, 1.0).toFloat() * w
+        val ty = 22 * d; val th = 8 * d
+        c.drawRoundRect(RectF(0f, ty, w, ty + th), th / 2, th / 2, paint(GymColors.TRACK))
+        c.drawRoundRect(RectF(0f, ty, x(e1rm), ty + th), th / 2, th / 2, paint((GymColors.GOOD and 0x00FFFFFF) or 0x99000000.toInt()))
+        for ((v, t) in listOf(n to "Novice", i to "Interm.", adv to "Adv.")) {
+            c.drawRect(x(v) - d, ty - 4 * d, x(v) + d, ty + th + 4 * d, paint(GymColors.DIM))
+            c.drawText("$t ${Gym.n1(Math.rint(v))}", x(v), 48 * d, paint(GymColors.FAINT, 10f, d, if (v == adv) Paint.Align.RIGHT else Paint.Align.CENTER))
+        }
+        c.drawRoundRect(RectF(x(e1rm) - 1.5f * d, ty - 7 * d, x(e1rm) + 1.5f * d, ty + th + 7 * d), d, d, paint(0xFFFFFFFF.toInt()))
+        c.drawText("you ${Gym.n1(Math.rint(e1rm))}", min(x(e1rm), w - 30 * d), 12 * d, paint(0xFFFFFFFF.toInt(), 10.5f, d, Paint.Align.CENTER))
+    }
+}
+
+/** The two one-time setups from Settings → Gym. Each shows everything it will change and only writes after the confirm dialog. */
+object GymSetup {
+    /** intervals.icu: rename the planned gym events and add the missing compound days. */
+    fun convert(ui: GymUi, say: (String) -> Unit) {
+        val a = ui.a
+        if (Prefs.credentials(a) == null) { say("Connect intervals.icu first."); return }
+        say("Reading your calendar…")
+        Thread {
+            val result = try {
+                if (GymStore.itemsAt(a) == 0L || GymStore.items(a).isEmpty()) GymSync.refresh(a.applicationContext)
+                val b = GymPlan.build(a)
+                GymFlow.conversion(b)
+            } catch (e: Exception) { a.runOnUiThread { say("Couldn't read the calendar: ${e.message}") }; return@Thread }
+            a.runOnUiThread {
+                if (result.isEmpty()) { say("Nothing to convert: your gym events already follow the plan."); return@runOnUiThread }
+                say("${result.count { it is GymFlow.Change.Rename }} to rename, ${result.count { it is GymFlow.Change.Create }} to add. Confirm to apply.")
+                GymCards.runApply(ui, "One-time conversion", result) { ok -> say(if (ok) "✓ Converted. Undo is on the Gym tab." else "Not applied.") }
+            }
+        }.start()
+    }
+
+    /** Hevy: the folder "Current" and its six routines. */
+    fun hevy(ui: GymUi, say: (String) -> Unit) {
+        val a = ui.a
+        val key = SecureKey.loadHevy(a)
+        if (key == null) { say("Save your Hevy key first."); return }
+        say("Reading your Hevy exercises and routines (nothing is written yet)…")
+        Thread {
+            val api = HevyApi(key)
+            val setup = try {
+                if (GymStore.hevyAt(a) == 0L) GymSync.refresh(a.applicationContext)
+                val b = GymPlan.build(a)
+                GymHevy.planSetup(a, api, b.targets)
+            } catch (e: Exception) { a.runOnUiThread { say("Couldn't read Hevy: ${e.message}") }; return@Thread }
+            a.runOnUiThread {
+                if (setup.specs.isEmpty()) { say("All routines already exist."); return@runOnUiThread }
+                val body = "These will be created in Hevy:\n\n• Folder \"Current\" (new folders go to the top)\n" +
+                    setup.specs.joinToString("\n") { "• ${it.title} (${it.exercises.size} exercises)" } +
+                    (if (setup.notes.isEmpty()) "" else "\n\n" + setup.notes.joinToString("\n")) +
+                    "\n\nYour logged workouts and your own routines are not changed."
+                AlertDialog.Builder(a).setTitle("Set up Hevy routines?").setMessage(body)
+                    .setPositiveButton("Create") { _, _ ->
+                        say("Creating…")
+                        Thread {
+                            val m = try { GymHevy.runSetup(a.applicationContext, api, setup) } catch (e: Exception) { "Couldn't finish: ${e.message}" }
+                            a.runOnUiThread { say(m) }
+                        }.start()
+                    }.setNegativeButton("Cancel", null).show()
+            }
+        }.start()
+    }
+}

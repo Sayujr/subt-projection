@@ -79,6 +79,9 @@ class HevyApi(private val key: String) {
         } finally { conn.disconnect() }
     }
 
+    /** A cheap call to check the key: how many workouts Hevy has. */
+    fun workoutCount(): Int = JSONObject(open("/workouts", mapOf("page" to "1", "pageSize" to "1"))).optInt("page_count", 0)
+
     private fun obj(path: String, params: Map<String, String> = emptyMap()) = JSONObject(open(path, params))
 
     /** Logged workouts, newest first, up to [maxPages] pages of 10. */
@@ -152,7 +155,9 @@ class HevyApi(private val key: String) {
         for (e in list) put(JSONObject().put("exercise_template_id", e.templateId).put("superset_id", JSONObject.NULL).put("notes", e.notes)
             .apply { if (withRest) put("rest_seconds", e.rest) }
             .put("sets", JSONArray().apply {
-                for ((type, kg, reps) in e.sets) put(JSONObject().put("type", type).apply { if (kg != null) put("weight_kg", Math.round(kg * 10) / 10.0) }.put("reps", reps))
+                // a negative "reps" means a timed set of that many seconds (planks, holds)
+                for ((type, kg, reps) in e.sets) put(JSONObject().put("type", type).apply { if (kg != null) put("weight_kg", Math.round(kg * 10) / 10.0) }
+                    .apply { if (reps < 0) put("duration_seconds", -reps) else put("reps", reps) })
             }))
     }
 

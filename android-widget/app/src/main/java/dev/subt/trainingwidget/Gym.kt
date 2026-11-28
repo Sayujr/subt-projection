@@ -496,23 +496,23 @@ object Gym {
 
     private fun runOn(byDate: Map<LocalDate, DayIn>, d: LocalDate) = byDate[d]?.run ?: RunKind.NONE
 
-    /** The next hard-run day from [from] that can take a compound lift: not near another compound, and not right before a long run / race. */
-    fun nextHardDay(days: List<DayIn>, plan: Map<LocalDate, Session>, from: LocalDate, ignore: LocalDate? = null): LocalDate? {
+    /** The next hard-run day from [from] that can take a compound lift: not near another compound (when [spacing]), and not right before a race. */
+    fun nextHardDay(days: List<DayIn>, plan: Map<LocalDate, Session>, from: LocalDate, ignore: LocalDate? = null, spacing: Boolean = true): LocalDate? {
         val byDate = days.associateBy { it.date }
         return days.filter { !it.date.isBefore(from) && it.run.hard }.sortedBy { it.date }.firstOrNull { di ->
             val d = di.date
-            val near = plan.values.any { it.kind == Kind.COMPOUND && it.date != ignore && abs(ChronoUnit.DAYS.between(it.date, d)) < MIN_GAP }
-            val before = (1..2).any { val r = runOn(byDate, d.plusDays(it.toLong())); r == RunKind.LONG || r == RunKind.RACE }
-            !near && !before && plan[d]?.kind != Kind.COMPOUND
+            val near = spacing && plan.values.any { it.kind == Kind.COMPOUND && it.date != ignore && abs(ChronoUnit.DAYS.between(it.date, d)) < MIN_GAP }
+            val beforeRace = (1..2).any { runOn(byDate, d.plusDays(it.toLong())) == RunKind.RACE }
+            !near && !beforeRace && plan[d]?.kind != Kind.COMPOUND
         }
     }
 
-    /** A heavy compound within 2 days before a long run or race while Form / HRV say tired: move it, make it technique, or swap the lift. */
+    /** A heavy compound within 3 days before a long run or race while Form / HRV say tired: move it, make it technique, or swap the lift. */
     fun fatigueSuggestion(days: List<DayIn>, plan: Map<LocalDate, Session>, today: LocalDate, reason: String?): Suggestion? {
         if (reason == null) return null
         val byDate = days.associateBy { it.date }
         val c = plan.values.filter { it.kind == Kind.COMPOUND && !it.technique && !it.date.isBefore(today) && !it.date.isAfter(today.plusDays(3)) }
-            .sortedBy { it.date }.firstOrNull { s -> (1..2).any { val r = runOn(byDate, s.date.plusDays(it.toLong())); r == RunKind.LONG || r == RunKind.RACE } } ?: return null
+            .sortedBy { it.date }.firstOrNull { s -> (1..3).any { val r = runOn(byDate, s.date.plusDays(it.toLong())); r == RunKind.LONG || r == RunKind.RACE } } ?: return null
         val lift = c.lift!!
         val opts = ArrayList<Option>()
         val target = nextHardDay(days, plan, c.date.plusDays(2), ignore = c.date)
@@ -521,7 +521,7 @@ object Gym {
         opts += Option("Keep it, technique 2×3 at about 85%", listOf(Edit(c.date, c.copy(technique = true))))
         val swap = if (lift == Lift.SQUAT || lift == Lift.DEADLIFT) Lift.PRESS else Lift.SQUAT
         opts += Option("Swap for ${swap.label.lowercase(Locale.US)} (easier on tired legs)", listOf(Edit(c.date, c.copy(lift = swap))))
-        val long = (1..2).map { byDate[c.date.plusDays(it.toLong())] }.firstOrNull { it?.run == RunKind.LONG || it?.run == RunKind.RACE }
+        val long = (1..3).map { byDate[c.date.plusDays(it.toLong())] }.firstOrNull { it?.run == RunKind.LONG || it?.run == RunKind.RACE }
         val what = if (long?.run == RunKind.RACE) "race" else "long run"
         return Suggestion("fatigue", "${lift.label} ${c.date.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() }}: move?",
             "$reason; $what close. A heavy ${if (lift == Lift.DEADLIFT) "hinge" else "lift"} now adds fatigue before it.", opts)
@@ -533,7 +533,7 @@ object Gym {
         val missed = plan.values.filter { it.kind == Kind.COMPOUND && it.date.isBefore(today) && !it.date.isBefore(today.minusDays(7)) && it.date !in logged }
             .maxByOrNull { it.date } ?: return null
         val lift = missed.lift!!
-        val target = nextHardDay(days, plan, today.plusDays(1), ignore = null) ?: return null
+        val target = nextHardDay(days, plan, today.plusDays(1), spacing = false) ?: return null
         val existing = plan[target]
         return Suggestion("missed", "Missed ${lift.label.lowercase(Locale.US)} (${missed.date.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() }})",
             "${lift.label} was not logged in Hevy. The next hard day ${target.dayOfMonth} becomes ${lift.label.lowercase(Locale.US)}; the 6-month mix stays 50/25/15/10.",
@@ -571,7 +571,7 @@ object Gym {
     fun dayLabel(d: LocalDate) = d.dayOfWeek.name.take(3).lowercase(Locale.US).replaceFirstChar { it.uppercase() } + " " + d.dayOfMonth
 
     fun sessionLabel(s: Session?): String = when (s?.kind) {
-        Kind.COMPOUND -> s.lift!!.suffix
+        Kind.COMPOUND -> s?.lift!!.suffix
         Kind.ISO -> "Iso"
         else -> "—"
     }

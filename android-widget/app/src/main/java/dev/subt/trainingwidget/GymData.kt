@@ -1,0 +1,448 @@
+package dev.subt.trainingwidget
+
+import android.content.Context
+import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+import kotlin.math.max
+
+/** What the Gym section keeps on the phone: caches of intervals.icu and Hevy, settings, the change history and the Undo stack. */
+object GymStore {
+    private fun sp(ctx: Context) = ctx.getSharedPreferences("training_widget", Context.MODE_PRIVATE)
+    private fun file(ctx: Context, name: String) = File(ctx.filesDir, name)
+
+    // ---- Hevy cache
+    fun saveHevy(ctx: Context, workouts: JSONArray) = runCatching {
+        file(ctx, "gym_hevy.json").writeText(JSONObject().put("at", System.currentTimeMillis()).put("workouts", workouts).toString())
+    }
+
+    private fun hevyRaw(ctx: Context): JSONObject? = runCatching { JSONObject(file(ctx, "gym_hevy.json").readText()) }.getOrNull()
+    fun hevyWorkouts(ctx: Context): List<HevyWorkout> = HevyParse.workouts(hevyRaw(ctx)?.optJSONArray("workouts"))
+    fun hevyAt(ctx: Context): Long = hevyRaw(ctx)?.optLong("at") ?: 0L
+
+    fun saveRoutines(ctx: Context, routines: JSONArray) = runCatching { file(ctx, "gym_routines_cache.json").writeText(routines.toString()) }
+    fun routinesCache(ctx: Context): JSONArray = runCatching { JSONArray(file(ctx, "gym_routines_cache.json").readText()) }.getOrDefault(JSONArray())
+
+    // ---- intervals.icu cache (runs, gym events, gym activities)
+    fun saveItems(ctx: Context, list: List<Workout>) = runCatching {
+        val a = JSONArray()
+        list.forEach {
+            a.put(JSONObject().put("n", it.name).put("t", it.type).put("s", it.seconds).put("l", it.load).put("m", it.distanceM).put("st", it.status.name)
+                .put("d", it.date).put("pl", it.plannedLoad).putOpt("id", it.activityId).putOpt("ei", it.eventId).putOpt("sl", it.startLocal))
+        }
+        file(ctx, "gym_icu.json").writeText(JSONObject().put("at", System.currentTimeMillis()).put("items", a).toString())
+    }
+
+    private fun itemsRaw(ctx: Context): JSONObject? = runCatching { JSONObject(file(ctx, "gym_icu.json").readText()) }.getOrNull()
+    fun itemsAt(ctx: Context): Long = itemsRaw(ctx)?.optLong("at") ?: 0L
+    fun items(ctx: Context): List<Workout> {
+        val a = itemsRaw(ctx)?.optJSONArray("items") ?: return emptyList()
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { x ->
+            Workout(x.optString("n"), x.optString("t"), x.optInt("s"), x.optInt("l"), x.optDouble("m", 0.0), runCatching { WorkoutStatus.valueOf(x.optString("st")) }.getOrDefault(WorkoutStatus.PLANNED),
+                x.optString("d"), x.optInt("pl"), null, x.optString("id").ifBlank { null }, x.optLong("ei", 0L).takeIf { it > 0 }, x.optString("sl").ifBlank { null })
+        }
+    }
+
+    // ---- settings
+    fun defaultGym(ctx: Context): String = sp(ctx).getString("gym_default", "Potrock") ?: "Potrock"
+    fun setDefaultGym(ctx: Context, g: String) = sp(ctx).edit().putString("gym_default", g).apply()
+
+    /** Routine title → Hevy routine id, for the routines this app created (the only ones it ever updates). */
+    fun routineIds(ctx: Context): Map<String, String> = runCatching {
+        val o = JSONObject(sp(ctx).getString("gym_routine_ids", "{}") ?: "{}")
+        o.keys().asSequence().associateWith { o.getString(it) }
+    }.getOrDefault(emptyMap())
+
+    fun saveRoutineIds(ctx: Context, m: Map<String, String>) {
+        val o = JSONObject(); m.forEach { (k, v) -> o.put(k, v) }
+        sp(ctx).edit().putString("gym_routine_ids", o.toString()).apply()
+    }
+
+    fun folderId(ctx: Context): String? = sp(ctx).getString("gym_folder_id", null)
+    fun setFolderId(ctx: Context, id: String) = sp(ctx).edit().putString("gym_folder_id", id).apply()
+
+    fun tm(ctx: Context, l: Gym.Lift): Gym.TmState? = runCatching {
+        val o = JSONObject(sp(ctx).getString("gym_tm_${l.name}", null) ?: return null)
+        Gym.TmState(o.getDouble("tm"), o.getString("asOf"), o.getDouble("best"), o.getInt("times"))
+    }.getOrNull()
+
+    fun saveTm(ctx: Context, l: Gym.Lift, s: Gym.TmState) =
+        sp(ctx).edit().putString("gym_tm_${l.name}", JSONObject().put("tm", s.tm).put("asOf", s.asOf).put("best", s.best).put("times", s.times).toString()).apply()
+
+    fun isDone(ctx: Context, d: LocalDate) = sp(ctx).getBoolean("gym_done_$d", false)
+    fun setDone(ctx: Context, d: LocalDate) = sp(ctx).edit().putBoolean("gym_done_$d", true).apply()
+
+    fun avoid(ctx: Context, d: LocalDate): Set<Gym.Body> =
+        (sp(ctx).getString("gym_avoid_$d", "") ?: "").split(",").mapNotNull { n -> Gym.Body.entries.firstOrNull { it.name == n } }.toSet()
+
+    fun setAvoid(ctx: Context, d: LocalDate, s: Set<Gym.Body>) = sp(ctx).edit().putString("gym_avoid_$d", s.joinToString(",") { it.name }).apply()
+
+    /** Activities whose load was already copied from the plan (so a failed or repeated pass never writes twice). */
+    fun copied(ctx: Context): Set<String> = (sp(ctx).getString("gym_copied", "") ?: "").split(",").filter { it.isNotBlank() }.toSet()
+    fun addCopied(ctx: Context, id: String) = sp(ctx).edit().putString("gym_copied", (copied(ctx) + id).toList().takeLast(300).joinToString(",")).apply()
+
+    // ---- change history ("what the app changed in intervals.icu / Hevy")
+    fun history(ctx: Context): List<String> = (sp(ctx).getString("gym_history", "") ?: "").split("\n").filter { it.isNotBlank() }
+    fun addHistory(ctx: Context, line: String) =
+        sp(ctx).edit().putString("gym_history", (history(ctx) + "${LocalDate.now()} $line").takeLast(60).joinToString("\n")).apply()
+
+    // ---- Undo stack
+    class Undo(val label: String, val at: String, val renames: List<Rename>, val created: List<Long>) {
+        class Rename(val id: Long, val name: String, val desc: String, val load: Int?)
+        fun toJson(): JSONObject = JSONObject().put("label", label).put("at", at)
+            .put("renames", JSONArray().apply { renames.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("desc", it.desc).putOpt("load", it.load)) } })
+            .put("created", JSONArray().apply { created.forEach { put(it) } })
+
+        companion object {
+            fun fromJson(o: JSONObject): Undo {
+                val r = o.optJSONArray("renames") ?: JSONArray(); val c = o.optJSONArray("created") ?: JSONArray()
+                return Undo(o.optString("label"), o.optString("at"),
+                    (0 until r.length()).map { val x = r.getJSONObject(it); Rename(x.getLong("id"), x.optString("name"), x.optString("desc"), if (x.has("load") && !x.isNull("load")) x.getInt("load") else null) },
+                    (0 until c.length()).map { c.getLong(it) })
+            }
+        }
+    }
+
+    fun undoStack(ctx: Context): List<Undo> = runCatching {
+        val a = JSONArray(sp(ctx).getString("gym_undo", "[]") ?: "[]")
+        (0 until a.length()).map { Undo.fromJson(a.getJSONObject(it)) }
+    }.getOrDefault(emptyList())
+
+    fun saveUndoStack(ctx: Context, l: List<Undo>) =
+        sp(ctx).edit().putString("gym_undo", JSONArray().apply { l.takeLast(15).forEach { put(it.toJson()) } }.toString()).apply()
+}
+
+/** intervals.icu calls the Gym section needs beyond IcuApi (events: read one, edit one, add one; an activity's load and heart rate). */
+class GymIcu(private val creds: Credentials) {
+    private val ath get() = URLEncoder.encode(creds.athleteId, "UTF-8")
+
+    private fun call(method: String, path: String, body: JSONObject? = null): String {
+        val conn: HttpURLConnection = Net.open(URL("https://intervals.icu/api/v1$path"))
+        try {
+            conn.requestMethod = method
+            conn.connectTimeout = 15_000; conn.readTimeout = 25_000
+            conn.setRequestProperty("Authorization", "Basic " + Base64.encodeToString("API_KEY:${creds.apiKey}".toByteArray(), Base64.NO_WRAP))
+            conn.setRequestProperty("Accept", "application/json")
+            if (body != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            }
+            val code = conn.responseCode
+            if (code == 401 || code == 403) throw AuthException()
+            if (code !in 200..299) throw IOException("intervals.icu returned HTTP $code")
+            return conn.inputStream.bufferedReader().use { it.readText() }
+        } finally { conn.disconnect() }
+    }
+
+    fun getEvent(id: Long): JSONObject = JSONObject(call("GET", "/athlete/$ath/events/$id"))
+
+    /** Changes only the name, description and planned load of an event (date and time stay). */
+    fun editEvent(id: Long, name: String, description: String, load: Int?) {
+        val b = JSONObject().put("name", name).put("description", description)
+        if (load != null) b.put("icu_training_load", load)
+        call("PUT", "/athlete/$ath/events/$id", b)
+    }
+
+    fun createGymEvent(date: String, startMin: Int, name: String, description: String, load: Int): Long {
+        val start = String.format(java.util.Locale.US, "%sT%02d:%02d:00", date, startMin / 60, startMin % 60)
+        val b = JSONObject().put("category", "WORKOUT").put("type", "WeightTraining").put("start_date_local", start)
+            .put("name", name).put("moving_time", 1500).put("description", description).put("icu_training_load", load)
+        return JSONObject(call("POST", "/athlete/$ath/events", b)).getLong("id")
+    }
+
+    /** Sets a completed activity's training load (used only to copy the planned load onto a gym session that has none). */
+    fun setActivityLoad(activityId: String, load: Int) {
+        call("PUT", "/activity/" + URLEncoder.encode(activityId, "UTF-8"), JSONObject().put("icu_training_load", load))
+    }
+
+    /** The activity's heart-rate stream (one value per second), or empty. */
+    fun heartRate(activityId: String): List<Int> = runCatching {
+        val a = JSONArray(call("GET", "/activity/" + URLEncoder.encode(activityId, "UTF-8") + "/streams?types=heartrate"))
+        for (i in 0 until a.length()) {
+            val s = a.optJSONObject(i) ?: continue
+            if (s.optString("type") == "heartrate") {
+                val d = s.optJSONArray("data") ?: continue
+                return@runCatching (0 until d.length()).map { d.optInt(it) }
+            }
+        }
+        emptyList<Int>()
+    }.getOrDefault(emptyList())
+}
+
+/** Everything the screens need about the plan, built from the caches (no network). */
+object GymPlan {
+    private val ZONE get() = ZoneId.systemDefault()
+    const val PAST_DAYS = 120L
+    const val AHEAD_DAYS = 190L
+
+    fun isGym(w: Workout) = w.type.contains("Weight", ignoreCase = true) || Gym.isGymEventName(w.name) || Regex("^gym", RegexOption.IGNORE_CASE).containsMatchIn(w.name)
+
+    fun runKind(w: Workout): Gym.RunKind = when {
+        w.status == WorkoutStatus.RACE -> Gym.RunKind.RACE
+        else -> when (Weather.typeOf(w)) {
+            Weather.RunType.TT -> Gym.RunKind.TT
+            Weather.RunType.SUBT -> Gym.RunKind.SUBT
+            Weather.RunType.LONG -> Gym.RunKind.LONG
+            Weather.RunType.EASY -> Gym.RunKind.EASY
+        }
+    }
+
+    class Targets(
+        val tm: Map<Gym.Lift, Gym.TmState>, val e1rm: Map<Gym.Lift, Double>, val best: Map<Gym.Lift, Double>,
+        val notes: Map<Gym.Lift, String>, val isoLb: List<Double>, val fromHevy: Boolean,
+    )
+
+    /** One work-set's best e1RM across a lift's logged exercises. */
+    private fun bestE1rm(sets: List<Gym.SetLog>): Double? = sets.filter { !it.warmup }.mapNotNull { Gym.e1rm(it.weightLb, it.reps, it.rpe) }.maxOrNull()
+
+    /** Training maxes (advanced by every session logged since last time), current / best e1RM and the iso weights. [persist] saves the TM state. */
+    fun targets(ctx: Context, hevy: List<HevyWorkout>, today: LocalDate, persist: Boolean = true): Targets {
+        val ref = mapOf(Gym.Lift.SQUAT to 174.0, Gym.Lift.DEADLIFT to 208.0, Gym.Lift.BENCH to 143.0, Gym.Lift.PRESS to 96.0)
+        val tm = HashMap<Gym.Lift, Gym.TmState>(); val e1 = HashMap<Gym.Lift, Double>(); val best = HashMap<Gym.Lift, Double>(); val notes = HashMap<Gym.Lift, String>()
+        for (l in Gym.Lift.entries) {
+            val sessions = hevy.mapNotNull { w ->
+                val d = w.date(ZONE) ?: return@mapNotNull null
+                val ex = w.exercises.firstOrNull { Gym.liftOfExercise(it.title) == l } ?: return@mapNotNull null
+                d to ex.logs
+            }.sortedBy { it.first }
+            if (sessions.isEmpty()) {
+                val r = ref.getValue(l)
+                tm[l] = Gym.TmState(Gym.initialTm(r), "", r, 0); e1[l] = r; best[l] = r
+                continue
+            }
+            val bestAll = sessions.mapNotNull { bestE1rm(it.second) }.maxOrNull() ?: ref.getValue(l)
+            val recent = sessions.filter { ChronoUnit.DAYS.between(it.first, today) <= 84 }.mapNotNull { bestE1rm(it.second) }.maxOrNull() ?: bestAll
+            var st = GymStore.tm(ctx, l) ?: Gym.TmState(Gym.initialTm(recent), sessions.last().first.toString(), bestAll, sessions.size)
+            for ((d, logs) in sessions) if (d.toString() > st.asOf) {
+                val (n, note) = Gym.advance(st, d.toString(), logs)
+                st = n; if (note != null) notes[l] = note
+            }
+            st = Gym.TmState(st.tm, st.asOf, max(st.best, bestAll), st.times)
+            if (persist) GymStore.saveTm(ctx, l, st)
+            tm[l] = st; best[l] = st.best
+            e1[l] = bestE1rm(sessions.last().second) ?: recent
+        }
+        val iso = Gym.ISO_SLOTS.map { slot ->
+            var found: Double? = null
+            for (w in hevy.sortedByDescending { it.start }) {
+                val ex = w.exercises.firstOrNull { e -> slot.keys.any { e.title.lowercase().contains(it) } } ?: continue
+                val logs = ex.logs
+                val inc = Gym.learnIncrement(logs.map { it.weightLb })
+                found = Gym.nextWeight(logs, inc)?.let { Math.rint(it * 2) / 2 }
+                if (found != null) break
+            }
+            found ?: slot.defaultLb
+        }
+        return Targets(tm, e1, best, notes, iso, hevy.isNotEmpty())
+    }
+
+    class Built(
+        val today: LocalDate, val days: List<Gym.DayIn>, val sessions: Map<LocalDate, Gym.Session>, val items: List<Workout>,
+        val hevy: List<HevyWorkout>, val targets: Targets, val logged: Set<LocalDate>, val converted: Boolean,
+    ) {
+        val byDate = days.associateBy { it.date }
+        fun gymItems(d: LocalDate) = items.filter { it.date == d.toString() && isGym(it) }
+        fun plannedGym(d: LocalDate) = gymItems(d).firstOrNull { it.status == WorkoutStatus.PLANNED && it.eventId != null }
+        fun doneGym(d: LocalDate) = gymItems(d).firstOrNull { it.status == WorkoutStatus.DONE }
+        fun runs(d: LocalDate) = items.filter { it.date == d.toString() && it.type.contains("Run", true) }
+        fun hevyOn(d: LocalDate): HevyWorkout? = hevy.filter { it.date(ZONE) == d }.maxByOrNull { it.exercises.size }
+        fun session(d: LocalDate): Gym.Session? = sessions[d]
+    }
+
+    fun build(ctx: Context, today: LocalDate = LocalDate.now()): Built {
+        val items = GymStore.items(ctx)
+        val hevy = GymStore.hevyWorkouts(ctx)
+        val targets = targets(ctx, hevy, today)
+        val from = today.minusDays(14)
+        val to = today.plusDays(AHEAD_DAYS)
+        val days = ArrayList<Gym.DayIn>()
+        var d = from
+        while (!d.isAfter(to)) {
+            val ds = d.toString()
+            val runs = items.filter { it.date == ds && it.type.contains("Run", true) }
+            val kind = when {
+                runs.any { it.status == WorkoutStatus.RACE } -> Gym.RunKind.RACE
+                runs.isEmpty() -> Gym.RunKind.NONE
+                else -> runKind(runs.maxByOrNull { it.seconds }!!)
+            }
+            days += Gym.DayIn(d, kind, items.any { it.date == ds && isGym(it) })
+            d = d.plusDays(1)
+        }
+        // existing compound sessions (named by an earlier conversion) stay; Hevy compounds of the last 60 days set the spacing and the rotation
+        val fixed = LinkedHashMap<LocalDate, Gym.Lift>()
+        for (w in items) if (isGym(w)) Gym.liftOfEventName(w.name)?.let { l -> runCatching { LocalDate.parse(w.date) }.getOrNull()?.let { fixed[it] = l } }
+        val history = HashMap<Gym.Lift, Int>()
+        for (w in hevy) {
+            val l = w.lift ?: continue
+            val wd = w.date(ZONE) ?: continue
+            val ago = ChronoUnit.DAYS.between(wd, today)
+            if (ago in 1..60) { if (wd !in fixed) fixed[wd] = l } else if (ago in 61..180) history[l] = (history[l] ?: 0) + 1
+        }
+        val planned = Gym.planSessions(days, fixed.filterKeys { !it.isBefore(from) }, history, today, to)
+        val sessions = LinkedHashMap<LocalDate, Gym.Session>()
+        for (dd in days) {
+            val day = dd.date
+            sessions[day] = if (!day.isBefore(today)) {
+                val s = planned[day] ?: Gym.Session(day, Gym.Kind.NONE)
+                val av = GymStore.avoid(ctx, day)
+                var r = s
+                for (part in av) r = Gym.afterFeel(r, part)
+                r
+            } else pastSession(items, hevy, day)
+        }
+        val logged = hevy.mapNotNull { it.date(ZONE) }.toSet()
+        val converted = items.any { isGym(it) && it.status == WorkoutStatus.PLANNED && it.date >= today.toString() && Gym.isGymEventName(it.name) }
+        return Built(today, days, sessions, items, hevy, targets, logged, converted)
+    }
+
+    private fun pastSession(items: List<Workout>, hevy: List<HevyWorkout>, day: LocalDate): Gym.Session {
+        val g = items.filter { it.date == day.toString() && isGym(it) }
+        g.firstNotNullOfOrNull { Gym.liftOfEventName(it.name) }?.let { return Gym.Session(day, Gym.Kind.COMPOUND, it) }
+        val h = hevy.filter { it.date(ZONE) == day }
+        h.firstNotNullOfOrNull { it.lift }?.let { return Gym.Session(day, Gym.Kind.COMPOUND, it) }
+        if (g.isNotEmpty() || h.isNotEmpty()) return Gym.Session(day, Gym.Kind.ISO)
+        return Gym.Session(day, Gym.Kind.NONE)
+    }
+
+    /** How many times each lift is planned before [s] (from today), to pick the right step of its 4-session cycle. */
+    private fun ordinal(b: Built, s: Gym.Session): Int =
+        b.sessions.values.count { it.kind == Gym.Kind.COMPOUND && it.lift == s.lift && !it.date.isBefore(b.today) && it.date.isBefore(s.date) }
+
+    fun workPlanFor(b: Built, s: Gym.Session): Gym.WorkPlan {
+        val st = b.targets.tm.getValue(s.lift!!)
+        return Gym.workPlan(st.tm, st.times + ordinal(b, s))
+    }
+
+    fun describe(b: Built, s: Gym.Session): String = when (s.kind) {
+        Gym.Kind.COMPOUND -> {
+            val idx = b.sessions.values.count { it.kind == Gym.Kind.COMPOUND && !it.date.isBefore(b.today) && it.date.isBefore(s.date) } + b.targets.tm.values.sumOf { it.times }
+            Gym.compoundDescription(s, workPlanFor(b, s), idx)
+        }
+        Gym.Kind.ISO -> Gym.isoDescription(b.targets.isoLb, s.avoid, Gym.legOnly(s))
+        Gym.Kind.NONE -> ""
+    }
+
+    /** The gym a day's plan is for (what to put in the Start-in-Hevy routine title). */
+    fun routineTitle(ctx: Context, s: Gym.Session): String = when (s.kind) {
+        Gym.Kind.COMPOUND -> "Compound · ${s.lift!!.suffix}"
+        else -> "Isometric · ${GymStore.defaultGym(ctx)}"
+    }
+
+    // ---------------------------------------------------------------- what the card and pages say about the plan
+
+    /** "Last squat: 3×5 @ 145 lb · RPE avg 8.2 · 9 days ago" or null. */
+    fun lastTime(b: Built, s: Gym.Session): String? {
+        if (s.kind == Gym.Kind.COMPOUND) {
+            val l = s.lift!!
+            for (w in b.hevy.sortedByDescending { it.start }) {
+                val ex = w.exercises.firstOrNull { Gym.liftOfExercise(it.title) == l } ?: continue
+                val work = ex.logs.filter { !it.warmup }
+                if (work.isEmpty()) continue
+                val rpes = work.mapNotNull { it.rpe }
+                val ago = w.date(ZONE)?.let { ChronoUnit.DAYS.between(it, b.today) }
+                return "Last ${l.label.lowercase()}: ${work.size}×${work.last().reps} @ ${Gym.n1(work.maxOf { it.weightLb })} lb" +
+                    (if (rpes.isEmpty()) "" else " · RPE avg ${Gym.n1(Math.rint(rpes.average() * 10) / 10)}") + (ago?.let { " · $it days ago" } ?: "")
+            }
+            return null
+        }
+        val w = b.hevy.filter { it.lift == null }.maxByOrNull { it.start ?: java.time.Instant.EPOCH } ?: return null
+        val ago = w.date(ZONE)?.let { ChronoUnit.DAYS.between(it, b.today) }
+        return "Last isometric: ${w.exercises.size} exercises" + (ago?.let { " · $it days ago" } ?: "")
+    }
+
+    /** "Next compound: Tue 8 Dec · Squat (in 4 days)" for isometric days. */
+    fun nextCompound(b: Built): String? {
+        val s = b.sessions.values.filter { it.kind == Gym.Kind.COMPOUND && it.date.isAfter(b.today) }.minByOrNull { it.date } ?: return null
+        val n = ChronoUnit.DAYS.between(b.today, s.date)
+        return "Next compound: ${Gym.dayLabel(s.date)} · ${s.lift!!.label} (in $n day${if (n == 1L) "" else "s"})"
+    }
+
+    /** Minutes after midnight when the day's run ends plus ten minutes, or null. */
+    fun afterRunMin(b: Built, d: LocalDate): Int? {
+        val r = b.runs(d).filter { it.status != WorkoutStatus.RACE }.maxByOrNull { it.seconds } ?: return null
+        val sl = r.startLocal ?: return null
+        if (sl.length < 16) return null
+        val m = (sl.substring(11, 13).toIntOrNull() ?: return null) * 60 + (sl.substring(14, 16).toIntOrNull() ?: return null)
+        return (m + r.seconds / 60 + 10) % (24 * 60)
+    }
+
+    fun hhmm(min: Int) = String.format(java.util.Locale.US, "%02d:%02d", min / 60, min % 60)
+
+    fun bodyweightLb(ctx: Context): Double = Prefs.snapshot(ctx)?.weight?.let { Gym.kgToLb(it) } ?: 183.0
+
+    /** Gym sessions logged in Hevy (one per day). */
+    fun sessionDates(b: Built): List<LocalDate> = b.logged.toList()
+
+    /** Completed gym days from intervals.icu too (a session done but not in Hevy still counts for the streak). */
+    fun doneDates(b: Built): Set<LocalDate> = b.logged + b.items.filter { isGym(it) && it.status == WorkoutStatus.DONE }.mapNotNull { runCatching { LocalDate.parse(it.date) }.getOrNull() }
+}
+
+/** Pulls intervals.icu and Hevy into the caches, copies planned load onto completed gym activities that have none. */
+object GymSync {
+    @Volatile private var running = false
+
+    fun stale(ctx: Context, maxAgeMin: Long = 30): Boolean =
+        System.currentTimeMillis() - GymStore.itemsAt(ctx) > maxAgeMin * 60_000 || (SecureKey.hasHevy(ctx) && System.currentTimeMillis() - GymStore.hevyAt(ctx) > maxAgeMin * 60_000)
+
+    /** Runs on a background thread; [onDone] gets an error text (or null) on the main thread's behalf of the caller (call runOnUiThread). */
+    fun refreshAsync(ctx: Context, onDone: (String?) -> Unit = {}) {
+        if (running) return
+        running = true
+        val app = ctx.applicationContext
+        Thread {
+            val err = try { refresh(app); null } catch (e: Exception) { e.message ?: e.javaClass.simpleName } finally { running = false }
+            onDone(err)
+        }.start()
+    }
+
+    fun refresh(ctx: Context) {
+        var problem: String? = null
+        val creds = Prefs.credentials(ctx)
+        if (creds != null) {
+            try {
+                val today = LocalDate.now()
+                val items = IcuApi(creds).fetchRange(today.minusDays(GymPlan.PAST_DAYS), today.plusDays(GymPlan.AHEAD_DAYS))
+                val fixed = copyPlannedLoad(ctx, creds, items)
+                GymStore.saveItems(ctx, fixed)
+            } catch (e: Exception) { problem = "intervals.icu: ${e.message}" }
+        }
+        val key = SecureKey.loadHevy(ctx)
+        if (key != null) {
+            try {
+                val api = HevyApi(key)
+                GymStore.saveHevy(ctx, api.workouts())
+                runCatching { GymStore.saveRoutines(ctx, api.routines()) }
+            } catch (e: Exception) { problem = (problem?.plus("; ") ?: "") + "Hevy: ${e.message}" }
+        }
+        if (problem != null) throw IOException(problem)
+    }
+
+    /**
+     * The one automatic write: a completed WeightTraining activity with no (zero) load gets the load of the planned event it was paired
+     * with. Logged in the change history. Returns the list with the copied loads filled in.
+     */
+    private fun copyPlannedLoad(ctx: Context, creds: Credentials, items: List<Workout>): List<Workout> {
+        val api = GymIcu(creds)
+        val done = GymStore.copied(ctx)
+        return items.map { w ->
+            val id = w.activityId
+            if (id != null && GymPlan.isGym(w) && w.status == WorkoutStatus.DONE && w.load <= 0 && w.plannedLoad > 0 && id !in done) {
+                try {
+                    api.setActivityLoad(id, w.plannedLoad)
+                    GymStore.addCopied(ctx, id)
+                    GymStore.addHistory(ctx, "Copied planned load ${w.plannedLoad} onto ${w.name} (${w.date})")
+                    w.copy(load = w.plannedLoad)
+                } catch (e: Exception) { w }
+            } else w
+        }
+    }
+}

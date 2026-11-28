@@ -14,6 +14,7 @@
     <queries>
         <package android:name="com.anthropic.claude" />
         <package android:name="ai.rainbow.android" />
+        <package android:name="com.hevy" />
         <package android:name="ai.rainbow.weather" />
         <package android:name="app.rainbow.weather" />
         <intent>
@@ -50,6 +51,14 @@
 
         <activity
             android:name=".SwapActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".GymActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".GymDetailActivity"
             android:exported="false" />
 
         <activity

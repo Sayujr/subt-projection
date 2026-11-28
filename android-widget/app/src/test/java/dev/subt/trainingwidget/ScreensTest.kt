@@ -668,4 +668,84 @@ class ScreensTest {
         assertTrue(texts(pc.get().window.decorView).any { it.contains("Above CP") })
         pc.pause().stop().destroy()
     }
+
+    // ---- Gym: tab, progress, detail (logged and planned) and the Today card, from made-up data
+    @Test fun gymScreens() {
+        GymFixture.seed(ctx)
+        val today = Fixture.today
+        safely("gym_calendar") {
+            val ctl = Robolectric.buildActivity(GymActivity::class.java, Intent(ctx, GymActivity::class.java)).setup()
+            settle()
+            val root = ctl.get().window.decorView
+            capture("gym_calendar", root)
+            val texts = ArrayList<String>()
+            fun walk(v: View) { if (v is TextView) texts += v.text.toString(); if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i)) }
+            walk(root)
+            assertTrue("calendar shows the lift legend and the mix: $texts", texts.any { it.contains("Squat") } && texts.any { it.startsWith("6-MONTH MIX") })
+            assertTrue("every day has a run and a gym line", texts.count { it.contains("🏃") } >= 28)
+            ctl.pause().stop().destroy()
+        }
+        safely("gym_progress") {
+            val ctl = Robolectric.buildActivity(GymActivity::class.java, Intent(ctx, GymActivity::class.java).putExtra(GymActivity.EXTRA_TAB, "PROGRESS")).setup()
+            settle()
+            capture("gym_progress", ctl.get().window.decorView)
+            ctl.pause().stop().destroy()
+        }
+        // a logged compound day (the newest one in the fixture), and a day still to do
+        val b = GymPlan.build(ctx)
+        val logged = b.hevy.filter { it.lift != null }.maxByOrNull { it.start!! }!!
+        safely("gym_detail_logged") {
+            val i = Intent(ctx, GymDetailActivity::class.java).putExtra(GymDetailActivity.EXTRA_DATE, logged.date(java.time.ZoneId.systemDefault()).toString())
+            val ctl = Robolectric.buildActivity(GymDetailActivity::class.java, i).setup()
+            settle()
+            val root = ctl.get().window.decorView
+            capture("gym_detail_logged", root)
+            val texts = ArrayList<String>()
+            fun walk(v: View) { if (v is TextView) texts += v.text.toString(); if (v is ViewGroup) for (k in 0 until v.childCount) walk(v.getChildAt(k)) }
+            walk(root)
+            assertTrue("detail shows the main lift and sets on target: $texts", texts.any { it.contains("sets on target") } && texts.any { it.startsWith("MAIN LIFT") })
+            ctl.pause().stop().destroy()
+        }
+        safely("gym_detail_plan") {
+            val next = b.sessions.values.filter { it.kind == Gym.Kind.COMPOUND && !it.date.isBefore(today) }.minByOrNull { it.date }!!
+            val i = Intent(ctx, GymDetailActivity::class.java).putExtra(GymDetailActivity.EXTRA_DATE, next.date.toString())
+            val ctl = Robolectric.buildActivity(GymDetailActivity::class.java, i).setup()
+            settle()
+            capture("gym_detail_plan", ctl.get().window.decorView)
+            ctl.pause().stop().destroy()
+        }
+        safely("gym_detail_iso") {
+            val iso = b.sessions.values.firstOrNull { it.kind == Gym.Kind.ISO && !it.date.isBefore(today) }
+            if (iso != null) {
+                val i = Intent(ctx, GymDetailActivity::class.java).putExtra(GymDetailActivity.EXTRA_DATE, iso.date.toString())
+                val ctl = Robolectric.buildActivity(GymDetailActivity::class.java, i).setup()
+                settle()
+                capture("gym_detail_iso", ctl.get().window.decorView)
+                ctl.pause().stop().destroy()
+            }
+        }
+        safely("gym_today_card") {
+            val act = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "HOME")).setup().get()
+            val col = android.widget.LinearLayout(act).apply { orientation = android.widget.LinearLayout.VERTICAL; setBackgroundColor(0xFF0F1218.toInt()) }
+            GymCards.today(act, col) {}
+            val w = (392 * ctx.resources.displayMetrics.density).toInt()
+            col.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            val h = col.measuredHeight.coerceIn(1, 6000)
+            col.layout(0, 0, w, h)
+            save("gym_today_card", Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { Canvas(it).apply { drawColor(0xFF0F1218.toInt()); col.draw(this) } })
+            assertTrue("today card has content", col.childCount > 0)
+        }
+        safely("gym_conversion_preview") {
+            val changes = GymFlow.conversion(b)
+            File(outDir, "gym_conversion.txt").writeText(changes.joinToString("\n") { GymFlow.describe(it) })
+            assertTrue("a conversion lists changes", changes.isNotEmpty())
+            for (c in changes) when (c) {
+                is GymFlow.Change.Rename -> { assertTrue(Gym.isGymEventName(c.newName)); for (l in c.newDesc.lines()) assertTrue(l.length < 60) }
+                is GymFlow.Change.Create -> assertTrue(Gym.liftOfEventName(c.name) != null)
+            }
+        }
+        File(outDir, "errors_gym.txt").writeText(errors.toString())
+        assertEquals("gym screens rendered without errors:\n$errors", "", errors.toString())
+    }
 }
+

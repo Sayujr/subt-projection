@@ -243,6 +243,7 @@ class SetupActivity : Activity() {
         section("send", "Send to intervals.icu", "Optional, asks before each change", false, groups["send"]!!)
         section("rules", "Rules", "Plan tolerance, streak bands, marathon power", false, rulesViews())
         section("rw", "Run windows", rwSub(), intent?.getStringExtra(EXTRA_OPEN) == "rw", runWindowViews())
+        section("gym", "Gym", gymSub(), intent?.getStringExtra(EXTRA_OPEN) == "gym", gymViews())
         section("home", "Home screen", "Order of the cards on Today", false, homeOrderViews())
         section("wid", "Widgets", if (widgetMode) "This widget's graphs and period" else "Long-press a widget to change it", widgetMode, groups["wid"]!!)
         section("coach", "Coach", "Tone of the read-out you take to the Claude app", false, coachViews())
@@ -549,6 +550,64 @@ class SetupActivity : Activity() {
     private var rwKeyLabel: TextView? = null
     private var rwCalls: TextView? = null
     private var rwStatus: TextView? = null
+
+    private var gymKeyLabel: TextView? = null
+    private var gymStatus: TextView? = null
+    private fun gymSay(t: String) { gymStatus?.text = t }
+    private fun gymSub(): String = if (SecureKey.hasHevy(this)) "Hevy key saved · ${GymStore.defaultGym(this)}" else "Hevy key, gym, one-time setup"
+
+    /** Settings → Gym: the Hevy key (its own encrypted slot), the default gym, and the two one-time buttons (both ask before writing). */
+    private fun gymViews(): List<View> {
+        val d = resources.displayMetrics.density
+        fun head(t: String) = TextView(this).apply { text = t.uppercase(); setTextColor(0xFF9AA3B2.toInt()); textSize = 11f; letterSpacing = 0.08f; setPadding(0, (16 * d).toInt(), 0, 0) }
+        val out = ArrayList<View>()
+        gymStatus = TextView(this).apply { setTextColor(0xFF3DD68C.toInt()); textSize = 13f; setPadding(0, (8 * d).toInt(), 0, 0) }
+        out += head("Hevy API key")
+        gymKeyLabel = TextView(this).apply { setTextColor(0xFFF2F4F8.toInt()); textSize = 14.5f; setPadding(0, (6 * d).toInt(), 0, (6 * d).toInt()) }
+        out += gymKeyLabel!!
+        val keyField = EditText(this).apply {
+            hint = "Paste your Hevy key"; setTextColor(0xFFF2F4F8.toInt()); setHintTextColor(0xFF6B7386.toInt()); textSize = 15f
+            setBackgroundResource(R.drawable.input_bg); isSingleLine = true
+            setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt())
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        out += keyField
+        fun refresh() { gymKeyLabel?.text = SecureKey.maskedHevy(this)?.let { "Hevy key: $it" } ?: "No Hevy key saved. The calendar still works from intervals.icu." }
+        out += smallButton("Save key") {
+            val v = Gym.cleanHevyKey(keyField.text.toString())
+            if (v.isEmpty()) gymSay("Paste the key first.")
+            else if (SecureKey.saveHevy(this, v)) { keyField.setText(""); refresh(); gymSay("✓ Key saved (encrypted on this phone). Fetching…"); GymSync.refreshAsync(this) { e -> runOnUiThread { gymSay(if (e == null) "✓ Hevy and intervals.icu loaded" else "Couldn't load: $e") } } }
+            else gymSay("This phone couldn't store the key securely, so it was not saved.")
+        }
+        out += smallButton("Test key") {
+            val k = Gym.cleanHevyKey(keyField.text.toString()).ifEmpty { SecureKey.loadHevy(this).orEmpty() }
+            if (k.isEmpty()) gymSay("Paste or save a key first.")
+            else { gymSay("Testing…"); Thread { val m = try { "✓ Hevy accepted the key (${HevyApi(k).workoutCount()} workout pages)" } catch (e: Exception) { e.message ?: "Failed" }; runOnUiThread { gymSay(m) } }.start() }
+        }
+        out += smallButton("Remove key") { SecureKey.removeHevy(this); keyField.setText(""); refresh(); gymSay("Key removed.") }
+        out += note("The key is stored encrypted with its own Android Keystore key, left out of backups and logs, and sent only to api.hevyapp.com. It is a UUID: keep the hyphens.")
+        out += head("Default gym")
+        val gymRow = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL; setPadding(0, (8 * d).toInt(), 0, 0) }
+        fun gymChips() {
+            gymRow.removeAllViews()
+            for (g in listOf("Potrock", "Fox")) gymRow.addView(TextView(this).apply {
+                text = g; textSize = 14f; setTextColor(if (GymStore.defaultGym(this@SetupActivity) == g) 0xFFF2F4F8.toInt() else 0xFF9AA3B2.toInt())
+                setBackgroundResource(if (GymStore.defaultGym(this@SetupActivity) == g) R.drawable.chip_on else R.drawable.chip_off)
+                gravity = android.view.Gravity.CENTER; setPadding((16 * d).toInt(), (9 * d).toInt(), (16 * d).toInt(), (9 * d).toInt())
+                setOnClickListener { GymStore.setDefaultGym(this@SetupActivity, g); gymChips() }
+            }, android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = (8 * d).toInt() })
+        }
+        gymChips()
+        out += gymRow
+        out += head("One-time setup")
+        out += smallButton("Set up Hevy routines") { GymSetup.hevy(GymUi(this)) { gymSay(it) } }
+        out += note("Shows what it will create first: a Hevy folder \"Current\" with Isometric · Potrock, Isometric · Fox and four Compound routines. Your logged workouts and your own routines are never changed.")
+        out += smallButton("Convert intervals gym events") { GymSetup.convert(GymUi(this)) { gymSay(it) } }
+        out += note("Shows every change first: your Gym#1 events are renamed in place (Gym · Isometric, or Gym · Compound · Squat / Deadlift / Press / Bench on SubT, TT and Long days) with a description and planned load, and missing compound days are added. Nothing is deleted. Undo is on the Gym tab.")
+        out += gymStatus!!
+        refresh()
+        return out
+    }
 
     private fun rwSub(): String {
         val s = RwStore.load(this)
