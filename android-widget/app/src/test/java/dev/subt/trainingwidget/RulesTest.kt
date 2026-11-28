@@ -3394,16 +3394,24 @@ class RulesTest {
         assertEquals("Hevy keys keep hyphens in the header value", "a-b", Gym.cleanHevyKey("a-b"))
     }
 
-    @Test fun gymMissingRpeIsJudgedOnRepsOnly() {
+    @Test fun gymMissingRpeIsAssumedSeven() {
         val st = Gym.TmState(180.0, "2026-11-01", 200.0, 0)
         val sets = listOf(Gym.SetLog("normal", 145.0, 5, null), Gym.SetLog("normal", 145.0, 5, null), Gym.SetLog("normal", 145.0, 5, null))
+        assertTrue(sets.all { it.rpeAssumed }); assertEquals(7.0, sets[0].rpe, 0.0)
         val (n, _) = Gym.advance(st, "2026-11-20", sets)
-        assertEquals("all reps done, no RPE: on target, TM unchanged", 180.0, n.tm, 0.0)
+        // last set RPE 7 -> RIR 3 vs target 2 -> +1 RIR -> +0.5% (doubled while below best): 180 -> 182.5 (rounded to 2.5)
+        assertEquals("assumed RPE 7 counts as +1 RIR", Gym.nextTm(180.0, Gym.backToBest(0.5, Gym.e1rm(145.0, 5, 7.0), 200.0)), n.tm, 0.0)
         val j = Gym.judge(sets, Gym.MAIN_LO, Gym.MAIN_HI, 140.0, 150.0, false)
-        assertNull(j.avgRpe); assertEquals(Gym.Verdict.GREEN, j.verdict)
+        assertEquals(7.0, j.avgRpe!!, 0.0); assertEquals(7.0, j.maxRpe!!, 0.0); assertTrue(j.anyAssumed)
+        assertEquals("7 is below the main-lift band", Gym.Verdict.AMBER, j.verdict)
+        val acc = Gym.judge(sets, Gym.ACC_LO, Gym.ACC_HI, null, null, false)
+        assertEquals("7 is inside the accessory band", Gym.Verdict.GREEN, acc.verdict)
+        val logged = Gym.judge(listOf(Gym.SetLog("normal", 145.0, 5, 8.0)), Gym.MAIN_LO, Gym.MAIN_HI, 140.0, 150.0, false)
+        assertFalse(logged.anyAssumed)
+        // progression: a missing RPE is 7, so full reps still progress
+        assertEquals(180.0, Gym.nextWeight(listOf(Gym.SetLog("normal", 175.0, 12, null), Gym.SetLog("normal", 175.0, 12, null)), 5.0)!!, 0.0)
         // holds are 1 rep at a lower weight than the work sets: still holds, not judged
         val iso = Gym.judge(listOf(Gym.SetLog("normal", 175.0, 8, null), Gym.SetLog("normal", 125.0, 1, null)), Gym.ACC_LO, Gym.ACC_HI, null, null, true)
         assertEquals(1, iso.holds); assertEquals(175.0, iso.maxW, 0.0)
     }
 }
-

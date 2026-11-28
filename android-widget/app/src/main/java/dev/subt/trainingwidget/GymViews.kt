@@ -173,7 +173,7 @@ class RangeBarView(ctx: Context, private val lo: Double, private val hi: Double,
     }
 }
 
-class DotSet(val label: String, val rpe: Double?, val warmup: Boolean, val color: Int)
+class DotSet(val label: String, val rpe: Double, val warmup: Boolean, val color: Int, val assumed: Boolean = false)
 
 /** RPE per set as dots (warm-ups grey) over the target band; each dot has its RPE above and "weight×reps" below. */
 class SetDotsView(ctx: Context, private val sets: List<DotSet>, private val bandLo: Double, private val bandHi: Double) : View(ctx) {
@@ -191,9 +191,9 @@ class SetDotsView(ctx: Context, private val sets: List<DotSet>, private val band
         val slot = (w - 40 * d) / sets.size
         for ((i, s) in sets.withIndex()) {
             val cx = 40 * d + slot * (i + 0.5f)
-            val cy = y(s.rpe ?: 8.0)
+            val cy = y(s.rpe)
             c.drawCircle(cx, cy, (if (s.warmup) 6 else 7) * d, paint(s.color))
-            if (!s.warmup && s.rpe != null) c.drawText(Gym.n1(s.rpe), cx, cy - 11 * d, paint(s.color, 10f, d, Paint.Align.CENTER))
+            if (!s.warmup) c.drawText(Gym.n1(s.rpe) + (if (s.assumed) "*" else ""), cx, cy - 11 * d, paint(s.color, 10f, d, Paint.Align.CENTER))
             c.drawText(s.label, cx, 98 * d, paint(0xFFC9D0DC.toInt(), 10.5f, d, Paint.Align.CENTER))
         }
     }

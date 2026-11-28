@@ -250,7 +250,14 @@ object Gym {
 
     // ---------------------------------------------------------------- logged sets and judging
 
-    class SetLog(val type: String, val weightLb: Double, val reps: Int, val rpe: Double?, val durationSec: Int? = null) {
+    /** RPE assumed for a set whose RPE is missing in Hevy (used everywhere: judging, avg/max, TM changes, progression). */
+    const val ASSUMED_RPE = 7.0
+    const val ASSUMED_HELP = "RPE not logged, assumed 7"
+
+    class SetLog(val type: String, val weightLb: Double, val reps: Int, rpeLogged: Double?, val durationSec: Int? = null) {
+        /** The RPE to use: the logged one, or [ASSUMED_RPE] when Hevy has none. */
+        val rpe: Double = rpeLogged ?: ASSUMED_RPE
+        val rpeAssumed: Boolean = rpeLogged == null
         val warmup: Boolean get() = type == "warmup"
     }
 
@@ -260,6 +267,8 @@ object Gym {
         val workSets: Int, val onTarget: Int,
         val avgRpe: Double?, val maxRpe: Double?, val avgW: Double, val maxW: Double,
         val verdict: Verdict, val holds: Int, val warmupAvgRpe: Double?, val warmupOk: Boolean?,
+        /** True when any judged work set had no logged RPE (7 assumed). */
+        val anyAssumed: Boolean = false,
     )
 
     /**
@@ -271,23 +280,24 @@ object Gym {
     fun judge(sets: List<SetLog>, rpeLo: Double, rpeHi: Double, wLo: Double?, wHi: Double?, excludeOneRep: Boolean): Judgement {
         val holds = if (excludeOneRep) sets.count { !it.warmup && it.reps <= 1 } else 0
         val work = sets.filter { !it.warmup && !(excludeOneRep && it.reps <= 1) }
-        val rpes = work.mapNotNull { it.rpe }
-        val warm = sets.filter { it.warmup }.mapNotNull { it.rpe }
+        val rpes = work.map { it.rpe }
+        val warm = sets.filter { it.warmup }.map { it.rpe }
+        val assumed = work.any { it.rpeAssumed }
         val warmAvg = if (warm.isEmpty()) null else warm.average()
-        if (work.isEmpty()) return Judgement(0, 0, null, null, 0.0, 0.0, Verdict.NONE, holds, warmAvg, warmAvg?.let { it in 6.0..8.0 })
+        if (work.isEmpty()) return Judgement(0, 0, null, null, 0.0, 0.0, Verdict.NONE, holds, warmAvg, warmAvg?.let { it in 6.0..8.0 }, assumed)
         val avgR = if (rpes.isEmpty()) null else rpes.average()
         val maxR = rpes.maxOrNull()
         val avgW = work.map { it.weightLb }.average()
         val maxW = work.maxOf { it.weightLb }
         val hit = work.count { s ->
-            (s.rpe == null || (s.rpe >= rpeLo - 0.01 && s.rpe <= rpeHi + 0.01)) &&
+            (s.rpe >= rpeLo - 0.01 && s.rpe <= rpeHi + 0.01) &&
                 (wLo == null || wHi == null || (s.weightLb >= wLo - 0.5 && s.weightLb <= wHi + 0.5))
         }
         val red = (maxR != null && maxR > 10.0 + 0.01) || (wHi != null && maxW > wHi + 0.5)
         val avgOut = avgR != null && (avgR < rpeLo - 0.01 || avgR > rpeHi + 0.01)
         val maxOut = maxR != null && (maxR < rpeLo - 0.01 || maxR > rpeHi + 0.01)
         val v = when { red -> Verdict.RED; avgOut || maxOut -> Verdict.AMBER; else -> Verdict.GREEN }
-        return Judgement(work.size, hit, avgR, maxR, avgW, maxW, v, holds, warmAvg, warmAvg?.let { it in 6.0..8.0 })
+        return Judgement(work.size, hit, avgR, maxR, avgW, maxW, v, holds, warmAvg, warmAvg?.let { it in 6.0..8.0 }, assumed)
     }
 
     /** Main compound lift: work sets RPE 8-10. Accessories and iso work sets: RPE 7-8.5. */
@@ -311,10 +321,10 @@ object Gym {
         val work = sets.filter { !it.warmup && it.reps > 1 }
         if (work.isEmpty()) return null
         val cur = work.maxOf { it.weightLb }
-        val rpeMax = work.mapNotNull { it.rpe }.maxOrNull()
-        if (rpeMax != null && rpeMax >= 9.5) return cur
+        val rpeMax = work.maxOf { it.rpe }
+        if (rpeMax >= 9.5) return cur
         if (work.any { it.reps < min(10, repTarget) }) return cur
-        return if (work.size >= 2 && work.all { it.reps >= repTarget } && (rpeMax == null || rpeMax <= 8.0)) cur + incLb else cur
+        return if (work.size >= 2 && work.all { it.reps >= repTarget } && rpeMax <= 8.0) cur + incLb else cur
     }
 
     // ---------------------------------------------------------------- streak, standards, projections

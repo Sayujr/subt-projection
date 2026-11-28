@@ -347,10 +347,11 @@ object GymPlan {
                 val ex = w.exercises.firstOrNull { Gym.liftOfExercise(it.title) == l } ?: continue
                 val work = ex.logs.filter { !it.warmup }
                 if (work.isEmpty()) continue
-                val rpes = work.mapNotNull { it.rpe }
+                val rpes = work.map { it.rpe }
+                val anyAssumed = work.any { it.rpeAssumed }
                 val ago = w.date(ZONE)?.let { ChronoUnit.DAYS.between(it, b.today) }
                 return "Last ${l.label.lowercase()}: ${work.size}×${work.last().reps} @ ${Gym.n1(work.maxOf { it.weightLb })} lb" +
-                    (if (rpes.isEmpty()) "" else " · RPE avg ${Gym.n1(Math.rint(rpes.average() * 10) / 10)}") + (ago?.let { " · $it days ago" } ?: "")
+                    " · RPE avg ${Gym.n1(Math.rint(rpes.average() * 10) / 10)}" + (if (anyAssumed) "*" else "") + (ago?.let { " · $it days ago" } ?: "")
             }
             return null
         }
