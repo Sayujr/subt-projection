@@ -1,0 +1,172 @@
+package dev.subt.trainingwidget
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.time.Instant
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.util.Locale
+
+class HevySet(val type: String, val weightKg: Double?, val reps: Int?, val rpe: Double?, val durationSec: Int?) {
+    fun toLog() = Gym.SetLog(type, Gym.kgToLb(weightKg ?: 0.0), reps ?: 0, rpe, durationSec)
+}
+
+class HevyExercise(val title: String, val templateId: String, val sets: List<HevySet>) {
+    val logs: List<Gym.SetLog> get() = sets.map { it.toLog() }
+}
+
+class HevyWorkout(val id: String, val title: String, val start: Instant?, val end: Instant?, val exercises: List<HevyExercise>) {
+    fun date(zone: ZoneId = ZoneId.systemDefault()): LocalDate? = start?.atZone(zone)?.toLocalDate()
+    /** The compound lift this session was built around, if it has one. */
+    val lift: Gym.Lift? get() = exercises.firstNotNullOfOrNull { Gym.liftOfExercise(it.title) }
+}
+
+/** Reading Hevy's JSON into these classes (kept apart from the network so it can be tested). */
+object HevyParse {
+    private fun JSONObject.num(k: String): Double? = if (has(k) && !isNull(k)) optDouble(k).takeUnless { it.isNaN() } else null
+
+    fun set(o: JSONObject) = HevySet(
+        o.optString("type", "normal").ifBlank { "normal" }, o.num("weight_kg"),
+        o.num("reps")?.toInt(), o.num("rpe"), o.num("duration_seconds")?.toInt(),
+    )
+
+    fun exercise(o: JSONObject): HevyExercise {
+        val a = o.optJSONArray("sets") ?: JSONArray()
+        return HevyExercise(o.optString("title"), o.optString("exercise_template_id"), (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { set(it) })
+    }
+
+    private fun instant(s: String?): Instant? = runCatching { OffsetDateTime.parse(s ?: return null).toInstant() }.getOrNull()
+
+    fun workout(o: JSONObject): HevyWorkout {
+        val a = o.optJSONArray("exercises") ?: JSONArray()
+        return HevyWorkout(o.optString("id"), o.optString("title"), instant(o.optString("start_time")), instant(o.optString("end_time")),
+            (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { exercise(it) })
+    }
+
+    fun workouts(arr: JSONArray?): List<HevyWorkout> =
+        if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map { workout(it) }.sortedBy { it.start }
+}
+
+/** One exercise of a routine the app is about to create: a Hevy exercise template and its sets (weights in kg). */
+class RoutineEx(val templateId: String, val title: String, val sets: List<Triple<String, Double?, Int>>, val rest: Int = 90, val notes: String = "")
+
+class RoutineSpec(val title: String, val exercises: List<RoutineEx>, val notes: String = "")
+
+/** Minimal Hevy client (https://api.hevyapp.com/v1). The key is only ever sent in the api-key header and never logged. */
+class HevyApi(private val key: String) {
+    private fun open(path: String, params: Map<String, String> = emptyMap(), method: String = "GET", body: JSONObject? = null): String {
+        val q = if (params.isEmpty()) "" else "?" + params.entries.joinToString("&") { "${it.key}=${URLEncoder.encode(it.value, "UTF-8")}" }
+        val conn: HttpURLConnection = Net.open(URL("$BASE$path$q"))
+        try {
+            conn.requestMethod = method
+            conn.connectTimeout = 15_000; conn.readTimeout = 25_000
+            conn.setRequestProperty("api-key", key)
+            conn.setRequestProperty("Accept", "application/json")
+            if (body != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            }
+            val code = conn.responseCode
+            if (code == 401 || code == 403) throw IOException("Hevy rejected the API key (HTTP $code)")
+            if (code !in 200..299) throw IOException("Hevy returned HTTP $code")
+            return conn.inputStream.bufferedReader().use { it.readText() }
+        } finally { conn.disconnect() }
+    }
+
+    private fun obj(path: String, params: Map<String, String> = emptyMap()) = JSONObject(open(path, params))
+
+    /** Logged workouts, newest first, up to [maxPages] pages of 10. */
+    fun workouts(maxPages: Int = 12): JSONArray {
+        val out = JSONArray()
+        var page = 1
+        while (page <= maxPages) {
+            val o = obj("/workouts", mapOf("page" to "$page", "pageSize" to "10"))
+            val a = o.optJSONArray("workouts") ?: break
+            for (i in 0 until a.length()) out.put(a.get(i))
+            val count = o.optInt("page_count", page)
+            if (page >= count) break
+            page++
+        }
+        return out
+    }
+
+    fun routines(): JSONArray = paged("/routines", "routines", 10, 10)
+    fun routineFolders(): JSONArray = paged("/routine_folders", "routine_folders", 10, 10)
+
+    /** All exercise templates (id, title), 100 a page. */
+    fun templates(maxPages: Int = 15): List<Pair<String, String>> {
+        val a = paged("/exercise_templates", "exercise_templates", 100, maxPages)
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { it.optString("id") to it.optString("title") }.filter { it.first.isNotBlank() }
+    }
+
+    private fun paged(path: String, field: String, size: Int, maxPages: Int): JSONArray {
+        val out = JSONArray()
+        var page = 1
+        while (page <= maxPages) {
+            val o = obj(path, mapOf("page" to "$page", "pageSize" to "$size"))
+            val a = o.optJSONArray(field) ?: break
+            for (i in 0 until a.length()) out.put(a.get(i))
+            if (page >= o.optInt("page_count", page)) break
+            page++
+        }
+        return out
+    }
+
+    /** First "id" in a create response ({"routine": {...}} or {"routine": [{...}]}). */
+    private fun firstId(json: String, field: String): String {
+        val o = JSONObject(json)
+        val v = o.opt(field)
+        val first = when (v) { is JSONArray -> v.optJSONObject(0); is JSONObject -> v; else -> null }
+        return first?.opt("id")?.toString()?.takeIf { it.isNotBlank() && it != "null" } ?: throw IOException("Hevy didn't return an id")
+    }
+
+    fun createFolder(title: String): String =
+        firstId(open("/routine_folders", method = "POST", body = JSONObject().put("routine_folder", JSONObject().put("title", title))), "routine_folder")
+
+    fun createRoutine(spec: RoutineSpec, folderId: String?): String {
+        val r = routineJson(spec)
+        if (folderId != null) r.put("folder_id", folderId.toLongOrNull() ?: folderId)
+        return firstId(open("/routines", method = "POST", body = JSONObject().put("routine", r)), "routine")
+    }
+
+    /** Replaces one of the routines this app created (never one of yours) with new target weights. */
+    fun updateRoutine(id: String, spec: RoutineSpec) {
+        open("/routines/" + URLEncoder.encode(id, "UTF-8"), method = "PUT", body = JSONObject().put("routine", routineJson(spec)))
+    }
+
+    fun createWorkout(title: String, description: String, start: Instant, end: Instant, exercises: List<RoutineEx>): String {
+        val w = JSONObject().put("title", title).put("description", description).put("start_time", start.toString()).put("end_time", end.toString())
+            .put("is_private", false).put("exercises", exercisesJson(exercises, withRest = false))
+        return firstId(open("/workouts", method = "POST", body = JSONObject().put("workout", w)), "workout")
+    }
+
+    private fun routineJson(spec: RoutineSpec) = JSONObject().put("title", spec.title).put("notes", spec.notes).put("exercises", exercisesJson(spec.exercises, withRest = true))
+
+    private fun exercisesJson(list: List<RoutineEx>, withRest: Boolean) = JSONArray().apply {
+        for (e in list) put(JSONObject().put("exercise_template_id", e.templateId).put("superset_id", JSONObject.NULL).put("notes", e.notes)
+            .apply { if (withRest) put("rest_seconds", e.rest) }
+            .put("sets", JSONArray().apply {
+                for ((type, kg, reps) in e.sets) put(JSONObject().put("type", type).apply { if (kg != null) put("weight_kg", Math.round(kg * 10) / 10.0) }.put("reps", reps))
+            }))
+    }
+
+    companion object {
+        const val BASE = "https://api.hevyapp.com/v1"
+
+        /** The template whose title contains the first of [keys] that matches anything (shortest title wins). */
+        fun matchTemplate(templates: List<Pair<String, String>>, keys: List<String>): Pair<String, String>? {
+            for (k in keys) {
+                val lk = k.lowercase(Locale.US)
+                val hit = templates.filter { it.second.lowercase(Locale.US).contains(lk) }.minByOrNull { it.second.length }
+                if (hit != null) return hit
+            }
+            return null
+        }
+    }
+}

@@ -3110,4 +3110,287 @@ class RulesTest {
         assertEquals(2, Prefs.zones(ctx).size)
         assertTrue(Prefs.zones(ctx).first { it.id == "o" }.hasPower)
     }
+
+    // ================================================================ Gym
+
+    /** A made-up training calendar: SubT Tue, TT Thu, SubT Sat, long run Sun, the rest easy; gym every other day. */
+    private fun gymDays(from: LocalDate, n: Int, race: LocalDate? = null): List<Gym.DayIn> = (0 until n).map { i ->
+        val d = from.plusDays(i.toLong())
+        val run = when {
+            d == race -> Gym.RunKind.RACE
+            d.dayOfWeek == java.time.DayOfWeek.TUESDAY || d.dayOfWeek == java.time.DayOfWeek.SATURDAY -> Gym.RunKind.SUBT
+            d.dayOfWeek == java.time.DayOfWeek.THURSDAY -> Gym.RunKind.TT
+            d.dayOfWeek == java.time.DayOfWeek.SUNDAY -> Gym.RunKind.LONG
+            else -> Gym.RunKind.EASY
+        }
+        Gym.DayIn(d, run, hasGym = i % 2 == 0)
+    }
+
+    @Test fun gymCompoundPlacementSpacingAndMix() {
+        val from = LocalDate.of(2026, 12, 1)
+        val days = gymDays(from, 182)
+        val plan = Gym.planCompounds(days, emptyMap(), emptyMap(), from, from.plusDays(181))
+        val byDate = days.associateBy { it.date }
+        assertTrue("about 20 compound days in 6 months, got ${plan.size}", plan.size in 17..23)
+        for (d in plan.keys) assertTrue("compound only on SubT / TT / Long days: $d", byDate[d]!!.run.hard)
+        val dates = plan.keys.sorted()
+        for ((a, b) in dates.zipWithNext()) {
+            val gap = java.time.temporal.ChronoUnit.DAYS.between(a, b).toInt()
+            assertTrue("gap $gap between $a and $b", gap in 7..12)
+        }
+        val counts = plan.values.groupingBy { it }.eachCount()
+        val n = plan.size
+        for (l in Gym.Lift.entries) assertTrue("${l.label} share ${counts[l]} of $n", Math.abs((counts[l] ?: 0) - l.share * n) <= 1.01)
+        // the rotation starts squat, deadlift, squat, press, squat, deadlift, squat, bench
+        assertEquals(listOf("Squat", "Deadlift", "Squat", "Press", "Squat", "Deadlift", "Squat", "Bench"),
+            dates.take(8).map { plan[it]!!.suffix })
+    }
+
+    @Test fun gymNeverOnEasyOrRaceDaysAndRaceMeansTechnique() {
+        val from = LocalDate.of(2026, 12, 1)
+        val race = LocalDate.of(2026, 12, 12)
+        val days = gymDays(from, 60, race)
+        val sessions = Gym.planSessions(days, emptyMap(), emptyMap(), from, from.plusDays(59))
+        val byDate = days.associateBy { it.date }
+        for (s in sessions.values.filter { it.kind == Gym.Kind.COMPOUND }) {
+            assertTrue(byDate[s.date]!!.run.hard)
+            assertNotEquals(race, s.date)
+            val raceClose = (1..10).any { byDate[s.date.plusDays(it.toLong())]?.run == Gym.RunKind.RACE }
+            assertEquals("technique exactly when a race is within 10 days after: ${s.date}", raceClose, s.technique)
+        }
+        // a Saturday squat / deadlift before the Sunday long run is capped at RPE 8
+        val sat = Gym.compoundSession(LocalDate.of(2026, 12, 5), Gym.Lift.SQUAT, byDate)
+        assertTrue(sat.capRpe8)
+        assertFalse(Gym.compoundSession(LocalDate.of(2026, 12, 5), Gym.Lift.BENCH, byDate).capRpe8)
+        assertFalse(Gym.compoundSession(LocalDate.of(2026, 12, 1), Gym.Lift.SQUAT, byDate).capRpe8)
+    }
+
+    @Test fun gymExistingCompoundsAreKeptAndSpacingContinuesFromThem() {
+        val from = LocalDate.of(2026, 12, 1)
+        val days = gymDays(from, 90)
+        val fixed = mapOf(LocalDate.of(2026, 12, 3) to Gym.Lift.PRESS)
+        val plan = Gym.planCompounds(days, fixed, emptyMap(), from, from.plusDays(89))
+        assertEquals(Gym.Lift.PRESS, plan[LocalDate.of(2026, 12, 3)])
+        assertTrue("nothing within 7 days of the fixed one", plan.keys.none { it != LocalDate.of(2026, 12, 3) && Math.abs(java.time.temporal.ChronoUnit.DAYS.between(it, LocalDate.of(2026, 12, 3))) < 7 })
+    }
+
+    @Test fun gymNamesAndLoads() {
+        assertEquals("Gym · Isometric", Gym.ISO_NAME)
+        assertEquals(listOf("Gym · Compound · Squat", "Gym · Compound · Deadlift", "Gym · Compound · Press", "Gym · Compound · Bench"),
+            Gym.Lift.entries.map { it.eventName })
+        assertEquals(Gym.Lift.PRESS, Gym.liftOfEventName("Gym · Compound · Press"))
+        assertNull(Gym.liftOfEventName("Gym#1"))
+        assertEquals(60, Gym.compoundLoad(30))
+        assertEquals(30, Gym.medianLoad(listOf(20, 30, 40, 0)))
+        assertEquals(35, Gym.medianLoad(listOf(30, 40)))
+        val s = Gym.Session(LocalDate.of(2026, 12, 1), Gym.Kind.COMPOUND, Gym.Lift.SQUAT)
+        assertEquals(60, Gym.loadFor(s, 30)); assertEquals(30, Gym.loadFor(s.copy(kind = Gym.Kind.ISO), 30))
+        assertEquals(Gym.Lift.SQUAT, Gym.liftOfExercise("Squat (Barbell)"))
+        assertEquals(Gym.Lift.PRESS, Gym.liftOfExercise("Seated Overhead Press (Barbell)"))
+        assertNull(Gym.liftOfExercise("Romanian Deadlift (Barbell)"))
+    }
+
+    @Test fun gymDescriptionsAreShortPlainLines() {
+        val iso = Gym.isoDescription(Gym.ISO_SLOTS.map { it.defaultLb })
+        val day = LocalDate.of(2026, 12, 5)
+        val texts = mutableListOf(iso, Gym.isoDescription(emptyList(), setOf(Gym.Body.SHOULDER, Gym.Body.CALF)), Gym.isoDescription(emptyList(), setOf(Gym.Body.KNEE), legOnly = true))
+        for (l in Gym.Lift.entries) for (idx in 0..5) for (flags in listOf(false to false, true to false, false to true)) {
+            val s = Gym.Session(day, Gym.Kind.COMPOUND, l, technique = flags.first, capRpe8 = flags.second)
+            texts += Gym.compoundDescription(s, Gym.workPlan(180.0, idx), idx)
+        }
+        for (t in texts) for (line in t.lines()) assertTrue("line under 60 chars: '$line' (${line.length})", line.length < 60)
+        assertTrue(iso.contains("175 lb (79 kg)"))
+        assertFalse("legs only drops the press lines", Gym.isoDescription(emptyList(), setOf(Gym.Body.KNEE), legOnly = true).contains("Chest"))
+        val c = Gym.compoundDescription(Gym.Session(day, Gym.Kind.COMPOUND, Gym.Lift.SQUAT), Gym.workPlan(180.0, 0), 0)
+        assertTrue(c, c.contains("Back squat 3×5 @ 145 lb (66 kg)"))
+        assertTrue(c.lines().first().startsWith("Compound · SQUAT"))
+    }
+
+    @Test fun gymUnitsAndHevyKey() {
+        assertEquals(220.5, Gym.kgToLb(100.0), 0.01)
+        assertEquals(45.4, Gym.lbToKg(100.0), 0.05)
+        assertEquals(145.0, Gym.round5(147.4), 0.0); assertEquals(150.0, Gym.round5(147.5), 0.0)
+        assertEquals("145 lb (66 kg)", Gym.lbKg(145.0))
+        assertEquals("142.5", Gym.n1(142.5)); assertEquals("145", Gym.n1(145.0))
+        val k = "123e4567-e89b-12d3-a456-426614174000"
+        assertEquals("the Hevy key keeps its hyphens", k, Gym.cleanHevyKey(" $k\n\u200B"))
+        assertEquals("the Rainbow key cleaner strips them", k.replace("-", ""), SecureKey.clean(k))
+    }
+
+    @Test fun gymTrainingMaxAndProgression() {
+        // initial TM is 90% of the best e1RM; references: squat 174, deadlift 208, bench 143, press 96
+        for ((e, tm) in listOf(174.0 to 157.5, 208.0 to 187.5, 143.0 to 130.0, 96.0 to 87.5)) assertEquals(tm, Gym.initialTm(e), 2.6)
+        assertEquals(200.0 * 0.9, Gym.initialTm(200.0), 1.3)
+        // working sets: 3x5 @ 80, 3x4 @ 82.5, 3x3 @ 85, then a single at RPE 8 every 4th time
+        val tm = 180.0
+        assertEquals("3×5 @ 145 lb", Gym.workPlan(tm, 0).text)
+        assertEquals("3×4 @ 150 lb", Gym.workPlan(tm, 1).text)
+        assertEquals("3×3 @ 155 lb", Gym.workPlan(tm, 2).text)
+        assertTrue(Gym.workPlan(tm, 3).single); assertEquals(180.0, Gym.workPlan(tm, 3).weight, 0.0)
+        assertEquals("3×5 @ 145 lb", Gym.workPlan(tm, 4).text)
+        assertEquals("technique 2×3 at 85%", 125.0, Gym.techniquePlan(Gym.workPlan(tm, 0)).weight, 0.0)
+        // last-set RIR rules
+        assertEquals(-5.0, Gym.tmAdjustPct(2, 3, 5, 5, 8.0), 0.0)       // a whole set short
+        assertEquals(-5.0, Gym.tmAdjustPct(3, 3, 3, 5, 8.0), 0.0)       // two reps short on the last set
+        assertEquals(-2.0, Gym.tmAdjustPct(3, 3, 4, 5, 8.0), 0.0)       // one rep short
+        assertEquals(-2.0, Gym.tmAdjustPct(3, 3, 5, 5, 9.0), 0.0)       // RIR 1 < target 2
+        assertEquals(0.0, Gym.tmAdjustPct(3, 3, 5, 5, 8.0), 0.0)
+        assertEquals(0.5, Gym.tmAdjustPct(3, 3, 5, 5, 7.0), 0.0)
+        assertEquals(1.0, Gym.tmAdjustPct(3, 3, 5, 5, 6.0), 0.0)
+        assertEquals(1.5, Gym.tmAdjustPct(3, 3, 5, 5, 5.0), 0.0)
+        assertEquals(2.0, Gym.tmAdjustPct(3, 3, 5, 5, 4.0), 0.0)
+        assertEquals(3.0, Gym.tmAdjustPct(3, 3, 5, 5, 3.0), 0.0)
+        assertEquals(3.0, Gym.tmAdjustPct(3, 3, 5, 5, 1.0), 0.0)
+        assertEquals(0.0, Gym.tmAdjustPct(3, 3, 5, 5, null), 0.0)
+    }
+
+    @Test fun gymBackToBestDoublesOnlyGains() {
+        assertEquals(2.0, Gym.backToBest(1.0, 170.0, 180.0), 0.0)
+        assertEquals(1.0, Gym.backToBest(1.0, 185.0, 180.0), 0.0)
+        assertEquals(-2.0, Gym.backToBest(-2.0, 170.0, 180.0), 0.0)
+        assertEquals(0.0, Gym.backToBest(0.0, 170.0, 180.0), 0.0)
+        // through a logged session: RPE 6 on the last set = +1%, doubled while below the best
+        val st = Gym.TmState(180.0, "2026-11-01", 200.0, 0)
+        val sets = listOf(Gym.SetLog("warmup", 95.0, 5, 6.0), Gym.SetLog("normal", 145.0, 5, 6.0), Gym.SetLog("normal", 145.0, 5, 6.0), Gym.SetLog("normal", 145.0, 5, 6.0))
+        val (n, note) = Gym.advance(st, "2026-11-20", sets)
+        assertEquals(180.0 * 1.02, n.tm, 2.6); assertEquals(1, n.times); assertTrue(note!!, note.contains("+2"))
+        // a weight more than 10% over plan becomes the new baseline
+        val (big, note2) = Gym.advance(st, "2026-11-20", listOf(Gym.SetLog("normal", 170.0, 5, 8.0)))
+        assertTrue(big.tm > 180.0); assertTrue(note2!!.contains("baseline"))
+        // a technique day changes nothing
+        val (tech, _) = Gym.advance(st, "2026-11-20", listOf(Gym.SetLog("normal", 120.0, 3, 6.0), Gym.SetLog("normal", 120.0, 3, 6.0)))
+        assertEquals(180.0, tech.tm, 0.0); assertEquals(0, tech.times)
+    }
+
+    @Test fun gymE1rmAgreesWithEpleyAndRpeChart() {
+        assertEquals(145 * (1 + 5 / 30.0), Gym.e1rm(145.0, 5, null)!!, 0.01)
+        assertEquals(145.0 / 0.811, Gym.e1rm(145.0, 5, 8.0)!!, 0.5)
+        assertTrue(Gym.e1rm(145.0, 5, 10.0)!! < Gym.e1rm(145.0, 5, 8.0)!!)
+        assertNull("over 10 reps is not used", Gym.e1rm(100.0, 12, 8.0))
+        assertNull(Gym.e1rm(0.0, 5, 8.0))
+        assertEquals(1.0, Gym.pctOf1rm(1, 10.0), 0.001)
+    }
+
+    @Test fun gymVerdictShowsAverageAndMaxWithColours() {
+        fun s(w: Double, r: Int, rpe: Double?, type: String = "normal") = Gym.SetLog(type, w, r, rpe)
+        val warm = listOf(s(95.0, 5, 7.0, "warmup"), s(125.0, 3, 7.0, "warmup"))
+        // the mockup: 145 / 145 / 150 at RPE 8 / 8.5 / 8 against 8-10 and 140-150 lb: avg 8.2, max 8.5, avg 146.7, max 150
+        val good = Gym.judge(warm + listOf(s(145.0, 5, 8.0), s(145.0, 5, 8.5), s(150.0, 5, 8.0)), Gym.MAIN_LO, Gym.MAIN_HI, 140.0, 150.0, false)
+        assertEquals(Gym.Verdict.GREEN, good.verdict)
+        assertEquals(8.17, good.avgRpe!!, 0.01); assertEquals(8.5, good.maxRpe!!, 0.0)
+        assertEquals(146.67, good.avgW, 0.01); assertEquals(150.0, good.maxW, 0.0)
+        assertEquals(3, good.workSets); assertEquals(3, good.onTarget)
+        assertEquals("warm-ups are left out of the work-set numbers", true, good.warmupOk)
+        // average outside the band: amber
+        val easy = Gym.judge(listOf(s(30.0, 10, 6.0), s(30.0, 10, 6.5)), Gym.ACC_LO, Gym.ACC_HI, null, null, false)
+        assertEquals(Gym.Verdict.AMBER, easy.verdict)
+        // average fine but the max weight is above the range: red
+        val heavy = Gym.judge(listOf(s(140.0, 5, 8.0), s(140.0, 5, 8.0), s(165.0, 5, 8.0)), Gym.MAIN_LO, Gym.MAIN_HI, 140.0, 150.0, false)
+        assertEquals(Gym.Verdict.RED, heavy.verdict)
+        assertTrue(heavy.avgW < 150.0)
+        // average fine but one set above 10: red
+        val over = Gym.judge(listOf(s(145.0, 5, 8.0), s(145.0, 5, 8.0), s(145.0, 5, 10.5)), Gym.MAIN_LO, Gym.MAIN_HI, null, null, false)
+        assertEquals(Gym.Verdict.RED, over.verdict)
+        // accessory: avg inside, max a little above 8.5 (but not above 10): amber
+        val acc = Gym.judge(listOf(s(30.0, 10, 8.0), s(30.0, 10, 9.0)), Gym.ACC_LO, Gym.ACC_HI, null, null, false)
+        assertEquals(Gym.Verdict.AMBER, acc.verdict)
+        assertEquals(Gym.Verdict.NONE, Gym.judge(emptyList(), 7.0, 8.5, null, null, false).verdict)
+    }
+
+    @Test fun gymIsoHoldsAreOneRepAndNotJudged() {
+        fun s(w: Double, r: Int, rpe: Double?) = Gym.SetLog("normal", w, r, rpe)
+        val sets = listOf(s(175.0, 12, 8.0), s(175.0, 12, 8.0), s(350.0, 1, 10.0), s(350.0, 1, 10.0))
+        val j = Gym.judge(sets, Gym.ACC_LO, Gym.ACC_HI, null, null, excludeOneRep = true)
+        assertEquals(2, j.workSets); assertEquals(2, j.holds)
+        assertEquals(8.0, j.avgRpe!!, 0.0); assertEquals(175.0, j.maxW, 0.0)
+        assertEquals(Gym.Verdict.GREEN, j.verdict)
+        // a single on the main lift (every 4th time) is a real work set
+        val main = Gym.judge(listOf(s(180.0, 1, 8.0)), Gym.MAIN_LO, Gym.MAIN_HI, null, null, excludeOneRep = false)
+        assertEquals(1, main.workSets)
+    }
+
+    @Test fun gymDoubleProgressionAndLearnedIncrement() {
+        fun s(w: Double, r: Int, rpe: Double?) = Gym.SetLog("normal", w, r, rpe)
+        assertEquals(180.0, Gym.nextWeight(listOf(s(175.0, 12, 8.0), s(175.0, 12, 7.5)), 5.0)!!, 0.0)
+        assertEquals("RPE 9.5 holds", 175.0, Gym.nextWeight(listOf(s(175.0, 12, 9.5), s(175.0, 12, 8.0)), 5.0)!!, 0.0)
+        assertEquals("under 10 reps holds", 175.0, Gym.nextWeight(listOf(s(175.0, 12, 8.0), s(175.0, 9, 8.0)), 5.0)!!, 0.0)
+        assertEquals("RPE 9 with full reps holds", 175.0, Gym.nextWeight(listOf(s(175.0, 12, 9.0), s(175.0, 12, 9.0)), 5.0)!!, 0.0)
+        assertEquals(35.0, Gym.nextWeight(listOf(s(30.0, 15, 7.0), s(30.0, 15, 7.5)), 5.0, repTarget = 15)!!, 0.0)
+        assertEquals(5.0, Gym.learnIncrement(emptyList()), 0.0)
+        assertEquals(2.5, Gym.learnIncrement(listOf(20.0, 22.5, 25.0, 30.0)), 0.0)
+        assertEquals(10.0, Gym.learnIncrement(listOf(100.0, 110.0, 130.0)), 0.0)
+    }
+
+    @Test fun gymStreakNeedsThreeSessionsAWeek() {
+        val mon = LocalDate.of(2026, 11, 23)       // a Monday
+        fun week(k: Int, n: Int) = (0 until n).map { mon.minusWeeks(k.toLong()).plusDays(it.toLong()) }
+        val dates = week(0, 3) + week(1, 3) + week(2, 2) + week(3, 4)
+        assertEquals(2, Gym.streakWeeks(dates, mon.plusDays(4)))
+        // this week not at 3 yet: the streak counts back from last week
+        assertEquals(2, Gym.streakWeeks(week(0, 1) + week(1, 3) + week(2, 3), mon.plusDays(2)))
+        assertEquals(0, Gym.streakWeeks(week(0, 2), mon.plusDays(2)))
+        assertEquals("3 gym · streak needs 3+ ✓ · 2 wk 🔥", Gym.streakText(3, 2))
+        assertTrue(Gym.streakText(1, 2).contains("needs 3+ ·"))
+    }
+
+    @Test fun gymStandardsAndPath() {
+        val bw = 183.0
+        assertEquals(183.0, Gym.standardsLb(Gym.Lift.SQUAT, bw).first, 0.01)
+        assertEquals(274.5, Gym.standardsLb(Gym.Lift.SQUAT, bw).second, 0.01)
+        assertEquals(410.0, Gym.standardsLb(Gym.Lift.DEADLIFT, bw).third, 1.0)
+        assertEquals("Below novice", Gym.levelOf(174.0, Gym.Lift.SQUAT, bw))
+        assertEquals("Novice", Gym.levelOf(200.0, Gym.Lift.SQUAT, bw))
+        assertEquals("Intermediate", Gym.nextMilestone(200.0, Gym.Lift.SQUAT, bw)!!.first.let { if (it == "Intermediate") "Intermediate" else it })
+        assertNull(Gym.nextMilestone(400.0, Gym.Lift.SQUAT, bw))
+        val clear = Gym.path(Gym.Lift.SQUAT, 174.0, 145.0, 1.7, repeats = false, months = 6)
+        val repeat = Gym.path(Gym.Lift.SQUAT, 174.0, 145.0, 1.7, repeats = true, months = 6)
+        assertEquals(145.0, clear.first().working, 0.0)
+        assertTrue(clear.last().working > repeat.last().working)
+        assertTrue(clear.zipWithNext().all { (a, b) -> b.e1rm >= a.e1rm })
+        assertEquals("deadlift steps 10 lb below 200", 10.0, Gym.stepLb(Gym.Lift.DEADLIFT, 175.0), 0.0)
+        assertEquals(5.0, Gym.stepLb(Gym.Lift.SQUAT, 145.0), 0.0)
+        val m = Gym.monthsTo(Gym.Lift.SQUAT, 174.0, 145.0, 1.7, false, 200.0)
+        assertNotNull(m); assertNull(Gym.monthsTo(Gym.Lift.BENCH, 143.0, 120.0, 0.3, true, 275.0, 12))
+    }
+
+    @Test fun gymFeelAndFatigueSuggestions() {
+        val d = LocalDate.of(2026, 12, 1)
+        val squat = Gym.Session(d, Gym.Kind.COMPOUND, Gym.Lift.SQUAT)
+        assertEquals(Gym.Kind.ISO, Gym.afterFeel(squat, Gym.Body.KNEE).kind)
+        assertTrue(Gym.legOnly(Gym.afterFeel(squat, Gym.Body.KNEE)))
+        assertEquals(Gym.Kind.ISO, Gym.afterFeel(squat, Gym.Body.BACK).kind)
+        assertEquals(Gym.Kind.COMPOUND, Gym.afterFeel(squat, Gym.Body.SHOULDER).kind)
+        assertEquals(Gym.Kind.ISO, Gym.afterFeel(Gym.Session(d, Gym.Kind.COMPOUND, Gym.Lift.BENCH), Gym.Body.SHOULDER).kind)
+        val calf = Gym.afterFeel(squat, Gym.Body.CALF)
+        assertEquals(Gym.Kind.COMPOUND, calf.kind)
+        assertFalse(Gym.compoundDescription(calf, Gym.workPlan(180.0, 0), 0).contains("calf"))
+        assertNull(Gym.fatigueReason(-5.0, 60.0, 62.0))
+        assertEquals("Form -14, HRV low", Gym.fatigueReason(-14.0, 50.0, 62.0))
+        // Thursday deadlift, long run Sunday: tired -> three options, the move goes to a later hard day
+        val days = gymDays(LocalDate.of(2026, 12, 1), 40)
+        val thu = LocalDate.of(2026, 12, 10)
+        val plan = Gym.planSessions(days, mapOf(thu to Gym.Lift.DEADLIFT), emptyMap(), LocalDate.of(2026, 12, 8), LocalDate.of(2027, 1, 5))
+        val sug = Gym.fatigueSuggestion(days, plan, LocalDate.of(2026, 12, 9), "Form -14, HRV low")
+        assertNotNull(sug); assertEquals(3, sug!!.options.size)
+        assertTrue(sug.options[0].edits.any { it.session.kind == Gym.Kind.ISO && it.date == thu })
+        assertTrue(sug.options[1].edits.single().session.technique)
+        assertNull(Gym.fatigueSuggestion(days, plan, LocalDate.of(2026, 12, 9), null))
+        // a missed compound day: the next hard day takes that lift
+        val missed = Gym.missedSuggestion(days, plan, LocalDate.of(2026, 12, 12), emptySet())
+        assertNotNull(missed); assertEquals(Gym.Lift.DEADLIFT, missed!!.options.single().edits.single().session.lift)
+        assertNull(Gym.missedSuggestion(days, plan, LocalDate.of(2026, 12, 12), setOf(thu)))
+    }
+
+    @Test fun gymHevyParsingAndUnits() {
+        val json = org.json.JSONObject("""{"id":"w1","title":"Compound","start_time":"2026-11-24T17:31:00+00:00","end_time":"2026-11-24T18:00:00Z",
+            "exercises":[{"title":"Squat (Barbell)","exercise_template_id":"t1","sets":[{"type":"warmup","weight_kg":43,"reps":5,"rpe":6.5},
+            {"type":"normal","weight_kg":65.8,"reps":5,"rpe":8,"duration_seconds":null}]}]}""")
+        val w = HevyParse.workout(json)
+        assertEquals(Gym.Lift.SQUAT, w.lift)
+        val sets = w.exercises.single().logs
+        assertTrue(sets[0].warmup); assertEquals(145.06, sets[1].weightLb, 0.05); assertEquals(8.0, sets[1].rpe!!, 0.0)
+        assertNotNull(w.start); assertNotNull(w.end)
+        assertEquals("Hevy keys keep hyphens in the header value", "a-b", Gym.cleanHevyKey("a-b"))
+    }
 }
+
