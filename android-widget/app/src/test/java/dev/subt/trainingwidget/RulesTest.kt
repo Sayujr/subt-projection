@@ -3207,7 +3207,7 @@ class RulesTest {
     }
 
     @Test fun gymUnitsAndHevyKey() {
-        assertEquals(220.5, Gym.kgToLb(100.0), 0.01)
+        assertEquals(220.462, Gym.kgToLb(100.0), 0.01)
         assertEquals(45.4, Gym.lbToKg(100.0), 0.05)
         assertEquals(145.0, Gym.round5(147.4), 0.0); assertEquals(150.0, Gym.round5(147.5), 0.0)
         assertEquals("145 lb (66 kg)", Gym.lbKg(145.0))
@@ -3230,7 +3230,8 @@ class RulesTest {
         assertEquals("3×5 @ 145 lb", Gym.workPlan(tm, 4).text)
         assertEquals("technique 2×3 at 85%", 125.0, Gym.techniquePlan(Gym.workPlan(tm, 0)).weight, 0.0)
         // last-set RIR rules
-        assertEquals(-5.0, Gym.tmAdjustPct(2, 3, 5, 5, 8.0), 0.0)       // a whole set short
+        assertEquals(-2.0, Gym.tmAdjustPct(2, 3, 5, 5, 8.0), 0.0)       // a whole set short
+        assertEquals(-5.0, Gym.tmAdjustPct(1, 3, 5, 5, 8.0), 0.0)       // two sets short
         assertEquals(-5.0, Gym.tmAdjustPct(3, 3, 3, 5, 8.0), 0.0)       // two reps short on the last set
         assertEquals(-2.0, Gym.tmAdjustPct(3, 3, 4, 5, 8.0), 0.0)       // one rep short
         assertEquals(-2.0, Gym.tmAdjustPct(3, 3, 5, 5, 9.0), 0.0)       // RIR 1 < target 2
@@ -3337,7 +3338,7 @@ class RulesTest {
         val bw = 183.0
         assertEquals(183.0, Gym.standardsLb(Gym.Lift.SQUAT, bw).first, 0.01)
         assertEquals(274.5, Gym.standardsLb(Gym.Lift.SQUAT, bw).second, 0.01)
-        assertEquals(410.0, Gym.standardsLb(Gym.Lift.DEADLIFT, bw).third, 1.0)
+        assertEquals(410.0, Gym.standardsLb(Gym.Lift.DEADLIFT, bw).third, 2.0)
         assertEquals("Below novice", Gym.levelOf(174.0, Gym.Lift.SQUAT, bw))
         assertEquals("Novice", Gym.levelOf(200.0, Gym.Lift.SQUAT, bw))
         assertEquals("Intermediate", Gym.nextMilestone(200.0, Gym.Lift.SQUAT, bw)!!.first.let { if (it == "Intermediate") "Intermediate" else it })

@@ -98,9 +98,17 @@ object Gym {
 
     class DayIn(val date: LocalDate, val run: RunKind, val hasGym: Boolean)
 
-    /** The lift furthest behind its share of the sessions so far; ties go in the order squat, deadlift, press, bench. */
+    private val CYCLE = listOf(Lift.SQUAT, Lift.DEADLIFT, Lift.SQUAT, Lift.PRESS, Lift.SQUAT, Lift.DEADLIFT, Lift.SQUAT, Lift.BENCH)
+
+    /**
+     * The next lift: the 8-step rotation squat, deadlift, squat, press, squat, deadlift, squat, bench (50/25/12.5/12.5, 10/5/3/2 over 20 days),
+     * unless the history leaves that lift more than 1.5 sessions ahead of its share, then the lift furthest behind its share.
+     */
     fun nextLift(counts: Map<Lift, Int>): Lift {
-        val n = counts.values.sum() + 1
+        val total = counts.values.sum()
+        val n = total + 1
+        val cand = CYCLE[total % CYCLE.size]
+        if ((counts[cand] ?: 0) - cand.share * total <= 1.5) return cand
         return Lift.entries.maxByOrNull { l -> l.share * n - (counts[l] ?: 0) + (3 - l.ordinal) * 1e-6 }!!
     }
 
