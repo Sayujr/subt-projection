@@ -43,6 +43,7 @@ Units: **lb** everywhere in UI (Hevy stores kg → convert, 1 kg = 2.20462 lb). 
 
 ## 5. Judging a session (detail page)
 - Targets: **compound main lift** warm-ups RPE 6–7 (accept 7–8), work sets RPE 8–10; **accessories / iso work sets** RPE 7–8.5, warm-ups 6–7.
+- **Missing RPE** (Hevy often has none): assume **RPE 7** for that set, everywhere (judging, avg/max, TM changes, progression). Mark such values as assumed (e.g. "7*" with ⓘ "RPE not logged, assumed 7").
 - Iso hold sets are logged as **1 rep** → excluded from RPE judging and 1RM; shown as "holds ✓".
 - For each exercise show **both avg and max** of RPE and of weight (work sets only). Visual: range bar with target band, **avg marker (white)** and **max marker (green ▲)**, as in gymd mockup. Colour: green if both inside target, amber if avg outside, **red if max > 10 RPE or max weight above target range** even when avg is fine.
 - Per-set dot chart (RPE on y; warm-ups grey), "x/y sets on target".
