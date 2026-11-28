@@ -3393,5 +3393,17 @@ class RulesTest {
         assertNotNull(w.start); assertNotNull(w.end)
         assertEquals("Hevy keys keep hyphens in the header value", "a-b", Gym.cleanHevyKey("a-b"))
     }
+
+    @Test fun gymMissingRpeIsJudgedOnRepsOnly() {
+        val st = Gym.TmState(180.0, "2026-11-01", 200.0, 0)
+        val sets = listOf(Gym.SetLog("normal", 145.0, 5, null), Gym.SetLog("normal", 145.0, 5, null), Gym.SetLog("normal", 145.0, 5, null))
+        val (n, _) = Gym.advance(st, "2026-11-20", sets)
+        assertEquals("all reps done, no RPE: on target, TM unchanged", 180.0, n.tm, 0.0)
+        val j = Gym.judge(sets, Gym.MAIN_LO, Gym.MAIN_HI, 140.0, 150.0, false)
+        assertNull(j.avgRpe); assertEquals(Gym.Verdict.GREEN, j.verdict)
+        // holds are 1 rep at a lower weight than the work sets: still holds, not judged
+        val iso = Gym.judge(listOf(Gym.SetLog("normal", 175.0, 8, null), Gym.SetLog("normal", 125.0, 1, null)), Gym.ACC_LO, Gym.ACC_HI, null, null, true)
+        assertEquals(1, iso.holds); assertEquals(175.0, iso.maxW, 0.0)
+    }
 }
 
