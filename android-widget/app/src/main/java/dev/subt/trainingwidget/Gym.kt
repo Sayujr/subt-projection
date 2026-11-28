@@ -386,11 +386,11 @@ object Gym {
         IsoSlot("Row / pulldown", listOf("seated cable row", "lat pulldown", "chest supported", "cable row"), 120.0),
         IsoSlot("Chest press (machine)", listOf("chest press (machine", "chest press", "floor press"), 100.0, Body.SHOULDER),
         IsoSlot("Glute drive", listOf("glute drive", "hip thrust", "glute"), 150.0),
-        IsoSlot("Calf raise", listOf("calf raise", "calf press"), 150.0, Body.CALF),
+        IsoSlot("Calf raise", listOf("standing calf raise", "calf raise", "calf press"), 150.0, Body.CALF),
         IsoSlot("Hip abduction / adduction", listOf("hip abduction", "hip adduction", "abductor", "adductor"), 100.0, Body.HIP),
         IsoSlot("Biceps curl", listOf("preacher curl", "bicep curl", "biceps curl"), 60.0),
         IsoSlot("Triceps extension", listOf("triceps extension", "triceps press", "triceps pushdown", "pushdown"), 80.0),
-        IsoSlot("Ab crunch", listOf("ab crunch", "crunch (machine", "cable crunch"), 100.0),
+        IsoSlot("Ab crunch", listOf("crunch (machine", "ab machine", "ab crunch", "cable crunch"), 100.0),
     )
 
     /** Isometric session text. [weights] is the weight in lb for each slot (same order as [ISO_SLOTS]). */
@@ -408,11 +408,18 @@ object Gym {
                 lines += clamp("$i. ${s.label.substringBefore(" (")} 2×12 @ ${lbKg(w)}")
             } else extra += s.label.substringBefore(" (").substringBefore(" /").lowercase(Locale.US)
         }
-        lines += "Holds 30–45 s at ~2× load, log as 1 rep"
+        lines += "Holds 30–45 s, log each as 1 rep"
         if (extra.isNotEmpty() && !legOnly) lines += clamp("If time: " + extra.joinToString(" · "))
         if (legOnly) lines += "Knee: leg extension / curl only today"
         return lines.joinToString("\n")
     }
+
+    /** The isometric routine's exercises as logged in Hevy (hold sets are 1 rep, often at a lower weight than the work sets). */
+    val ISO_EXERCISES = listOf(
+        "Leg Extension (Machine)", "Seated Leg Curl (Machine)", "Seated Shoulder Press (Machine)", "Chest Press (Machine)",
+        "Seated Cable Row - Bar Grip", "Lat Pulldown (Cable)", "Hip Abduction (Machine)", "Hip Adduction (Machine)",
+        "Crunch (Machine)", "AB Machine Gold B", "Standing Calf Raise (Machine)", "Bicep Curl (Machine)", "Triceps Extension (Machine)",
+    )
 
     class Acc(val name: String, val sets: String, val group: String)
 

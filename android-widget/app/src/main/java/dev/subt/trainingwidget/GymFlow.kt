@@ -150,11 +150,13 @@ object GymHevy {
 
     private fun isoSpecFromSlots(t: List<Pair<String, String>>, title: String, isoLb: List<Double>): RoutineSpec {
         val list = ArrayList<RoutineEx>()
-        for ((i, slot) in Gym.ISO_SLOTS.withIndex()) {
-            val kg = Gym.lbToKg(isoLb.getOrElse(i) { slot.defaultLb })
-            ex(t, slot.keys, listOf(Triple("normal", kg, 12), Triple("normal", kg, 12), Triple("normal", kg * 2, 1)), 60)?.let { list += it }
+        for (name in Gym.ISO_EXERCISES) {
+            val idx = Gym.ISO_SLOTS.indexOfFirst { sl -> sl.keys.any { name.lowercase().contains(it) } }
+            val lb = if (idx >= 0) isoLb.getOrElse(idx) { Gym.ISO_SLOTS[idx].defaultLb } else 100.0
+            val kg = Gym.lbToKg(lb)
+            ex(t, listOf(name), listOf(Triple("normal", kg, 12), Triple("normal", kg, 12), Triple("normal", kg * 0.75, 1)), 60)?.let { list += it }
         }
-        return RoutineSpec(title, list, "2×12 then a hold logged as 1 rep")
+        return RoutineSpec(title, list, "2×12, then a hold logged as 1 rep")
     }
 
     private fun specFromRoutine(title: String, r: JSONObject): RoutineSpec {
@@ -225,7 +227,7 @@ object GymHevy {
             val idx = Gym.ISO_SLOTS.indexOfFirst { sl -> sl.keys.any { e.title.lowercase().contains(it) } }
             if (idx < 0) e else {
                 val kg = Gym.lbToKg(b.targets.isoLb.getOrElse(idx) { Gym.ISO_SLOTS[idx].defaultLb })
-                RoutineEx(e.templateId, e.title, e.sets.map { (type, w, reps) -> if (type == "warmup" || w == null) Triple(type, w, reps) else Triple(type, if (reps <= 1) kg * 2 else kg, reps) }, e.rest, e.notes)
+                RoutineEx(e.templateId, e.title, e.sets.map { (type, w, reps) -> if (type == "warmup" || w == null || reps <= 1) Triple(type, w, reps) else Triple(type, kg, reps) }, e.rest, e.notes)
             }
         }
         return RoutineSpec(title, exs, base.notes)

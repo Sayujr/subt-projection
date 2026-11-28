@@ -200,7 +200,7 @@ class GymDetailActivity : Activity() {
             val next = Gym.nextWeight(logs, inc)
             val right = when {
                 j.verdict == Gym.Verdict.NONE && j.holds > 0 -> "holds ✓"
-                j.avgRpe == null -> "done ✓"
+                j.avgRpe == null -> "RPE not logged"
                 else -> "RPE avg ${fmtRpe(j.avgRpe)} · max ${fmtRpe(j.maxRpe!!)}" + when (j.verdict) { Gym.Verdict.GREEN -> " ✓"; Gym.Verdict.AMBER -> if (j.avgRpe < Gym.ACC_LO) " · easy" else " · hard"; else -> " · too hard" }
             }
             val sub = if (j.workSets > 0) "weight avg ${Gym.n1(Math.rint(j.avgW))} · max ${Gym.n1(Math.rint(j.maxW))}" +
@@ -274,6 +274,7 @@ class GymDetailActivity : Activity() {
         }
         ui.addView(c, SetDotsView(this, dots, Gym.MAIN_LO, Gym.MAIN_HI), top = 6)
         ui.text(c, "Work sets only" + (j.warmupAvgRpe?.let { " · warm-ups ${fmtRpe(it)} ${if (j.warmupOk == true) "✓" else "·"} (target 6–7)" } ?: ""), 12f, GymColors.FAINT)
+        if (j.avgRpe == null && j.workSets > 0) ui.text(c, "RPE not logged: judged on reps and weight only", 12.5f, GymColors.DIM, top = 6)
         if (j.avgRpe != null) {
             ui.label(c, "RPE · avg and max", null, if (j.verdict == Gym.Verdict.GREEN) "both in 8–10 ✓" else if (j.verdict == Gym.Verdict.RED) "max out of range" else "outside 8–10", vc)
             ui.addView(c, RangeBarView(this, 6.0, 10.0, Gym.MAIN_LO, Gym.MAIN_HI, j.avgRpe, j.maxRpe, vc) { fmtRpe(it) }, top = 2)

@@ -24,11 +24,14 @@ object GymFixture {
             .put("exercises", JSONArray(exercises))
     }
 
+    /** Modelled on real logs: RPE often missing, holds are 1 rep at a lower weight than the work sets. */
     private fun iso(i: Int) = listOf(
-        ex("Leg Extension (Machine)", "t-le", listOf(set("normal", 150.0 + i, 12, 8.0), set("normal", 150.0 + i, 12, 8.0), set("normal", 300.0, 1, 10.0))),
-        ex("Seated Leg Curl (Machine)", "t-lc", listOf(set("normal", 140.0, 12, 8.0), set("normal", 140.0, 11, 8.5), set("normal", 280.0, 1, 10.0))),
-        ex("Shoulder Press (Machine Plates)", "t-sp", listOf(set("normal", 90.0, 12, 7.5), set("normal", 90.0, 12, 8.0))),
-        ex("Chest Press (Machine)", "t-cp", listOf(set("normal", 100.0, 12, 9.0), set("normal", 100.0, 12, 9.5))),
+        ex("Leg Extension (Machine)", "t-le", listOf(set("normal", 175.0 + i, 8, 8.0), set("normal", 172.0, 10, 8.5), set("normal", 125.0, 1, null))),
+        ex("Seated Leg Curl (Machine)", "t-lc", listOf(set("normal", 165.0, 12, null), set("normal", 175.0, 10, null), set("normal", 130.0, 1, null))),
+        ex("Seated Shoulder Press (Machine)", "t-sp", listOf(set("normal", 100.0, 12, null), set("normal", 100.0, 12, null))),
+        ex("Chest Press (Machine)", "t-cp", listOf(set("normal", 85.0, 12, null), set("normal", 85.0, 12, null))),
+        ex("Seated Cable Row - Bar Grip", "t-row", listOf(set("normal", 110.0, 12, null), set("normal", 120.0, 12, null))),
+        ex("Standing Calf Raise (Machine)", "t-calf2", listOf(set("normal", 240.0, 12, 8.0))),
     )
 
     fun seed(ctx: Context) {
@@ -72,7 +75,7 @@ object GymFixture {
                     ex("Pallof Press", "t-pal", listOf(set("normal", 30.0, 10, 6.5), set("normal", 30.0, 10, 7.0))),
                 )))
             } else if (d.dayOfWeek in listOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY, DayOfWeek.FRIDAY) && k < 40) {
-                arr.put(workout("i$k", "Isometric", d, iso(k % 3)))
+                arr.put(workout("i$k", "Isometrics", d, iso(k % 3)))
             }
         }
         GymStore.saveHevy(ctx, arr)
