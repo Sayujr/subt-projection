@@ -504,7 +504,7 @@ object Gym {
             val near = spacing && plan.values.any { it.kind == Kind.COMPOUND && it.date != ignore && abs(ChronoUnit.DAYS.between(it.date, d)) < MIN_GAP }
             val beforeRace = (1..2).any { runOn(byDate, d.plusDays(it.toLong())) == RunKind.RACE }
             !near && !beforeRace && plan[d]?.kind != Kind.COMPOUND
-        }
+        }?.date
     }
 
     /** A heavy compound within 3 days before a long run or race while Form / HRV say tired: move it, make it technique, or swap the lift. */
