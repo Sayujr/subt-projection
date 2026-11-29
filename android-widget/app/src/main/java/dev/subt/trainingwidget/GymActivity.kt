@@ -75,6 +75,7 @@ class GymActivity : Activity() {
         if (syncing) ui.text(col, "Updating from intervals.icu and Hevy…", 12f, GymColors.FAINT).setPadding(ui.dp(4), 0, 0, ui.dp(8))
         syncError?.let { ui.text(col, "Couldn't update everything: $it", 12f, GymColors.WARN).setPadding(ui.dp(4), 0, 0, ui.dp(8)) }
         if (tab == Tab.CALENDAR) calendar(b) else progress(b)
+        if (!syncing) HistoryFillUi.askOnce(this) { runOnUiThread { if (!isFinishing) render() } }
     }
 
     // ---------------------------------------------------------------- calendar
@@ -97,8 +98,19 @@ class GymActivity : Activity() {
         for (s in GymCards.suggestions(this, b)) GymCards.suggestionCard(ui, col, b, s) { render() }
         GymCards.feelCard(ui, col, b) { render() }
         GymCards.undoCard(ui, col) { render() }
+        fixedCard()
         monthGrid(b)
         mixCard(b)
+    }
+
+    /** Short list of the app's latest writes to intervals.icu, with the way into the full list (and Undo). */
+    private fun fixedCard() {
+        val c = ui.card(col)
+        val all = FixLog.newestFirst(this)
+        ui.label(c, "Fixed by Training Today", "Every change the app made in intervals.icu: gym fixes, pairings, load copies, run ratings, plan changes. Each one can be undone from the full list.", "${all.size}")
+        if (all.isEmpty()) ui.text(c, "Nothing yet", 13f, GymColors.FAINT, top = 4)
+        else all.take(3).forEach { ui.text(c, FixLog.line(it), 12f, GymColors.DIM, top = 3) }
+        ui.button(c, "See all · Undo…") { FixedActivity.open(this) }
     }
 
     private fun monthGrid(b: GymPlan.Built) {

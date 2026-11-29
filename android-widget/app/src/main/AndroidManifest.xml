@@ -62,6 +62,14 @@
             android:exported="false" />
 
         <activity
+            android:name=".FixedActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".YearsActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".FitnessActivity"
             android:exported="false" />
 

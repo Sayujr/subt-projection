@@ -38,6 +38,8 @@ data class Workout(
     val eventId: Long? = null,
     /** The event's start_date_local as intervals.icu has it ("2026-11-26T07:00:00"), to keep its time of day. */
     val startLocal: String? = null,
+    /** The completed activity already has a description in intervals.icu. */
+    val hasDescription: Boolean = false,
 )
 
 /** An upcoming race from the intervals.icu calendar, with projected race-day Fitness / Fatigue when known. */

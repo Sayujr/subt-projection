@@ -23,14 +23,31 @@ object GymLink {
         val activityId: String, val date: LocalDate,
         val name: String? = null, val type: String? = null, val seconds: Int? = null, val load: Int? = null,
         val description: String? = null, val pairEventId: Long? = null,
+        /** Hevy placeholder activities to delete (a real Garmin gym activity exists the same day). */
+        val deleteIds: List<String> = emptyList(),
     ) {
-        val empty get() = name == null && type == null && seconds == null && load == null && description == null && pairEventId == null
+        val empty get() = name == null && type == null && seconds == null && load == null && description == null && pairEventId == null && deleteIds.isEmpty()
+        /** The fields to write onto [activityId] (API names); [withPair] false leaves the pairing out. */
+        fun body(withPair: Boolean = true): org.json.JSONObject {
+            val b = org.json.JSONObject()
+            name?.let { b.put("name", it) }
+            type?.let { b.put("type", it) }
+            seconds?.let { b.put("moving_time", it); b.put("elapsed_time", it) }
+            load?.let { b.put("icu_training_load", it) }
+            description?.let { b.put("description", it) }
+            if (withPair) pairEventId?.let { b.put("paired_event_id", it) }
+            return b
+        }
     }
 
     private val PLACEHOLDER = Regex("^(intervals\\.icu activity|activity|other|workout)?$", RegexOption.IGNORE_CASE)
     fun isPlaceholder(w: Workout) = PLACEHOLDER.matches(w.name.trim()) || w.name.trim().equals(w.type.trim(), true)
     private fun untyped(w: Workout) = w.type.isBlank() || w.type.equals("Other", true) || w.type.equals("Workout", true)
     private fun weights(w: Workout) = w.type.contains("Weight", true) || w.type.contains("Strength", true)
+    /** What a Hevy sync leaves in intervals.icu: no type, a generic name, 0 s and no load. */
+    fun isHevyPlaceholder(w: Workout) = untyped(w) && isPlaceholder(w) && w.seconds <= 0 && w.load <= 0
+    /** A real gym session recorded by a watch (Garmin): weight-training type with moving time. */
+    fun isRealGym(w: Workout) = weights(w) && w.seconds > 0
 
     /**
      * [acts]: completed activities (activityId set). [planned]: planned gym events (eventId set). [hevy]: Hevy workouts.
@@ -44,6 +61,21 @@ object GymLink {
         for (d in days) {
             val dayActs = actsByDay[d].orEmpty()
             val h = hevyByDay[d]?.maxByOrNull { dur(it) ?: 0 }
+            // Garmin + Hevy: the watch's activity is the gym session. Keep its load as it is, pair it with the plan, describe it
+            // only if it has no description, and remove the Hevy placeholder.
+            val garmin = dayActs.firstOrNull { isRealGym(it) && it.eventId == null } ?: dayActs.firstOrNull { isRealGym(it) }
+            val dupes = if (garmin != null && h != null) dayActs.filter { isHevyPlaceholder(it) && it.activityId != garmin.activityId } else emptyList()
+            if (garmin != null && dupes.isNotEmpty()) {
+                val ev = planned.firstOrNull { it.date == d.toString() && it.eventId != null && it.status != WorkoutStatus.DONE }
+                out += Fix(
+                    activityId = garmin.activityId!!, date = d,
+                    name = if (isPlaceholder(garmin)) (ev?.name?.let { Gym.liftOfEventName(it) }?.eventName ?: Gym.ISO_NAME) else null,
+                    description = if (!garmin.hasDescription) h?.let { describe(it) } else null,
+                    pairEventId = if (garmin.eventId == null) ev?.eventId else null,
+                    deleteIds = dupes.map { it.activityId!! },
+                )
+                continue
+            }
             // The day's gym activity: a weight-training one, else a placeholder near the Hevy start time
             val act = dayActs.firstOrNull { weights(it) && it.eventId == null }
                 ?: dayActs.firstOrNull { weights(it) }

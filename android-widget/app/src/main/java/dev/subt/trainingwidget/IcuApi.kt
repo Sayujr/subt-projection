@@ -158,6 +158,30 @@ class IcuApi(private val creds: Credentials) {
         return Snapshot(System.currentTimeMillis(), todayStr, days, todays, week, lastWeekLoad, races, proj, runs, weight ?: athleteWeight, runFtp, curveCp, ahead, planEnd?.toString())
     }
 
+    /** One activity from the full-history listing: just what the load fill needs. [load] null = missing. */
+    data class ActRow(val id: String, val type: String, val name: String, val date: String, val load: Int?)
+
+    /** Activities from [start] to [end], id / type / name / date / load only. Strava-only stubs (no data via the API) are left out. */
+    fun fetchActivityRows(start: LocalDate, end: LocalDate): List<ActRow> {
+        val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        return getArray("/athlete/$ath/activities", mapOf("oldest" to start.toString(), "newest" to end.toString()))
+            .objects().filter { it.has("start_date_local") && !it.has("_note") && it.optString("id").isNotBlank() }
+            .map { ActRow(it.optString("id"), if (it.isNull("type")) "" else it.optString("type"), if (it.isNull("name")) "" else it.optString("name"),
+                date(it), if (it.isNull("icu_training_load")) null else it.optNum("icu_training_load")?.roundToInt()) }
+    }
+
+    /** Daily wellness rows (id, ctl, atl, ctlLoad) for one calendar year; [Years refresh] aggregates them. */
+    fun fetchWellnessYear(year: Int, today: LocalDate = LocalDate.now()): List<YearsData.Row> {
+        val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        val end = minOf(LocalDate.of(year, 12, 31), today)
+        return getArray("/athlete/$ath/wellness", mapOf("oldest" to "$year-01-01", "newest" to end.toString(), "cols" to "id,ctl,atl,ctlLoad"))
+            .objects().mapNotNull { o ->
+                val ctl = o.optNum("ctl") ?: return@mapNotNull null
+                val atl = o.optNum("atl") ?: return@mapNotNull null
+                YearsData.Row(o.optString("id"), ctl, atl, o.optNum("ctlLoad") ?: 0.0)
+            }
+    }
+
     /** Planned workouts, races and completed activities between [start] and [end] (inclusive), for the app's Week screen. */
     fun fetchRange(start: LocalDate, end: LocalDate): List<Workout> {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
@@ -748,6 +772,7 @@ class IcuApi(private val creds: Credentials) {
                 activityId = done?.optString("id")?.takeIf { it.isNotBlank() },
                 eventId = e.optLong("id", 0L).takeIf { it > 0 },
                 startLocal = e.optString("start_date_local").takeIf { it.isNotBlank() },
+                hasDescription = done != null && done.optString("description").isNotBlank() && !done.isNull("description"),
             )
         }
         for (a in activities) {
@@ -762,6 +787,7 @@ class IcuApi(private val creds: Credentials) {
                 date = date(a),
                 activityId = a.optString("id").takeIf { it.isNotBlank() },
                 startLocal = a.optString("start_date_local").takeIf { it.isNotBlank() },
+                hasDescription = a.optString("description").isNotBlank() && !a.isNull("description"),
             )
         }
         return out.sortedBy { it.date }

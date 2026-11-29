@@ -747,5 +747,42 @@ class ScreensTest {
         File(outDir, "errors_gym.txt").writeText(errors.toString())
         assertEquals("gym screens rendered without errors:\n$errors", "", errors.toString())
     }
-}
 
+    @Test fun yearsAndFixedScreens() {
+        FixLog.add(ctx, FixLog.Rec("t1", 1L, "2026-11-28", FixLog.Why.GYM_FIX, FixLog.Kind.ACTIVITY, "a1", "Gym · Isometric",
+            org.json.JSONObject().put("icu_training_load", 0).put("type", org.json.JSONObject.NULL), org.json.JSONObject().put("icu_training_load", 5).put("type", "WeightTraining")))
+        FixLog.add(ctx, FixLog.Rec("t2", 2L, "2026-11-29", FixLog.Why.DUPLICATE, FixLog.Kind.ACTIVITY_DELETED, "a2", "Hevy placeholder", org.json.JSONObject().put("name", "Intervals.icu Activity"), null))
+        safely("fixed_list") {
+            val ctl = Robolectric.buildActivity(FixedActivity::class.java, Intent(ctx, FixedActivity::class.java)).setup()
+            settle()
+            val root = ctl.get().window.decorView
+            capture("fixed_list", root)
+            val texts = ArrayList<String>()
+            fun walk(v: View) { if (v is TextView) texts += v.text.toString(); if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i)) }
+            walk(root)
+            assertTrue("shows before → after, Undo and the can't-be-undone note: $texts", texts.any { it.contains("load 0 → 5") } && texts.contains("Undo") && texts.any { it.contains("can't be undone") })
+            ctl.pause().stop().destroy()
+        }
+        safely("years") {
+            val ctl = Robolectric.buildActivity(YearsActivity::class.java, Intent(ctx, YearsActivity::class.java)).setup()
+            settle()
+            val root = ctl.get().window.decorView
+            capture("years", root)
+            val texts = ArrayList<String>()
+            fun walk(v: View) { if (v is TextView) texts += v.text.toString(); if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i)) }
+            walk(root)
+            assertTrue("a row per year and the snapshot note: $texts", texts.contains("2026") && texts.contains("2017") && texts.contains("Snapshot from intervals.icu, 29 Nov 2026"))
+            // tap 2025: its months open
+            val row = find(root) { it is TextView && it.text.toString() == "2025" }!!.parent.parent as View
+            row.performClick(); settle()
+            val after = ArrayList<String>()
+            fun walk2(v: View) { if (v is TextView) after += v.text.toString(); if (v is ViewGroup) for (i in 0 until v.childCount) walk2(v.getChildAt(i)) }
+            walk2(root)
+            capture("years_open", root)
+            assertTrue("months show: $after", after.any { it.startsWith("Bars and top number") })
+            ctl.pause().stop().destroy()
+        }
+        File(outDir, "errors_years.txt").writeText(errors.toString())
+        assertEquals("years and fixed screens rendered without errors:\n$errors", "", errors.toString())
+    }
+}

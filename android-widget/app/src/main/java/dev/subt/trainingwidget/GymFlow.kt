@@ -63,6 +63,7 @@ object GymFlow {
         val api = GymIcu(creds)
         val renames = ArrayList<GymStore.Undo.Rename>()
         val created = ArrayList<Long>()
+        val planLog = ArrayList<FixLog.Rec>()
         try {
             for (c in changes) when (c) {
                 is Change.Rename -> {
@@ -71,8 +72,17 @@ object GymFlow {
                         if (e.has("icu_training_load") && !e.isNull("icu_training_load")) e.optInt("icu_training_load") else null)
                     api.editEvent(c.eventId, c.newName, c.newDesc, c.newLoad)
                     renames += old
+                    val bef = org.json.JSONObject().put("name", old.name).put("description", old.desc).put("icu_training_load", old.load ?: org.json.JSONObject.NULL)
+                    val aft = org.json.JSONObject().put("name", c.newName).put("description", c.newDesc)
+                    if (c.newLoad != null) aft.put("icu_training_load", c.newLoad)
+                    planLog += FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), LocalDate.now().toString(), FixLog.Why.PLAN_CHANGE, FixLog.Kind.EVENT, c.eventId.toString(), "$label: ${old.name}", bef, aft)
                 }
-                is Change.Create -> created += api.createGymEvent(c.date.toString(), c.startMin, c.name, c.desc, c.load)
+                is Change.Create -> {
+                    val nid = api.createGymEvent(c.date.toString(), c.startMin, c.name, c.desc, c.load)
+                    created += nid
+                    planLog += FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), c.date.toString(), FixLog.Why.PLAN_CHANGE, FixLog.Kind.EVENT_CREATED, nid.toString(), c.name,
+                        null, org.json.JSONObject().put("name", c.name))
+                }
             }
         } catch (e: Exception) {
             for (r in renames.reversed()) runCatching { api.editEvent(r.id, r.name, r.desc, r.load) }
@@ -80,7 +90,7 @@ object GymFlow {
             throw e
         }
         GymStore.saveUndoStack(ctx, GymStore.undoStack(ctx) + GymStore.Undo(label, LocalDate.now().toString(), renames, created))
-        GymStore.addHistory(ctx, "$label: ${renames.size} renamed, ${created.size} added")
+        FixLog.addAll(ctx, planLog)
         return "Applied in intervals.icu: ${renames.size} renamed, ${created.size} added"
     }
 
@@ -97,7 +107,7 @@ object GymFlow {
         for (id in u.created) try { IcuApi(creds).deleteEvent(id) } catch (e: Exception) { failed++ }
         if (failed > 0) throw IOException("$failed change(s) couldn't be undone; try again")
         GymStore.saveUndoStack(ctx, stack.dropLast(1))
-        GymStore.addHistory(ctx, "Undid: ${u.label}")
+        FixLog.markUndone(ctx, FixLog.all(ctx).filter { r -> r.why == FixLog.Why.PLAN_CHANGE && !r.undone && (u.renames.any { it.id.toString() == r.target } || r.target.toLongOrNull() in u.created) }.map { it.id }.toSet())
         return "Undone: ${u.label}"
     }
 }

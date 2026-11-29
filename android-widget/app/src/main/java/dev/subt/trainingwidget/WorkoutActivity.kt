@@ -390,6 +390,7 @@ class WorkoutActivity : Activity() {
             col.removeAllViews(); header("Workout", ""); text(col, "Couldn't read this workout: ${e.message}", 14f, WARN); return
         }
         col.removeAllViews()
+        RunRating.rateAsync(this, raw, det)
         val ride = det.isRide
         val dateTxt = runCatching { LocalDate.parse(det.date).format(DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.getDefault())) }.getOrDefault(det.date)
         header(det.name, "$dateTxt · ${det.type}")

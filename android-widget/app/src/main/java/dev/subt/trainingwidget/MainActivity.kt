@@ -230,11 +230,13 @@ class MainActivity : Activity() {
                 val pm = android.widget.PopupMenu(this@MainActivity, v)
                 Tab.entries.filter { !it.inBar }.forEachIndexed { i, t -> pm.menu.add(0, t.ordinal, i, "${t.icon}   ${t.label}") }
                 pm.menu.add(0, 97, 97, "🏋   Gym")
+                pm.menu.add(0, 96, 96, "▤   Years")
                 pm.menu.add(0, 98, 98, "↗   Open intervals.icu")
                 pm.menu.add(0, 99, 99, "⚙   Settings")
                 pm.setOnMenuItemClickListener { item ->
                     if (item.itemId == 98) runCatching { startActivity(WidgetRenderer.browserIntent(this@MainActivity, "https://intervals.icu/")) }
                         .onFailure { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://intervals.icu/"))) }
+                    else if (item.itemId == 96) YearsActivity.open(this@MainActivity)
                     else if (item.itemId == 97) startActivity(Intent(this@MainActivity, GymActivity::class.java))
                     else if (item.itemId == 99) startActivity(Intent(this@MainActivity, SetupActivity::class.java))
                     else { tab = Tab.entries[item.itemId]; show() }

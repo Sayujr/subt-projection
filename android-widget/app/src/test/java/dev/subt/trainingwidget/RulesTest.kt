@@ -11,6 +11,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.json.JSONObject
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -3532,5 +3533,134 @@ class RulesTest {
         assertNull(n.name); assertNull(n.load); assertNull(n.description); assertEquals(136501241L, n.pairEventId)
         // Only one gym activity per day
         assertEquals(1, GymLink.plan(listOf(act, act.copy(activityId = "x2")), listOf(plan), listOf(h), emptySet(), zone).size)
+    }
+
+    @Test fun gymLinkKeepsGarminSessionAndRemovesHevyPlaceholder() {
+        val zone = java.time.ZoneId.of("America/New_York")
+        val d = "2026-11-28"
+        val h = HevyWorkout("h1", "Isos+", java.time.Instant.parse("2026-11-28T22:39:29Z"), java.time.Instant.parse("2026-11-28T23:20:29Z"), listOf(
+            HevyExercise("Bench Press (Barbell)", "t4", listOf(HevySet("normal", 61.2, 3, 8.5, null), HevySet("normal", 61.2, 5, 9.0, null)))))
+        val placeholder = Workout("Intervals.icu Activity", "", 0, 0, 0.0, WorkoutStatus.DONE, date = d, activityId = "hevy1", startLocal = "2026-11-28T17:39:29")
+        val garmin = Workout("Strength", "WeightTraining", 2700, 37, 0.0, WorkoutStatus.DONE, date = d, activityId = "garmin1", startLocal = "2026-11-28T17:35:00")
+        val plan = Workout("GYM #1", "WeightTraining", 1200, 5, 0.0, WorkoutStatus.PLANNED, date = d, eventId = 136501241L)
+        val f = GymLink.plan(listOf(placeholder, garmin), listOf(plan), listOf(h), emptySet(), zone).single()
+        assertEquals("garmin1", f.activityId)
+        assertEquals(listOf("hevy1"), f.deleteIds)
+        assertEquals(136501241L, f.pairEventId)
+        assertNull("the Garmin load is never overwritten", f.load)
+        assertNull(f.seconds); assertNull(f.type)
+        assertTrue(f.description!!.contains("Bench Press (Barbell)"))
+        assertFalse(f.body().has("icu_training_load"))
+        // A description already on the Garmin activity stays
+        val described = GymLink.plan(listOf(placeholder, garmin.copy(hasDescription = true)), listOf(plan), listOf(h), emptySet(), zone).single()
+        assertNull(described.description); assertEquals(listOf("hevy1"), described.deleteIds)
+        // Even a zero Garmin load is left alone
+        assertNull(GymLink.plan(listOf(placeholder, garmin.copy(load = 0)), listOf(plan), listOf(h), emptySet(), zone).single().load)
+        // No Garmin activity: the placeholder is fixed as before, nothing deleted
+        assertTrue(GymLink.plan(listOf(placeholder), listOf(plan), listOf(h), emptySet(), zone).single().deleteIds.isEmpty())
+        // A placeholder with load is not a placeholder, so nothing is deleted
+        assertTrue(GymLink.plan(listOf(placeholder.copy(load = 5), garmin), listOf(plan), listOf(h), emptySet(), zone).all { it.deleteIds.isEmpty() })
+    }
+
+    @Test fun historyFillRules() {
+        fun f(type: String, name: String, date: String, load: Int?) = HistoryFill.loadFor(type, name, LocalDate.parse(date), load)
+        // strength by year
+        assertEquals(5, f("WeightTraining", "Gym", "2024-01-01", 0))
+        assertEquals(5, f("WeightTraining", "Gym", "2026-11-01", null))
+        assertEquals(20, f("WeightTraining", "Gym", "2023-12-31", 0))
+        assertEquals(20, f("Workout", "", "2021-01-01", null))
+        assertEquals(15, f("Crossfit", "x", "2020-12-31", 0))
+        for (t in listOf("HIIT", "Elliptical", "StairStepper", "Rowing", "Other", "")) assertEquals(t, 5, f(t, "", "2025-05-05", 0))
+        // name rule on other types
+        assertEquals(5, f("Kayaking", "Hevy workout", "2025-05-05", 0))
+        assertEquals(20, f("Kayaking", "Isos+", "2022-05-05", 0))
+        assertNull(f("Kayaking", "Evening paddle", "2022-05-05", 0))
+        // yoga, swim
+        assertEquals(6, f("Yoga", "", "2019-01-01", 0)); assertEquals(6, f("Pilates", "", "2025-01-01", null))
+        assertEquals(5, f("Swim", "", "2019-01-01", 0)); assertEquals(5, f("OpenWaterSwim", "", "2025-01-01", 0))
+        // never: runs, rides, bikes, walks, hikes (even named gym)
+        for (t in listOf("Run", "TrailRun", "VirtualRun", "Ride", "VirtualRide", "MountainBikeRide", "GravelRide", "EBikeRide", "Walk", "Hike"))
+            assertNull(t, f(t, "gym", "2022-01-01", 0))
+        // has a load: left alone
+        assertNull(f("WeightTraining", "Gym", "2024-01-01", 12))
+        assertNull(f("Yoga", "", "2024-01-01", 1))
+        // plan: skips undone, no duplicates, lists per year/type
+        val rows = listOf(IcuApi.ActRow("a", "WeightTraining", "Gym", "2024-02-02", 0), IcuApi.ActRow("b", "Yoga", "", "2024-03-03", null),
+            IcuApi.ActRow("c", "Run", "Run", "2024-03-04", 0), IcuApi.ActRow("d", "WeightTraining", "Gym", "2022-02-02", null))
+        val c = HistoryFill.plan(rows, skip = setOf("d"))
+        assertEquals(listOf("a", "b"), c.map { it.row.id })
+        val plan = HistoryFill.Plan(HistoryFill.plan(rows))
+        assertEquals(3, plan.count)
+        assertEquals(mapOf("2022" to mapOf("WeightTraining" to 1), "2024" to mapOf("WeightTraining" to 1, "Yoga" to 1)), plan.counts())
+        assertTrue(plan.lines().first().startsWith("2022: WeightTraining ×1 → 20"))
+    }
+
+    @Test fun runRatingLineAndDescriptionMerge() {
+        val det = WorkoutDetail.fromRaw(Fixture.workoutRaw(), null)
+        val line = RunRating.line(det)!!
+        assertTrue(line, Regex("^(SubT repeats|Reps) \\d/4 in 90–95% · avg \\d+ W · avg HR \\d+ · rated by Training Today$").matches(line))
+        // appended below an existing description, separator line first
+        val once = RunRating.merge("Felt good", line)
+        assertEquals("Felt good\n\n${RunRating.SEP}\n$line", once)
+        assertEquals("${RunRating.SEP}\n$line", RunRating.merge(null, line))
+        // a later update replaces only that section; text before and after stays
+        val later = RunRating.merge(once + "\n\nNote after", "SubT repeats 3/3 in 88–92% · rated by Training Today")
+        assertEquals("Felt good\n\n${RunRating.SEP}\nSubT repeats 3/3 in 88–92% · rated by Training Today\n\nNote after", later)
+        assertEquals(1, Regex(RunRating.SEP).findAll(later).count())
+        // same line again changes nothing
+        assertEquals(once, RunRating.merge(once, line))
+    }
+
+    @Test fun fixLogRecordsDescribesAndUndoes() {
+        val before = org.json.JSONObject().put("name", JSONObject.NULL).put("icu_training_load", 0).put("paired_event_id", JSONObject.NULL).put("moving_time", 0)
+        val after = org.json.JSONObject().put("name", "Gym · Isometric").put("icu_training_load", 5).put("paired_event_id", 77L).put("moving_time", 2460)
+        val r = FixLog.Rec("x1", 1L, "2026-11-28", FixLog.Why.GYM_FIX, FixLog.Kind.ACTIVITY, "act9", "Gym", before, after)
+        val text = FixLog.describe(r)
+        assertTrue(text, text.contains("name none → Gym · Isometric") && text.contains("load 0 → 5") && text.contains("time 0 min → 41 min") && text.contains("pairing not paired → paired with plan"))
+        // Undo body puts back the previous values: nulls where there was nothing (unpair), zero load
+        val u = FixLog.undoBody(r)
+        assertTrue(u.isNull("name")); assertEquals(0, u.getInt("icu_training_load")); assertTrue(u.isNull("paired_event_id")); assertEquals(0, FixLog.undoBody(r, zeroPair = true).getInt("paired_event_id"))
+        // survives storage; newest first; undone marks stick
+        FixLog.add(ctx, r)
+        FixLog.add(ctx, FixLog.Rec("x2", 2L, "2026-11-29", FixLog.Why.DUPLICATE, FixLog.Kind.ACTIVITY_DELETED, "hevy1", "Placeholder", before, null))
+        val all = FixLog.newestFirst(ctx)
+        assertEquals(listOf("x2", "x1"), all.map { it.id })
+        assertTrue(all[0].cannotUndo); assertFalse(all[0].undoable); assertTrue(FixLog.describe(all[0]).contains("can't be undone"))
+        assertTrue(all[1].undoable)
+        assertEquals("act9", FixLog.newestFirst(ctx)[1].target)
+        FixLog.markUndone(ctx, setOf("x1"))
+        assertTrue(FixLog.newestFirst(ctx)[1].undone); assertFalse(FixLog.newestFirst(ctx)[1].undoable)
+        assertEquals(setOf("act9"), FixLog.undoneTargets(ctx))
+        // cap: the oldest drop first
+        val many = (1..2105).map { FixLog.Rec("m$it", it.toLong(), "2026-01-01", FixLog.Why.OTHER, FixLog.Kind.NOTE, "", "n$it", null, null) }
+        val kept = FixLog.trim(many)
+        assertEquals(FixLog.CAP, kept.size); assertEquals("m106", kept.first().id); assertEquals("m2105", kept.last().id)
+        // notes (e.g. Hevy lines) go through addHistory and show in the short history
+        GymStore.addHistory(ctx, "Hevy: logged a routine")
+        assertTrue(GymStore.history(ctx, 1).single().contains("Hevy: logged a routine"))
+    }
+
+    @Test fun yearsAggregatesMatchTheBundledShape() {
+        val rows = listOf(
+            YearsData.Row("2025-12-30", 50.0, 60.0, 40.0), YearsData.Row("2025-12-31", 52.0, 58.0, 10.0),
+            YearsData.Row("2026-01-01", 51.0, 50.0, 0.0), YearsData.Row("2026-01-02", 53.0, 55.0, 60.0), YearsData.Row("2026-02-01", 55.0, 50.0, 30.0))
+        val d = YearsData.aggregate(rows)
+        assertEquals(listOf(2025, 2026), d.years.map { it.year })
+        val y25 = d.years[0]
+        assertEquals(2, y25.days); assertEquals(25.0, y25.avgLoad, 1e-9); assertEquals(50, y25.totalLoad); assertEquals(51.0, y25.avgCtl, 1e-9)
+        assertEquals(52.0, y25.peakCtl, 1e-9); assertEquals(59.0, y25.avgAtl, 1e-9); assertEquals(-8.0, y25.avgForm, 1e-9); assertEquals(52.0, y25.endCtl, 1e-9)
+        assertEquals(listOf("2025-12", "2026-01", "2026-02"), d.months.map { it.month })
+        assertEquals(30.0, d.months[1].avgLoad, 1e-9); assertEquals(52.0, d.months[1].avgCtl, 1e-9); assertEquals(-0.5, d.months[1].avgForm, 1e-9)
+        // JSON round trip keeps the numbers and the update date
+        val back = YearsData.parse(YearsData.toJson(d, "2026-12-01").toString())
+        assertEquals(d.years, back.years); assertEquals(d.months, back.months); assertEquals("2026-12-01", back.updated)
+        // the bundled snapshot loads, and a cached refresh wins over it
+        ctx.filesDir.resolve("years_cache.json").delete()
+        val bundled = YearsData.load(ctx)!!
+        assertEquals(2016, bundled.years.first().year); assertEquals(2026, bundled.years.last().year); assertNull(bundled.updated)
+        assertEquals(12, bundled.monthsOf(2025).size)
+        ctx.filesDir.resolve("years_cache.json").writeText(YearsData.toJson(d, "2026-12-01").toString())
+        assertEquals("2026-12-01", YearsData.load(ctx)!!.updated)
+        ctx.filesDir.resolve("years_cache.json").delete()
     }
 }

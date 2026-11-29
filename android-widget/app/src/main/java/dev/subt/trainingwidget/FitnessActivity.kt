@@ -137,6 +137,9 @@ class FitnessActivity : Activity() {
         longTerm(s)
         notes(s, call)
         talk(s)
+        val yc = card()
+        row(yc, "All years ›", "") 
+        yc.setOnClickListener { YearsActivity.open(this) }
     }
 
     private fun verdict(s: Snapshot, call: FitnessPlan.Call) {

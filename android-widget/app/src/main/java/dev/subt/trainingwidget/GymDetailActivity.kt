@@ -93,8 +93,9 @@ class GymDetailActivity : Activity() {
         if (w != null) logged(b, s, w) else plan(b, s)
         val c = ui.card(col)
         ui.label(c, "Changes the app made")
-        val h = GymStore.history(this).takeLast(5).reversed()
+        val h = GymStore.history(this, 5).reversed()
         if (h.isEmpty()) ui.text(c, "None yet", 13f, GymColors.FAINT, top = 4) else h.forEach { ui.text(c, it, 12f, GymColors.DIM, top = 3) }
+        ui.button(c, "All changes · Undo…") { FixedActivity.open(this) }
     }
 
     // ---------------------------------------------------------------- a day that is still to do
