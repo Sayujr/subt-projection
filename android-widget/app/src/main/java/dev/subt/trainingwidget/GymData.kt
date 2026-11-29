@@ -90,8 +90,11 @@ object GymStore {
     fun descTm(ctx: Context, l: Gym.Lift): Double? = sp(ctx).getString("gym_desc_tm_${l.name}", null)?.toDoubleOrNull()
     fun setDescTm(ctx: Context, l: Gym.Lift, tm: Double) = sp(ctx).edit().putString("gym_desc_tm_${l.name}", tm.toString()).apply()
 
+    fun flag(ctx: Context, k: String): Boolean = sp(ctx).getBoolean(k, false)
+    fun setFlag(ctx: Context, k: String) = sp(ctx).edit().putBoolean(k, true).apply()
+
     fun copied(ctx: Context): Set<String> = (sp(ctx).getString("gym_copied", "") ?: "").split(",").filter { it.isNotBlank() }.toSet()
-    fun addCopied(ctx: Context, id: String) = sp(ctx).edit().putString("gym_copied", (copied(ctx) + id).toList().takeLast(300).joinToString(",")).apply()
+    fun addCopied(ctx: Context, id: String) = sp(ctx).edit().putString("gym_copied", (copied(ctx) + id).toList().takeLast(1500).joinToString(",")).apply()
 
     // ---- change history ("what the app changed in intervals.icu / Hevy")
     fun history(ctx: Context): List<String> = (sp(ctx).getString("gym_history", "") ?: "").split("\n").filter { it.isNotBlank() }
@@ -166,6 +169,18 @@ class GymIcu(private val creds: Credentials) {
     /** Sets a completed activity's training load (used only to copy the planned load onto a gym session that has none). */
     fun setActivityLoad(activityId: String, load: Int) {
         call("PUT", "/activity/" + URLEncoder.encode(activityId, "UTF-8"), JSONObject().put("icu_training_load", load))
+    }
+
+    /** Writes name / type / duration / load / description / pairing onto a completed activity (only the fields given). */
+    fun updateActivity(f: GymLink.Fix) {
+        val b = JSONObject()
+        f.name?.let { b.put("name", it) }
+        f.type?.let { b.put("type", it) }
+        f.seconds?.let { b.put("moving_time", it); b.put("elapsed_time", it) }
+        f.load?.let { b.put("icu_training_load", it) }
+        f.description?.let { b.put("description", it) }
+        f.pairEventId?.let { b.put("paired_event_id", it) }
+        call("PUT", "/activity/" + URLEncoder.encode(f.activityId, "UTF-8"), b)
     }
 
     /** The activity's heart-rate stream (one value per second), or empty. */
@@ -428,6 +443,7 @@ object GymSync {
                 runCatching { GymStore.saveRoutines(ctx, api.routines()) }
             } catch (e: Exception) { problem = (problem?.plus("; ") ?: "") + "Hevy: ${e.message}" }
         }
+        if (creds != null) runCatching { linkActivities(ctx, creds) }
         runCatching { refreshDescriptions(ctx, creds) }
         if (problem != null) throw IOException(problem)
     }
@@ -452,6 +468,38 @@ object GymSync {
             GymStore.setDescTm(ctx, l, tm)
             GymStore.addHistory(ctx, "Training max ${l.label} now ${Gym.n1(tm)} lb: updated description of ${ev.name} (${ev.date})")
         }
+    }
+
+    /**
+     * Fixes gym sessions that reached intervals.icu from Hevy without a name, type, time or load (see [GymLink]) and pairs them
+     * with the day's planned gym event. Recent days on every refresh; once, a backfill over the whole Hevy history (one per day).
+     * Every write is logged in the change history.
+     */
+    private fun linkActivities(ctx: Context, creds: Credentials) {
+        val hevy = GymStore.hevyWorkouts(ctx)
+        val today = LocalDate.now()
+        val backfill = !GymStore.flag(ctx, "gym_link_backfilled")
+        val from = if (backfill) (hevy.mapNotNull { it.date() }.minOrNull() ?: today.minusDays(365)).coerceAtMost(today.minusDays(365)) else today.minusDays(14)
+        val items = if (backfill) IcuApi(creds).fetchRange(from, today) else GymStore.items(ctx).filter { it.date >= from.toString() && it.date <= today.toString() }
+        val acts = items.filter { it.status == WorkoutStatus.DONE && it.activityId != null }
+        val planned = items.filter { GymPlan.isGym(it) && it.eventId != null && it.status != WorkoutStatus.DONE }
+        val done = GymStore.copied(ctx).filter { it.startsWith("L:") }.map { it.removePrefix("L:") }.toSet()
+        val api = GymIcu(creds)
+        var n = 0
+        for (f in GymLink.plan(acts, planned, hevy.filter { h -> h.date()?.let { !it.isBefore(from) } == true }, done)) {
+            val ok = runCatching { api.updateActivity(f) }.recoverCatching {
+                // pairing not accepted: write the rest without it
+                if (f.pairEventId != null) api.updateActivity(f.copy(pairEventId = null)) else throw it
+            }.isSuccess
+            if (!ok) continue
+            GymStore.addCopied(ctx, "L:" + f.activityId)
+            n++
+            GymStore.addHistory(ctx, "Gym ${f.date}: " + listOfNotNull(f.name?.let { "named $it" }, f.type?.let { "type $it" },
+                f.seconds?.let { "${it / 60} min" }, f.load?.let { "load $it" }, f.description?.let { "ratings" },
+                f.pairEventId?.let { "paired with plan" }).joinToString(", "))
+        }
+        if (backfill) GymStore.setFlag(ctx, "gym_link_backfilled")
+        if (n > 0) runCatching { GymStore.saveItems(ctx, IcuApi(creds).fetchRange(today.minusDays(GymPlan.PAST_DAYS), today.plusDays(GymPlan.AHEAD_DAYS))) }
     }
 
     /**

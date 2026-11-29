@@ -3497,4 +3497,40 @@ class RulesTest {
             listOf(WeekOutlook.Left(mon.plusDays(5), 100.0, false)), 400, 300, rules, 0.75)!!
         assertEquals(WeekOutlook.State.ON_TRACK, plan.state)
     }
+
+    @Test fun gymLinkFixesHevyPlaceholderActivity() {
+        val zone = java.time.ZoneId.of("America/New_York")
+        val d = "2026-11-28"
+        // Today's real case: Hevy "Isos+" 17:39–18:20 local, intervals got "Intervals.icu Activity", no type, 0 s, no load
+        val h = HevyWorkout("h1", "Isos+", java.time.Instant.parse("2026-11-28T22:39:29Z"), java.time.Instant.parse("2026-11-28T23:20:29Z"), listOf(
+            HevyExercise("Leg Extension (Machine)", "t1", listOf(HevySet("normal", 79.4, 10, 9.0, null), HevySet("normal", 79.4, 8, 9.0, null))),
+            HevyExercise("Seated Leg Curl (Machine)", "t2", listOf(HevySet("normal", 79.4, 12, 7.0, null), HevySet("normal", 79.4, 12, 8.0, null), HevySet("normal", 56.7, 1, null, null))),
+            HevyExercise("Seated Calf Raise", "t3", listOf(HevySet("normal", 38.6, 10, null, null))),
+            HevyExercise("Bench Press (Barbell)", "t4", listOf(HevySet("normal", 61.2, 3, 8.5, null), HevySet("normal", 61.2, 5, 9.0, null)))))
+        val act = Workout("Intervals.icu Activity", "", 0, 0, 0.0, WorkoutStatus.DONE, date = d, activityId = "21159756823", startLocal = "2026-11-28T17:39:29")
+        val run = Workout("10'x3 SubT Repeats", "Run", 4388, 68, 11150.0, WorkoutStatus.DONE, date = d, activityId = "i215874417", eventId = 152918418L)
+        val plan = Workout("GYM #1", "WeightTraining", 1200, 5, 0.0, WorkoutStatus.PLANNED, date = d, eventId = 136501241L)
+        val fixes = GymLink.plan(listOf(act, run), listOf(plan), listOf(h), emptySet(), zone)
+        assertEquals(1, fixes.size)
+        val f = fixes[0]
+        assertEquals("21159756823", f.activityId)
+        assertEquals("Gym · Isometric", f.name)                 // GYM #1 is not a compound day, so isometric and load 5
+        assertEquals("WeightTraining", f.type)
+        assertEquals(41 * 60, f.seconds)
+        assertEquals(5, f.load)
+        assertEquals(136501241L, f.pairEventId)
+        assertTrue(f.description!!.contains("Bench Press (Barbell): 135 lb ×3/5"))
+        assertTrue(f.description!!.contains("1 hold"))
+        // Already handled → nothing; a compound plan day → load 10 and the compound name
+        assertTrue(GymLink.plan(listOf(act), listOf(plan), listOf(h), setOf("21159756823"), zone).isEmpty())
+        val cPlan = plan.copy(name = "Gym · Compound · Bench")
+        val c = GymLink.plan(listOf(act), listOf(cPlan), listOf(h), emptySet(), zone).single()
+        assertEquals(10, c.load); assertEquals("Gym · Compound · Bench", c.name)
+        // A properly named activity with load keeps its name, load and description
+        val named = act.copy(name = "Evening lift", type = "WeightTraining", seconds = 2400, load = 20)
+        val n = GymLink.plan(listOf(named), listOf(plan), listOf(h), emptySet(), zone).single()
+        assertNull(n.name); assertNull(n.load); assertNull(n.description); assertEquals(136501241L, n.pairEventId)
+        // Only one gym activity per day
+        assertEquals(1, GymLink.plan(listOf(act, act.copy(activityId = "x2")), listOf(plan), listOf(h), emptySet(), zone).size)
+    }
 }

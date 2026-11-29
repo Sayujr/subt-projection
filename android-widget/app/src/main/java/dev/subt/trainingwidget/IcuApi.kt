@@ -761,6 +761,7 @@ class IcuApi(private val creds: Credentials) {
                 status = WorkoutStatus.DONE,
                 date = date(a),
                 activityId = a.optString("id").takeIf { it.isNotBlank() },
+                startLocal = a.optString("start_date_local").takeIf { it.isNotBlank() },
             )
         }
         return out.sortedBy { it.date }
