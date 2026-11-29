@@ -329,7 +329,7 @@ class RulesTest {
 
     @Test fun verdictFollowsPlan() {
         val t = LocalDate.now()
-        val easy = listOf(Workout("60m Easy", "Run", 3600, 40, 0.0, WorkoutStatus.PLANNED, date = t.toString()))
+        val easy = listOf(Workout("50m Easy", "Run", 3000, 40, 0.0, WorkoutStatus.PLANNED, date = t.toString()))
         val yHard = listOf(Workout("6'x4 repeats SubT", "Run", 3400, 66, 0.0, WorkoutStatus.DONE, date = t.minusDays(1).toString()))
         val v = Verdict.compute(snapWith(50.5, -2.0, easy, yHard))!!
         assertEquals(Verdict.Call.BUILD, v.call)
