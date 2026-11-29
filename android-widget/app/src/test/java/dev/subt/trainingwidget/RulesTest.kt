@@ -3679,4 +3679,16 @@ class RulesTest {
             row("s", "Workout", "Strength training - MyFitnessPal", "2017-05-15T08:30:00", null))
         assertEquals(15, HistoryFill.plan(run).single().newLoad)
     }
+
+    @Test fun hevyGapsListsOnlyDaysWithoutGymActivity() {
+        val z = java.time.ZoneId.of("Asia/Kolkata")
+        fun hw(start: String, title: String, ex: String = "Squat (Barbell)") = HevyWorkout(title, title, java.time.Instant.parse(start),
+            java.time.Instant.parse(start).plusSeconds(3000), listOf(HevyExercise(ex, "t", listOf(HevySet("normal", 50.0, 10, null, null)))))
+        val hevy = listOf(hw("2022-02-05T11:29:08Z", "Afternoon workout"), hw("2022-02-06T08:53:26Z", "Leg day"), hw("2022-01-23T12:27:59Z", "Running", "Running"))
+        val rows = listOf(IcuApi.ActRow("a", "Other", "Bengaluru Cardio", "2022-02-05", 29), IcuApi.ActRow("b", "Walk", "Walking", "2022-02-06", 5))
+        val gaps = HevyGaps.find(hevy, rows, z)
+        assertEquals(1, gaps.size)                       // 5 Feb matched by the Garmin "Cardio"; the Running entry isn't gym
+        assertEquals(java.time.LocalDate.of(2022, 2, 6), gaps[0].date)
+        assertEquals(50, gaps[0].minutes)
+    }
 }

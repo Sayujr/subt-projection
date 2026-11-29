@@ -606,6 +606,8 @@ class SetupActivity : Activity() {
         out += note("Shows every change first: your Gym#1 events are renamed in place (Gym · Isometric, or Gym · Compound · Squat / Deadlift / Press / Bench on SubT, TT and Long days) with a description and planned load, and missing compound days are added. Nothing is deleted. Undo is on the Gym tab.")
         out += smallButton("Fill missing loads on past activities") { HistoryFillUi.again(this, { gymSay(it) }) }
         out += note("Looks through your whole intervals.icu history and lists what it would fill first (only activities with load 0 or missing; runs, rides, walks and hikes are never touched). Each change can be undone.")
+        out += smallButton("Check Hevy days missing in intervals.icu") { HevyGaps.check(this) { gymSay(it) } }
+        out += note("Read-only: lists Hevy gym sessions whose day has no gym activity in intervals.icu. Nothing is written.")
         out += smallButton("Fixed by Training Today") { FixedActivity.open(this) }
         out += note("Every write the app made in intervals.icu, newest first, with before → after and Undo.")
         out += gymStatus!!
