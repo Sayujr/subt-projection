@@ -15,3 +15,13 @@
 - Gym strip reads "0 gym · streak needs 3+ · · 0 wk": stray separator dots.
 - "Strength 0 / 6" in This week: should count gym sessions done (Hevy/intervals) and use the gym plan's target.
 - "• Activity Mon" in Done this week: an unnamed activity, probably the gym session; show it as Gym with its type.
+
+## Bug: SubT run shows "No planned power targets found" (queued, not built)
+Seen on the 28 Nov "10'x3 SubT Repeats @30KW" run, which intervals.icu has paired with its planned event (event 152918418, paired_activity_id i215874417, power steps in %FTP).
+Likely cause: the workout detail caches the raw activity JSON forever (`WorkoutDetail.save/cached`). If the first fetch happened before intervals.icu paired the activity, or the event GET failed (it's wrapped in runCatching), the cache has no planned event ("e") and never gets one. Since 1.175, run ratings fetch on refresh right after the run syncs, which makes the too-early fetch much more likely.
+Fix:
+- Never treat a cached raw without "e" as final: re-fetch the event when the activity now has paired_event_id, on open and on refresh.
+- If the activity has no paired_event_id, fall back to that day's planned workout event of the same sport (closest start time) for the targets.
+- Don't write the run rating to intervals.icu until the planned event is known (otherwise it rates against nothing).
+- Recoveries without a plan show as "Work 3/5/7": when there are no targets, label steps under 60% of CP as Recovery.
+- Test: cached raw without "e" + paired id → refetch; no pairing → same-day event used.
