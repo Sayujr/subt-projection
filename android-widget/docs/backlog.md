@@ -25,3 +25,12 @@ Fix:
 - Don't write the run rating to intervals.icu until the planned event is known (otherwise it rates against nothing).
 - Recoveries without a plan show as "Work 3/5/7": when there are no targets, label steps under 60% of CP as Recovery.
 - Test: cached raw without "e" + paired id → refetch; no pairing → same-day event used.
+
+## Bug: tapping a gym session opens the run workout page (queued, not built)
+"Done this week" (AppScreens.kt ~1659) and the week list (~1609) always call WorkoutActivity.open(activityId). For the Hevy gym activity
+this shows an empty run page ("0:00 · 0.00 km · intervals.icu has no steps"). Expected: the gym detail for that day, judged against the
+targets the app set (training max / weights, compound RPE 8–10, iso and accessory RPE 7–8.5, RPE 7 when missing, avg + max markers),
+with Hevy's sets, duration and load.
+Fix: if the item is a gym session (GymPlan.isGym, or gymLabel matches, or a Hevy workout exists that day), open GymDetailActivity.open(ctx, date)
+instead; the run page stays for runs/rides. Same rule anywhere else an activity row is tapped (widgets, calendar, Fitness lists).
+Test: unnamed "Intervals.icu Activity" on a Hevy day routes to the gym detail.
