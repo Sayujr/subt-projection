@@ -34,3 +34,12 @@ with Hevy's sets, duration and load.
 Fix: if the item is a gym session (GymPlan.isGym, or gymLabel matches, or a Hevy workout exists that day), open GymDetailActivity.open(ctx, date)
 instead; the run page stays for runs/rides. Same rule anywhere else an activity row is tapped (widgets, calendar, Fitness lists).
 Test: unnamed "Intervals.icu Activity" on a Hevy day routes to the gym detail.
+
+## Feature: debug log (queued, not built)
+Settings → Debug log (off by default; auto-off after 24 h). When on, the app records, in a rolling file (~2 MB, newest kept):
+- every intervals.icu / Hevy / weather request: method, path, HTTP status, time taken, response size. Never keys, auth headers or tokens (redacted).
+- decisions with their inputs: why a workout has/doesn't have planned targets (paired_event_id, event fetched or not, cache used), gym linking (which activity matched which Hevy workout, why skipped), history-fill skips/duplicates, run-window picks, swap suggestions, verdict.
+- cache hits and their age; background worker runs; errors with stack traces (reuse CrashLog).
+Screen: "Debug log" with filter chips (All · Network · Decisions · Errors), Copy, Share (as .txt, so it can be sent to Claude), Clear.
+Each detail page (workout, gym day, run window) gets an overflow "Copy debug info" that copies that screen's inputs (ids, cached/fresh, targets found) plus the last 50 log lines.
+Test: redaction of api-key / Authorization / Ocp-Apim-Subscription-Key; size cap; off = nothing written.
