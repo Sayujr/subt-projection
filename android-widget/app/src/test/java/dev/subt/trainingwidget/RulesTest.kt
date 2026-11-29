@@ -3383,8 +3383,10 @@ class RulesTest {
         // this week not at 3 yet: the streak counts back from last week
         assertEquals(2, Gym.streakWeeks(week(0, 1) + week(1, 3) + week(2, 3), mon.plusDays(2)))
         assertEquals(0, Gym.streakWeeks(week(0, 2), mon.plusDays(2)))
-        assertEquals("3 gym · streak needs 3+ ✓ · 2 wk 🔥", Gym.streakText(3, 2))
-        assertTrue(Gym.streakText(1, 2).contains("needs 3+ ·"))
+        assertEquals("Gym 3 / 3 ✓ · streak 2 wk 🔥", Gym.streakText(3, 2))
+        assertEquals("Gym 1 / 3 this week · 2 more for the streak · streak 2 wk 🔥", Gym.streakText(1, 2))
+        assertEquals("Gym 0 / 3 this week · 3 more for the streak", Gym.streakText(0, 0))
+        assertFalse(Gym.streakText(1, 0).contains("🔥"))
     }
 
     @Test fun gymStandardsAndPath() {
@@ -3466,5 +3468,33 @@ class RulesTest {
         // holds are 1 rep at a lower weight than the work sets: still holds, not judged
         val iso = Gym.judge(listOf(Gym.SetLog("normal", 175.0, 8, null), Gym.SetLog("normal", 125.0, 1, null)), Gym.ACC_LO, Gym.ACC_HI, null, null, true)
         assertEquals(1, iso.holds); assertEquals(175.0, iso.maxW, 0.0)
+    }
+
+    @Test fun weekOutlookOnTrackAtRiskAndFix() {
+        val mon = java.time.LocalDate.of(2026, 11, 23)
+        val rules = WeekOutlook.Rules(floor = 45.0, fatMin = 0.8, tolPct = 15)
+        fun days(n: Int, ctl: Double, atl: Double) = (0 until n).map { Day(mon.plusDays(it.toLong()).toString(), ctl, atl) }
+        // Balanced: Form −2, two more days at about the current load
+        val ok = WeekOutlook.judge(days(5, 50.0, 52.0), 50.0, 52.0,
+            listOf(WeekOutlook.Left(mon.plusDays(5), 52.0, false), WeekOutlook.Left(mon.plusDays(6), 52.0, true)), 0, 0, rules, 0.75)!!
+        assertEquals(WeekOutlook.State.ON_TRACK, ok.state)
+        // Slightly too fresh at the end: nothing planned Sat, long run Sun → adding easy minutes on Saturday saves it
+        val fresh = WeekOutlook.judge(days(5, 50.0, 48.0), 50.0, 48.0,
+            listOf(WeekOutlook.Left(mon.plusDays(5), 0.0, false), WeekOutlook.Left(mon.plusDays(6), 0.0, true)), 0, 0, rules, 0.75)!!
+        assertNotEquals(WeekOutlook.State.ON_TRACK, fresh.state)
+        assertTrue(fresh.why!!.contains("too fresh") || fresh.why!!.contains("too little"))
+        if (fresh.state == WeekOutlook.State.AT_RISK) {
+            assertEquals(mon.plusDays(5), fresh.fix!!.addDate)   // never on the long-run day
+            assertTrue(fresh.fix!!.addMinutes in 20..90)
+        }
+        // Too tired: big loads left → the fix eases a day, never adds
+        val tired = WeekOutlook.judge(days(5, 50.0, 58.0), 50.0, 58.0,
+            listOf(WeekOutlook.Left(mon.plusDays(5), 120.0, false), WeekOutlook.Left(mon.plusDays(6), 40.0, false)), 0, 0, rules, 0.75)!!
+        assertNotEquals(WeekOutlook.State.ON_TRACK, tired.state)
+        tired.fix?.let { assertNull(it.addDate); assertTrue(it.text.contains("easy") || it.text.contains("Rest")) }
+        // Run on plan (load within tolerance) passes even when Form is off
+        val plan = WeekOutlook.judge(days(5, 50.0, 48.0), 50.0, 48.0,
+            listOf(WeekOutlook.Left(mon.plusDays(5), 100.0, false)), 400, 300, rules, 0.75)!!
+        assertEquals(WeekOutlook.State.ON_TRACK, plan.state)
     }
 }

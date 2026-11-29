@@ -170,6 +170,22 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
     private fun hm(minutes: Double): String { val m = minutes.roundToInt(); return "${m / 60}h${"%02d".format(m % 60)}" }
     private fun date(s: String) = runCatching { LocalDate.parse(s) }.getOrNull()
 
+    /** Hevy workout title by local date (from the gym cache; empty without a Hevy key). */
+    private fun hevyByDate(): Map<LocalDate, String> = runCatching {
+        GymStore.hevyWorkouts(a).mapNotNull { h -> h.date()?.let { it to h.title } }.toMap()
+    }.getOrDefault(emptyMap())
+
+    private fun isWeights(w: Workout) = w.type.contains("weight", true) || w.type.contains("strength", true)
+
+    /** Display name for an unnamed activity that was a gym session (display only; nothing is written to intervals.icu). */
+    private fun gymLabel(w: Workout, hevy: Map<LocalDate, String>): String? {
+        val unnamed = w.name.isBlank() || w.name.equals("Activity", true) || w.name.equals(w.type, true)
+        if (!unnamed) return null
+        val d = date(w.date) ?: return null
+        hevy[d]?.let { return "Gym · $it" }
+        return if (isWeights(w)) "Gym" else null
+    }
+
     private fun stats(v: List<Double>): Pair<Double, Double> {
         val m = v.average()
         val sd = sqrt(v.sumOf { (it - m) * (it - m) } / maxOf(1, v.size - 1))
@@ -1631,10 +1647,12 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         if (done.isEmpty()) return
         val c = card(col)
         label(c, "Done this week · tap for detail")
+        val hevyDone = hevyByDate()
         for (w in done) {
             val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(9), 0, dp(3)); gravity = Gravity.CENTER_VERTICAL }
             r.addView(TextView(a).apply {
-                text = spans(WidgetRenderer.sportIcon(w.type) + "  " to TEXT, w.name to TEXT, "   " + (date(w.date)?.format(DateTimeFormatter.ofPattern("EEE", loc)) ?: "") to FAINT)
+                val gl = gymLabel(w, hevyDone)
+                text = spans((if (gl != null) "🏋️" else WidgetRenderer.sportIcon(w.type)) + "  " to TEXT, (gl ?: w.name) to TEXT, "   " + (date(w.date)?.format(DateTimeFormatter.ofPattern("EEE", loc)) ?: "") to FAINT)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             r.addView(TextView(a).apply { text = WidgetRenderer.meta(w) + "  ›"; setTextColor(DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f) })
@@ -1652,7 +1670,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         fun matches(w: Workout, re: Regex) = re.containsMatchIn(w.name)
         val subt = Regex("sub.?t|threshold", RegexOption.IGNORE_CASE)
         val strength = Regex("gym|strength|weights", RegexOption.IGNORE_CASE)
-        fun line(name: String, done: Int, total: Int, caption: String = "") {
+        fun line(name: String, done: Int, total: Int, caption: String = "", mark: Int = 0) {
             val r = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, 0) }
             val top = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
             val complete = total > 0 && done >= total
@@ -1668,7 +1686,16 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             val frac = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
             bar.addView(View(a).apply { setBackgroundColor(if (complete) 0x993DD68C.toInt() else 0x994EA1FF.toInt()) }, LinearLayout.LayoutParams(0, dp(2), frac.coerceAtLeast(0.001f)))
             bar.addView(View(a).apply { setBackgroundColor(0xFF2C3240.toInt()) }, LinearLayout.LayoutParams(0, dp(2), (1 - frac).coerceAtLeast(0.001f)))
-            r.addView(bar)
+            if (mark in 1 until total) {
+                // a small tick on the bar at [mark] (e.g. the gym-streak minimum)
+                val fl = android.widget.FrameLayout(a)
+                fl.addView(bar, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                val tick = View(a).apply { setBackgroundColor(if (done >= mark) GOOD else DIM) }
+                fl.addView(tick, android.widget.FrameLayout.LayoutParams(dp(2), dp(8)))
+                fl.post { tick.translationX = fl.width * mark.toFloat() / total - dp(1); tick.translationY = -dp(1).toFloat() }
+                r.addView(fl)
+                r.addView(TextView(a).apply { text = "$mark needed for the gym streak"; setTextColor(FAINT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f) })
+            } else r.addView(bar)
             c.addView(r)
         }
         val subtAll = wk.filter { matches(it, subt) }
@@ -1677,7 +1704,13 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         val longPlanned = wk.any { it.type.contains("Run", true) && it.seconds >= 75 * 60 }
         line("Long run (75′+)", if (longDone) 1 else 0, if (longPlanned || longDone) 1 else 0)
         val str = wk.filter { matches(it, strength) }
-        line("Strength", str.count { it.status == WorkoutStatus.DONE }, str.size)
+        // A gym day counts when the planned event is done, a weight-training activity exists, or Hevy has a workout that day
+        val hevy = hevyByDate()
+        val wkDates = wk.mapNotNull { date(it.date) }.toSet()
+        val gymDays = (str.filter { it.status == WorkoutStatus.DONE }.mapNotNull { date(it.date) } +
+            wk.filter { it.status == WorkoutStatus.DONE && isWeights(it) }.mapNotNull { date(it.date) } +
+            hevy.keys.filter { d -> wkDates.isNotEmpty() && Gym.weekStart(d) == Gym.weekStart(wkDates.min()) }).toSet()
+        line("Strength", gymDays.size, maxOf(str.size, gymDays.size), mark = 3)
         val loadDone = wk.filter { it.status == WorkoutStatus.DONE }.sumOf { it.load }
         val loadPlan = wk.sumOf { if (it.status == WorkoutStatus.DONE) maxOf(it.plannedLoad, it.load) else it.load }
         line("Load", loadDone, loadPlan, "vs plan")
@@ -1692,6 +1725,51 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             "${st.monthStreak}" to TEXT, " month${if (st.monthStreak == 1) "" else "s"}" to DIM), 18f, top = 2)
         text(c, "Day streak ${st.dayStreak}", 12f, FAINT, top = 2)
         st.thisWeek?.let { dayDots(c, it.days, LocalDate.now()) }
+        weekOutlook(c, st)
+    }
+
+    /** "This week: on track / at risk / lost" with the smallest fix (Apply adds the easy run in intervals.icu; Undo removes it). */
+    private fun weekOutlook(c: LinearLayout, st: Streaks.Summary) {
+        val o = runCatching { WeekOutlook.compute(a, st) }.getOrNull() ?: return
+        val (word, col) = when (o.state) {
+            WeekOutlook.State.ON_TRACK -> "On track" to GOOD
+            WeekOutlook.State.AT_RISK -> "At risk" to WARN
+            WeekOutlook.State.LOST -> "Won't pass" to BAD
+        }
+        text(c, spans("This week: " to DIM, word to col), 14f, top = 10)
+        o.why?.let { text(c, it, 12.5f, DIM, top = 2) }
+        when {
+            o.fix != null && o.state == WeekOutlook.State.AT_RISK -> text(c, "To save it: ${o.fix.text}", 13f, TEXT, top = 2)
+            o.fix != null -> text(c, o.fix.text, 12f, FAINT, top = 2)
+            else -> {
+                val m = st.months.lastOrNull()
+                text(c, if (m != null && m.failedWeeks == 0) "The month streak is still safe: one missed week a month is allowed." else
+                    "Reset next Monday; the month streak needs the remaining weeks to pass.", 12f, FAINT, top = 2)
+            }
+        }
+        val fix = o.fix
+        val creds = Prefs.credentials(a)
+        if (o.state == WeekOutlook.State.AT_RISK && fix?.addDate != null && creds != null) {
+            val undo = SwapFlow.undoRec(a)
+            val opts = if (undo != null) listOf("Add to intervals.icu", "Undo") else listOf("Add to intervals.icu")
+            chipRow(c, opts, -1) { i ->
+                if (i == 1) {
+                    Thread { val r = runCatching { SwapFlow.undo(a) }
+                        a.runOnUiThread { android.widget.Toast.makeText(a, r.fold({ it }, { "Couldn't undo: ${it.message}" }), android.widget.Toast.LENGTH_LONG).show() } }.start()
+                    return@chipRow
+                }
+                AlertDialog.Builder(a)
+                    .setTitle("Add ${fix.addMinutes} min easy run?")
+                    .setMessage("Adds an easy run on ${fix.addDate} to your intervals.icu calendar, written as a workout step so its load counts. Undo removes it.")
+                    .setPositiveButton("Add") { _, _ ->
+                        val opt = Swaps.Option("week-save", "Easy run to save the week", emptyList(),
+                            listOf(Swaps.Change.AddEasy(fix.addDate, fix.addMinutes, name = "Easy run (save the week)")), emptyList(), 0, 0.0)
+                        Thread { val r = runCatching { SwapFlow.apply(a, opt, "this week's load balance", null) }
+                            a.runOnUiThread { android.widget.Toast.makeText(a, r.fold({ it }, { "Couldn't add it: ${it.message}" }), android.widget.Toast.LENGTH_LONG).show() } }.start()
+                    }
+                    .setNegativeButton("Cancel", null).show()
+            }
+        }
     }
 
     private fun statusColor(st: Streaks.Status) = when (st) {

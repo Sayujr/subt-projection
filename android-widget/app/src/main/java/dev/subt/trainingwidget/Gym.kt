@@ -343,7 +343,11 @@ object Gym {
         return n
     }
 
-    fun streakText(thisWeek: Int, weeks: Int, need: Int = 3) = "$thisWeek gym · streak needs $need+ ${if (thisWeek >= need) "✓" else "·"} · $weeks wk 🔥"
+    fun streakText(thisWeek: Int, weeks: Int, need: Int = 3): String {
+        val left = need - thisWeek
+        val head = if (left <= 0) "Gym $thisWeek / $need ✓" else "Gym $thisWeek / $need this week · $left more for the streak"
+        return if (weeks > 0) "$head · streak $weeks wk 🔥" else head
+    }
 
     fun standardsLb(l: Lift, bwLb: Double) = Triple(l.novice * bwLb, l.inter * bwLb, l.adv * bwLb)
 
