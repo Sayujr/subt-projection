@@ -3663,4 +3663,20 @@ class RulesTest {
         assertEquals("2026-12-01", YearsData.load(ctx)!!.updated)
         ctx.filesDir.resolve("years_cache.json").delete()
     }
+
+    @Test fun historyFillSkipsCopiesOfLoadedSessions() {
+        fun row(id: String, type: String, name: String, start: String, load: Int?) = IcuApi.ActRow(id, type, name, start.take(10), load, start)
+        // Real 2024-01-22: Garmin "Strength" loaded 34 at 10:18, MyFitnessPal copy at 10:17 with no load → skipped
+        val day = listOf(row("g", "WeightTraining", "Strength", "2024-01-22T10:18:00", 34),
+            row("m", "Workout", "Strength training (weight lifting, weight training) - MyFitnessPal", "2024-01-22T10:17:00", null),
+            row("w", "Walk", "Philadelphia Walking", "2024-01-22T12:12:00", 17))
+        assertTrue(HistoryFill.plan(day).isEmpty())
+        // A lone 2026 Hevy session with no load still gets filled
+        val lone = listOf(row("h", "WeightTraining", "Quick Full Body (Hevy)", "2026-04-10T23:27:00", null))
+        assertEquals(5, HistoryFill.plan(lone).single().newLoad)
+        // A run nearby with load doesn't make a gym entry a duplicate (2017 badminton after a morning run)
+        val run = listOf(row("r", "Run", "Mico Layout Running", "2017-05-15T05:45:00", 97),
+            row("s", "Workout", "Strength training - MyFitnessPal", "2017-05-15T08:30:00", null))
+        assertEquals(15, HistoryFill.plan(run).single().newLoad)
+    }
 }

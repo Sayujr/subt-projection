@@ -159,7 +159,7 @@ class IcuApi(private val creds: Credentials) {
     }
 
     /** One activity from the full-history listing: just what the load fill needs. [load] null = missing. */
-    data class ActRow(val id: String, val type: String, val name: String, val date: String, val load: Int?)
+    data class ActRow(val id: String, val type: String, val name: String, val date: String, val load: Int?, val start: String? = null)
 
     /** Activities from [start] to [end], id / type / name / date / load only. Strava-only stubs (no data via the API) are left out. */
     fun fetchActivityRows(start: LocalDate, end: LocalDate): List<ActRow> {
@@ -167,7 +167,8 @@ class IcuApi(private val creds: Credentials) {
         return getArray("/athlete/$ath/activities", mapOf("oldest" to start.toString(), "newest" to end.toString()))
             .objects().filter { it.has("start_date_local") && !it.has("_note") && it.optString("id").isNotBlank() }
             .map { ActRow(it.optString("id"), if (it.isNull("type")) "" else it.optString("type"), if (it.isNull("name")) "" else it.optString("name"),
-                date(it), if (it.isNull("icu_training_load")) null else it.optNum("icu_training_load")?.roundToInt()) }
+                date(it), if (it.isNull("icu_training_load")) null else it.optNum("icu_training_load")?.roundToInt(),
+                it.optString("start_date_local").takeIf { s -> s.isNotBlank() }) }
     }
 
     /** Daily wellness rows (id, ctl, atl, ctlLoad) for one calendar year; [Years refresh] aggregates them. */

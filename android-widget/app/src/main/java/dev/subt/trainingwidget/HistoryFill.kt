@@ -56,7 +56,7 @@ object HistoryFill {
         val year get() = row.date.take(4)
     }
 
-    class Plan(val cands: List<Cand>, val failedYears: List<Int> = emptyList()) {
+    class Plan(val cands: List<Cand>, val failedYears: List<Int> = emptyList(), val retract: List<FixLog.Rec> = emptyList()) {
         val count get() = cands.size
         /** Year → (activity type → count), the numbers the confirm dialog lists. */
         fun counts(): Map<String, Map<String, Int>> = cands.groupBy { it.year }.toSortedMap()
@@ -70,12 +70,34 @@ object HistoryFill {
         }
     }
 
-    /** The candidates among [rows] (activities already undone by the user are skipped). */
+    /** The candidates among [rows] (activities already undone by the user, and duplicates, are skipped). */
     fun plan(rows: List<IcuApi.ActRow>, skip: Set<String> = emptySet()): List<Cand> = rows.mapNotNull { r ->
         if (r.id in skip) return@mapNotNull null
         val d = runCatching { LocalDate.parse(r.date) }.getOrNull() ?: return@mapNotNull null
+        if (isDuplicate(r, rows)) return@mapNotNull null
         loadFor(r.type, r.name, d, r.load)?.let { Cand(r, it) }
     }.distinctBy { it.row.id }
+
+    private fun startOf(r: IcuApi.ActRow) = r.start?.let { runCatching { java.time.LocalDateTime.parse(it.take(19)) }.getOrNull() }
+
+    /**
+     * A no-load entry that copies a session already loaded elsewhere: same day, another activity that isn't a run / ride / walk /
+     * hike has a load and starts within 3 hours (a Garmin "Strength" session with its MyFitnessPal or Hevy copy, a Multisport part).
+     */
+    fun isDuplicate(r: IcuApi.ActRow, rows: List<IcuApi.ActRow>): Boolean {
+        val t = startOf(r)
+        return rows.any { o ->
+            o.id != r.id && o.date == r.date && (o.load ?: 0) > 0 && !NEVER.containsMatchIn(o.type) &&
+                (t == null || startOf(o)?.let { Math.abs(java.time.Duration.between(t, it).toMinutes()) <= 180 } ?: true)
+        }
+    }
+
+    /** Loads this app filled earlier on activities that now turn out to be duplicates: these get put back. */
+    fun retractions(ctx: Context, rows: List<IcuApi.ActRow>): List<FixLog.Rec> {
+        val filled = FixLog.all(ctx).filter { it.why == FixLog.Why.LOAD_FILL && it.undoable }.associateBy { it.target }
+        if (filled.isEmpty()) return emptyList()
+        return rows.filter { it.id in filled && isDuplicate(it, rows) }.mapNotNull { filled[it.id] }
+    }
 
     const val FIRST_YEAR = 2010
 
@@ -83,15 +105,16 @@ object HistoryFill {
     fun scan(creds: Credentials, ctx: Context, today: LocalDate = LocalDate.now()): Plan {
         val api = IcuApi(creds)
         val skip = FixLog.undoneTargets(ctx)
-        val cands = ArrayList<Cand>(); val failed = ArrayList<Int>()
+        val cands = ArrayList<Cand>(); val failed = ArrayList<Int>(); val retract = ArrayList<FixLog.Rec>()
         for (y in FIRST_YEAR..today.year) {
             val from = LocalDate.of(y, 1, 1); val to = minOf(LocalDate.of(y, 12, 31), today)
             try {
                 val rows = runCatching { api.fetchActivityRows(from, to.plusDays(1)) }.recoverCatching { if (it is AuthException) throw it else api.fetchActivityRows(from, to.plusDays(1)) }.getOrThrow()
                 cands += plan(rows.filter { it.date.take(4) == y.toString() }, skip)
+                retract += retractions(ctx, rows)
             } catch (e: AuthException) { throw e } catch (e: Exception) { failed += y }
         }
-        return Plan(cands, failed)
+        return Plan(cands, failed, retract.distinctBy { it.id })
     }
 
     class Result(val done: Int, val failed: Int)
@@ -99,6 +122,7 @@ object HistoryFill {
     /** Writes the loads (3 at a time), logging in batches of 100 under one bulk id. [onProgress] gets (done, total) from worker threads. */
     fun run(ctx: Context, plan: Plan, onProgress: (Int, Int) -> Unit = { _, _ -> }): Result {
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
+        for (r in plan.retract) runCatching { FixLog.undo(ctx, r) }
         val api = GymIcu(creds)
         val batch = FixLog.newId()
         val queue = ConcurrentLinkedQueue<FixLog.Rec>()
@@ -154,7 +178,7 @@ object HistoryFillUi {
                 if (a.isFinishing) return@runOnUiThread
                 r.onFailure { say("Couldn't read the history: ${it.message ?: it.javaClass.simpleName}") }
                 r.onSuccess { plan ->
-                    if (plan.count == 0) {
+                    if (plan.count == 0 && plan.retract.isEmpty()) {
                         say(if (plan.failedYears.isEmpty()) "Nothing to fill: every activity of those kinds already has a load." else "Nothing found; couldn't read ${plan.failedYears.joinToString()}.")
                         if (!manual && plan.failedYears.isEmpty()) GymStore.setFlag(a, FLAG_ASKED)
                     } else confirm(a, plan, onFinished, say)
@@ -167,7 +191,8 @@ object HistoryFillUi {
         GymStore.setFlag(a, FLAG_ASKED)
         val msg = "Only activities whose load is 0 or missing. Runs, rides, walks and hikes are never touched. Only the training load is written " +
             "(gym 5 from 2024, 20 for 2021–2023, 15 before; yoga / Pilates 6; swim 5). Every change is listed under Fixed by Training Today with its old value, so it can be undone.\n\n" +
-            plan.lines().joinToString("\n") + (if (plan.failedYears.isNotEmpty()) "\n\nCouldn't read: ${plan.failedYears.joinToString()}" else "")
+            plan.lines().joinToString("\n") + (if (plan.retract.isNotEmpty()) "\n\nAlso puts back ${plan.retract.size} load(s) filled earlier on duplicates of sessions Garmin already loaded." else "") +
+            "\n\nSkipped: entries that copy a session already loaded that day (MyFitnessPal / Hevy copies, Multisport parts)." + (if (plan.failedYears.isNotEmpty()) "\n\nCouldn't read: ${plan.failedYears.joinToString()}" else "")
         AlertDialog.Builder(a).setTitle("Fill missing loads on ${plan.count} past activities?").setMessage(msg)
             .setPositiveButton("Fill ${plan.count}") { _, _ -> start(a, plan, onFinished, say) }
             .setNegativeButton("Not now", null).show()
