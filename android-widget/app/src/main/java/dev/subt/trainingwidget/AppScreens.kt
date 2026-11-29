@@ -179,7 +179,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
 
     /** Display name for an unnamed activity that was a gym session (display only; nothing is written to intervals.icu). */
     private fun gymLabel(w: Workout, hevy: Map<LocalDate, String>): String? {
-        val unnamed = w.name.isBlank() || w.name.equals("Activity", true) || w.name.equals(w.type, true)
+        val unnamed = w.name.isBlank() || w.name.equals("Activity", true) || w.name.equals("Intervals.icu Activity", true) || w.name.equals(w.type, true)
         if (!unnamed) return null
         val d = date(w.date) ?: return null
         hevy[d]?.let { return "Gym · $it" }
