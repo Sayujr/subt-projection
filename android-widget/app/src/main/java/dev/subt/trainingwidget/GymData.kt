@@ -45,10 +45,10 @@ object GymStore {
     fun itemsAt(ctx: Context): Long = itemsRaw(ctx)?.optLong("at") ?: 0L
     fun items(ctx: Context): List<Workout> {
         val a = itemsRaw(ctx)?.optJSONArray("items") ?: return emptyList()
-        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { x ->
+        return GymLink.hideStravaStubs((0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { x ->
             Workout(x.optString("n"), x.optString("t"), x.optInt("s"), x.optInt("l"), x.optDouble("m", 0.0), runCatching { WorkoutStatus.valueOf(x.optString("st")) }.getOrDefault(WorkoutStatus.PLANNED),
                 x.optString("d"), x.optInt("pl"), null, x.optString("id").ifBlank { null }, x.optLong("ei", 0L).takeIf { it > 0 }, x.optString("sl").ifBlank { null }, x.optBoolean("hd", false))
-        }
+        })
     }
 
     // ---- settings
@@ -146,8 +146,12 @@ class GymIcu(private val creds: Credentials) {
             }
             val code = conn.responseCode
             DebugLog.net(conn, code)
-            if (code == 401 || code == 403) throw AuthException()
-            if (code !in 200..299) throw IOException("intervals.icu returned HTTP $code")
+            if (code == 401 || code == 403) { DebugLog.log(null, DebugLog.ERR, "intervals.icu $method $path rejected: HTTP $code"); throw AuthException() }
+            if (code !in 200..299) {
+                val body = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() }?.take(200) }.getOrNull().orEmpty()
+                DebugLog.log(null, DebugLog.ERR, "intervals.icu $method $path failed: HTTP $code $body")
+                throw IOException("intervals.icu returned HTTP $code")
+            }
             return conn.inputStream.bufferedReader().use { it.readText() }
         } finally { conn.disconnect() }
     }
@@ -166,6 +170,19 @@ class GymIcu(private val creds: Credentials) {
         val b = JSONObject().put("category", "WORKOUT").put("type", "WeightTraining").put("start_date_local", start)
             .put("name", name).put("moving_time", 1500).put("description", description).put("icu_training_load", load)
         return JSONObject(call("POST", "/athlete/$ath/events", b)).getLong("id")
+    }
+
+    /**
+     * Creates a manual activity (POST /athlete/{id}/activities/manual) for a gym session that only exists as a read-only Strava
+     * activity. Returns the new activity's id.
+     */
+    fun createManualActivity(m: GymLink.Manual): String {
+        val b = JSONObject().put("name", m.name).put("type", "WeightTraining").put("start_date_local", m.startLocal)
+            .put("moving_time", m.seconds).put("elapsed_time", m.seconds).put("icu_training_load", m.load).put("description", m.description)
+        val r = JSONObject(call("POST", "/athlete/$ath/activities/manual", b))
+        val id = r.opt("id")?.toString().orEmpty()
+        if (id.isBlank()) throw IOException("intervals.icu created the activity but returned no id")
+        return id
     }
 
     fun getActivity(id: String): JSONObject = JSONObject(call("GET", "/activity/" + URLEncoder.encode(id, "UTF-8")))
@@ -456,9 +473,9 @@ object GymSync {
                 runCatching { GymStore.saveRoutines(ctx, api.routines()) }
             } catch (e: Exception) { problem = (problem?.plus("; ") ?: "") + "Hevy: ${e.message}" }
         }
-        if (creds != null) runCatching { linkActivities(ctx, creds) }
-        if (creds != null) runCatching { RunRating.rateRecent(ctx, creds) }
-        runCatching { refreshDescriptions(ctx, creds) }
+        if (creds != null) runCatching { linkActivities(ctx, creds) }.onFailure { DebugLog.error("gym linking", it) }
+        if (creds != null) runCatching { RunRating.rateRecent(ctx, creds) }.onFailure { DebugLog.error("run rating", it) }
+        runCatching { refreshDescriptions(ctx, creds) }.onFailure { DebugLog.error("training-max descriptions", it) }
         if (problem != null) throw IOException(problem)
     }
 
@@ -495,12 +512,27 @@ object GymSync {
         val backfill = !GymStore.flag(ctx, "gym_link_backfilled_v2")
         val from = if (backfill) (hevy.mapNotNull { it.date() }.minOrNull() ?: today.minusDays(365)).coerceAtMost(today.minusDays(365)) else today.minusDays(14)
         val items = if (backfill) IcuApi(creds).fetchRange(from, today) else GymStore.items(ctx).filter { it.date >= from.toString() && it.date <= today.toString() }
-        val acts = items.filter { it.status == WorkoutStatus.DONE && it.activityId != null }
+        val allActs = items.filter { it.status == WorkoutStatus.DONE && it.activityId != null }
+        // Strava activities are read-only through the intervals.icu API: writing to them fails, so they are never edited
+        val acts = allActs.filter { !GymLink.isStravaId(it.activityId) }
         val planned = items.filter { GymPlan.isGym(it) && it.eventId != null && it.status != WorkoutStatus.DONE }
         val done = GymStore.copied(ctx).filter { it.startsWith("L:") }.map { it.removePrefix("L:") }.toSet()
         val api = GymIcu(creds)
         var n = 0
-        for (f in GymLink.plan(acts, planned, hevy.filter { h -> h.date()?.let { !it.isBefore(from) } == true }, done)) {
+        val hevyIn = hevy.filter { h -> h.date()?.let { !it.isBefore(from) } == true }
+        DebugLog.decision(ctx, "gym link: ${hevyIn.size} Hevy workouts since $from, ${acts.size} editable + ${allActs.size - acts.size} Strava activities, ${planned.size} planned gym events")
+        val fixes = GymLink.plan(acts, planned, hevyIn, done)
+        if (fixes.isEmpty()) for (h in hevyIn.filter { it.date()?.let { d -> !d.isBefore(today.minusDays(3)) } == true }) {
+            val d = h.date()?.toString()
+            DebugLog.decision(ctx, "gym link: no fix for Hevy '${h.title}' on $d: " + when {
+                allActs.none { it.date == d } -> "no intervals.icu activity that day yet"
+                acts.none { it.date == d } -> "only a Strava activity that day (read-only)"
+                else -> "activities there are already handled or not gym (${acts.filter { it.date == d }.joinToString { "${it.activityId} '${it.name}'" }})"
+            })
+        }
+        createManualFromStrava(ctx, api, allActs, planned, hevyIn)
+        for (f in fixes) {
+            DebugLog.decision(ctx, "gym link: activity ${f.activityId} on ${f.date} ← ${listOfNotNull(f.name?.let { "name '$it'" }, f.type?.let { "type $it" }, f.seconds?.let { "${it / 60} min" }, f.load?.let { "load $it" }, f.description?.let { "description" }, f.pairEventId?.let { "pair event $it" }, f.deleteIds.takeIf { it.isNotEmpty() }?.let { "delete ${it.size} placeholder" }).joinToString(", ")}")
             val why = if (f.name == null && f.type == null && f.seconds == null && f.load == null && f.description == null && f.pairEventId != null) FixLog.Why.PAIRING else FixLog.Why.GYM_FIX
             val title = f.name ?: acts.firstOrNull { it.activityId == f.activityId }?.name ?: "Gym session"
             fun write(withPair: Boolean) {
@@ -508,16 +540,39 @@ object GymSync {
                 if (body.length() > 0) FixWrite.activity(ctx, api, f.activityId, f.date.toString(), why, title, body)
             }
             // pairing not accepted: write the rest without it
-            val ok = runCatching { write(true) }.recoverCatching { if (f.pairEventId != null) write(false) else throw it }.isSuccess
+            val ok = runCatching { write(true) }.recoverCatching { if (f.pairEventId != null) write(false) else throw it }
+                .onFailure { DebugLog.error("gym link: write to activity ${f.activityId} failed", it) }.isSuccess
             if (!ok) continue
             n++
             // The Garmin activity is the gym session: the Hevy placeholder goes (logged: it can't be undone). A failed delete is retried next time.
             var removed = true
-            for (id in f.deleteIds) runCatching { FixWrite.deleteActivity(ctx, api, id, f.date.toString(), "Hevy placeholder next to ${title}") }.onFailure { removed = false }
+            for (id in f.deleteIds) runCatching { FixWrite.deleteActivity(ctx, api, id, f.date.toString(), "Hevy placeholder next to ${title}") }.onFailure { removed = false; DebugLog.error("gym link: removing placeholder $id failed", it) }
             if (removed) GymStore.addCopied(ctx, "L:" + f.activityId)
         }
         if (backfill) GymStore.setFlag(ctx, "gym_link_backfilled_v2")
         if (n > 0) runCatching { GymStore.saveItems(ctx, IcuApi(creds).fetchRange(today.minusDays(GymPlan.PAST_DAYS), today.plusDays(GymPlan.AHEAD_DAYS))) }
+    }
+
+    /**
+     * A Hevy day whose only gym activity is a Strava one (read-only in intervals.icu): create a manual WeightTraining activity with
+     * Hevy's start and duration, load 5 / 10 and the ratings description, then pair it with the day's plan event when possible.
+     * Logged in the change history; Undo deletes the manual activity. Once per day (the app's own activity then hides the Strava one).
+     */
+    private fun createManualFromStrava(ctx: Context, api: GymIcu, acts: List<Workout>, planned: List<Workout>, hevy: List<HevyWorkout>) {
+        val made = GymStore.copied(ctx)
+        for (m in GymLink.planManual(acts, planned, hevy, made.filter { it.startsWith("M:") }.map { it.removePrefix("M:") }.toSet())) {
+            DebugLog.decision(ctx, "gym manual: ${m.date} Strava ${m.stravaIds} is read-only → creating '${m.name}' ${m.seconds / 60} min load ${m.load}, plan event ${m.pairEventId}")
+            val id = runCatching { api.createManualActivity(m) }.onFailure { DebugLog.error("gym manual: creating the activity for ${m.date} failed", it) }.getOrNull() ?: continue
+            GymStore.addCopied(ctx, "M:" + m.date)
+            var paired = false
+            if (m.pairEventId != null) paired = runCatching { api.putActivity(id, org.json.JSONObject().put("paired_event_id", m.pairEventId)) }
+                .onFailure { DebugLog.error("gym manual: pairing $id with event ${m.pairEventId} failed", it) }.isSuccess
+            val after = org.json.JSONObject().put("name", m.name).put("type", "WeightTraining").put("moving_time", m.seconds).put("icu_training_load", m.load)
+            if (paired) after.put("paired_event_id", m.pairEventId)
+            FixLog.add(ctx, FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), m.date.toString(), FixLog.Why.MANUAL_GYM, FixLog.Kind.ACTIVITY_CREATED, id, m.name,
+                null, after, note = "Strava copy ${m.stravaIds.joinToString()} is read-only in intervals.icu"))
+            DebugLog.decision(ctx, "gym manual: created $id for ${m.date}, paired=$paired")
+        }
     }
 
     /**

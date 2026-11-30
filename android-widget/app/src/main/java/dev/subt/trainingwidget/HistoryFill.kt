@@ -112,8 +112,9 @@ object HistoryFill {
                 val rows = runCatching { api.fetchActivityRows(from, to.plusDays(1)) }.recoverCatching { if (it is AuthException) throw it else api.fetchActivityRows(from, to.plusDays(1)) }.getOrThrow()
                 cands += plan(rows.filter { it.date.take(4) == y.toString() }, skip)
                 retract += retractions(ctx, rows)
-            } catch (e: AuthException) { throw e } catch (e: Exception) { failed += y }
+            } catch (e: AuthException) { throw e } catch (e: Exception) { failed += y; DebugLog.error("history fill: year $y not read", e) }
         }
+        DebugLog.decision(ctx, "history fill scan: ${cands.size} candidates, ${retract.size} retractions, ${skip.size} undone ids skipped, failed years $failed")
         return Plan(cands, failed, retract.distinctBy { it.id })
     }
 

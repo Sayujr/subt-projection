@@ -127,6 +127,7 @@ object SwapFlow {
             val why = Swaps.atRisk(p, s) ?: continue
             eligible(p.date)?.let { out += Cand(p.date, it, Swaps.Trigger.AT_RISK, why) }
         }
+        DebugLog.decision(ctx, "swap suggestions: ${out.size} candidate(s)" + out.joinToString("") { " [${it.date} '${it.workout.name}' ${it.trigger}${it.why?.let { w -> ": $w" } ?: ""}]" })
         return out
     }
 

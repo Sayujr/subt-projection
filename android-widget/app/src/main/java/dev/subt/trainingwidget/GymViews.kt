@@ -106,13 +106,22 @@ class GymUi(val a: Activity) {
         return b
     }
 
-    fun header(parent: LinearLayout, title: String, sub: String, onBack: (() -> Unit)? = null) {
+    fun header(parent: LinearLayout, title: String, sub: String, onBack: (() -> Unit)? = null, debug: (() -> Pair<String, List<String>>)? = null) {
         val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, dp(10)) }
         r.addView(TextView(a).apply { text = "‹"; textSize = 28f; setTextColor(GymColors.TEXT); setPadding(dp(4), 0, dp(14), 0); setOnClickListener { if (onBack != null) onBack() else a.finish() } })
         val t = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         t.addView(TextView(a).apply { text = title; textSize = 19f; setTextColor(GymColors.TEXT); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); maxLines = 2 })
         if (sub.isNotEmpty()) t.addView(TextView(a).apply { text = sub; textSize = 13f; setTextColor(GymColors.DIM) })
         r.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (debug != null) r.addView(TextView(a).apply {
+            text = "⋮"; textSize = 22f; setTextColor(GymColors.DIM); setPadding(dp(8), 0, dp(4), 0); contentDescription = "More"
+            setOnClickListener { v ->
+                val m = android.widget.PopupMenu(a, v)
+                m.menu.add("Copy debug info")
+                m.setOnMenuItemClickListener { val (what, lines) = debug(); DebugLogActivity.copy(a, DebugLog.debugInfo(a, what, lines)); true }
+                m.show()
+            }
+        })
         parent.addView(r)
     }
 

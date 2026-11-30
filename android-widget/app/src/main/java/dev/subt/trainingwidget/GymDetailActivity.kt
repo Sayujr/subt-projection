@@ -83,7 +83,13 @@ class GymDetailActivity : Activity() {
         }
         val mins = w?.let { x -> if (x.start != null && x.end != null) ((x.end.epochSecond - x.start.epochSecond) / 60).toInt() else null } ?: gymItem?.seconds?.div(60)?.takeIf { it > 0 } ?: 25
         val load = gymItem?.let { if (it.load > 0) it.load else it.plannedLoad }?.takeIf { it > 0 }
-        ui.header(col, title, listOfNotNull(Gym.dayLabel(date), GymStore.defaultGym(this), "$mins min", load?.let { "load $it" }).joinToString(" · "))
+        ui.header(col, title, listOfNotNull(Gym.dayLabel(date), GymStore.defaultGym(this), "$mins min", load?.let { "load $it" }).joinToString(" · "), debug = {
+            "gym day" to listOf("screen: gym detail $date", "session: ${s.kind} ${s.lift ?: ""}",
+                "hevy workout: ${w?.let { "${it.title} (${it.exercises.size} exercises)" } ?: "none"}",
+                "gym activity: ${b.doneGym(date)?.let { "${it.activityId} '${it.name}' ${it.seconds}s load ${it.load}" } ?: "none"}",
+                "planned event: ${b.plannedGym(date)?.let { "${it.eventId} '${it.name}'" } ?: "none"}",
+                "caches: intervals.icu ${(System.currentTimeMillis() - GymStore.itemsAt(this)) / 60000} min old, Hevy ${(System.currentTimeMillis() - GymStore.hevyAt(this)) / 60000} min old")
+        })
         if (!SecureKey.hasHevy(this)) {
             val c = ui.card(col)
             ui.text(c, "Add your Hevy key in Settings", 15f, GymColors.WARN, bold = true)

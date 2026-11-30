@@ -24,13 +24,16 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
         val creds = Prefs.credentials(ctx)
+        DebugLog.decision(ctx, "worker: background refresh started (credentials ${if (creds != null) "set" else "missing"})")
         if (creds != null) {
             try {
                 val history = Prefs.historyNeeded(ctx)
                 Prefs.saveSnapshot(ctx, IcuApi(creds).fetchSnapshot(historyDays = history.toLong()), history)
             } catch (e: AuthException) {
+                DebugLog.error("worker refresh: API key rejected", e)
                 Prefs.setError(ctx, "check API key")
             } catch (e: Exception) {
+                DebugLog.error("worker refresh failed", e)
                 Prefs.setError(ctx, "offline")
             }
         }

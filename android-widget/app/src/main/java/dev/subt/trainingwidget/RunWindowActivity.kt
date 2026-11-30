@@ -110,6 +110,21 @@ class RunWindowActivity : Activity() {
         t.addView(TextView(this).apply { text = title; textSize = size; setTextColor(TEXT); typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL); maxLines = 2 })
         if (sub.isNotEmpty()) t.addView(TextView(this).apply { text = sub; textSize = 13f; setTextColor(DIM) })
         r.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        r.addView(TextView(this).apply {
+            text = "⋮"; textSize = 22f; setTextColor(DIM); setPadding(dp(8), 0, dp(4), 0); contentDescription = "More"
+            setOnClickListener { v ->
+                val m = android.widget.PopupMenu(this@RunWindowActivity, v)
+                m.menu.add("Copy debug info")
+                m.setOnMenuItemClickListener {
+                    val p = runCatching { RunWindows.plan(this@RunWindowActivity, date) }.getOrNull()
+                    DebugLogActivity.copy(this@RunWindowActivity, DebugLog.debugInfo(this@RunWindowActivity, "run window", listOf(
+                        "screen: run window $date", "plan: ${if (p == null) "none" else "noData=${p.noData} window=${p.window} passed=${p.passed}"}",
+                        "status: ${status ?: "-"}", "cache: forecast ${RunWindows.data(this@RunWindowActivity)?.let { "present" } ?: "none"}")))
+                    true
+                }
+                m.show()
+            }
+        })
         col.addView(r)
     }
 

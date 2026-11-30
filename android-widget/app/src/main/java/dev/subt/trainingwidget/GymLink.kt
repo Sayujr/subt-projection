@@ -124,5 +124,54 @@ object GymLink {
         return lines.joinToString("\n")
     }
 
+    // ---------------------------------------------------------------- Strava gym activities (read-only in intervals.icu)
+
+    /** intervals.icu's own activities have ids like "i215874417"; Strava ones are plain numbers and can't be edited through the API. */
+    fun isStravaId(id: String?) = id != null && id.isNotEmpty() && id.all { it.isDigit() }
+
+    private fun gymish(w: Workout) = weights(w) || (untyped(w) && isPlaceholder(w))
+
+    /** An intervals.icu activity (editable) that already is the day's gym session. */
+    private fun editableGym(w: Workout) = w.activityId != null && !isStravaId(w.activityId) && (weights(w) || GymPlan.isGym(w))
+
+    /** A manual intervals.icu activity to create for a Hevy day whose only gym activity is a read-only Strava one. */
+    data class Manual(
+        val date: LocalDate, val name: String, val startLocal: String, val seconds: Int, val load: Int, val description: String,
+        val pairEventId: Long?, val stravaIds: List<String>,
+    )
+
+    /**
+     * Hevy days where the only gym activity is a Strava placeholder (read-only through the API): the manual activity to create, with
+     * Hevy's start and duration, the agreed load (5 isometric / 10 compound), the ratings description and the plan event to pair with.
+     * Days in [doneDays] (yyyy-MM-dd) and days that already have an editable gym activity get nothing.
+     */
+    fun planManual(acts: List<Workout>, planned: List<Workout>, hevy: List<HevyWorkout>, doneDays: Set<String>, zone: ZoneId = ZoneId.systemDefault()): List<Manual> {
+        val out = ArrayList<Manual>()
+        val hevyByDay = hevy.filter { it.start != null }.groupBy { it.date(zone)!! }
+        for ((d, hs) in hevyByDay.toSortedMap()) {
+            if (d.toString() in doneDays) continue
+            val h = hs.maxByOrNull { dur(it) ?: 0 } ?: continue
+            val dayActs = acts.filter { it.date == d.toString() && it.activityId != null && it.status == WorkoutStatus.DONE }
+            if (dayActs.any { editableGym(it) }) continue
+            val strava = dayActs.filter { isStravaId(it.activityId) && gymish(it) }
+            if (strava.isEmpty()) continue
+            val ev = planned.firstOrNull { it.date == d.toString() && it.eventId != null && it.status != WorkoutStatus.DONE }
+            val lift = ev?.name?.let { Gym.liftOfEventName(it) }
+            val start = h.start!!.atZone(zone).toLocalDateTime().withNano(0).toString()
+            out += Manual(d, lift?.eventName ?: Gym.ISO_NAME, start, dur(h) ?: 45 * 60, if (lift != null) COMPOUND_LOAD else ISO_LOAD,
+                describe(h), ev?.eventId, strava.map { it.activityId!! })
+        }
+        return out
+    }
+
+    /** [list] without the Strava gym placeholders on days that have an editable gym activity (the app's own manual one). */
+    fun hideStravaStubs(list: List<Workout>): List<Workout> {
+        val days = list.filter { it.status == WorkoutStatus.DONE && editableGym(it) }.map { it.date }.toSet()
+        if (days.isEmpty()) return list
+        return list.filterNot { it.status == WorkoutStatus.DONE && isStravaId(it.activityId) && it.date in days && gymish(it) }
+    }
+
+    fun hideStravaStubs(s: Snapshot): Snapshot = s.copy(workouts = hideStravaStubs(s.workouts), week = hideStravaStubs(s.week))
+
     private fun fmt(d: Double) = if (d == Math.floor(d)) d.toInt().toString() else String.format(Locale.US, "%.1f", d)
 }

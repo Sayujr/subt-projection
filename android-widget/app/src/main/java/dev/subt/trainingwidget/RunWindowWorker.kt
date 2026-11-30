@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit
 class RunWindowWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
+        DebugLog.decision(ctx, "worker: run windows, location ${if (RunWindows.hasLocation(ctx)) "set" else "missing"}, quiet hours=${Weather.quiet(LocalTime.now().hour)}")
         if (RunWindows.hasLocation(ctx)) {
             if (!Weather.quiet(LocalTime.now().hour)) {
                 runCatching { RunWindows.refresh(ctx, notify = true) }

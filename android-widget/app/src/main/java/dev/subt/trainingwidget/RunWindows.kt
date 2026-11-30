@@ -144,6 +144,7 @@ object RunWindows {
     /** Fetches every source; [notify] also checks whether today's or tomorrow's best window moved and says so. */
     fun refresh(ctx: Context, notify: Boolean): WeatherApi.Report {
         val rep = WeatherApi.fetchAll(ctx)
+        DebugLog.decision(ctx, "run windows refresh: sources ok=${rep.ok} failed=${rep.failed}, notify=$notify")
         if (rep.anyOk) {
             runCatching { data(ctx)?.let { Scoring.recordForecasts(ctx, it) } }
             runCatching { Scoring.observeTile(ctx, data(ctx)) }

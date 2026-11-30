@@ -3881,4 +3881,115 @@ class RulesTest {
         seedSeries(series())
         assertEquals(false, Streaks.compute(ctx)!!.weeks.first { it.monday == badMonday }.passed)
     }
+
+    // ---- Completed vs plan
+    private fun planRaw(name: String, planned: List<Triple<Int, Pair<Int, Int>, Boolean?>>, laps: List<Int>, groupReps: Int = 1, load: Int = 60, plannedLoad: Int = 100, date: String = "2026-11-29"): JSONObject {
+        // planned: seconds, (lo%, hi%), warmup(true)/cooldown(false)/work(null)
+        fun st(p: Triple<Int, Pair<Int, Int>, Boolean?>) = JSONObject().put("duration", p.first)
+            .put("power", JSONObject().put("start", p.second.first).put("end", p.second.second).put("units", "%ftp")).also {
+                if (p.third == true) it.put("warmup", true); if (p.third == false) it.put("cooldown", true) }
+        val steps = org.json.JSONArray()
+        if (groupReps > 1) {
+            steps.put(st(planned.first()))
+            val inner = org.json.JSONArray().put(st(planned[1])).put(JSONObject().put("duration", 180).put("power", JSONObject().put("start", 40).put("end", 55).put("units", "%ftp")))
+            steps.put(JSONObject().put("reps", groupReps).put("steps", inner))
+            steps.put(st(planned.last()))
+        } else planned.forEach { steps.put(st(it)) }
+        val ivs = org.json.JSONArray()
+        laps.forEach { ivs.put(JSONObject().put("type", "WORK").put("moving_time", it).put("elapsed_time", it).put("distance", it * 3.0).put("average_watts", 250.0)) }
+        return JSONObject()
+            .put("a", JSONObject().put("id", "i1").put("name", name).put("type", "Run").put("start_date_local", date + "T08:00:00").put("moving_time", laps.sum()).put("icu_training_load", load).put("icu_ftp", 300.0).put("paired_event_id", 7))
+            .put("i", JSONObject().put("icu_intervals", ivs))
+            .put("e", JSONObject().put("id", 7).put("icu_training_load", plannedLoad).put("workout_doc", JSONObject().put("steps", steps)))
+    }
+
+    @Test fun completedVsPlanLongRunCutShort() {
+        val plan = listOf(Triple(600, 55 to 65, true), Triple(3600, 64 to 67, null), Triple(3600, 67 to 70, null), Triple(600, 55 to 65, false))
+        val det = WorkoutDetail.fromRaw(planRaw("120m E-Steady long run", plan, listOf(601, 2231, 1707, 363), load = 58, plannedLoad = 103), null)
+        val v = det.vsPlan!!
+        assertTrue(WorkoutDetail.showVsPlan(det))
+        assertEquals(8400, v.plannedRunSec); assertEquals(4902, v.runSec)
+        assertEquals(7200, v.plannedWorkSec); assertEquals(2231 + 1707, v.workSec)
+        assertFalse(v.isReps)
+        assertEquals(58, v.runPct)
+        assertEquals("Ended 58 min early · load 58 of 103 planned", v.footnote())
+        // each step carries its planned time; the third lap (cut short) has its band and is under 90 %
+        assertEquals(listOf(600, 3600, 3600, 600), det.steps.map { it.plannedSec })
+        assertTrue(WorkoutDetail.isDone(601, 600)); assertFalse(WorkoutDetail.isDone(2231, 3600))
+        assertEquals(62, WorkoutDetail.donePct(2231, 3600)); assertEquals(47, WorkoutDetail.donePct(1707, 3600))
+        assertTrue("band kept", det.steps[2].loW != null)
+    }
+
+    @Test fun completedVsPlanSubtReps() {
+        val plan = listOf(Triple(900, 55 to 65, true), Triple(600, 88 to 92, null), Triple(900, 55 to 65, false))
+        val det = WorkoutDetail.fromRaw(planRaw("10'x3 SubT Repeats", plan, listOf(928, 598, 235, 601, 235, 600, 1180), groupReps = 3, load = 68, plannedLoad = 62), null)
+        val v = det.vsPlan!!
+        assertTrue(WorkoutDetail.showVsPlan(det))
+        assertTrue(v.isReps); assertEquals(3, v.repsPlanned); assertEquals(3, v.repsDone)
+        assertEquals(1800, v.plannedWorkSec); assertEquals(598 + 601 + 600, v.workSec)
+        assertEquals(600, v.repSec)
+        assertEquals("All reps done · load 68 of 62 planned", v.footnote())
+        // one rep missing
+        val two = WorkoutDetail.fromRaw(planRaw("10'x3 SubT Repeats", plan, listOf(928, 598, 235, 601, 100), groupReps = 3), null).vsPlan!!
+        assertEquals(2, two.repsDone)
+        assertTrue(two.footnote(), two.footnote().startsWith("2 of 3 reps done") || two.footnote().startsWith("Ended"))
+    }
+
+    @Test fun completedVsPlanOnlyOnKeyWorkoutsWithAPlan() {
+        val plan = listOf(Triple(600, 55 to 65, true), Triple(1800, 70 to 75, null), Triple(600, 55 to 65, false))
+        // an ordinary easy run doesn't get the card
+        assertFalse(WorkoutDetail.showVsPlan(WorkoutDetail.fromRaw(planRaw("Easy run", plan, listOf(600, 1800, 600), date = "2026-11-25"), null)))
+        // a time trial does
+        assertTrue(WorkoutDetail.showVsPlan(WorkoutDetail.fromRaw(planRaw("5K TT", plan, listOf(600, 1800, 600)), null)))
+        // no planned event: no card
+        val raw = planRaw("10'x3 SubT Repeats", plan, listOf(600, 1800, 600)); raw.remove("e")
+        assertNull(WorkoutDetail.fromRaw(raw, null).vsPlan)
+    }
+
+    // ---- Strava gym activity -> manual intervals.icu activity
+    private fun hevyDay(): HevyWorkout = HevyWorkout("h1", "Isos+", java.time.Instant.parse("2026-11-28T22:39:29Z"), java.time.Instant.parse("2026-11-28T23:20:29Z"), listOf(
+        HevyExercise("Bench Press (Barbell)", "t4", listOf(HevySet("normal", 61.2, 3, 8.5, null), HevySet("normal", 61.2, 5, 9.0, null)))))
+
+    @Test fun stravaGymDayGetsAManualActivity() {
+        val zone = java.time.ZoneId.of("America/New_York")
+        val d = "2026-11-28"
+        val strava = Workout("Intervals.icu Activity", "", 0, 0, 0.0, WorkoutStatus.DONE, date = d, activityId = "21159756823", startLocal = "2026-11-28T17:39:29")
+        val plan = Workout("GYM #1", "WeightTraining", 1200, 5, 0.0, WorkoutStatus.PLANNED, date = d, eventId = 136501241L)
+        assertTrue(GymLink.isStravaId("21159756823")); assertFalse(GymLink.isStravaId("i215874417")); assertFalse(GymLink.isStravaId(null))
+        val m = GymLink.planManual(listOf(strava), listOf(plan), listOf(hevyDay()), emptySet(), zone).single()
+        assertEquals("Gym · Isometric", m.name)
+        assertEquals("2026-11-28T17:39:29", m.startLocal)
+        assertEquals(41 * 60, m.seconds); assertEquals(5, m.load)
+        assertEquals(136501241L, m.pairEventId)
+        assertEquals(listOf("21159756823"), m.stravaIds)
+        assertTrue(m.description.contains("Bench Press (Barbell): 135 lb ×3/5"))
+        // compound plan day: its name and load 10
+        val c = GymLink.planManual(listOf(strava), listOf(plan.copy(name = "Gym · Compound · Bench")), listOf(hevyDay()), emptySet(), zone).single()
+        assertEquals("Gym · Compound · Bench", c.name); assertEquals(10, c.load)
+        // not when an editable gym activity exists that day, nor when already done, nor without a Hevy workout
+        val editable = Workout("Strength", "WeightTraining", 2400, 20, 0.0, WorkoutStatus.DONE, date = d, activityId = "i555")
+        assertTrue(GymLink.planManual(listOf(strava, editable), listOf(plan), listOf(hevyDay()), emptySet(), zone).isEmpty())
+        assertTrue(GymLink.planManual(listOf(strava), listOf(plan), listOf(hevyDay()), setOf(d), zone).isEmpty())
+        assertTrue(GymLink.planManual(listOf(strava), listOf(plan), emptyList(), emptySet(), zone).isEmpty())
+        // a run on the same day doesn't count as the gym activity, and isn't a stub
+        val run = Workout("10'x3 SubT Repeats", "Run", 4388, 68, 11150.0, WorkoutStatus.DONE, date = d, activityId = "i215874417")
+        assertEquals(1, GymLink.planManual(listOf(strava, run), listOf(plan), listOf(hevyDay()), emptySet(), zone).size)
+    }
+
+    @Test fun stravaStubIsHiddenOnceTheManualActivityExists() {
+        val d = "2026-11-28"
+        val strava = Workout("Intervals.icu Activity", "", 0, 0, 0.0, WorkoutStatus.DONE, date = d, activityId = "21159756823")
+        val manual = Workout("Gym · Isometric", "WeightTraining", 2460, 5, 0.0, WorkoutStatus.DONE, date = d, activityId = "i777")
+        val run = Workout("Easy run", "Run", 3000, 40, 8000.0, WorkoutStatus.DONE, date = d, activityId = "i1")
+        assertEquals(listOf(strava, run), GymLink.hideStravaStubs(listOf(strava, run)))
+        assertEquals(listOf(manual, run), GymLink.hideStravaStubs(listOf(strava, manual, run)))
+        // other days are untouched
+        val other = strava.copy(date = "2026-11-27", activityId = "123456789012")
+        assertTrue(other in GymLink.hideStravaStubs(listOf(other, manual)))
+        // the history shows the manual activity and its undo
+        val rec = FixLog.Rec("r1", 0L, d, FixLog.Why.MANUAL_GYM, FixLog.Kind.ACTIVITY_CREATED, "i777", "Gym · Isometric", null,
+            JSONObject().put("name", "Gym · Isometric").put("moving_time", 2460).put("icu_training_load", 5))
+        assertTrue(rec.undoable)
+        assertTrue(FixLog.describe(rec), FixLog.describe(rec).contains("added gym activity Gym · Isometric (41 min), load 5"))
+    }
 }
