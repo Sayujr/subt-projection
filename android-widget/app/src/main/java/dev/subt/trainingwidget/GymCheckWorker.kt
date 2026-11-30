@@ -32,7 +32,7 @@ object GymSchedule {
         val wm = WorkManager.getInstance(ctx)
         val any = NotifySettings.groupOn(ctx, NotifySettings.G_GYM) || NotifySettings.groupOn(ctx, NotifySettings.G_MOT) || NotifySettings.groupOn(ctx, NotifySettings.G_LOAD)
         if (!any) { wm.cancelUniqueWork(PERIODIC); return }
-        val req = PeriodicWorkRequestBuilder<GymCheckWorker>(30, TimeUnit.MINUTES).setConstraints(Constraints.NONE).build()
+        val req = PeriodicWorkRequestBuilder<GymCheckWorker>(30, TimeUnit.MINUTES).setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build()).build()
         wm.enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, req)
     }
 
