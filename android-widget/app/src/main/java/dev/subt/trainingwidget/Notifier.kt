@@ -13,8 +13,8 @@ import kotlin.math.roundToInt
 
 /** 9:00 recovery check, 16:00 workout reminder, and a few alerts; each goes out at most once per day (or per new value). */
 object Notifier {
-    private const val DAILY = "daily"
-    private const val ALERTS = "alerts"
+    internal const val DAILY = "daily"
+    internal const val ALERTS = "alerts"
 
     private fun channels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -25,10 +25,11 @@ object Notifier {
     private fun allowed(ctx: Context) = Build.VERSION.SDK_INT < 33 ||
         ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    private fun post(ctx: Context, channel: String, id: Int, title: String, text: String, tab: String) {
+    internal fun post(ctx: Context, channel: String, id: Int, title: String, text: String, tab: String, action: android.app.Notification.Action? = null) {
         if (!allowed(ctx)) return
         channels(ctx)
         val target = when {
+            tab == "GYM" -> Intent(ctx, GymActivity::class.java)
             tab == "SETTINGS" -> Intent(ctx, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_OPEN, "update")
             tab.startsWith("SWAP:") -> tab.removePrefix("SWAP:").split(":").let { parts ->
                 SwapActivity.intent(ctx, runCatching { LocalDate.parse(parts[0]) }.getOrNull(), parts.getOrNull(1)?.toLongOrNull(),
@@ -49,6 +50,7 @@ object Notifier {
             .setStyle(android.app.Notification.BigTextStyle().bigText(text))
             .setContentIntent(pi)
             .setAutoCancel(true)
+            .apply { if (action != null) addAction(action) }
             .build()
         ctx.getSystemService(NotificationManager::class.java).notify(id, n)
     }
@@ -63,7 +65,7 @@ object Notifier {
         }
     }
 
-    private fun once(ctx: Context, key: String, value: String, send: () -> Unit) {
+    internal fun once(ctx: Context, key: String, value: String, send: () -> Unit) {
         if (Prefs.lastNotified(ctx, key) == value) return
         send()
         Prefs.setLastNotified(ctx, key, value)
@@ -97,7 +99,7 @@ object Notifier {
     /** "1h30 left in today's window (ends 14:30)": once per window (a window that only moved a little counts as the same one). */
     fun windowLeft(ctx: Context, note: RwText.Note, date: LocalDate, window: Pair<Long, Long>, fits: Boolean = true) {
         val seen = RwText.headsUpSeen(Prefs.lastNotified(ctx, "rw_left"), date, window)
-        val wasTight = Prefs.lastNotified(ctx, "rw_left_tight") == "1"
+        val wasTight = Prefs.lastNotified(ctx, "rw_left_tight") == "1" && NotifySettings.isOn(ctx, NotifySettings.cat("rw_refire"))
         if (!RwText.headsUpSend(seen, wasTight, fits)) return
         Prefs.setLastNotified(ctx, "rw_left", RwText.headsUpKey(date, window))
         Prefs.setLastNotified(ctx, "rw_left_tight", if (fits) "0" else "1")

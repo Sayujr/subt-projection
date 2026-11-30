@@ -1,0 +1,150 @@
+package dev.subt.trainingwidget
+
+import android.app.Notification
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.temporal.TemporalAdjusters
+import kotlin.math.ceil
+import kotlin.math.roundToInt
+
+/** The pure rules of the running-load notifications (tested): Wednesday pace, the Friday gap, the fitness trend. */
+object LoadRules {
+    class Pace(val title: String, val body: String)
+
+    /** Load done so far this week against the plan for the same days; null when the plan so far is too small to judge. */
+    fun pace(done: Int, planned: Int): Pace? {
+        if (planned < 30) return null
+        val pct = (done * 100.0 / planned).roundToInt()
+        val body = when {
+            pct >= 115 -> "Ahead of plan: keep the easy days easy."
+            pct >= 95 -> "On track: the rest of the week is as planned."
+            pct >= 80 -> "A little behind: the rest of the week can absorb it."
+            else -> "Behind plan: if it is still short on Friday you'll get a one-tap easy run to add."
+        }
+        return Pace("Load pace: $done of $planned planned so far ($pct%)", body)
+    }
+
+    /** What the week will fall short of its plan by, if everything left is done: planned − (done + still planned from today). */
+    fun gap(weekPlanned: Int, doneTotal: Int, remainingPlanned: Int): Int = (weekPlanned - (doneTotal + remainingPlanned)).coerceAtLeast(0)
+
+    /** A gap of 20 or 10% of the week, whichever is larger, is worth a notice. */
+    fun gapMatters(gap: Int, weekPlanned: Int) = gap >= maxOf(20, (weekPlanned * 0.10).roundToInt())
+
+    /** Minutes of easy running that cover [gap] at [perMin] load per minute, in 5s, 20 to 60. */
+    fun easyMinutes(gap: Int, perMin: Double): Int = (ceil(gap / perMin.coerceAtLeast(0.2) / 5.0).toInt() * 5).coerceIn(20, 60)
+
+    /** The healthy build is +2 to +4 Fitness per 28 days. */
+    fun trend(delta: Double): String {
+        val d = String.format(java.util.Locale.US, "%+.1f", delta)
+        return when {
+            delta < 0 -> "Fitness $d in 28 days: it is slipping. A little more easy volume, steadily, turns it round."
+            delta < 2.0 -> "Fitness $d in 28 days: below the +2…+4 build range. Room for a little more easy volume."
+            delta <= 4.0 -> "Fitness $d in 28 days: right in the +2…+4 range."
+            else -> "Fitness $d in 28 days: faster than +4. Watch the fatigue and keep the easy days easy."
+        }
+    }
+}
+
+/** Running-load notifications: Wednesday pace, the load gap on Friday (with a one-tap easy add), the fitness trend and the week outlook. */
+object LoadNotify {
+    private fun weekPlanned(s: Snapshot) = s.week.sumOf { if (it.status == WorkoutStatus.DONE) maxOf(it.plannedLoad, it.load) else it.load }
+
+    fun check(ctx: Context) {
+        val N = NotifySettings
+        if (!N.groupOn(ctx, N.G_LOAD)) return
+        val s = Prefs.snapshot(ctx) ?: return
+        val now = LocalTime.now()
+        if (Weather.quiet(now.hour)) return
+        val todayD = LocalDate.now()
+        val today = todayD.toString()
+        if (s.today != today) return
+        val paused = N.pauseNearRace(ctx) && N.pausingRace(todayD, s.races) != null
+        if (s.week.any { it.status == WorkoutStatus.RACE }) return   // race weeks follow their own rules
+
+        // Wednesday: load so far against the plan up to yesterday
+        val wed = N.cat("load_wed")
+        if (N.isOn(ctx, wed) && todayD.dayOfWeek == DayOfWeek.WEDNESDAY && N.inWindow(now, N.time(ctx, wed), 8)) {
+            val before = s.week.filter { it.date < today }
+            val planned = before.sumOf { if (it.status == WorkoutStatus.DONE) maxOf(it.plannedLoad, it.load) else it.load }
+            val done = before.filter { it.status == WorkoutStatus.DONE }.sumOf { it.load }
+            LoadRules.pace(done, planned)?.let { p -> Notifier.once(ctx, "load_wed", today) { Notifier.post(ctx, Notifier.DAILY, 70, p.title, p.body, "WEEK") } }
+        }
+
+        // Friday: a gap to plan, with an easy run to add in one tap
+        val gapCat = N.cat("load_gap")
+        if (N.isOn(ctx, gapCat) && !paused && todayD.dayOfWeek == DayOfWeek.FRIDAY && N.inWindow(now, N.time(ctx, gapCat), 8)) {
+            val doneTotal = s.week.filter { it.status == WorkoutStatus.DONE }.sumOf { it.load }
+            val remaining = s.week.filter { it.status != WorkoutStatus.DONE && it.date >= today }.sumOf { it.load }
+            val planned = weekPlanned(s)
+            val gap = LoadRules.gap(planned, doneTotal, remaining)
+            if (LoadRules.gapMatters(gap, planned)) {
+                val easy = s.week.filter { it.status == WorkoutStatus.DONE && it.type.contains("Run", true) && it.name.contains("easy", true) && it.seconds > 0 }
+                val perMin = easy.takeIf { it.isNotEmpty() }?.let { e -> e.sumOf { it.load }.toDouble() / (e.sumOf { it.seconds } / 60.0) } ?: 0.75
+                val minutes = LoadRules.easyMinutes(gap, perMin)
+                val sun = todayD.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
+                // the day for it: tomorrow, else Sunday; never on a long-run day
+                val day = listOf(todayD.plusDays(1), sun).firstOrNull { d ->
+                    !d.isAfter(sun) && s.week.none { it.date == d.toString() && it.status != WorkoutStatus.DONE && it.type.contains("Run", true) && it.seconds >= 75 * 60 }
+                } ?: sun
+                val label = day.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)
+                val action = if (Prefs.credentials(ctx) != null) addAction(ctx, day, minutes, label) else null
+                Notifier.once(ctx, "load_gap", Gym.weekStart(todayD).toString()) {
+                    Notifier.post(ctx, Notifier.DAILY, 71, "Week is $gap load short of plan", "An easy $minutes min on $label would close it. Tap Add to put it in intervals.icu (Undo is on the swap page).", "WEEK", action)
+                }
+            }
+        }
+
+        // Mondays: fitness trend over 28 days
+        val tr = N.cat("load_trend")
+        if (N.isOn(ctx, tr) && !paused && todayD.dayOfWeek == DayOfWeek.MONDAY && N.inWindow(now, N.time(ctx, tr), 8)) {
+            val byDate = s.days.associateBy { it.date }
+            val a = byDate[today] ?: s.days.lastOrNull()
+            val b = byDate[todayD.minusDays(28).toString()]
+            if (a != null && b != null) Notifier.once(ctx, "load_trend", today) { Notifier.post(ctx, Notifier.DAILY, 72, "Fitness trend", LoadRules.trend(a.ctl - b.ctl), "WEEK") }
+        }
+
+        // Tuesday to Saturday evening: the week is at risk of failing the load rules
+        val ol = N.cat("load_outlook")
+        if (N.isOn(ctx, ol) && todayD.dayOfWeek.value in 2..6 && N.inWindow(now, N.time(ctx, ol), 4)) {
+            val st = Streaks.compute(ctx)
+            val res = st?.let { WeekOutlook.compute(ctx, it) }
+            if (res != null && res.state == WeekOutlook.State.AT_RISK) {
+                val fix = res.fix?.text
+                Notifier.once(ctx, "load_outlook", Gym.weekStart(todayD).toString() + "|" + (fix ?: "")) {
+                    Notifier.post(ctx, Notifier.DAILY, 73, "Week at risk" + (res.why?.let { ": $it" } ?: ""), fix ?: "Open the week to see options.", "STREAKS")
+                }
+            }
+        }
+    }
+
+    private fun addAction(ctx: Context, day: LocalDate, minutes: Int, label: String): Notification.Action {
+        val pi = PendingIntent.getBroadcast(
+            ctx, 700 + day.dayOfWeek.value, Intent(ctx, LoadAddReceiver::class.java).putExtra("date", day.toString()).putExtra("min", minutes),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return Notification.Action.Builder(null, "Add easy $minutes min $label", pi).build()
+    }
+}
+
+/** One-tap "Add easy run" from the load-gap notification: the existing swap flow's AddEasy change, written to intervals.icu. */
+class LoadAddReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        val date = runCatching { LocalDate.parse(intent.getStringExtra("date")) }.getOrNull() ?: return
+        val min = intent.getIntExtra("min", 30)
+        val pending = goAsync()
+        Thread {
+            val msg = runCatching {
+                val opt = Swaps.Option("load-gap", "Easy $min min", emptyList(), listOf(Swaps.Change.AddEasy(date, min)), emptyList(), 0, 0.0)
+                SwapFlow.apply(ctx.applicationContext, opt, "this week's load gap", null)
+                "Added an easy $min min on ${date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)}"
+            }.getOrElse { "Couldn't add it: ${it.message ?: "try again from the swap page"}" }
+            Notifier.post(ctx.applicationContext, Notifier.DAILY, 71, "Easy run", msg, "WEEK")
+            pending.finish()
+        }.start()
+    }
+}

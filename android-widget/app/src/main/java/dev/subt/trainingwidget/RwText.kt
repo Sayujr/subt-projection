@@ -286,6 +286,26 @@ object RwText {
         return Note("You missed today's window (${rangeOf(closed.first, closed.second, zone)})", bits.joinToString(" · "))
     }
 
+    // ---------------------------------------------------------------- fallbacks when the run is missed
+
+    /** "Night run 20:00–21:30 · 9°, dry", or null without a night window. */
+    fun nightLine(w: Weather.Window?, zone: ZoneId): String? {
+        if (w == null) return null
+        val temps = listOfNotNull(w.minTemp, w.maxTemp)
+        val temp = temps.takeIf { it.isNotEmpty() }?.average()?.roundToInt()?.let { "$it°" }
+        return "Night run ${range(w, zone)} · " + listOfNotNull(temp, if (w.wet) "rain" else "dry").joinToString(", ")
+    }
+
+    /** "Treadmill at Pottruck · open till 23:30 · leave by 22:15" (+ " · then gym after" on a gym day); null when the gym is closed or too late. */
+    fun treadmillLine(gymTitle: String?, closeMin: Int, leaveByMin: Int, nowMin: Int, gymDay: Boolean): String? {
+        if (gymTitle == null || nowMin > leaveByMin) return null
+        return "Treadmill at $gymTitle · open till ${GymHours.hhmm(closeMin)} · leave by ${GymHours.hhmm(leaveByMin)}" + if (gymDay) " · then gym after" else ""
+    }
+
+    /** The fallback lines for a missed run, in order: night run, then treadmill. Empty when neither is possible. */
+    fun fallbackLines(night: Weather.Window?, zone: ZoneId, gymTitle: String?, closeMin: Int, leaveByMin: Int, nowMin: Int, gymDay: Boolean): List<String> =
+        listOfNotNull(nightLine(night, zone), treadmillLine(gymTitle, closeMin, leaveByMin, nowMin, gymDay))
+
     /** The heads-up fires when this much (1h30) or less is left in the window you are in. */
     const val HEADS_UP_SEC = 90 * 60L
 

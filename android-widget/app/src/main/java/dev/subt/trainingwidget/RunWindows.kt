@@ -128,6 +128,28 @@ object RunWindows {
         return plans(ctx, date, 1).firstOrNull()
     }
 
+    /**
+     * Fallbacks for a run that can't be done in a window any more: a night run (the night window from the plan) and the treadmill at
+     * today's gym with its leave-by time (and "then gym after" on a gym day). Empty when the run is done, not planned, or nothing fits.
+     */
+    fun fallbackLines(ctx: Context, p: Weather.DayPlan): List<String> {
+        if (!NotifySettings.isOn(ctx, NotifySettings.cat("rw_fallback"))) return emptyList()
+        val today = LocalDate.now()
+        if (p.date != today || p.noData || !p.run.planned || p.run.done) return emptyList()
+        val nowSec = System.currentTimeMillis() / 1000
+        if (RwText.remaining(p, nowSec).isNotEmpty()) return emptyList()
+        val zone = ZoneId.systemDefault()
+        val nowMin = LocalTime.now().let { it.hour * 60 + it.minute }
+        val night = Weather.ahead(p.night, nowSec, p.needSec).firstOrNull()
+        val cfg = GymHours.Store.config(ctx)
+        val gym = GymHours.effectiveGym(cfg, GymStore.defaultGym(ctx), today)
+        val h = GymHours.hoursFor(cfg, gym, today)
+        val open = !h.isClosed && nowMin >= 0
+        val gymDay = runCatching { GymDay.isGymDay(ctx) }.getOrDefault(false)
+        val by = GymHours.leaveBy(h.close, cfg.travelMin(gym), p.run.minutes)
+        return RwText.fallbackLines(night, zone, if (open) GymHours.title(gym) else null, h.close, by, nowMin, gymDay)
+    }
+
     /** "Today: 07:00–14:00 · best for SubT 08:00–10:00" (plus the ② line) for the morning notification; null when there is no usable window today. */
     fun todayLine(ctx: Context): String? {
         val p = plan(ctx, LocalDate.now()) ?: return null
@@ -184,7 +206,9 @@ object RunWindows {
             val closed = RwText.justClosed(spans, nowSec, p0.run.planned, p0.run.done)
             if (closed != null) {
                 val tomorrow = plans.getOrNull(1)?.takeIf { !it.noData }?.let { RwText.spans(it.windows) }.orEmpty()
-                val note = RwText.missedNote(closed, spans, tomorrow, nowSec, zone)
+                val note0 = RwText.missedNote(closed, spans, tomorrow, nowSec, zone)
+                val fb = runCatching { fallbackLines(ctx, p0) }.getOrDefault(emptyList())
+                val note = if (fb.isEmpty()) note0 else RwText.Note(note0.title, note0.body + "\n" + fb.joinToString("\n"))
                 Notifier.windowMissed(ctx, note, today, "$today|${closed.second}")
             }
         }

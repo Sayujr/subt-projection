@@ -217,6 +217,10 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".LoadAddReceiver"
+            android:exported="false" />
+
         <service
             android:name=".WorkoutListService"
             android:exported="false"

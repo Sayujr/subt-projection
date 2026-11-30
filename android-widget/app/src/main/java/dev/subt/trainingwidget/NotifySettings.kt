@@ -10,42 +10,115 @@ import java.time.temporal.ChronoUnit
  * Recovery-type notifications pause from 2 days before a race through race day.
  */
 object NotifySettings {
-    /** [defaultTime] in minutes after midnight; null = an alert that goes out when it happens (from the "not before" time). */
-    data class Cat(val key: String, val label: String, val help: String, val defaultOn: Boolean, val defaultTime: Int?, val recovery: Boolean = false)
+    /**
+     * [defaultTime] in minutes after midnight; null = an alert that goes out when it happens (from the "not before" time).
+     * [group] is the Settings section (one of [GROUPS]); [example] is what the ⓘ shows.
+     */
+    data class Cat(
+        val key: String, val label: String, val help: String, val defaultOn: Boolean, val defaultTime: Int?, val recovery: Boolean = false,
+        val group: String = "other", val example: String = "",
+    )
+
+    const val G_RW = "rw"
+    const val G_LOAD = "load"
+    const val G_GYM = "gym"
+    const val G_MOT = "mot"
+    const val G_OTHER = "other"
+    /** Settings sections in order, each with a master switch. */
+    val GROUPS = listOf(G_RW to "Run windows", G_LOAD to "Running load", G_GYM to "Gym", G_MOT to "Motivation", G_OTHER to "Other")
 
     val CATS = listOf(
-        Cat("workout", "Today's workout", "The day's session with its power targets", true, 4 * 60),
-        Cat("reminder", "Workout not done yet", "Only if today's session isn't done by then", false, 16 * 60),
-        Cat("recovery", "Recovery check", "Today's call with resting HR, HRV, sleep and Form. Waits up to 2 h for today's resting HR", true, 9 * 60, recovery = true),
-        Cat("rhr", "Resting HR spike", "Resting HR 5+ bpm above your normal", true, null, recovery = true),
-        Cat("deviations", "Numbers differ from intervals.icu", "When your entered numbers and intervals.icu disagree", true, null),
-        Cat("eftp", "New eFTP high", "intervals.icu estimates a new best", true, null),
-        Cat("taper", "Taper off target", "Race-morning Fatigue projected above your range (last 7 days)", true, null),
-        Cat("streak", "Weekly streak result", "Mondays", true, null),
-        Cat("update", "App update ready", "A new version is ready in Settings → App updates", true, null),
-        Cat("rw_tomorrow", "Tomorrow's run windows", "When you can run tomorrow (and the best part for workouts), the evening before", true, 20 * 60),
-        Cat("rw_today", "Today's run windows", "Added to the morning workout notification", true, null),
-        Cat("rw_shift", "Run window changed", "Only when a window shrinks or grows by 30 min or more, splits, closes or a new one opens. Never while you're inside an open window", true, null),
-        Cat("rw_missed", "Window closed, run not done", "One notice when today's window closes with the run still to do: next option and tomorrow", true, null),
+        // ---- Run windows (keys kept from earlier versions so saved choices carry over)
+        Cat("rw_tomorrow", "Tomorrow's run windows", "When you can run tomorrow (and the best part for workouts), the evening before", true, 20 * 60, group = G_RW,
+            example = "Tomorrow you can run 07:00–15:00\n60m Easy · ☁ cloudy · UV ≤ 0.6 · 9–12 °C"),
+        Cat("rw_today", "Today's run windows", "Added to the morning workout notification", true, null, group = G_RW,
+            example = "Today: 07:00–14:00 · best for SubT 08:00–10:00"),
+        Cat("rw_shift", "Run window changed", "Only when a window shrinks or grows by 30 min or more, splits, closes or a new one opens. Never while you're inside an open window", true, null, group = G_RW,
+            example = "Window changed: now 08:00–12:00\nit now ends earlier (was 07:00–15:00)"),
+        Cat("rw_missed", "Window closed, run not done", "One notice when today's window closes with the run still to do: next option and tomorrow", true, null, group = G_RW,
+            example = "You missed today's window (07:00–14:00)\nNext option: 17:30–19:00 · or tomorrow 07:00–15:00"),
         // key kept from the old "45 min left" switch so saved choices carry over; now on by default
-        Cat("rw_left", "Heads-up: 1h30 left in today's window", "Once per window, when 1h30 or less is left and today's run isn't done", true, null),
-        Cat("swap_missed", "Missed-session options", "When a planned run looks missed: ways to fit it back into the week (once per session)", true, null),
-        Cat("swap_risk", "At-risk days (no good window)", "The evening before (or the morning of) a planned run with no good time to run it", true, null),
+        Cat("rw_left", "Heads-up: 1h30 left in today's window", "Once per window, when 1h30 or less is left and today's run isn't done. Says when to start by (end − run − ready time)", true, null, group = G_RW,
+            example = "67 min left (ends 14:00) · start by 12:55 for your 60 min"),
+        Cat("rw_refire", "Heads-up again when a run becomes possible", "If a forecast shift turns a too-tight or impossible run into a possible one, the heads-up goes out again", true, null, group = G_RW,
+            example = "Window changed: now 12:00–16:00 · start by 15:00 for your 60 min"),
+        Cat("rw_fallback", "Missed run: night run or treadmill", "When today's run is missed: a night window if there is one, and the treadmill at the gym with its leave-by time", true, null, group = G_RW,
+            example = "Night run 20:00–21:30 · 9°, dry\nTreadmill at Pottruck · open till 23:30 · leave by 22:15"),
+        Cat("swap_missed", "Missed-session options", "When a planned run looks missed: ways to fit it back into the week (once per session)", true, null, group = G_RW,
+            example = "Missed Easy 60? Options to fit it in"),
+        Cat("swap_risk", "At-risk days (no good window)", "The evening before (or the morning of) a planned run with no good time to run it", true, null, group = G_RW,
+            example = "No good time to run tomorrow\nEasy 60. Fit it in another day?"),
+        // ---- Running load
+        Cat("load_wed", "Wednesday load pace", "Midweek: your load so far against the plan for the same days", true, 12 * 60, group = G_LOAD,
+            example = "Load pace: 118 of 130 planned so far (91%)\nOn track: the rest of the week is as planned."),
+        Cat("load_gap", "Load gap by Friday", "Friday morning: if the week will end short of plan, with a one-tap easy run to add", true, 8 * 60 + 30, group = G_LOAD,
+            example = "Week is 45 load short\nAdd an easy 40 min on Saturday? Tap Add."),
+        Cat("load_trend", "Fitness trend", "Mondays: Fitness change over 28 days against the healthy +2 to +4", true, 9 * 60, group = G_LOAD,
+            example = "Fitness +3.1 in 28 days: right in the +2…+4 range."),
+        Cat("load_outlook", "Week outlook / at risk", "When this week is at risk of failing the load rules, with the smallest fix", true, 18 * 60, group = G_LOAD,
+            example = "Week at risk: Fatigue would average 62% of Fitness\nFix: add an easy 30 min on Friday"),
+        // ---- Gym
+        Cat("gym_after", "After the run: gym next", "Once the run is logged (or today's run isn't possible): the gym session with its weights", true, null, group = G_GYM,
+            example = "Run done ✓ Gym next: Squat 3×5 @ 145 lb\nPottruck open till 23:30 · leave by 22:45"),
+        Cat("gym_closing", "Closing heads-up", "On a gym day not logged in Hevy yet: when time before closing is down to session + travel + 15 min", true, null, group = G_GYM,
+            example = "Pottruck closes 21:00 · leave by 20:15 (20 min there + 25 min session)"),
+        Cat("gym_last", "Last call", "At the latest time you can still leave and fit the session", true, null, group = G_GYM,
+            example = "Last call: leave now to fit your session before Pottruck closes at 21:00"),
+        Cat("gym_special", "Special days (early closing, holidays, closed)", "Early in the morning, even if the run isn't done: plans the run window and the gym around the hours", true, 7 * 60 + 30, group = G_GYM,
+            example = "Pottruck closes 16:00 today (holiday hours) · run 11:00–12:00 window, then gym by 15:15"),
+        // ---- Motivation
+        Cat("mot_streak", "Streak at stake", "When this week's gym sessions are all that stand between you and the streak", true, 17 * 60, group = G_MOT,
+            example = "Gym streak at stake: 2 of 3 this week · 9 weeks running. One more by Sunday keeps it."),
+        Cat("mot_lift", "Lift progress", "On a compound day: the next step on the lift and the date of the next milestone", true, 8 * 60, group = G_MOT,
+            example = "Squat: hit 5s at 145 → 150 next week. Intermediate at this pace by Mar 2027."),
+        Cat("mot_why", "Why it matters", "A short evidence-based reason for gym and running; the same line never repeats within 14 days", true, 8 * 60 + 15, group = G_MOT,
+            example = "Strength work twice a week improves running economy by 2–8% in trained runners."),
+        Cat("mot_wins", "Wins and back-to-best", "New bests, milestones, and when a lift is back to its best", true, null, group = G_MOT,
+            example = "Back to best: Deadlift e1RM 215 lb, matching your peak."),
+        Cat("mot_recap", "Monthly recap", "On the 1st: last month's runs, gym sessions and load", true, 9 * 60 + 30, group = G_MOT,
+            example = "November: 17 runs, 9 gym sessions, load 2,410. Streak held all month."),
+        Cat("mot_missed", "Missed-day recovery", "The morning after a missed gym day: no guilt, the simplest way back", true, 9 * 60 + 45, group = G_MOT,
+            example = "One missed day changes nothing. A short iso session today puts you right back on track."),
+        Cat("mot_usual", "Your usual gym time", "Learned from your Hevy start times: a nudge when you normally go", true, null, group = G_MOT,
+            example = "Usually you lift around 17:30. Gym today: Squat 3×5 @ 145 lb."),
+        // ---- Other
+        Cat("workout", "Today's workout", "The day's session with its power targets", true, 4 * 60, group = G_OTHER, example = "Today: SubT 3×10′\n15′ easy · 3× (10′ @ 285–295 W)"),
+        Cat("reminder", "Workout not done yet", "Only if today's session isn't done by then", false, 16 * 60, group = G_OTHER, example = "Workout waiting: Easy 60"),
+        Cat("recovery", "Recovery check", "Today's call with resting HR, HRV, sleep and Form. Waits up to 2 h for today's resting HR", true, 9 * 60, recovery = true, group = G_OTHER,
+            example = "Go: Good to train\n• HRV above your normal"),
+        Cat("rhr", "Resting HR spike", "Resting HR 5+ bpm above your normal", true, null, recovery = true, group = G_OTHER, example = "Resting HR is up 6 bpm"),
+        Cat("deviations", "Numbers differ from intervals.icu", "When your entered numbers and intervals.icu disagree", true, null, group = G_OTHER, example = "Your numbers differ from intervals.icu"),
+        Cat("eftp", "New eFTP high", "intervals.icu estimates a new best", true, null, group = G_OTHER, example = "New eFTP high: 296 W"),
+        Cat("taper", "Taper off target", "Race-morning Fatigue projected above your range (last 7 days)", true, null, group = G_OTHER, example = "Taper off target for the 10K"),
+        Cat("streak", "Weekly streak result", "Mondays", true, null, group = G_OTHER, example = "Week passed: streak now 6 weeks."),
+        Cat("update", "App update ready", "A new version is ready in Settings → App updates", true, null, group = G_OTHER, example = "Training Today 1.200 is ready"),
     )
+    private val NEW_KEYS = setOf("load_wed", "load_gap", "load_trend", "load_outlook", "gym_after", "gym_closing", "gym_last", "gym_special",
+        "mot_streak", "mot_lift", "mot_why", "mot_wins", "mot_recap", "mot_missed", "mot_usual")
+
     const val ALERTS_FROM_DEFAULT = 9 * 60
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences("training_widget", Context.MODE_PRIVATE)
 
-    fun isOn(ctx: Context, c: Cat): Boolean {
+    /** The section's master switch (on by default); off silences everything in it. */
+    fun groupOn(ctx: Context, group: String): Boolean = sp(ctx).getBoolean("nmaster_$group", true)
+    fun setGroupOn(ctx: Context, group: String, on: Boolean) = sp(ctx).edit().putBoolean("nmaster_$group", on).apply()
+
+    fun isOn(ctx: Context, c: Cat): Boolean = groupOn(ctx, c.group) && ownOn(ctx, c)
+
+    /** The category's own switch, ignoring its section's master. */
+    fun ownOn(ctx: Context, c: Cat): Boolean {
         val p = sp(ctx)
         if (p.contains("ncat_${c.key}")) return p.getBoolean("ncat_${c.key}", c.defaultOn)
         // Earlier versions had three switches: carry them over
         return when (c.key) {
             "recovery" -> p.getBoolean("notify_morning", c.defaultOn)
-            "workout", "reminder", "rw_tomorrow", "rw_today", "rw_shift", "rw_missed", "rw_left", "swap_missed", "swap_risk" -> c.defaultOn
+            "workout", "reminder", "rw_tomorrow", "rw_today", "rw_shift", "rw_missed", "rw_left", "rw_refire", "rw_fallback", "swap_missed", "swap_risk" -> c.defaultOn
+            in NEW_KEYS -> c.defaultOn
             else -> p.getBoolean("notify_alerts", c.defaultOn)
         }
     }
+    fun catsIn(group: String) = CATS.filter { it.group == group }
     fun setOn(ctx: Context, c: Cat, on: Boolean) = sp(ctx).edit().putBoolean("ncat_${c.key}", on).apply()
     fun time(ctx: Context, c: Cat): Int = sp(ctx).getInt("ntime_${c.key}", c.defaultTime ?: ALERTS_FROM_DEFAULT)
     fun setTime(ctx: Context, c: Cat, min: Int) = sp(ctx).edit().putInt("ntime_${c.key}", min).apply()

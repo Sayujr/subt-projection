@@ -272,6 +272,7 @@ class RunWindowActivity : Activity() {
             text(c, "${plan.run.name} · ${plan.run.type.label} · ${plan.run.minutes} min" + if (plan.run.planned) "" else " (nothing planned: using 60 min)", 13.5f, DIM)
             RwUi.twoRunLines(this, c, plan, zone)
             RwText.bestLine(plan.best, plan.run, plan.hours, zone)?.let { text(c, it, 14f, GOOD, top = 6) }
+            if (date == LocalDate.now() && head.none) runCatching { RunWindows.fallbackLines(this, plan) }.getOrDefault(emptyList()).forEach { text(c, it, 14f, WARN, top = 6) }
             val sm = plan.summary
             val lines = listOfNotNull(sm.shape, sm.temp, sm.pick.takeIf { plan.windows.isEmpty() }, sm.rainbow, sm.agree, sm.note,
                 listOfNotNull(sm.suggestion, sm.swap).joinToString(" "), sm.warnings.takeIf { it.isNotEmpty() }?.joinToString("\n")).filter { it.isNotBlank() }

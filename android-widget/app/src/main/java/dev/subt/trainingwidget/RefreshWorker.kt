@@ -65,6 +65,7 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         runCatching { Notifier.run(ctx) }
         runCatching { Notifier.runWindows(ctx) }
         runCatching { Notifier.swapPrompts(ctx) }
+        runCatching { NotifyExtras.run(ctx) }
         runCatching { Notifier.updateReady(ctx) }
         Result.success()
     }

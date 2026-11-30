@@ -1423,6 +1423,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             text(c, (if (passed) "Was ${RwText.windowsList(p.windows, zone)} · " else "") + sub, 13.5f, DIM, top = 3)
         }
         RwText.bestLine(p.best, p.run, p.hours, zone)?.let { text(c, it, 13.5f, GOOD, top = 3) }
+        if (today && head.none) runCatching { RunWindows.fallbackLines(a, p) }.getOrDefault(emptyList()).forEach { text(c, it, 13.5f, WARN, top = 3) }
         p.summary.note?.let { text(c, it, 12.5f, DIM, top = 2) }
         if (head.none && !passed && p.split == null) text(c, p.summary.pick, 13f, DIM, top = 2)
         if (today) Watch.reason(a)?.let { text(c, "Watching closely: $it", 12.5f, GOOD, top = 2) }

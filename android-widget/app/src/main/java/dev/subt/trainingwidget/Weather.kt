@@ -1085,7 +1085,7 @@ object Weather {
      */
     fun windowsFor(
         hours: List<Combined>, date: LocalDate, run: PlannedRun, suns: List<Sun>, s: RwSettings, zone: ZoneId,
-        fine: List<Combined> = emptyList(),
+        fine: List<Combined> = emptyList(), forceNight: Boolean = false,
     ): WinSet {
         val sun = sunFor(suns, date)
         val month = date.monthValue
@@ -1132,8 +1132,8 @@ object Weather {
             return out
         }
         val (lo, hi) = allowedRange(date, sun, s, zone, needSec)
-        var wins = scan(lo, hi, false)
-        if (winter(date)) {
+        var wins = if (forceNight) emptyList() else scan(lo, hi, false)
+        if (winter(date) && !forceNight) {
             val trimmed = scan(max(lo, atMinutes(date, 7 * 60, zone)), hi, false)
             if (trimmed.isNotEmpty()) wins = trimmed
         }
@@ -1319,6 +1319,8 @@ object Weather {
         val fine: List<Combined> = emptyList(),
         /** The run plus the buffer, in seconds (what a started window must still have left to be offered). */
         val needSec: Long = 0L,
+        /** Night-run fallback windows (dark hours that are runnable), kept apart from [windows]; empty when the day's own windows are night ones. */
+        val night: List<Window> = emptyList(),
     )
 
     fun plan(
@@ -1349,6 +1351,10 @@ object Weather {
         val needSec = (run.minutes + s.bufferMin) * 60L
         val ws = windowsFor(dh, date, run, suns, s, zone, fh)
         val wins = ws.windows.map { decorate(it, run, s, false) }
+        val nightWins = if (ws.night) emptyList() else runCatching {
+            windowsFor(dh, date, run, suns, s, zone, fh, forceNight = true).windows.map { decorate(it, run, s, false) }
+                .filter { n -> n.night && wins.none { overlap(n, it) > 0.0 } }
+        }.getOrDefault(emptyList())
         var window = oldBest
         var risky = pk.risky
         var bestW: Window? = null
@@ -1383,7 +1389,7 @@ object Weather {
         }
         return DayPlan(
             date, run, window, rbBest, rh.isNotEmpty(), same, risky, passed, dh, rh, sun, lo, hi, sm, noData = false, split = split,
-            windows = wins, best = bestW, second = second, secondWindow = secondW, bikeSwap = bike, why = ws.why, allowedLo = aLo, allowedHi = aHi, fine = fh, needSec = needSec,
+            windows = wins, best = bestW, second = second, secondWindow = secondW, bikeSwap = bike, why = ws.why, allowedLo = aLo, allowedHi = aHi, fine = fh, needSec = needSec, night = nightWins,
         )
     }
 

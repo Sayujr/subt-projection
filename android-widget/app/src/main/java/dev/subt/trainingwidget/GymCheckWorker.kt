@@ -1,0 +1,40 @@
+package dev.subt.trainingwidget
+
+import android.content.Context
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.concurrent.TimeUnit
+
+/**
+ * The periodic gym check (every 30 minutes, the shortest WorkManager allows is 15): gym after the run, closing heads-up with
+ * leave-by, last call, special days, motivation and load notices. It judges from the caches, so it needs no network; Hevy is
+ * refreshed (read-only) when its cache is over 20 minutes old and the network is there.
+ */
+class GymCheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        val ctx = applicationContext
+        DebugLog.decision(ctx, "worker: gym check")
+        runCatching { NotifyExtras.run(ctx) }
+        Result.success()
+    }
+}
+
+object GymSchedule {
+    private const val PERIODIC = "gym-check-30m"
+
+    fun ensure(ctx: Context) {
+        val wm = WorkManager.getInstance(ctx)
+        val any = NotifySettings.groupOn(ctx, NotifySettings.G_GYM) || NotifySettings.groupOn(ctx, NotifySettings.G_MOT) || NotifySettings.groupOn(ctx, NotifySettings.G_LOAD)
+        if (!any) { wm.cancelUniqueWork(PERIODIC); return }
+        val req = PeriodicWorkRequestBuilder<GymCheckWorker>(30, TimeUnit.MINUTES).setConstraints(Constraints.NONE).build()
+        wm.enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, req)
+    }
+
+    fun cancel(ctx: Context) = WorkManager.getInstance(ctx).cancelUniqueWork(PERIODIC)
+}

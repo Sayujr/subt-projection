@@ -41,6 +41,7 @@ object DailyRefresh {
     fun ensure(ctx: Context) {
         Refresh.schedulePeriodic(ctx)
         runCatching { RunWindowSchedule.ensure(ctx) }
+        runCatching { GymSchedule.ensure(ctx) }
         arm(ctx)
     }
 
