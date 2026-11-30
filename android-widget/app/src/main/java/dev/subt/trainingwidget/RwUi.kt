@@ -28,15 +28,18 @@ object RwUi {
         })
         for ((label, kind) in listOf("☁ Cloudy" to "cloudy", "⛅ Partly" to "partly", "☀ Clear" to "sunny", "💧 Rain" to "rain")) {
             row.addView(TextView(a).apply {
-                text = label; setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f); setTextColor(0xFFF2F4F8.toInt()); gravity = Gravity.CENTER
-                setBackgroundResource(R.drawable.chip_off); setPadding(dp(6), dp(9), dp(6), dp(9)); maxLines = 1
+                text = label; setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); setTextColor(0xFFF2F4F8.toInt()); gravity = Gravity.CENTER
+                // the text label must always show: tight padding, and the size steps down (never cut to the icon) on a narrow row
+                setBackgroundResource(R.drawable.chip_off); setPadding(dp(3), dp(9), dp(3), dp(9)); maxLines = 1
+                ellipsize = null
+                setAutoSizeTextTypeUniformWithConfiguration(9, 13, 1, TypedValue.COMPLEX_UNIT_SP)
                 setOnClickListener {
                     Scoring.recordUser(a, kind)
                     runCatching { RwWidgets.renderAll(a.applicationContext) }
                     Toast.makeText(a, "Thanks — windows re-planned from what you see", Toast.LENGTH_SHORT).show()
                     onDone()
                 }
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(4) })
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(3) })
         }
         return row
     }

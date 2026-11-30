@@ -144,7 +144,7 @@ object RwViews {
             }
         }
         // every window of the day (v3), or the one given (Rainbow strip): tight ones amber
-        val boxes: List<Weather.Window> = if (win != null && win === plan.window && plan.windows.isNotEmpty()) Weather.shown(plan.windows, nowSec, plan.needSec) else listOfNotNull(win)
+        val boxes: List<Weather.Window> = if (win != null && win === plan.window && plan.windows.isNotEmpty()) Weather.views(plan.windows, nowSec, plan.needSec).mapNotNull { it.usable } else listOfNotNull(win)
         // the windows' cells get a subtle white wash so they pop
         for (bw in boxes) {
             p.color = 0x1FFFFFFF

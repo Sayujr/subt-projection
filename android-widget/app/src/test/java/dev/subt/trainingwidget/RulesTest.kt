@@ -4026,4 +4026,24 @@ class RulesTest {
         assertEquals(rwT(d, 12, 30), early.window!!.start)
         assertEquals("Tight: 12:30–14:00 ⚠", RwText.headline(early, UTC, rwT(d, 12, 20)).text)
     }
+    @Test fun missedPartOfAWindowIsKeptAlongsideTheClippedOne() {
+        val d = RW_WINTER
+        val need = 90 * 60L
+        val w = win(rwT(d, 11, 45), rwT(d, 14))
+        val kept = Weather.views(listOf(w), rwT(d, 12, 20), need).single()
+        assertEquals("the original span stays", w, kept.full)
+        assertEquals("usable from the next quarter hour", rwT(d, 12, 30), kept.usable!!.start)
+        assertEquals("passed part is dotted: original start to the clip", rwT(d, 11, 45) to rwT(d, 12, 30), kept.passed)
+        assertFalse(kept.missed)
+        val missed = Weather.views(listOf(w), rwT(d, 12, 54), need).single()
+        assertEquals("still there, never removed", w, missed.full)
+        assertNull(missed.usable)
+        assertTrue(missed.missed)
+        assertEquals("the whole window is dotted", rwT(d, 11, 45) to rwT(d, 14), missed.passed)
+        val ahead = Weather.views(listOf(w), rwT(d, 9), need).single()
+        assertNull(ahead.passed); assertSame(w, ahead.usable)
+        val chart = RwChart.spec(rwWinPlan(d, rwDay { h -> rwHour(d, h, cloud = 90.0, uv = 0.3, rain = if (h >= 14) 2.0 else 0.0) }, rwRun(Weather.RunType.EASY, 60), rwWinSun(d)), rwS, UTC, rwT(d, 12, 54))
+        val seg = chart.wins.first()
+        assertTrue("original start kept in the chart", seg.a < seg.usableFrom || seg.missed)
+    }
 }

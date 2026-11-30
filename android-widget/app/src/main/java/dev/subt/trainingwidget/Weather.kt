@@ -1028,6 +1028,28 @@ object Weather {
 
     class WinSet(val windows: List<Window>, val why: Map<Long, String>, val night: Boolean)
 
+    /**
+     * A window as the Run Windows page shows it: the ORIGINAL span ([full], never removed), the part already gone (dotted) and the
+     * usable remainder from now (solid, [usable]). When the remainder no longer fits run + buffer, [usable] is null and the whole
+     * window is [missed] (dotted, still visible). Advice (headline, notifications, widgets) uses [ahead], not this.
+     */
+    class WinView(val full: Window, val usable: Window?, val passedEnd: Long?) {
+        val missed: Boolean get() = usable == null
+        /** The span already passed (start, end) or null. */
+        val passed: Pair<Long, Long>? get() = passedEnd?.let { full.start to it }
+    }
+
+    fun views(wins: List<Window>, nowSec: Long?, needSec: Long): List<WinView> = wins.map { w ->
+        if (nowSec == null) return@map WinView(w, w, null)
+        val u = ahead(listOf(w), nowSec, needSec).firstOrNull()
+        val pe = when {
+            u == null -> if (w.start < nowSec) w.end else null
+            u.start > w.start -> u.start
+            else -> null
+        }
+        WinView(w, u, pe)
+    }
+
     /** For drawing: windows that have closed (kept for reference) plus the ones still [ahead] (a started one clipped to now). */
     fun shown(wins: List<Window>, nowSec: Long?, needSec: Long): List<Window> =
         if (nowSec == null) wins else wins.filter { it.end <= nowSec } + ahead(wins, nowSec, needSec)

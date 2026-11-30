@@ -40,7 +40,8 @@ object RwChart {
     private const val FAINT = 0xFF6B7386.toInt()
     private const val WHITE = 0xFFFFFFFF.toInt()
 
-    class Seg(val a: Float, val b: Float, val tight: Boolean)
+    /** [a]..[b] is the original window; the solid part is [usableFrom]..[b] (everything before is dotted; [missed] = all dotted). */
+    class Seg(val a: Float, val b: Float, val tight: Boolean, val usableFrom: Float = a, val missed: Boolean = false)
     class Run(val a: Float, val b: Float, val label: String, val color: Int)
 
     /** Everything the chart draws, in hours after local midnight. [hours] is one entry per hour from [start] (null = no data). */
@@ -79,7 +80,10 @@ object RwChart {
         fun fh(t: Long) = (t - day0) / 3600f
         val rise = p.sun?.let { fh(it.rise) } ?: 6f
         val set = p.sun?.let { fh(it.set) } ?: 20f
-        val wins = Weather.shown(p.windows, nowSec, p.needSec).map { Seg(fh(it.start), fh(it.end), it.narrow) }
+        val wins = Weather.views(p.windows, nowSec, p.needSec).map { v ->
+            val u = v.usable
+            Seg(fh(v.full.start), fh(v.full.end), (u ?: v.full).narrow, if (u != null) fh(u.start) else fh(v.full.end), u == null)
+        }
         val best = p.best?.let { Seg(fh(it.start), fh(it.end), false) }
         val runs = ArrayList<Run>()
         val main = p.window
@@ -299,10 +303,17 @@ object RwChart {
         // window band(s): green, amber when tight; edge lines
         for (s in spec.wins) {
             val col = if (s.tight) AMBER else GOOD
-            c.drawRect(X(s.a), top, X(s.b), base, fill(col).apply { alpha = (255 * 0.16f).toInt() })
-            val edge = stroke(col, 2f)
-            c.drawLine(X(s.a), top, X(s.a), base, edge)
-            c.drawLine(X(s.b), top, X(s.b), base, edge)
+            if (s.usableFrom < s.b) {
+                c.drawRect(X(s.usableFrom), top, X(s.b), base, fill(col).apply { alpha = (255 * 0.16f).toInt() })
+                val edge = stroke(col, 2f)
+                c.drawLine(X(s.usableFrom), top, X(s.usableFrom), base, edge)
+                c.drawLine(X(s.b), top, X(s.b), base, edge)
+            }
+            if (s.usableFrom > s.a) {
+                // the part already gone: dotted outline, still there
+                val dot = stroke(col, 1.5f).apply { pathEffect = DashPathEffect(floatArrayOf(3f, 4f), 0f) }
+                c.drawRect(RectF(X(s.a), top + 1f, X(s.usableFrom), base - 1f), dot)
+            }
         }
         spec.best?.let { b -> c.drawRect(X(b.a), top, X(b.b), base, fill(GOOD).apply { alpha = (255 * 0.22f).toInt() }) }
 
@@ -371,14 +382,19 @@ object RwChart {
         for (s in spec.wins) {
             val col = if (s.tight) AMBER else GOOD
             val a = X(s.a); val b = X(s.b)
-            c.drawRoundRect(RectF(a, py - 10f, b, py + 6f), 8f, 8f, fill(col))
+            val ua = X(s.usableFrom)
+            if (s.usableFrom < s.b) c.drawRoundRect(RectF(ua, py - 10f, b, py + 6f), 8f, 8f, fill(col))
+            if (s.usableFrom > s.a) {
+                val dot = stroke(col, 1.5f).apply { pathEffect = DashPathEffect(floatArrayOf(3f, 4f), 0f) }
+                c.drawRoundRect(RectF(a, py - 10f, if (s.usableFrom < s.b) ua else b, py + 6f), 8f, 8f, dot)
+            }
             val b0 = spec.best
             if (b0 != null && !s.tight && b0.a >= s.a - 0.01f && b0.b <= s.b + 0.01f) {
                 c.drawRoundRect(RectF(X(b0.a), py - 10f, X(b0.b), py + 6f), 8f, 8f, fill(0xFF1E9E63.toInt()))
                 c.label("best", (X(b0.a) + X(b0.b)) / 2f, py + 18f, textPaint(GOOD, 9.5f), w)
             }
-            val t = "${hhmm(s.a)}–${hhmm(s.b)}"
-            if (b - a > 80f) c.label(t, (a + b) / 2f, py + 2f, textPaint(0xFF0B0E13.toInt(), 10.5f, bold = true), w)
+            val t = "${hhmm(s.a)}–${hhmm(s.b)}" + if (s.missed) " missed" else ""
+            if (b - a > 80f && !s.missed && s.usableFrom <= s.a) c.label(t, (a + b) / 2f, py + 2f, textPaint(0xFF0B0E13.toInt(), 10.5f, bold = true), w)
             else c.label(t, (a + b) / 2f, py - 14f, textPaint(col, 10.5f, bold = true), w)
         }
 
@@ -461,7 +477,7 @@ object RwChart {
             if (m != null) rain = m
         }
         val a = spec.fh(probeT)
-        val inWin = spec.wins.any { a >= it.a && a < it.b }
+        val inWin = spec.wins.any { a >= it.usableFrom && a < it.b }
         val inBest = spec.best?.let { a >= it.a && a < it.b } == true
         val night = a < spec.rise || a > spec.set
         var why: String? = null
