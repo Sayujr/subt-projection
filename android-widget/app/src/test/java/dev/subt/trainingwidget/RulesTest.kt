@@ -4198,7 +4198,7 @@ class RulesTest {
         assertNull("all used within 14 days", Motivation.pick(Motivation.GYM_WHY, used, d0.plusDays(10)))
         assertNotNull("after two weeks the first is back", Motivation.pick(Motivation.GYM_WHY, used, d0.plusDays(14 + 8)))
         assertEquals(used, Motivation.parseUsed(Motivation.encodeUsed(used, d0.plusDays(9))))
-        assertEquals("Gym streak at stake: 2 of 3 this week · 9 weeks running. One more by Sunday keeps it.", Motivation.streakAtStake(2, 3, 9, 3))
+        assertEquals("Gym streak at stake: 2 of 3 this week · 9 weeks running. One more by Sunday keeps it.", Motivation.streakAtStake(2, 3, 9, 2))
         assertNull("no streak, nothing at stake", Motivation.streakAtStake(2, 3, 0, 3))
         assertNull("plenty of days left", Motivation.streakAtStake(0, 3, 9, 7))
         assertEquals("Squat: hit 5s at 145 → 150 next week. Intermediate at this pace by Mar 2027.",
