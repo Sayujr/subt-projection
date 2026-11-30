@@ -300,6 +300,39 @@ object RwText {
     /** "1h30" when about that much is left, else "N min". */
     fun leftLabel(leftSec: Long): String = if (leftSec >= HEADS_UP_SEC - 300L) "1h30" else "${max(1L, (leftSec + 30) / 60)} min"
 
+    /** The latest time to leave for the run so it still ends inside the window: end − run − ready time. */
+    fun startBy(windowEnd: Long, runMin: Int, readyMin: Int): Long = windowEnd - (runMin + readyMin) * 60L
+
+    /** True when starting now (at [nowSec]) still fits the run and the ready time before the window ends. */
+    fun fits(windowEnd: Long, nowSec: Long, runMin: Int, readyMin: Int): Boolean = runMin <= 0 || startBy(windowEnd, runMin, readyMin) >= nowSec
+
+    /** "67 min left (ends 14:00) · start by 12:55 for your 60 min". */
+    fun startByLine(w: Pair<Long, Long>, nowSec: Long, runMin: Int, readyMin: Int, zone: ZoneId): String =
+        "${leftLabel(w.second - nowSec)} left (ends ${Weather.hhmm(w.second, zone)}) · start by ${Weather.hhmm(startBy(w.second, runMin, readyMin), zone)} for your $runMin min"
+
+    /** "next 15:00–20:00", "tomorrow 07:00–15:00" or "no more windows today": what comes after [w]. */
+    fun nextAfter(w: Pair<Long, Long>, today: List<Pair<Long, Long>>, tomorrow: List<Pair<Long, Long>>, zone: ZoneId): String {
+        today.firstOrNull { it.first >= w.second }?.let { return "next " + rangeOf(it.first, it.second, zone) }
+        tomorrow.firstOrNull()?.let { return "tomorrow " + rangeOf(it.first, it.second, zone) }
+        return "no more windows today"
+    }
+
+    /**
+     * The heads-up with a start-by time. With room: "67 min left (ends 14:00) · start by 12:55 for your 60 min". When the run can't
+     * fit any more: "Too tight now · next 15:00–20:00". [runMin] 0 (unknown) keeps the plain text.
+     */
+    fun headsUpNote(w: Pair<Long, Long>, nowSec: Long, runName: String, zone: ZoneId, runMin: Int, readyMin: Int,
+                    today: List<Pair<Long, Long>> = emptyList(), tomorrow: List<Pair<Long, Long>> = emptyList()): Note {
+        val name = runName.ifBlank { "Your run" }
+        if (runMin <= 0) return headsUpNote(w, nowSec, runName, zone)
+        if (fits(w.second, nowSec, runMin, readyMin)) return Note(startByLine(w, nowSec, runMin, readyMin, zone), "$name still to do")
+        return Note("Too tight now · " + nextAfter(w, today, tomorrow, zone),
+            "${leftLabel(w.second - nowSec)} left (ends ${Weather.hhmm(w.second, zone)}), not enough for $runMin min plus $readyMin min to get ready. Options ›")
+    }
+
+    /** Send the heads-up for a window: when it is new, or when it was "too tight" last time and a shift now makes the run possible. */
+    fun headsUpSend(seen: Boolean, wasTight: Boolean, fitsNow: Boolean): Boolean = !seen || (wasTight && fitsNow)
+
     /** "1h30 left in today's window (ends 14:30)" / "Easy 60 still to do". */
     fun headsUpNote(w: Pair<Long, Long>, nowSec: Long, runName: String, zone: ZoneId): Note =
         Note("${leftLabel(w.second - nowSec)} left in today's window (ends ${Weather.hhmm(w.second, zone)})", "${runName.ifBlank { "Your run" }} still to do")

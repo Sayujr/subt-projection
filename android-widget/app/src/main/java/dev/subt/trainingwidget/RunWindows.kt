@@ -195,7 +195,7 @@ object RunWindows {
      * The heads-up: [RwText.HEADS_UP_SEC] (1h30) or less left in the window you are in, today's run planned and not done:
      * one notice per window. Judged from the cached forecast, so it also works when a refresh failed.
      */
-    fun headsUp(ctx: Context, plans: List<Weather.DayPlan> = plans(ctx, LocalDate.now(), 1, useNow = true)) {
+    fun headsUp(ctx: Context, plans: List<Weather.DayPlan> = plans(ctx, LocalDate.now(), 2, useNow = true)) {
         if (!NotifySettings.isOn(ctx, NotifySettings.cat("rw_left"))) return
         if (Weather.quiet(LocalTime.now().hour)) return
         val p0 = plans.firstOrNull()?.takeIf { it.date == LocalDate.now() } ?: return
@@ -203,7 +203,11 @@ object RunWindows {
         val nowSec = System.currentTimeMillis() / 1000
         val w = RwText.headsUp(RwText.spans(p0.windows), nowSec, p0.run.planned, p0.run.done) ?: return
         val zone = ZoneId.systemDefault()
-        Notifier.windowLeft(ctx, RwText.headsUpNote(w, nowSec, p0.run.name, zone), p0.date, w)
+        val ready = NotifySettings.readyMin(ctx)
+        val later = RwText.spans(p0.windows)
+        val tomorrow = plans.getOrNull(1)?.takeIf { !it.noData && it.date == p0.date.plusDays(1) }?.let { RwText.spans(it.windows) }.orEmpty()
+        val note = RwText.headsUpNote(w, nowSec, p0.run.name, zone, p0.run.minutes, ready, later, tomorrow)
+        Notifier.windowLeft(ctx, note, p0.date, w, fits = RwText.fits(w.second, nowSec, p0.run.minutes, ready))
     }
 
     /** When to look again for the heads-up: 1h30 before the next window closes today (epoch seconds), null when there is nothing to wait for. */

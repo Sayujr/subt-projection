@@ -95,9 +95,12 @@ object Notifier {
     }
 
     /** "1h30 left in today's window (ends 14:30)": once per window (a window that only moved a little counts as the same one). */
-    fun windowLeft(ctx: Context, note: RwText.Note, date: LocalDate, window: Pair<Long, Long>) {
-        if (RwText.headsUpSeen(Prefs.lastNotified(ctx, "rw_left"), date, window)) return
+    fun windowLeft(ctx: Context, note: RwText.Note, date: LocalDate, window: Pair<Long, Long>, fits: Boolean = true) {
+        val seen = RwText.headsUpSeen(Prefs.lastNotified(ctx, "rw_left"), date, window)
+        val wasTight = Prefs.lastNotified(ctx, "rw_left_tight") == "1"
+        if (!RwText.headsUpSend(seen, wasTight, fits)) return
         Prefs.setLastNotified(ctx, "rw_left", RwText.headsUpKey(date, window))
+        Prefs.setLastNotified(ctx, "rw_left_tight", if (fits) "0" else "1")
         post(ctx, ALERTS, 25, note.title, note.body, "RW:$date")
     }
 

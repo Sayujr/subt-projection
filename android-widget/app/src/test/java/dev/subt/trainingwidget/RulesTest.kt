@@ -4046,4 +4046,30 @@ class RulesTest {
         val seg = chart.wins.first()
         assertTrue("original start kept in the chart", seg.a < seg.usableFrom || seg.missed)
     }
+    @Test fun headsUpHasAStartByTime() {
+        val d = RW_DATE
+        val w = rwT(d, 7) to rwT(d, 14)
+        val n = RwText.headsUpNote(w, rwT(d, 12, 53), "Easy 60", UTC, 60, 5)
+        assertEquals("67 min left (ends 14:00) · start by 12:55 for your 60 min", n.title)
+        assertEquals(rwT(d, 12, 55), RwText.startBy(w.second, 60, 5))
+        val tight = RwText.headsUpNote(w, rwT(d, 13, 10), "Easy 60", UTC, 60, 5, listOf(w, rwT(d, 15) to rwT(d, 20)))
+        assertEquals("Too tight now · next 15:00–20:00", tight.title)
+        assertEquals("tomorrow 07:00–15:00", RwText.nextAfter(w, listOf(w), listOf(rwT(d.plusDays(1), 7) to rwT(d.plusDays(1), 15)), UTC))
+        assertEquals("no more windows today", RwText.nextAfter(w, listOf(w), emptyList(), UTC))
+        assertEquals("ready time defaults to 5", 5, NotifySettings.readyMin(ctx))
+    }
+
+    @Test fun headsUpRefiresWhenAShiftMakesTheRunPossible() {
+        val d = LocalDate.now()
+        val w1 = rwT(d, 7) to rwT(d, 14)
+        val note = RwText.Note("Too tight now · next 15:00–20:00", "")
+        Notifier.windowLeft(ctx, note, d, w1, fits = false)
+        assertEquals("1", Prefs.lastNotified(ctx, "rw_left_tight"))
+        assertFalse("same window, still tight: once", RwText.headsUpSend(true, true, false))
+        assertTrue("longer window now fits: send again", RwText.headsUpSend(true, true, true))
+        assertFalse("already sent a fitting one", RwText.headsUpSend(true, false, true))
+        assertTrue("a new window", RwText.headsUpSend(false, false, true))
+        Notifier.windowLeft(ctx, RwText.Note("fits", ""), d, w1.first to w1.second + 3600, fits = true)
+        assertEquals("0", Prefs.lastNotified(ctx, "rw_left_tight"))
+    }
 }

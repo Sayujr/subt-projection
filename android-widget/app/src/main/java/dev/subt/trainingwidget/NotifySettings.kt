@@ -54,6 +54,11 @@ object NotifySettings {
     fun pauseNearRace(ctx: Context): Boolean = sp(ctx).getBoolean("npause_race", true)
     fun setPauseNearRace(ctx: Context, on: Boolean) = sp(ctx).edit().putBoolean("npause_race", on).apply()
 
+    /** Minutes you need to get ready before a run (or before leaving for the gym): the heads-up's "start by" allows for it. */
+    const val READY_DEFAULT = 5
+    fun readyMin(ctx: Context): Int = sp(ctx).getInt("nready_min", READY_DEFAULT)
+    fun setReadyMin(ctx: Context, min: Int) = sp(ctx).edit().putInt("nready_min", min.coerceIn(0, 60)).apply()
+
     fun cat(key: String) = CATS.first { it.key == key }
 
     /** Times the app should wake to send notifications (enabled timed categories + the alerts time). */
