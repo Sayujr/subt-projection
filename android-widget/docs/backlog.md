@@ -49,3 +49,11 @@ Test: redaction of api-key / Authorization / Ocp-Apim-Subscription-Key; size cap
 2. **Completed vs plan** (mockup docs/mockups/dur.png): on SubT, TT and long-run days a card at the top shows run time done vs planned and work time done vs planned (reps x/y on rep workouts), with load done vs planned. Each step shows "done / planned" with ✓ when ≥ 90%, else an amber % pill and a thin bar.
 3. **Gym session stuck at 0 s / no load:** the activity Hevy made (id 21159756823, no "i" prefix) comes via Strava. intervals.icu keeps Strava activities read-only through its API, so the app's writes fail silently. Fix: on a Hevy day where the only gym activity is a Strava placeholder, create a manual intervals.icu activity "Gym · Isometric" (type WeightTraining, Hevy's start and duration, load 5/10, ratings description, paired with the plan) and hide the Strava placeholder in the app's lists. Log it in Fixed by Training Today; Undo deletes the manual activity. The history fill already skips Strava stubs.
 4. **Week won't pass → suggest walks and hikes:** when the outlook is At risk or Won't pass for "too fresh" / low fatigue, and the plan has no room for more running (rest of week is long-run or race only), propose walks or hikes that close the gap (e.g. "Walk 60 min Sun → Form 4 ✓"), allowed on any day including the long-run day, with "Add to intervals.icu" (planned Walk event with HR steps so its load counts) and Undo. Try a walk first (load ~0.3/min), then a hike (~0.5/min), then a combination.
+## Post-race week resets the streak (queued 30 Nov; not committed per user)
+Streaks.kt: only the 3 days after a race are EXEMPT, and a week is skipped only when ≥4 of its days are taper/race/exempt.
+A race on a weekend leaves the following week with ≤3 exempt days, so it is judged as a normal week; it fails "too fresh"
+and resets the week streak (5 → 0, as on 30 Nov).
+Fix: a recovery window after each race (A 7 days, B 5, C 3). A week that overlaps it and fails becomes passed = null:
+"Recovery week after <race>: doesn't count, doesn't break the streak". If it passes anyway, it counts as normal.
+Same for months: a recovery week isn't one of the month's failed weeks. The outlook line says "Recovery week · streak safe"
+instead of "Won't pass". Test: race Sat, the next Mon–Sun is fresh → streak continues, not +1.
