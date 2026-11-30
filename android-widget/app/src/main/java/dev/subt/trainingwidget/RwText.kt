@@ -59,7 +59,7 @@ object RwText {
 
     /** The windows still to come (or open) now; all of them for another day. */
     fun remaining(p: Weather.DayPlan, nowSec: Long?): List<Weather.Window> =
-        p.windows.filter { nowSec == null || it.end > nowSec }
+        Weather.ahead(p.windows, nowSec, p.needSec)
 
     class Head(val text: String, val tight: Boolean, val none: Boolean)
 

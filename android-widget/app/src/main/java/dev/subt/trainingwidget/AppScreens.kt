@@ -1480,7 +1480,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
                 p.run.done -> "Today: ✓ run done"
                 p.passed -> "Today: window passed" + (if (pw != null) " (" + Weather.range(pw, zone) + ")" else "")
                 pw == null -> "Today: no window fits"
-                else -> "Today: " + RwText.headline(p, zone).text
+                else -> "Today: " + RwText.headline(p, zone, System.currentTimeMillis() / 1000).text
             }
             text(c, todayLine, 13f, if (p.run.done) GOOD else DIM, top = 8)
             c.setOnClickListener { RunWindowActivity.open(a, today.plusDays(1)) }
@@ -1536,7 +1536,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             top.addView(TextView(a).apply {
                 text = when {
                     p.noData -> "no forecast"
-                    p.windows.isNotEmpty() -> RwText.headline(p, zone).text.removePrefix("Run any time ")
+                    p.windows.isNotEmpty() -> RwText.headline(p, zone, if (p.date == LocalDate.now()) nowSec else null).text.removePrefix("Run any time ")
                     w == null -> "no window"
                     else -> Weather.range(w, zone) + (if (w.icons.isEmpty()) "" else "  " + w.icons.joinToString(" "))
                 }

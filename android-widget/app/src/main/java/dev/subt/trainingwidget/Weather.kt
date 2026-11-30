@@ -1028,6 +1028,31 @@ object Weather {
 
     class WinSet(val windows: List<Window>, val why: Map<Long, String>, val night: Boolean)
 
+    /** For drawing: windows that have closed (kept for reference) plus the ones still [ahead] (a started one clipped to now). */
+    fun shown(wins: List<Window>, nowSec: Long?, needSec: Long): List<Window> =
+        if (nowSec == null) wins else wins.filter { it.end <= nowSec } + ahead(wins, nowSec, needSec)
+
+    /** [nowSec] rounded up to the next quarter hour. */
+    fun ceil15(nowSec: Long): Long = ceilTo(nowSec, 900L)
+
+    /**
+     * The windows still worth offering at [nowSec]: one that has already started is clipped to now (rounded up to the next
+     * 15 minutes) and kept only if what's left is at least [needSec] (the run plus the buffer); otherwise it counts as missed.
+     * Windows not started yet are untouched; closed ones are gone. Null [nowSec] = another day: all of them.
+     */
+    fun ahead(wins: List<Window>, nowSec: Long?, needSec: Long): List<Window> {
+        if (nowSec == null) return wins
+        val from = ceil15(nowSec)
+        return wins.mapNotNull { w ->
+            when {
+                w.end <= nowSec -> null
+                w.start >= from || w.start > nowSec -> w
+                w.end - from >= needSec -> w.copy(start = from, narrow = w.end - from < needSec + 3600L)
+                else -> null
+            }
+        }
+    }
+
     private fun floorTo(t: Long, step: Long) = Math.floorDiv(t, step) * step
 
     /**
@@ -1270,6 +1295,8 @@ object Weather {
         val allowedHi: Long = 0L,
         /** The day's 15-minute slots (t = slot start, rain in mm/h); empty without the 15-minute forecast. */
         val fine: List<Combined> = emptyList(),
+        /** The run plus the buffer, in seconds (what a started window must still have left to be offered). */
+        val needSec: Long = 0L,
     )
 
     fun plan(
@@ -1306,7 +1333,7 @@ object Weather {
         var secondW: Window? = null
         var bike: BikeSwap? = null
         if (wins.isNotEmpty()) {
-            val usable = wins.filter { nowSec == null || it.end - nowSec >= run.minutes * 60L }
+            val usable = ahead(wins, nowSec, needSec)
             window = usable.firstOrNull() ?: wins.maxByOrNull { it.end - it.start }
             passed = nowSec != null && usable.isEmpty()
             risky = false
@@ -1334,7 +1361,7 @@ object Weather {
         }
         return DayPlan(
             date, run, window, rbBest, rh.isNotEmpty(), same, risky, passed, dh, rh, sun, lo, hi, sm, noData = false, split = split,
-            windows = wins, best = bestW, second = second, secondWindow = secondW, bikeSwap = bike, why = ws.why, allowedLo = aLo, allowedHi = aHi, fine = fh,
+            windows = wins, best = bestW, second = second, secondWindow = secondW, bikeSwap = bike, why = ws.why, allowedLo = aLo, allowedHi = aHi, fine = fh, needSec = needSec,
         )
     }
 

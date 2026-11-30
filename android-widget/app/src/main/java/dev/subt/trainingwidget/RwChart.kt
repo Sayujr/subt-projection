@@ -79,7 +79,7 @@ object RwChart {
         fun fh(t: Long) = (t - day0) / 3600f
         val rise = p.sun?.let { fh(it.rise) } ?: 6f
         val set = p.sun?.let { fh(it.set) } ?: 20f
-        val wins = p.windows.map { Seg(fh(it.start), fh(it.end), it.narrow) }
+        val wins = Weather.shown(p.windows, nowSec, p.needSec).map { Seg(fh(it.start), fh(it.end), it.narrow) }
         val best = p.best?.let { Seg(fh(it.start), fh(it.end), false) }
         val runs = ArrayList<Run>()
         val main = p.window

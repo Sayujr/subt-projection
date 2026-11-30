@@ -3992,4 +3992,38 @@ class RulesTest {
         assertTrue(rec.undoable)
         assertTrue(FixLog.describe(rec), FixLog.describe(rec).contains("added gym activity Gym · Isometric (41 min), load 5"))
     }
+    // ================================================================ 30 Nov: started windows are clipped to now
+
+    private fun win(a: Long, b: Long) = Weather.Window(a, b, 0.0, false, false, false, false, false, 5, 5, emptyList(), null, null, null, null, null, 0.0, 0.0, 0.0, null, null)
+
+    @Test fun startedWindowIsClippedAndDroppedWhenTooShort() {
+        val d = RW_WINTER
+        val need = 90 * 60L
+        val w = win(rwT(d, 11, 45), rwT(d, 14))
+        assertTrue("11:45-14:00 at 12:54 with a 60 min run (66 min left < 90): dropped", Weather.ahead(listOf(w), rwT(d, 12, 54), need).isEmpty())
+        val kept = Weather.ahead(listOf(w), rwT(d, 12, 20), need).single()
+        assertEquals("clipped to the next quarter hour", rwT(d, 12, 30), kept.start)
+        assertEquals(rwT(d, 14), kept.end)
+        assertTrue("exactly 90 min left is tight", kept.narrow)
+        assertEquals("not started: untouched", listOf(w), Weather.ahead(listOf(w), rwT(d, 9), need))
+        assertTrue("closed: gone", Weather.ahead(listOf(w), rwT(d, 14, 1), need).isEmpty())
+        assertEquals("another day: all", listOf(w), Weather.ahead(listOf(w), null, need))
+        assertEquals(rwT(d, 13), Weather.ceil15(rwT(d, 12, 54)))
+        assertEquals(rwT(d, 12, 45), Weather.ceil15(rwT(d, 12, 45)))
+    }
+
+    @Test fun planDropsAStartedWindowThatCannotFitAnyMore() {
+        val d = RW_WINTER
+        val hours = rwDay { h -> if (h < 14) rwHour(d, h, temp = 8.0, cloud = 90.0, uv = 0.3) else rwHour(d, h, temp = 8.0, rain = 2.0, pct = 90.0) }
+        val run = rwRun(Weather.RunType.EASY, 60)
+        fun at(h: Int, m: Int) = Weather.plan(d, hours, emptyList(), listOf(rwWinSun(d)), run, rwS, rwT(d, h, m), UTC)
+        val late = at(12, 54)
+        assertTrue("window kept in the day's list", late.windows.isNotEmpty())
+        assertTrue("but nothing left to run in", late.passed)
+        assertTrue(RwText.headline(late, UTC, rwT(d, 12, 54)).none)
+        val early = at(12, 20)
+        assertFalse(early.passed)
+        assertEquals(rwT(d, 12, 30), early.window!!.start)
+        assertEquals("Tight: 12:30–14:00 ⚠", RwText.headline(early, UTC, rwT(d, 12, 20)).text)
+    }
 }
