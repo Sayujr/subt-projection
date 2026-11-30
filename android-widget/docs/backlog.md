@@ -57,7 +57,7 @@ Fix: a recovery window after each race (A 7 days, B 5, C 3). A week that overlap
 "Recovery week after <race>: doesn't count, doesn't break the streak". If it passes anyway, it counts as normal.
 Same for months: a recovery week isn't one of the month's failed weeks. The outlook line says "Recovery week · streak safe"
 instead of "Won't pass". Test: race Sat, the next Mon–Sun is fresh → streak continues, not +1.
-## Queued 30 Nov (after 1.187)
+## Queued 30 Nov (after 1.187) (built)
 1. Run window that has already started is offered from its old start (11:45–14:00 shown at 12:54 after a Sky-now tap).
    Fix: clip a started window to now, rounded up to the next 15 min. Keep it only if what's left is at least the run plus a 30 min
    buffer; otherwise it's "missed" and the next window leads. Same in the headline, chart pills, hour list, notifications and widgets.
@@ -68,7 +68,7 @@ instead of "Won't pass". Test: race Sat, the next Mon–Sun is fresh → streak 
    Rain hours show mm and % in blue. Observed or reported cloud keeps its small "(your report)" note.
 3. Sky-now chips: the Cloudy and Partly chips lost their text labels (icon only); show "☁ Cloudy" and "⛅ Partly" like Clear and Rain.
 
-## Queued 30 Nov — notifications
+## Queued 30 Nov — notifications (built)
 4. Run-window heads-up: add a "start by" time. At most 1h30 left: "67 min left (ends 14:00) · start by 12:55 for your 60 min".
    Start by = window end − run length − ready time (Settings, default 5 min). If it can no longer fit: "Too tight now · next 15:00–20:00"
    (ties in with fix 1). Still once per window.
@@ -77,7 +77,7 @@ instead of "Won't pass". Test: race Sat, the next Mon–Sun is fresh → streak 
    "Potrock closes 21:00 · leave by 20:15 (20 min there + 25 min session)". Uses the gym chosen on the Today card.
    Skipped when the gym is already logged. Category in Settings → Notifications, on by default.
 
-## Queued 30 Nov — gym hours, ordering, motivation (ideas pending user pick)
+## Queued 30 Nov — gym hours, ordering, motivation (ideas pending user pick) (built)
 - Window heads-up re-fires when a shift turns a run from impossible or tight into possible (new or longer window ≥ run + buffer).
 - Built-in, editable gym hours (Penn Campus Rec, 30 Nov):
   Pottruck: Mon–Thu 06:00–23:30, Fri 06:00–22:00, Sat–Sun 08:00–22:00.
@@ -88,7 +88,7 @@ instead of "Won't pass". Test: race Sat, the next Mon–Sun is fresh → streak 
 - Order rule: gym is suggested only after the run is done, or when today's run is impossible (no window, or swapped away).
   No gym nudges while the run is pending.
 
-## Notification plan (approved 30 Nov) — build all
+## Notification plan (approved 30 Nov) — build all (built)
 Rules:
 - Run first: no gym nudges while today's run is pending, except the early special-day notice below. Gym nudges start when the run is logged,
   or today's run is impossible (no usable window left or swapped away).
@@ -111,3 +111,7 @@ Settings → Notifications reorganised into clear sections with a master toggle 
   5. Other existing categories (coach, verdict, streak results…)
 Keep existing saved choices (same keys). Each toggle has a one-line description; ⓘ shows an example notification.
 Tests: rule "run first" gating, special-day early notice, closure parsing for the dated list, re-fire on shift, settings defaults.
+
+Built notes: started windows keep their original span (passed part dotted, usable remainder solid, "missed" when it no longer fits);
+missed-run fallbacks (night window, treadmill with leave-by, "then gym after") under Run windows; Fox regular hours assumed equal to Pottruck's
+(editable); notifications call it "Pottruck" while the app's gym chip stays "Potrock".
