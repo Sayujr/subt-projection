@@ -4226,4 +4226,15 @@ class RulesTest {
         assertTrue(LoadRules.trend(-1.0).contains("slipping"))
         assertTrue(LoadRules.trend(6.0).contains("faster than +4"))
     }
+    @Test fun hourListWindowLabels() {
+        val d = RW_WINTER
+        val need = 90 * 60L
+        val w = win(rwT(d, 11, 45), rwT(d, 14))
+        fun label(now: Long?) = RwHourList.windowLabel(Weather.views(listOf(w), now, need).single(), now, UTC)
+        assertEquals("Window 11:45–14:00", label(null))
+        assertEquals("Window 11:45–14:00", label(rwT(d, 9)))
+        assertEquals("Window 11:45–14:00 · passed 11:45–12:20 · from now 12:30–14:00", label(rwT(d, 12, 20)))
+        assertEquals("Window 11:45–14:00 · passed 11:45–12:54 · missed", label(rwT(d, 12, 54)))
+        assertEquals("Window 11:45–14:00 · passed", label(rwT(d, 15)))
+    }
 }

@@ -16,10 +16,10 @@ import java.time.ZoneId
 import kotlin.math.roundToInt
 
 /**
- * "Hour by hour", like Rainbow's vertical timeline: one row per hour. On the left 40% a strip in the chart's sky colours
- * (day blue, dusk orange, night navy) with the time and a condition pill; on the right compact chips (temperature / feels,
- * UV dot, rain, wind, and dew point on SubT / TT days). A green bar down the left edge marks window hours, a brighter one the
- * best stretch. Sunrise and sunset are small pills between rows, a "now" marker shows on today, dark hours are dimmed.
+ * "Hour by hour": compact rows on one card. Each row: time · sky icon · condition with a "UV · cloud%" line (or the rain mm and
+ * chance in blue) and a thin cloud bar · temperature with feels-like · wind with gusts. Window hours get a green left edge and a
+ * tint, with a "Window … · passed / from now" label above the first hour; past hours are faded and "Now" is a red line.
+ * The part of a window already gone stays visible as passed (never removed); a window that can no longer fit is marked missed.
  */
 object RwHourList {
     private const val TEXT = 0xFFF2F4F8.toInt()
@@ -66,7 +66,6 @@ object RwHourList {
             if (t >= sun.rise && t - sun.rise < 3600) out += "🌅 ${Weather.hhmm(sun.rise, zone)} Sunrise" to AMBER
             if (t > sun.set && t - 3600 <= sun.set) out += "🌇 ${Weather.hhmm(sun.set, zone)} Sunset" to 0xFFF7933F.toInt()
         }
-        for (w in p.windows) if (w.start >= t && w.start < t + 3600) out += "▼ Window ${Weather.range(w, zone)}" to (if (w.narrow) AMBER else BEST)
         return out
     }
 
@@ -103,92 +102,109 @@ object RwHourList {
         }
     }
 
+    /**
+     * The label above a window's first hour: "Window 13:00–14:30", "Window 08:00–10:00 · passed",
+     * "Window 11:45–14:00 · passed 11:45–12:54 · from now 13:00–14:00" (clipped), or "… · passed 11:45–12:54 · missed" when the rest
+     * no longer fits the run and buffer.
+     */
+    fun windowLabel(v: Weather.WinView, nowSec: Long?, zone: ZoneId): String {
+        val full = v.full
+        val head = "Window ${Weather.range(full, zone)}"
+        if (nowSec == null || full.start >= nowSec) return head
+        if (full.end <= nowSec) return "$head · passed"
+        val passed = "passed ${Weather.hhmm(full.start, zone)}–${Weather.hhmm(nowSec, zone)}"
+        val u = v.usable ?: return "$head · $passed · missed"
+        return "$head · $passed · from now ${Weather.range(u, zone)}"
+    }
+
+    /** A thin bar showing the cloud cover (0–100 %) on a faint track. */
+    private class CloudBar(ctx: Context, private val pct: Float) : View(ctx) {
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        override fun onDraw(c: android.graphics.Canvas) {
+            val r = height / 2f
+            paint.color = 0x22FFFFFF; c.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), r, r, paint)
+            paint.color = 0xFF8FA8D8.toInt(); c.drawRoundRect(0f, 0f, width * (pct / 100f).coerceIn(0.02f, 1f), height.toFloat(), r, r, paint)
+        }
+    }
+
     fun build(ctx: Context, p: Weather.DayPlan, s: RwSettings, zone: ZoneId, nowSec: Long? = null): LinearLayout {
         val d = ctx.resources.displayMetrics.density
         fun dp(v: Int) = (v * d).roundToInt()
         fun dpf(v: Float) = v * d
-        val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, 0) }
+        val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, 0) }
         val dewDay = p.run.type == Weather.RunType.SUBT || p.run.type == Weather.RunType.TT
+        val views = Weather.views(p.windows, nowSec, p.needSec)
 
-        fun pill(parent: LinearLayout, content: CharSequence, color: Int, bg: Int = CHIP, sp: Float = 11.5f, left: Int = 0): TextView {
-            val tv = TextView(ctx).apply {
-                text = content; setTextColor(color); setTextSize(TypedValue.COMPLEX_UNIT_SP, sp); maxLines = 1
-                gravity = Gravity.CENTER_VERTICAL
-                background = GradientDrawable().apply { setColor(bg); cornerRadius = dpf(10f) }
-                setPadding(dp(8), dp(3), dp(8), dp(3))
-            }
-            parent.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(left) })
-            return tv
+        fun txt(t: CharSequence, color: Int, sp: Float, bold: Boolean = false, align: Int = Gravity.START) = TextView(ctx).apply {
+            text = t; setTextColor(color); setTextSize(TypedValue.COMPLEX_UNIT_SP, sp); gravity = align; maxLines = 1
+            if (bold) typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
         }
-        fun marker(text: String, color: Int) {
-            val line = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(3), 0, dp(3)) }
-            pill(line, text, color, bg = (color and 0x00FFFFFF) or 0x33000000, sp = 11f)
-            col.addView(line)
-        }
+        fun label(text: String, color: Int) = col.addView(txt(text, color, 12.5f).apply { setPadding(dp(4), dp(10), 0, dp(3)) })
 
         val rows = rows(p, s, zone)
         val lastBest = rows.lastOrNull { it.best }?.hour?.t
         var nowShown = false
         for (r in rows) {
-            for ((txt, color) in separators(p, r.hour.t, zone)) marker(txt, color)
-            if (!nowShown) nowMarker(r.hour.t, nowSec, zone)?.let { marker(it, NOW); nowShown = true }
-
+            for ((t, color) in separators(p, r.hour.t, zone)) label(t, color)
+            if (!nowShown) nowMarker(r.hour.t, nowSec, zone)?.let { m ->
+                val line = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(6), 0, dp(2)) }
+                line.addView(txt(m, NOW, 12.5f, bold = true))
+                line.addView(View(ctx).apply { setBackgroundColor(0x88FF6B6B.toInt()) }, LinearLayout.LayoutParams(0, dp(1), 1f).apply { leftMargin = dp(8) })
+                col.addView(line); nowShown = true
+            }
+            // a window starts in this hour: its label, with what has passed and what is left
+            for (v in views) if (v.full.start >= r.hour.t && v.full.start < r.hour.t + 3600) {
+                val unusable = nowSec != null && (v.full.end <= nowSec || v.missed)
+                label(windowLabel(v, nowSec, zone), if (unusable) DIM else if (v.full.narrow) AMBER else BEST)
+            }
+            val h = r.hour
+            val wet = h.rainMm > 0.25
+            val past = nowSec != null && h.t + 3600 <= nowSec
+            val view = views.firstOrNull { h.t + 1800 > it.full.start && h.t < it.full.end }
+            // the part of the window already gone shows dimmer
+            val gone = nowSec != null && view != null && (view.missed || h.t + 3600 <= (view.usable?.start ?: Long.MAX_VALUE))
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                if (r.night) alpha = 0.6f
+                setPadding(0, dp(5), dp(8), dp(5))
+                if (r.inWindow) background = GradientDrawable().apply { setColor(if (gone) 0x0F2FA36B else 0x222FA36B); cornerRadius = dpf(10f) }
+                alpha = if (past) 0.5f else if (r.night) 0.65f else 1f
             }
-            // window bar down the left edge
-            row.addView(View(ctx).apply { setBackgroundColor(r.bar) }, LinearLayout.LayoutParams(dp(4), ViewGroup.LayoutParams.MATCH_PARENT).apply { rightMargin = dp(6) })
-
-            // sky strip: time and condition pill
-            val lighter = Color.rgb((Color.red(r.skyArgb) * 1.25f).roundToInt().coerceAtMost(255), (Color.green(r.skyArgb) * 1.25f).roundToInt().coerceAtMost(255), (Color.blue(r.skyArgb) * 1.25f).roundToInt().coerceAtMost(255))
-            val sky = LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL
-                background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(lighter, r.skyArgb)).apply { cornerRadius = dpf(12f) }
-                setPadding(dp(10), dp(7), dp(8), dp(7))
+            row.addView(View(ctx).apply { setBackgroundColor(if (gone && r.inWindow) (r.bar and 0x00FFFFFF) or 0x66000000 else r.bar) },
+                LinearLayout.LayoutParams(dp(3), dp(44)).apply { leftMargin = dp(1); rightMargin = dp(8) })
+            row.addView(txt(Weather.hhmm(h.t, zone), TEXT, 17f, bold = true), LinearLayout.LayoutParams(dp(54), ViewGroup.LayoutParams.WRAP_CONTENT))
+            row.addView(txt(r.sky, TEXT, 24f, align = Gravity.CENTER), LinearLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.WRAP_CONTENT))
+            // condition, UV · cloud (or the rain), thin cloud bar
+            val mid = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), 0, dp(6), 0) }
+            mid.addView(txt(r.label, TEXT, 15f))
+            if (wet) mid.addView(txt("💧 " + r.rain + (if (r.chance.isNotEmpty()) " · " + r.chance else ""), RAIN, 12.5f))
+            else {
+                val uvText = SpannableStringBuilder("● UV ${r.uv} · cloud ${r.cloud}" + if (dewDay) " · dew ${r.dew}" else "")
+                uvText.setSpan(ForegroundColorSpan(r.uvColor), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                uvText.setSpan(ForegroundColorSpan(DIM), 1, uvText.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                mid.addView(txt(uvText, DIM, 12.5f))
             }
-            sky.addView(TextView(ctx).apply {
-                text = Weather.hhmm(r.hour.t, zone); setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-            })
-            val pillRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-            pill(pillRow, r.sky + " " + r.label, Color.WHITE, bg = 0x59000000, sp = 11.5f)
-            sky.addView(pillRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
-            obsNote(r.hour)?.let { n ->
-                sky.addView(TextView(ctx).apply { text = n; setTextColor(0xCCFFFFFF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f); maxLines = 1 },
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
-            }
-            // WRAP_CONTENT: a MATCH_PARENT child inside a wrap-height row collapses and clipped the condition pill
-            row.addView(sky, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.4f))
-
-            // chips
-            val chips = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), 0, 0, 0) }
-            val l1 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            pill(l1, "🌡 " + r.feels, TEXT)
-            val uvText = SpannableStringBuilder("● UV ${r.uv}")
-            uvText.setSpan(ForegroundColorSpan(r.uvColor), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            uvText.setSpan(ForegroundColorSpan(TEXT), 1, uvText.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            pill(l1, uvText, TEXT, left = 5)
-            chips.addView(l1)
-            val l2 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), 0, 0) }
-            if (r.hour.rainMm > 0.0) {
-                val txt = "💧 " + r.rain + (if (r.chance.isNotEmpty()) " · " + r.chance else "")
-                pill(l2, txt, RAIN, bg = 0x264EA1FF)
-            }
-            pill(l2, "💨 " + r.wind, DIM, left = if (r.hour.rainMm > 0.0) 5 else 0)
-            if (dewDay) pill(l2, "dew " + r.dew, DIM, left = 5)
-            chips.addView(l2)
-            row.addView(chips, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.6f))
-
-            col.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
-            if (r.hour.t == lastBest) {
+            obsNote(h)?.let { n -> mid.addView(txt(n, DIM, 10.5f)) }
+            mid.addView(CloudBar(ctx, (h.cloud ?: 0.0).toFloat()), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)).apply { topMargin = dp(4) })
+            row.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            // temperature and feels-like
+            val tc = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
+            tc.addView(txt(r.feels.substringBefore("/"), TEXT, 17f, align = Gravity.END))
+            tc.addView(txt("feels " + r.feels.substringAfter("/"), DIM, 11.5f, align = Gravity.END))
+            row.addView(tc, LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.WRAP_CONTENT))
+            // wind and gusts
+            val wc = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
+            wc.addView(txt("💨 " + r.wind.substringBefore(" g"), DIM, 13f, align = Gravity.END))
+            wc.addView(txt(if (" g" in r.wind) "g" + r.wind.substringAfter(" g") else "", DIM, 11.5f, align = Gravity.END))
+            row.addView(wc, LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT))
+            col.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
+            if (h.t == lastBest) {
                 val why = if (dewDay) "lowest dew point and coolest air" else "cloudiest, lowest UV, dry"
-                marker("▲ Best for ${p.run.type.label} ($why)", BEST)
+                label("▲ Best for ${p.run.type.label} ($why)", BEST)
             }
         }
         col.addView(TextView(ctx).apply {
-            text = "Green bar = runnable window · brighter = best stretch · amber = tight · faded = dark · UV dot: green fine, yellow too sunny, red over your max"
-            setTextColor(DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f); setPadding(0, dp(10), 0, 0)
+            text = "Green edge = runnable window (faint = the part already gone) · faded = past · bar = cloud cover · UV dot: green fine, yellow too sunny, red over your max"
+            setTextColor(DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f); setPadding(dp(4), dp(10), 0, 0)
         })
         return col
     }

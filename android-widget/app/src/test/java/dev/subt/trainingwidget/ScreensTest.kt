@@ -785,4 +785,41 @@ class ScreensTest {
         File(outDir, "errors_years.txt").writeText(errors.toString())
         assertEquals("years and fixed screens rendered without errors:\n$errors", "", errors.toString())
     }
+    @Test fun hourListShowsPassedAndFromNowWindowLabels() {
+        WxFixture.seed(ctx)
+        val p = RunWindows.plan(ctx, Fixture.today)!!
+        val act = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "HOME")).setup().get()
+        val zone = java.time.ZoneId.systemDefault()
+        val w = p.windows.firstOrNull() ?: return
+        val inside = w.start + 54 * 60
+        val v = RwHourList.build(act, p, RwStore.load(ctx), zone, inside)
+        val px = (392 * ctx.resources.displayMetrics.density).toInt()
+        v.measure(View.MeasureSpec.makeMeasureSpec(px, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        v.layout(0, 0, px, v.measuredHeight)
+        val t = rwTexts(v)
+        assertTrue("the window keeps its original span in the label: $t", t.any { it.startsWith("Window " + Weather.range(w, zone)) && it.contains("passed ") })
+        assertTrue("a cloud bar and condition text per row: $t", t.any { it == "Cloudy" || it == "Mostly cloudy" || it == "Partly cloudy" || it == "Clear" || it == "Rain" || it == "Drizzle" })
+        assertTrue("the footer explains the edge: $t", t.any { it.startsWith("Green edge") })
+        save("hour_list", draw(v, px, v.measuredHeight.coerceIn(1, 12000)))
+    }
+
+    @Test fun notificationSettingsRenderInSections() {
+        val ctl = Robolectric.buildActivity(SetupActivity::class.java).setup()
+        settle()
+        val root = ctl.get().window.decorView
+        val t = texts(root)
+        for (h in listOf("RUN WINDOWS", "RUNNING LOAD", "GYM", "MOTIVATION", "OTHER")) assertTrue("section $h: ${t.take(80)}", t.contains(h))
+        assertTrue("a per-item description", t.any { it.startsWith("Once per window, when 1h30") })
+        assertTrue("travel time per gym", t.any { it == "Travel to Pottruck" } && t.any { it == "Travel to Fox" })
+        assertTrue("default travel shown", t.any { it == "20 min" })
+        assertTrue("ⓘ for the examples", t.count { it == "ⓘ" } >= 20)
+        val box = find(root) { it.id == R.id.notify_rows }
+        if (box != null) {
+            val w = (392 * ctx.resources.displayMetrics.density).toInt()
+            box.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            box.layout(0, 0, w, box.measuredHeight)
+            save("settings_notifications", draw(box, w, box.measuredHeight.coerceIn(1, 16000)))
+        }
+        ctl.pause().stop().destroy()
+    }
 }

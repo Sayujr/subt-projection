@@ -314,59 +314,188 @@ class SetupActivity : Activity() {
         draw()
     }
 
-    /** One row per notification category: switch, what it is, and its time (tap to change). */
+    private var gymHoursOpen = false
+
+    /**
+     * Notifications in sections (Run windows, Running load, Gym, Motivation, Other), each with a master switch. Every item has its
+     * own switch, a one-line description, an ⓘ with an example notification and, where it has one, its time (tap to change).
+     */
     private fun buildNotifyRows() {
         val box = findViewById<android.widget.LinearLayout>(R.id.notify_rows)
         box.removeAllViews()
         val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
         val N = NotifySettings
-        fun timeChip(min: Int, onPick: (Int) -> Unit) = TextView(this).apply {
-            text = N.fmt(min); textSize = 14f; setTextColor(0xFF4EA1FF.toInt())
+        val vertical = android.widget.LinearLayout.VERTICAL
+        fun chip(label: String, onClick: () -> Unit) = TextView(this).apply {
+            text = label; textSize = 14f; setTextColor(0xFF4EA1FF.toInt())
             setBackgroundResource(R.drawable.chip_off); gravity = android.view.Gravity.CENTER
-            setPadding((12 * d).toInt(), (6 * d).toInt(), (12 * d).toInt(), (6 * d).toInt())
-            setOnClickListener {
-                android.app.TimePickerDialog(this@SetupActivity, { _, h, m -> onPick(h * 60 + m); DailyRefresh.ensure(this@SetupActivity); buildNotifyRows() },
-                    min / 60, min % 60, true).show()
-            }
+            setPadding(dp(12), dp(6), dp(12), dp(6)); setOnClickListener { onClick() }
         }
-        fun row(title: String, help: String, checked: Boolean, onToggle: (Boolean) -> Unit, time: Int?, onTime: ((Int) -> Unit)?) {
+        fun timeChip(min: Int, onPick: (Int) -> Unit) = chip(N.fmt(min)) {
+            android.app.TimePickerDialog(this, { _, h, m -> onPick(h * 60 + m); DailyRefresh.ensure(this); buildNotifyRows() }, min / 60, min % 60, true).show()
+        }
+        fun small(t: String, color: Int = 0xFF9AA3B2.toInt()) = TextView(this).apply { text = t; textSize = 12.5f; setTextColor(color) }
+        fun row(c: NotifySettings.Cat, enabled: Boolean) {
             val r = android.widget.LinearLayout(this).apply {
                 orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
-                setPadding(0, (8 * d).toInt(), 0, (2 * d).toInt())
+                setPadding(0, dp(8), 0, dp(2)); alpha = if (enabled) 1f else 0.45f
             }
-            val sw = android.widget.CheckBox(this).apply { isChecked = checked; setOnCheckedChangeListener { _, on -> onToggle(on); DailyRefresh.ensure(this@SetupActivity) } }
-            val txt = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
-            txt.addView(TextView(this).apply { text = title; setTextColor(0xFFF2F4F8.toInt()); textSize = 15f })
-            txt.addView(note(help))
+            val sw = android.widget.CheckBox(this).apply {
+                isChecked = N.ownOn(this@SetupActivity, c)
+                setOnCheckedChangeListener { _, on -> N.setOn(this@SetupActivity, c, on); DailyRefresh.ensure(this@SetupActivity) }
+            }
+            val txt = android.widget.LinearLayout(this).apply { orientation = vertical }
+            txt.addView(TextView(this).apply { text = c.label; setTextColor(0xFFF2F4F8.toInt()); textSize = 15f })
+            txt.addView(small(c.help))
+            val ex = small("e.g. " + c.example.replace("\n", "  ·  "), 0xFF8FD3FF.toInt()).apply { visibility = View.GONE; setPadding(0, dp(3), 0, 0) }
+            txt.addView(ex)
             r.addView(sw); r.addView(txt, android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            if (time != null && onTime != null) r.addView(timeChip(time, onTime))
+            if (c.example.isNotBlank()) r.addView(TextView(this).apply {
+                text = "ⓘ"; textSize = 15f; setTextColor(0xFF6B7386.toInt()); setPadding(dp(8), dp(6), dp(8), dp(6)); contentDescription = "Example"
+                setOnClickListener { ex.visibility = if (ex.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+            })
+            if (c.defaultTime != null) r.addView(timeChip(N.time(this, c)) { N.setTime(this, c, it) })
             box.addView(r)
         }
-        fun header(t: String) = box.addView(TextView(this).apply {
-            text = t.uppercase(); setTextColor(0xFF9AA3B2.toInt()); textSize = 11f; letterSpacing = 0.08f
-            setPadding(0, (14 * d).toInt(), 0, 0)
-        })
-        header("Workout")
-        for (k in listOf("workout", "reminder")) { val c = N.cat(k); row(c.label, c.help, N.isOn(this, c), { N.setOn(this, c, it) }, N.time(this, c)) { N.setTime(this, c, it) } }
-        header("Recovery")
-        for (k in listOf("recovery", "rhr")) { val c = N.cat(k); row(c.label, c.help, N.isOn(this, c), { N.setOn(this, c, it) }, if (c.defaultTime != null) N.time(this, c) else null, if (c.defaultTime != null) ({ v: Int -> N.setTime(this, c, v) }) else null) }
-        row("Pause near races", "No recovery notifications from 2 days before a race through race day", N.pauseNearRace(this), { N.setPauseNearRace(this, it) }, null, null)
-        header("Alerts")
-        row("Alerts not before", "Alerts that come up earlier wait until this time", true, {}, N.alertsFrom(this)) { N.setAlertsFrom(this, it) }
-        (box.getChildAt(box.childCount - 1) as android.widget.LinearLayout).getChildAt(0).visibility = View.INVISIBLE
-        for (k in listOf("deviations", "eftp", "taper", "streak", "update")) { val c = N.cat(k); row(c.label, c.help, N.isOn(this, c), { N.setOn(this, c, it) }, null, null) }
-        header("Run windows")
-        for (k in listOf("rw_tomorrow", "rw_today", "rw_shift", "rw_missed", "rw_left")) {
-            val c = N.cat(k)
-            row(c.label, c.help, N.isOn(this, c), { N.setOn(this, c, it) }, if (c.defaultTime != null) N.time(this, c) else null, if (c.defaultTime != null) ({ v: Int -> N.setTime(this, c, v) }) else null)
+        fun stepper(title: String, help: String, value: Int, unit: String, lo: Int, hi: Int, step: Int, onSet: (Int) -> Unit, enabled: Boolean = true) {
+            val r = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(8), 0, dp(2)); alpha = if (enabled) 1f else 0.45f
+            }
+            val txt = android.widget.LinearLayout(this).apply { orientation = vertical }
+            txt.addView(TextView(this).apply { text = title; setTextColor(0xFFF2F4F8.toInt()); textSize = 15f })
+            txt.addView(small(help))
+            r.addView(txt, android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            r.addView(chip("−") { onSet((value - step).coerceAtLeast(lo)); buildNotifyRows() })
+            r.addView(TextView(this).apply { text = "$value $unit"; textSize = 14f; setTextColor(0xFFF2F4F8.toInt()); gravity = android.view.Gravity.CENTER; minWidth = dp(64) })
+            r.addView(chip("+") { onSet((value + step).coerceAtMost(hi)); buildNotifyRows() })
+            box.addView(r)
+        }
+        fun header(g: String, title: String) {
+            val on = N.groupOn(this, g)
+            val h = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(0, dp(18), 0, 0)
+            }
+            h.addView(TextView(this).apply { text = title.uppercase(); setTextColor(0xFF9AA3B2.toInt()); textSize = 11f; letterSpacing = 0.08f },
+                android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            h.addView(small(if (on) "all on/off" else "off")); 
+            h.addView(android.widget.Switch(this).apply {
+                isChecked = on; setPadding(dp(8), 0, 0, 0)
+                setOnCheckedChangeListener { _, v -> N.setGroupOn(this@SetupActivity, g, v); DailyRefresh.ensure(this@SetupActivity); buildNotifyRows() }
+            })
+            box.addView(h)
+        }
+
+        for ((g, title) in N.GROUPS) {
+            val on = N.groupOn(this, g)
+            header(g, title)
+            for (c in N.catsIn(g)) {
+                if (g == N.G_OTHER && c.key == "workout") { /* the section's own settings come first */ }
+                row(c, on)
+            }
+            when (g) {
+                N.G_RW -> stepper("Ready time", "Minutes you need to get ready: the heads-up's \"start by\" allows for it", N.readyMin(this), "min", 0, 30, 5, { N.setReadyMin(this, it) }, on)
+                N.G_GYM -> {
+                    stepper("Ready time", "Same ready time as for runs", N.readyMin(this), "min", 0, 30, 5, { N.setReadyMin(this, it) }, on)
+                    for (gym in GymHours.GYMS) stepper("Travel to ${GymHours.title(gym)}", "Door to door, used for leave-by times (default ${GymHours.TRAVEL_DEFAULT} min)",
+                        GymHours.Store.travel(this, gym), "min", 0, 90, 5, { GymHours.Store.setTravel(this, gym, it) }, on)
+                    gymHoursEditor(box)
+                }
+                N.G_OTHER -> {
+                    row2(box, "Pause near races", "No recovery notifications from 2 days before a race through race day", N.pauseNearRace(this)) { N.setPauseNearRace(this, it) }
+                    val r = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(8), 0, dp(2)) }
+                    val t = android.widget.LinearLayout(this).apply { orientation = vertical }
+                    t.addView(TextView(this).apply { text = "Alerts not before"; setTextColor(0xFFF2F4F8.toInt()); textSize = 15f })
+                    t.addView(small("Alerts that come up earlier wait until this time"))
+                    r.addView(t, android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    r.addView(timeChip(N.alertsFrom(this)) { N.setAlertsFrom(this, it) })
+                    box.addView(r)
+                }
+            }
         }
         if (android.os.Build.VERSION.SDK_INT >= 31 && getSystemService(android.app.AlarmManager::class.java)?.canScheduleExactAlarms() == false) {
             box.addView(TextView(this).apply {
                 text = "⚠ Android may deliver these a few minutes late. Tap to allow exact times."
-                setTextColor(0xFFFFC53D.toInt()); textSize = 13f; setPadding(0, (10 * d).toInt(), 0, 0)
+                setTextColor(0xFFFFC53D.toInt()); textSize = 13f; setPadding(0, dp(10), 0, 0)
                 setOnClickListener { runCatching { startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, android.net.Uri.parse("package:$packageName"))) } }
             })
         }
+    }
+
+    private fun row2(box: android.widget.LinearLayout, title: String, help: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
+        val d = resources.displayMetrics.density
+        val r = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(0, (8 * d).toInt(), 0, (2 * d).toInt()) }
+        r.addView(android.widget.CheckBox(this).apply { isChecked = checked; setOnCheckedChangeListener { _, on -> onToggle(on) } })
+        val txt = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        txt.addView(TextView(this).apply { text = title; setTextColor(0xFFF2F4F8.toInt()); textSize = 15f })
+        txt.addView(TextView(this).apply { text = help; textSize = 12.5f; setTextColor(0xFF9AA3B2.toInt()) })
+        r.addView(txt, android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        box.addView(r)
+    }
+
+    /** Opening hours per gym and weekday (tap a time to change it, tick Closed), and the dated exceptions as text. */
+    private fun gymHoursEditor(box: android.widget.LinearLayout) {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        box.addView(TextView(this).apply {
+            text = (if (gymHoursOpen) "▾ " else "▸ ") + "Gym opening hours and dates"; textSize = 15f; setTextColor(0xFF4EA1FF.toInt()); setPadding(dp(8), dp(12), 0, dp(4))
+            setOnClickListener { gymHoursOpen = !gymHoursOpen; buildNotifyRows() }
+        })
+        if (!gymHoursOpen) return
+        fun timeChip(min: Int, onPick: (Int) -> Unit) = TextView(this).apply {
+            text = GymHours.hhmm(min); textSize = 14f; setTextColor(0xFF4EA1FF.toInt()); setBackgroundResource(R.drawable.chip_off); gravity = android.view.Gravity.CENTER
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            setOnClickListener { android.app.TimePickerDialog(this@SetupActivity, { _, h, m -> onPick(h * 60 + m); buildNotifyRows() }, min / 60, min % 60, true).show() }
+        }
+        for (gym in GymHours.GYMS) {
+            box.addView(TextView(this).apply { text = GymHours.title(gym) + if (gym == GymHours.FOX) " (hours apply after its closure ends)" else ""; setTextColor(0xFFF2F4F8.toInt()); textSize = 14f; setPadding(dp(8), dp(8), 0, dp(2)) })
+            for (dow in 0..6) {
+                val day = GymHours.Store.day(this, gym, dow)
+                val r = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(2), 0, dp(2)) }
+                r.addView(TextView(this).apply { text = GymHours.DOW_NAMES[dow]; setTextColor(0xFF9AA3B2.toInt()); textSize = 13f }, android.widget.LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.WRAP_CONTENT))
+                if (!day.isClosed) {
+                    r.addView(timeChip(day.open) { GymHours.Store.setDay(this, gym, dow, GymHours.Day(GymHours.Kind.REGULAR, it, maxOf(it + 30, day.close))) })
+                    r.addView(TextView(this).apply { text = " – "; setTextColor(0xFF9AA3B2.toInt()) })
+                    r.addView(timeChip(day.close) { GymHours.Store.setDay(this, gym, dow, GymHours.Day(GymHours.Kind.REGULAR, minOf(day.open, it - 30), it)) })
+                } else r.addView(TextView(this).apply { text = "closed"; setTextColor(0xFFFF9A9A.toInt()); textSize = 14f })
+                r.addView(android.widget.CheckBox(this).apply {
+                    text = "Closed"; isChecked = day.isClosed; textSize = 12.5f; setTextColor(0xFF9AA3B2.toInt())
+                    setOnCheckedChangeListener { _, on ->
+                        GymHours.Store.setDay(this@SetupActivity, gym, dow, if (on) GymHours.Day(GymHours.Kind.CLOSED) else GymHours.REGULAR[dow].copy(kind = GymHours.Kind.REGULAR))
+                        buildNotifyRows()
+                    }
+                })
+                box.addView(r)
+            }
+        }
+        box.addView(TextView(this).apply {
+            text = "Dates that differ (holidays, breaks, closures): one per line, a date or date..date then closed, holiday, break or HH:MM-HH:MM. Start with Fox to apply to Fox only."
+            textSize = 12.5f; setTextColor(0xFF9AA3B2.toInt()); setPadding(dp(8), dp(10), 0, dp(2))
+        })
+        val et = EditText(this).apply {
+            setText(GymHours.Store.exceptionsText(this@SetupActivity)); textSize = 12.5f; setTextColor(0xFFF2F4F8.toInt()); setBackgroundResource(R.drawable.input_bg)
+            setPadding(dp(10), dp(8), dp(10), dp(8)); minLines = 6; gravity = android.view.Gravity.TOP
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
+        box.addView(et)
+        val status = TextView(this).apply { textSize = 12.5f; setTextColor(0xFF9AA3B2.toInt()); setPadding(dp(8), dp(4), 0, 0) }
+        box.addView(status)
+        val btns = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, 0) }
+        btns.addView(Button(this).apply {
+            text = "Save dates"
+            setOnClickListener {
+                val txt = et.text.toString()
+                GymHours.Store.setExceptionsText(this@SetupActivity, txt)
+                val bad = GymHours.badLines(txt)
+                status.text = if (bad.isEmpty()) "Saved: ${GymHours.parseExceptions(txt).size} dates" else "Saved, but couldn't read: " + bad.joinToString("; ")
+            }
+        })
+        btns.addView(Button(this).apply {
+            text = "Reset to built-in"
+            setOnClickListener { GymHours.Store.resetHours(this@SetupActivity); buildNotifyRows() }
+        })
+        box.addView(btns)
     }
 
     /** Version, what's new, check for updates, and one-tap download → install (Android confirms). */
