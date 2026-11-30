@@ -3484,10 +3484,12 @@ class RulesTest {
             listOf(WeekOutlook.Left(mon.plusDays(5), 0.0, false), WeekOutlook.Left(mon.plusDays(6), 0.0, true)), 0, 0, rules, 0.75)!!
         assertNotEquals(WeekOutlook.State.ON_TRACK, fresh.state)
         assertTrue(fresh.why!!.contains("too fresh") || fresh.why!!.contains("too little"))
-        if (fresh.state == WeekOutlook.State.AT_RISK) {
-            assertEquals(mon.plusDays(5), fresh.fix!!.addDate)   // never on the long-run day
+        if (fresh.state == WeekOutlook.State.AT_RISK && fresh.fix!!.adds.isEmpty()) {
+            assertEquals(mon.plusDays(5), fresh.fix!!.addDate)   // an easy run never goes on the long-run day
             assertTrue(fresh.fix!!.addMinutes in 20..90)
         }
+        // when running can't fix it, a walk or hike may go on any day (not race day)
+        if (fresh.fix?.adds?.isNotEmpty() == true) assertTrue(fresh.fix!!.text.startsWith("Walk") || fresh.fix!!.text.startsWith("Hike"))
         // Too tired: big loads left → the fix eases a day, never adds
         val tired = WeekOutlook.judge(days(5, 50.0, 58.0), 50.0, 58.0,
             listOf(WeekOutlook.Left(mon.plusDays(5), 120.0, false), WeekOutlook.Left(mon.plusDays(6), 40.0, false)), 0, 0, rules, 0.75)!!
