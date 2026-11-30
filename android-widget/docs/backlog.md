@@ -57,3 +57,57 @@ Fix: a recovery window after each race (A 7 days, B 5, C 3). A week that overlap
 "Recovery week after <race>: doesn't count, doesn't break the streak". If it passes anyway, it counts as normal.
 Same for months: a recovery week isn't one of the month's failed weeks. The outlook line says "Recovery week · streak safe"
 instead of "Won't pass". Test: race Sat, the next Mon–Sun is fresh → streak continues, not +1.
+## Queued 30 Nov (after 1.187)
+1. Run window that has already started is offered from its old start (11:45–14:00 shown at 12:54 after a Sky-now tap).
+   Fix: clip a started window to now, rounded up to the next 15 min. Keep it only if what's left is at least the run plus a 30 min
+   buffer; otherwise it's "missed" and the next window leads. Same in the headline, chart pills, hour list, notifications and widgets.
+   Test: 11:45–14:00 at 12:54 with a 60 min run → dropped (66 min left < 90).
+2. Hour-by-hour redesign (mockup scratchpad/mock/hours.png): compact rows on one card instead of big blue tiles.
+   Each row: time · icon · condition with a "UV · cloud%" line and a thin cloud bar · temp with feels-like · wind with gusts.
+   Windows: green left edge and tint, with a "Window … · passed / from now" label. Past hours faded. "Now" as a red line.
+   Rain hours show mm and % in blue. Observed or reported cloud keeps its small "(your report)" note.
+3. Sky-now chips: the Cloudy and Partly chips lost their text labels (icon only); show "☁ Cloudy" and "⛅ Partly" like Clear and Rain.
+
+## Queued 30 Nov — notifications
+4. Run-window heads-up: add a "start by" time. At most 1h30 left: "67 min left (ends 14:00) · start by 12:55 for your 60 min".
+   Start by = window end − run length − ready time (Settings, default 5 min). If it can no longer fit: "Too tight now · next 15:00–20:00"
+   (ties in with fix 1). Still once per window.
+5. Gym closing heads-up: Settings → Gym gets opening hours per gym (Potrock, Fox; per weekday) and travel time (default 20 min, editable).
+   On a gym day not yet logged in Hevy, notify once when the time left before closing reaches session + travel + 15 min:
+   "Potrock closes 21:00 · leave by 20:15 (20 min there + 25 min session)". Uses the gym chosen on the Today card.
+   Skipped when the gym is already logged. Category in Settings → Notifications, on by default.
+
+## Queued 30 Nov — gym hours, ordering, motivation (ideas pending user pick)
+- Window heads-up re-fires when a shift turns a run from impossible or tight into possible (new or longer window ≥ run + buffer).
+- Built-in, editable gym hours (Penn Campus Rec, 30 Nov):
+  Pottruck: Mon–Thu 06:00–23:30, Fri 06:00–22:00, Sat–Sun 08:00–22:00.
+  Break hours: Mon–Fri 06:00–22:00, Sat–Sun 08:00–20:00. Holiday hours: 08:00–16:00.
+  Dates: 25 Nov 08–16; 26–27 Nov closed; 8–20 Dec break; 21–23 Dec holiday; 24–27 Dec closed; 28–31 Dec holiday;
+  1 Jan closed; 2–3 Jan holiday; 4–17 Jan break.
+  Fox: closed 23 Nov – 17 Jan (renovation) → auto-pick Pottruck and its routine until then.
+- Order rule: gym is suggested only after the run is done, or when today's run is impossible (no window, or swapped away).
+  No gym nudges while the run is pending.
+
+## Notification plan (approved 30 Nov) — build all
+Rules:
+- Run first: no gym nudges while today's run is pending, except the early special-day notice below. Gym nudges start when the run is logged,
+  or today's run is impossible (no usable window left or swapped away).
+- Special days (early closing, holiday hours, closed): notify EARLY in the morning (with the morning summary, ~07:30 or the first notification of
+  the day), even if the run isn't done, planning both: "Pottruck closes 16:00 today (holiday hours) · run 11:00–12:00 window, then gym by 15:15".
+  Closed: "Pottruck closed today. Iso session at home, or move gym to tomorrow?"
+- Gym hours built in, editable (see the gym hours section above); Fox closed until 17 Jan → Pottruck auto.
+- Window heads-up re-fires when a shift turns a run from impossible or tight into possible.
+Gym day: (1) after the run is logged: next gym with weights; (2) closing heads-up with leave-by (travel default 20 min, editable per gym);
+(3) last call at the latest feasible time if not logged in Hevy; (4) special-day notices.
+Motivation (coach-style, rotating, short): streak at stake; next step on the lift ("hit 5s at 145 → 150 next week"; milestone date);
+why-it-matters lines for gym AND running (evidence-based, rotate, no repeats within 2 weeks); back-to-best; wins and milestones;
+monthly recap; missed-day recovery with no guilt; learn the usual gym time from Hevy start times and nudge then.
+Running (load-focused): Wednesday load pace vs plan; load gap by Friday with a one-tap easy add (existing SwapFlow); fitness trend vs +2..+4 per 4 weeks.
+Settings → Notifications reorganised into clear sections with a master toggle each and per-item toggles plus timing where it applies:
+  1. Run windows (evening plan, morning, heads-up 1h30, closed/missed, boundary changes, re-fire when possible)
+  2. Running load (Wednesday pace, load gap, fitness trend, week outlook/at risk)
+  3. Gym (after-run, closing heads-up, last call, special days, travel time, ready time)
+  4. Motivation (streak, lift progress, why-it-matters, wins/recaps, missed-day)
+  5. Other existing categories (coach, verdict, streak results…)
+Keep existing saved choices (same keys). Each toggle has a one-line description; ⓘ shows an example notification.
+Tests: rule "run first" gating, special-day early notice, closure parsing for the dated list, re-fire on shift, settings defaults.
