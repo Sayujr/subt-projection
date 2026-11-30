@@ -75,7 +75,45 @@ class WorkoutActivity : Activity() {
         sv.addView(col)
         setContentView(sv)
         val raw = WorkoutDetail.cached(this, id)
-        if (raw != null) show(raw) else load()
+        if (raw != null) {
+            val again = WorkoutDetail.needsEventRefetch(raw)
+            DebugLog.decision(this, "workout $id: cache hit, planned event ${if (raw.optJSONObject("e") != null) "in cache (${raw.optString("e_src", "paired")})" else "missing"}, " +
+                "activity paired_event_id=${raw.optJSONObject("a")?.opt("paired_event_id") ?: "none"}, refetch=$again, age ${(System.currentTimeMillis() - raw.optLong("ts", 0L)) / 60000} min")
+            show(raw)
+            if (again) refetchEvent()
+        } else load()
+    }
+
+    /** A cached workout without its planned event: fetch it again quietly and redraw when the plan turned up. */
+    private fun refetchEvent() {
+        val creds = Prefs.credentials(this) ?: return
+        if (loading || id.isEmpty()) return
+        loading = true
+        val app = applicationContext
+        Thread {
+            val r = runCatching { IcuApi(creds).fetchWorkoutRaw(id) }
+            runOnUiThread {
+                loading = false
+                r.onSuccess { fresh ->
+                    WorkoutDetail.save(app, id, fresh)
+                    if (fresh.optJSONObject("e") != null && !isFinishing) show(fresh)
+                }.onFailure { DebugLog.error("refetch of workout $id", it) }
+            }
+        }.start()
+    }
+
+    /** Lines for "Copy debug info": this screen's inputs. */
+    private fun debugLines(): List<String> {
+        val raw = WorkoutDetail.cached(this, id)
+        val a = raw?.optJSONObject("a")
+        val det = raw?.let { runCatching { WorkoutDetail.fromRaw(it, Prefs.cpOverride(this) ?: Prefs.snapshot(this)?.runFtp) }.getOrNull() }
+        return listOf(
+            "screen: workout $id", "name: ${a?.optString("name")} · type ${a?.optString("type")} · date ${a?.optString("start_date_local")}",
+            "paired_event_id: ${a?.opt("paired_event_id") ?: "none"}", "cache: ${if (raw == null) "none" else "present, age ${(System.currentTimeMillis() - raw.optLong("ts", 0L)) / 60000} min"}",
+            "planned event: ${raw?.optJSONObject("e")?.optLong("id") ?: "none"} (${raw?.optString("e_src", "") ?: ""})",
+            "steps: ${det?.steps?.size ?: 0} · targets found: ${det?.hasTargets} · work steps: ${det?.steps?.count { it.isWork } ?: 0}",
+            "ftp used: ${det?.ftp}",
+        )
     }
 
     private fun load() {
@@ -138,6 +176,15 @@ class WorkoutActivity : Activity() {
         if (sub.isNotEmpty()) t.addView(TextView(this).apply { text = sub; textSize = 13f; setTextColor(DIM) })
         r.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         r.addView(TextView(this).apply { text = "⟳"; textSize = 22f; setTextColor(DIM); setPadding(dp(12), 0, dp(4), 0); setOnClickListener { load() } })
+        r.addView(TextView(this).apply {
+            text = "⋮"; textSize = 22f; setTextColor(DIM); setPadding(dp(8), 0, dp(4), 0); contentDescription = "More"
+            setOnClickListener { v ->
+                val m = android.widget.PopupMenu(this@WorkoutActivity, v)
+                m.menu.add("Copy debug info")
+                m.setOnMenuItemClickListener { DebugLogActivity.copy(this@WorkoutActivity, DebugLog.debugInfo(this@WorkoutActivity, "workout", debugLines())); true }
+                m.show()
+            }
+        })
         col.addView(r)
     }
 

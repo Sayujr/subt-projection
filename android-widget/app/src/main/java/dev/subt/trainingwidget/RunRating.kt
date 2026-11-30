@@ -58,7 +58,10 @@ object RunRating {
 
     /** Rates one run from its loaded workout data. True when intervals.icu was written. Needs the network only when the verdict changed. */
     fun rateOne(ctx: Context, creds: Credentials, det: WorkoutDetail.Detail, paired: Boolean): Boolean {
-        if (!paired || !recent(det.date)) return false
+        if (!paired || !recent(det.date)) {
+            DebugLog.decision(ctx, "run rating for ${det.id} skipped: planned event ${if (paired) "known" else "not known yet"}, recent=${recent(det.date)}")
+            return false
+        }
         val line = line(det)
         if (line == null) { sp(ctx).edit().putString(key(det.id), "-").apply(); return false }
         if (sp(ctx).getString(key(det.id), null) == line) return false
@@ -78,7 +81,8 @@ object RunRating {
             if (w.status != WorkoutStatus.DONE || !w.type.contains("Run", true) || w.eventId == null || !recent(w.date)) continue
             if (sp(ctx).getString(key(id), null) != null) continue
             runCatching {
-                val raw = WorkoutDetail.cached(ctx, id) ?: api.fetchWorkoutRaw(id).also { WorkoutDetail.save(ctx, id, it) }
+                val c = WorkoutDetail.cached(ctx, id)
+                val raw = if (c != null && !WorkoutDetail.needsEventRefetch(c)) c else api.fetchWorkoutRaw(id).also { WorkoutDetail.save(ctx, id, it) }
                 val det = WorkoutDetail.fromRaw(raw, Prefs.cpOverride(ctx) ?: Prefs.snapshot(ctx)?.runFtp)
                 rateOne(ctx, creds, det, raw.optJSONObject("e") != null)
             }

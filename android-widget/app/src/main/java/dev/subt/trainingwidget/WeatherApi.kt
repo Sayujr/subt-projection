@@ -103,6 +103,7 @@ object WeatherApi {
             conn.setRequestProperty("User-Agent", UA)
             for ((k, v) in headers) conn.setRequestProperty(k, v)
             val code = conn.responseCode
+            DebugLog.net(conn, code)
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
             return Resp(code, body)
@@ -117,6 +118,7 @@ object WeatherApi {
             conn.setRequestProperty("User-Agent", UA)
             for ((k, v) in headers) conn.setRequestProperty(k, v)
             val code = conn.responseCode
+            DebugLog.net(conn, code)
             val body = if (code in 200..299) conn.inputStream.use { it.readBytes() } else ByteArray(0)
             return code to body
         } finally { conn.disconnect() }

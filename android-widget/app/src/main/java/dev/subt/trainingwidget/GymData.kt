@@ -145,6 +145,7 @@ class GymIcu(private val creds: Credentials) {
                 conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             }
             val code = conn.responseCode
+            DebugLog.net(conn, code)
             if (code == 401 || code == 403) throw AuthException()
             if (code !in 200..299) throw IOException("intervals.icu returned HTTP $code")
             return conn.inputStream.bufferedReader().use { it.readText() }

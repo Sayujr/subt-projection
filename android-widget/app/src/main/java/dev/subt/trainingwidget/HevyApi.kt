@@ -73,6 +73,7 @@ class HevyApi(private val key: String) {
                 conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             }
             val code = conn.responseCode
+            DebugLog.net(conn, code)
             if (code == 401 || code == 403) throw IOException("Hevy rejected the API key (HTTP $code)")
             if (code !in 200..299) throw IOException("Hevy returned HTTP $code")
             return conn.inputStream.bufferedReader().use { it.readText() }

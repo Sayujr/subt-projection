@@ -171,15 +171,102 @@ object WorkoutDetail {
         else -> true
     }
 
-    /** Pairs each interval with its planned step: one-to-one when the counts match, else in order by length. */
+    /** A lap that ended early (or a little long) still belongs to this step: at least 15 % of it, at most 150 % (130 % for distance steps). */
+    private fun fitsLoose(p: Plan, seconds: Double, distance: Double): Boolean = when {
+        p.seconds > 0 -> seconds in p.seconds * 0.15..p.seconds * 1.5
+        p.distance > 0 -> distance in p.distance * 0.15..p.distance * 1.3
+        else -> true
+    }
+
+    /**
+     * Pairs each interval with its planned step: one-to-one when the counts match, else in order by length. Laps that match nothing
+     * closely (a step cut short) are then matched in order to the planned steps left between their neighbours, and the last lap
+     * after the final matched step takes the cool-down.
+     */
     fun align(plan: List<Plan>, lengths: List<Pair<Double, Double>>): List<Plan?> {
         if (plan.isEmpty()) return lengths.map { null }
         if (plan.size == lengths.size && plan.indices.all { fits(plan[it], lengths[it].first, lengths[it].second) }) return plan
+        val n = lengths.size
+        val idx = IntArray(n) { -1 }
         var p = 0
-        return lengths.map { (sec, dist) ->
+        for (i in 0 until n) {
+            val (sec, dist) = lengths[i]
             val k = (p until minOf(p + 3, plan.size)).firstOrNull { fits(plan[it], sec, dist) }
-            if (k != null) { p = k + 1; plan[k] } else null
+            if (k != null) { idx[i] = k; p = k + 1 }
         }
+        var i = 0
+        while (i < n) {
+            if (idx[i] >= 0) { i++; continue }
+            var b = i
+            while (b + 1 < n && idx[b + 1] < 0) b++
+            val lo = (if (i > 0) idx[i - 1] else -1) + 1
+            var hi = (if (b + 1 < n) idx[b + 1] else plan.size) - 1
+            var last = b
+            if (b == n - 1 && hi == plan.size - 1 && hi >= lo && plan[hi].kind == Kind.COOLDOWN && fitsLoose(plan[hi], lengths[b].first, lengths[b].second)) {
+                idx[b] = hi; hi--; last--
+            }
+            var j = lo
+            for (lap in i..last) {
+                val k = (j..hi).firstOrNull { fitsLoose(plan[it], lengths[lap].first, lengths[lap].second) } ?: continue
+                idx[lap] = k; j = k + 1
+            }
+            i = b + 1
+        }
+        return idx.map { if (it >= 0) plan[it] else null }
+    }
+
+    /** Kind of an interval when the workout has no planned targets: steps under 60 % of CP are recoveries, not work. */
+    fun noTargetKind(intervalType: String, avgWatts: Double?, ftp: Double?): Kind = when {
+        avgWatts != null && ftp != null && ftp > 0 && avgWatts < 0.6 * ftp -> Kind.RECOVERY
+        intervalType.equals("WORK", true) -> Kind.WORK
+        intervalType.equals("RECOVERY", true) -> Kind.RECOVERY
+        else -> Kind.OTHER
+    }
+
+    // ---------------------------------------------------------------- planned event
+
+    /** How long a cached workout without its planned event is trusted before the event is looked for again (on open). */
+    const val EVENT_RETRY_MS = 10L * 60 * 1000
+
+    /**
+     * A cached raw workout that has no planned event ("e") is never final: look again when the activity now has a paired_event_id,
+     * and otherwise every [EVENT_RETRY_MS] (the day's own planned workout may be used instead). [force] is the manual refresh.
+     */
+    fun needsEventRefetch(raw: JSONObject, now: Long = System.currentTimeMillis(), force: Boolean = false): Boolean {
+        if (raw.optJSONObject("e") != null) return false
+        if (force) return true
+        val a = raw.optJSONObject("a") ?: return false
+        if (a.num("paired_event_id")?.let { it > 0 } == true) return true
+        val ts = raw.optLong("ts", 0L)
+        return ts <= 0L || now - ts > EVENT_RETRY_MS
+    }
+
+    private fun isRunType(t: String) = t.contains("Run", ignoreCase = true)
+    private fun sameSport(a: String, b: String) = a.equals(b, true) || (isRunType(a) && isRunType(b)) ||
+        (a.contains("Ride", true) && b.contains("Ride", true))
+
+    /**
+     * The activity's day's planned workout of the same sport, closest start time first, for an activity that intervals.icu hasn't
+     * paired. Events already paired with another activity are left out. Null when none.
+     */
+    fun pickSameDayEvent(activity: JSONObject, events: List<JSONObject>): JSONObject? {
+        val date = activity.optString("start_date_local").take(10)
+        val type = activity.optString("type")
+        val id = activity.optString("id")
+        val start = minutesOfDay(activity.optString("start_date_local"))
+        return events.filter { e ->
+            e.optString("start_date_local").take(10) == date &&
+                e.optString("category").let { it.isBlank() || it.equals("WORKOUT", true) } &&
+                sameSport(type, e.optString("type")) &&
+                e.optString("paired_activity_id").let { it.isBlank() || it == "null" || it == id }
+        }.minByOrNull { e -> abs(minutesOfDay(e.optString("start_date_local")) - start) }
+    }
+
+    private fun minutesOfDay(ts: String): Int {
+        val t = ts.substringAfter('T', "")
+        val h = t.take(2).toIntOrNull() ?: return 12 * 60
+        val m = t.drop(3).take(2).toIntOrNull() ?: 0
+        return h * 60 + m
     }
 
     // ---------------------------------------------------------------- build
@@ -306,12 +393,8 @@ object WorkoutDetail {
             val from = iv.optInt("start_index", -1); val to = iv.optInt("end_index", -1).let { if (it > from) it - 1 else it }
             val has = from >= 0 && to >= from
             val type = iv.optString("type")
-            val kind = p?.kind ?: when {
-                plan.any { it.loW != null } -> Kind.OTHER
-                type.equals("WORK", true) -> Kind.WORK
-                type.equals("RECOVERY", true) -> Kind.RECOVERY
-                else -> Kind.OTHER
-            }
+            val kind = p?.kind ?: if (plan.any { it.loW != null }) Kind.OTHER
+                else noTargetKind(type, iv.num("average_watts") ?: iv.num("weighted_average_watts"), ftp)
             // Work steps: ignore the first seconds (getting up to power; HR catching up) so min / max
             // and time in target describe the rep itself. Power is judged on a 10 s rolling average.
             // Steps under 90 s (45/15 reps…) are judged raw: no ramp skip, no smoothing.

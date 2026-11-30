@@ -3691,4 +3691,111 @@ class RulesTest {
         assertEquals(java.time.LocalDate.of(2022, 2, 6), gaps[0].date)
         assertEquals(50, gaps[0].minutes)
     }
+
+    // ---- Planned targets missing (cached workout without its event)
+    @Test fun cachedWorkoutWithoutPlannedEventIsRefetched() {
+        val now = 10_000_000_000L
+        fun raw(paired: Boolean, ts: Long, withEvent: Boolean = false): JSONObject {
+            val a = JSONObject().put("id", "i1").put("type", "Run").put("start_date_local", "2026-11-28T07:00:00")
+            if (paired) a.put("paired_event_id", 152918418L)
+            val r = JSONObject().put("a", a).put("ts", ts)
+            if (withEvent) r.put("e", JSONObject().put("id", 1))
+            return r
+        }
+        assertTrue("activity now has a paired event: look again even if just fetched", WorkoutDetail.needsEventRefetch(raw(true, now - 1000), now))
+        assertFalse("event already cached", WorkoutDetail.needsEventRefetch(raw(true, 0, withEvent = true), now))
+        assertFalse("unpaired and fetched a minute ago", WorkoutDetail.needsEventRefetch(raw(false, now - 60_000), now))
+        assertTrue("unpaired, cache older than the retry time", WorkoutDetail.needsEventRefetch(raw(false, now - WorkoutDetail.EVENT_RETRY_MS - 1), now))
+        assertTrue("no timestamp (old cache)", WorkoutDetail.needsEventRefetch(raw(false, 0), now))
+        assertTrue("manual refresh always looks", WorkoutDetail.needsEventRefetch(raw(false, now), now, force = true))
+    }
+
+    @Test fun unpairedRunUsesSameDayPlannedWorkoutOfSameSport() {
+        val act = JSONObject().put("id", "i9").put("type", "Run").put("start_date_local", "2026-11-28T07:10:00")
+        fun ev(id: Int, type: String, start: String, paired: String? = null): JSONObject {
+            val e = JSONObject().put("id", id).put("category", "WORKOUT").put("type", type).put("start_date_local", start)
+            if (paired != null) e.put("paired_activity_id", paired)
+            return e
+        }
+        val events = listOf(
+            ev(1, "WeightTraining", "2026-11-28T07:00:00"),
+            ev(2, "Run", "2026-11-28T18:00:00"),
+            ev(3, "Run", "2026-11-28T07:00:00"),
+            ev(4, "Run", "2026-11-28T07:05:00", paired = "i77"),
+            ev(5, "Run", "2026-11-29T07:10:00"),
+        )
+        assertEquals(3, WorkoutDetail.pickSameDayEvent(act, events)!!.getInt("id"))
+        assertNull(WorkoutDetail.pickSameDayEvent(act, events.filter { it.getInt("id") in setOf(1, 4, 5) }))
+    }
+
+    @Test fun stepsUnderSixtyPercentOfCpAreRecoveryWithoutTargets() {
+        assertEquals(WorkoutDetail.Kind.RECOVERY, WorkoutDetail.noTargetKind("WORK", 150.0, 300.0))
+        assertEquals(WorkoutDetail.Kind.WORK, WorkoutDetail.noTargetKind("WORK", 285.0, 300.0))
+        assertEquals(WorkoutDetail.Kind.WORK, WorkoutDetail.noTargetKind("WORK", null, 300.0))
+        assertEquals(WorkoutDetail.Kind.RECOVERY, WorkoutDetail.noTargetKind("RECOVERY", 250.0, 300.0))
+    }
+
+    // ---- Step cut short keeps its band (Sunday long run)
+    @Test fun lapEndedEarlyStillTakesItsPlannedBand() {
+        val ftp = 300.0
+        fun p(kind: WorkoutDetail.Kind, sec: Int, lo: Double?, hi: Double?) = WorkoutDetail.Plan(kind, sec, 0.0, lo?.let { it / 100 * ftp }, hi?.let { it / 100 * ftp }, 0, 1)
+        val plan = listOf(
+            p(WorkoutDetail.Kind.WARMUP, 600, null, null),
+            p(WorkoutDetail.Kind.WORK, 3600, 64.0, 67.0),
+            p(WorkoutDetail.Kind.WORK, 3600, 67.0, 70.0),
+            p(WorkoutDetail.Kind.COOLDOWN, 600, null, null),
+        )
+        // done 10:01 / 37:11 / 28:27 / 6:03
+        val laps = listOf(601.0, 2231.0, 1707.0, 363.0).map { it to 0.0 }
+        val m = WorkoutDetail.align(plan, laps)
+        assertSame(plan[1], m[1])
+        assertSame("28:27 lap gets the 67-70% band", plan[2], m[2])
+        assertEquals(0.67 * ftp, m[2]!!.loW!!, 0.01); assertEquals(0.70 * ftp, m[2]!!.hiW!!, 0.01)
+        assertSame(plan[3], m[3])
+        // cool-down cut very short (2 min) after the last work lap still maps to the cool-down
+        val m2 = WorkoutDetail.align(plan, listOf(601.0, 3300.0, 1707.0, 120.0).map { it to 0.0 })
+        assertSame(plan[2], m2[2]); assertSame(plan[3], m2[3])
+    }
+
+    // ---- Debug log
+    @Test fun debugLogRedactsKeysAndHeaders() {
+        val r = DebugLog.redact("GET /x Authorization: Basic QVBJX0tFWTpzZWNyZXQxMjM0NTY=\nOcp-Apim-Subscription-Key: abcdef0123456789 api-key=ABC-123-XYZ-999 https://h/p?apikey=zzz999&x=1")
+        assertFalse(r, r.contains("QVBJX0tFWTpz")); assertFalse(r, r.contains("abcdef0123456789")); assertFalse(r, r.contains("ABC-123-XYZ-999")); assertFalse(r, r.contains("zzz999"))
+        assertTrue(r, r.contains("x=1"))
+        assertTrue(r.contains("[redacted]"))
+        assertTrue(DebugLog.redact("Bearer abcdefghijkl").contains("[redacted]"))
+        // the stored key is removed wherever it shows up, even without a label
+        assertFalse(DebugLog.redact("sent 9f8e7d6c5b4a to server", listOf("9f8e7d6c5b4a")).contains("9f8e7d6c5b4a"))
+    }
+
+    @Test fun debugLogKeepsNewestLinesUnderTheCap() {
+        val f = java.io.File.createTempFile("dbg", ".log"); f.deleteOnExit(); f.delete()
+        for (i in 0 until 400) DebugLog.append(f, "line $i " + "x".repeat(80), true, max = 10_000)
+        assertTrue(f.length() <= 10_000)
+        val lines = f.readLines()
+        assertTrue(lines.last().startsWith("line 399"))
+        assertFalse(lines.any { it.startsWith("line 0 ") })
+        assertTrue(lines.all { it.startsWith("line ") })   // no half line at the top
+    }
+
+    @Test fun debugLogOffWritesNothing() {
+        val f = java.io.File.createTempFile("dbg", ".log"); f.deleteOnExit(); f.delete()
+        DebugLog.append(f, "should not appear", false)
+        assertFalse(f.exists())
+        // off by default through the switch, and it switches itself off after 24 h
+        assertFalse(DebugLog.isOn(ctx))
+        DebugLog.setOn(ctx, true)
+        assertTrue(DebugLog.isOn(ctx))
+        assertFalse(DebugLog.isOn(ctx, System.currentTimeMillis() + DebugLog.AUTO_OFF_MS + 60_000))
+        assertFalse(DebugLog.isOn(ctx))
+        DebugLog.clear(ctx)
+    }
+
+    @Test fun debugLogFilterChips() {
+        val lines = listOf("t|NET|GET /a -> 200", "t|DEC|why", "t|ERR|boom", "t|NET|GET /b -> 500")
+        assertEquals(4, DebugLog.filtered(lines, DebugLog.Filter.ALL).size)
+        assertEquals(2, DebugLog.filtered(lines, DebugLog.Filter.NETWORK).size)
+        assertEquals(listOf("t|DEC|why"), DebugLog.filtered(lines, DebugLog.Filter.DECISIONS))
+        assertEquals(listOf("t|ERR|boom"), DebugLog.filtered(lines, DebugLog.Filter.ERRORS))
+    }
 }

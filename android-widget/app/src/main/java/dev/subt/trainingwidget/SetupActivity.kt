@@ -250,6 +250,7 @@ class SetupActivity : Activity() {
         section("backup", "Backup", "Save or restore your settings and numbers", false, backupViews())
         val crashes = CrashLog.count(this)
         section("crash", "Crash reports", if (crashes == 0) "No crashes recorded" else "⚠ $crashes recorded, last ${CrashLog.lastTime(this)}", false, crashViews())
+        section("dbg", "Debug log", if (DebugLog.isOn(this)) "On · off in ${DebugLog.hoursLeft(this)} h" else "Off · records requests and decisions for troubleshooting", false, debugViews())
         section("not", "Notifications & refresh", if (batteryOk) "Background refresh allowed" else "⚠ Battery saving may block refresh", !batteryOk, groups["not"]!!)
         val upd = Updater.available(this)
         section("update", "App updates", if (upd != null) "⚠ ${upd.name} ready to install (you have ${Updater.currentName(this)})" else "Version ${Updater.currentName(this)}",
@@ -466,6 +467,15 @@ class SetupActivity : Activity() {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_IMPORT)
         },
     )
+
+    private fun debugViews(): List<View> {
+        val on = DebugLog.isOn(this)
+        return listOf(
+            note("Off by default and switches itself off after 24 hours. When on, the app keeps a rolling log (about 2 MB) of requests (path, status, time, size; never keys), decisions with their inputs, cache hits and errors, so a problem can be traced. Share it as a .txt."),
+            smallButton(if (on) "Switch debug log off" else "Switch debug log on") { DebugLog.setOn(this, !on); recreate() },
+            smallButton("Open debug log") { DebugLogActivity.open(this) },
+        )
+    }
 
     private fun crashViews(): List<View> {
         val log = CrashLog.read(this)

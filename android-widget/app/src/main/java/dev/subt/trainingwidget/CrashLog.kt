@@ -24,6 +24,7 @@ object CrashLog {
                 // keep roughly the last 5 crashes
                 val old = if (f.exists()) f.readText().split("=== ").filter { it.isNotBlank() }.takeLast(4).joinToString("") { "=== $it" } else ""
                 f.writeText(old + entry)
+                DebugLog.log(app, DebugLog.ERR, "crash on thread " + t.name + ": " + android.util.Log.getStackTraceString(e).take(1800))
             }
             previous?.uncaughtException(t, e)
         }
@@ -39,5 +40,6 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
+        DebugLog.init(this)
     }
 }

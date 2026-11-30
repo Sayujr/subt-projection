@@ -212,7 +212,25 @@ class IcuApi(private val creds: Credentials) {
         val out = JSONObject().put("a", a)
         runCatching { getObject("/activity/$id/intervals") }.onSuccess { out.put("i", it) }
         runCatching { getArray("/activity/$id/streams", mapOf("types" to "time,watts,heartrate,velocity_smooth,cadence,altitude")) }.onSuccess { out.put("s", it) }
-        a.optNum("paired_event_id")?.toLong()?.let { ev -> runCatching { getObject("/athlete/$ath/events/$ev") }.onSuccess { out.put("e", it) } }
+        val pairedId = a.optNum("paired_event_id")?.toLong()?.takeIf { it > 0 }
+        var src = "none"
+        if (pairedId != null) {
+            runCatching { getObject("/athlete/$ath/events/$pairedId") }
+                .onSuccess { out.put("e", it); src = "paired" }
+                .onFailure { DebugLog.error("planned event $pairedId of activity $activityId not fetched", it) }
+        }
+        if (!out.has("e")) {
+            // Not paired (yet), or the event couldn't be read: that day's planned workout of the same sport, closest start time
+            val day = a.optString("start_date_local").take(10)
+            if (day.length == 10) runCatching {
+                val evs = getArray("/athlete/$ath/events", mapOf("oldest" to day, "newest" to day)).objects()
+                WorkoutDetail.pickSameDayEvent(a, evs)?.optNum("id")?.toLong()?.let { id -> getObject("/athlete/$ath/events/$id") }
+            }.onSuccess { ev -> if (ev != null) { out.put("e", ev); src = "same-day" } }
+                .onFailure { DebugLog.error("same-day planned event for $activityId not fetched", it) }
+        }
+        out.put("ts", System.currentTimeMillis()).put("e_src", src)
+        DebugLog.decision("planned targets for $activityId (${a.optString("type")} ${a.optString("start_date_local").take(10)}): paired_event_id=${pairedId ?: "none"} event=${src} " +
+            "steps=${out.optJSONObject("e")?.optJSONObject("workout_doc")?.optJSONArray("steps")?.length() ?: 0}")
         return out
     }
 
@@ -476,6 +494,7 @@ class IcuApi(private val creds: Credentials) {
             conn.setRequestProperty("Content-Type", "application/json")
             conn.outputStream.use { it.write(JSONObject().put("ftp", ftp).toString().toByteArray()) }
             val code = conn.responseCode
+            DebugLog.net(conn, code)
             if (code == 401 || code == 403) throw AuthException()
             if (code !in 200..299) throw IOException("intervals.icu returned HTTP $code")
         } finally { conn.disconnect() }
@@ -494,6 +513,7 @@ class IcuApi(private val creds: Credentials) {
             conn.setRequestProperty("Content-Type", "application/json")
             conn.outputStream.use { it.write(JSONObject().put("category", category).toString().toByteArray()) }
             val code = conn.responseCode
+            DebugLog.net(conn, code)
             if (code == 401 || code == 403) throw AuthException()
             if (code !in 200..299) throw IOException("intervals.icu returned HTTP $code")
         } finally { conn.disconnect() }
@@ -588,6 +608,7 @@ class IcuApi(private val creds: Credentials) {
             val token = Base64.encodeToString("API_KEY:${creds.apiKey}".toByteArray(), Base64.NO_WRAP)
             conn.setRequestProperty("Authorization", "Basic $token")
             val code = conn.responseCode
+            DebugLog.net(conn, code)
             if (code == 401 || code == 403) throw AuthException()
             if (code !in 200..299) throw IOException("intervals.icu returned HTTP $code")
         } finally { conn.disconnect() }
@@ -604,6 +625,7 @@ class IcuApi(private val creds: Credentials) {
             conn.setRequestProperty("Accept", "application/json")
             conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
+            DebugLog.net(conn, code)
             if (code == 401 || code == 403) throw AuthException()
             if (code !in 200..299) throw IOException("intervals.icu returned HTTP $code")
             return conn.inputStream.bufferedReader().use { it.readText() }
@@ -623,6 +645,7 @@ class IcuApi(private val creds: Credentials) {
             conn.setRequestProperty("Content-Type", "application/json")
             conn.outputStream.use { it.write(fields.toString().toByteArray()) }
             val code = conn.responseCode
+            DebugLog.net(conn, code)
             if (code == 401 || code == 403) throw AuthException()
             if (code !in 200..299) throw IOException("intervals.icu returned HTTP $code")
         } finally {
@@ -640,6 +663,7 @@ class IcuApi(private val creds: Credentials) {
             conn.setRequestProperty("Authorization", "Basic $token")
             conn.setRequestProperty("Accept", "application/json")
             val code = conn.responseCode
+            DebugLog.net(conn, code)
             if (code == 401 || code == 403) throw AuthException()
             if (code !in 200..299) throw IOException("intervals.icu returned HTTP $code")
             return conn.inputStream.bufferedReader().use { it.readText() }
@@ -657,6 +681,7 @@ class IcuApi(private val creds: Credentials) {
             conn.setRequestProperty("Authorization", "Basic $token")
             conn.setRequestProperty("Accept", "application/json")
             val code = conn.responseCode
+            DebugLog.net(conn, code)
             if (code == 401 || code == 403) throw AuthException()
             if (code !in 200..299) throw IOException("intervals.icu returned HTTP $code")
             return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
@@ -836,6 +861,7 @@ class IcuApi(private val creds: Credentials) {
             conn.setRequestProperty("Authorization", "Basic $token")
             conn.setRequestProperty("Accept", "application/json")
             val code = conn.responseCode
+            DebugLog.net(conn, code)
             if (code == 401 || code == 403) throw AuthException()
             if (code == 404) throw IOException("Athlete not found (HTTP 404) – check the athlete ID")
             if (code !in 200..299) throw IOException("intervals.icu returned HTTP $code")
@@ -901,6 +927,7 @@ object Net {
     @Volatile var offline = false
     fun open(url: URL): HttpURLConnection {
         if (offline) throw IOException("offline (test)")
+        DebugLog.started()
         return url.openConnection() as HttpURLConnection
     }
 }
