@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * One completed workout, step by step, against the targets you planned.
@@ -40,6 +41,8 @@ object WorkoutDetail {
         val start: Int, val end: Int, val group: Int, val reps: Int,
         /** The target range is heart rate (bpm), not power. */
         val hrTarget: Boolean = false,
+        /** Seconds the planned step this lap was matched to asked for (0 = none or a distance step). */
+        val plannedSec: Int = 0,
     ) {
         val isWork get() = kind == Kind.WORK
         val isTest get() = kind == Kind.TEST
@@ -85,9 +88,54 @@ object WorkoutDetail {
         val t: List<Int>, val watts: List<Double?>, val heart: List<Double?>, val vel: List<Double?>,
         /** Stream index → chart index factor. */
         val stride: Int,
+        /** The plan as a whole: total seconds, seconds / count of work steps and of work steps repeated in a group, planned load. */
+        val plannedSec: Int = 0, val plannedWorkSec: Int = 0, val plannedWork: Int = 0, val plannedReps: Int = 0, val plannedLoad: Int? = null,
     ) {
         val isRide get() = type.contains("Ride", ignoreCase = true)
         val tests get() = steps.filter { it.isTest }
+        /** Done vs planned (time, work time, reps, load), or null when the workout has no plan to compare with. */
+        val vsPlan: VsPlan? get() = if (!hasTargets || plannedSec <= 0) null else VsPlan(
+            runSec = seconds, plannedRunSec = plannedSec,
+            workSec = steps.filter { it.isWork }.sumOf { it.seconds }, plannedWorkSec = plannedWorkSec,
+            repsDone = steps.count { it.isWork && it.reps > 1 && isDone(it.seconds, it.plannedSec) }, repsPlanned = plannedReps,
+            blocksDone = steps.count { it.isWork && isDone(it.seconds, it.plannedSec) }, blocksPlanned = plannedWork,
+            load = load, plannedLoad = plannedLoad,
+            repSec = steps.filter { it.isWork && it.reps > 1 }.map { it.plannedSec }.firstOrNull() ?: 0,
+        )
+    }
+
+    /** The card shows on SubT, time-trial and long-run workouts that have a plan to compare with. */
+    fun showVsPlan(det: Detail): Boolean = det.vsPlan != null &&
+        (SubtWorkouts.isSubtWorkout(det.name) || Streaks.isTtName(det.name) || Zones.isLong(det.name, det.date, maxOf(det.seconds, det.plannedSec)))
+
+    /** A step or run counts as done when at least 90 % of the planned time was done. */
+    fun isDone(done: Int, planned: Int): Boolean = planned <= 0 || done >= planned * 0.9
+    /** Done as a % of planned (null when nothing was planned). */
+    fun donePct(done: Int, planned: Int): Int? = if (planned <= 0) null else (done * 100.0 / planned).roundToInt()
+
+    /** "Completed vs plan": run time, work time (or reps) and load, each done against planned. */
+    data class VsPlan(
+        val runSec: Int, val plannedRunSec: Int, val workSec: Int, val plannedWorkSec: Int,
+        val repsDone: Int, val repsPlanned: Int, val blocksDone: Int, val blocksPlanned: Int,
+        val load: Int?, val plannedLoad: Int?, val repSec: Int = 0,
+    ) {
+        /** Work steps that sit in a repeat group (3 × 10′): shown as reps, else as blocks / time. */
+        val isReps get() = repsPlanned >= 2
+        val runPct get() = donePct(runSec, plannedRunSec)
+        val workPct get() = donePct(workSec, plannedWorkSec)
+        val minutesEarly get() = ((plannedRunSec - runSec) / 60.0).roundToInt()
+        /** "Ended 61 min early · load 58 of 103 planned", "All reps done · load 68 of 62 planned". */
+        fun footnote(): String {
+            val head = when {
+                !isDone(runSec, plannedRunSec) && minutesEarly >= 1 -> "Ended $minutesEarly min early"
+                isReps && repsDone >= repsPlanned -> "All reps done"
+                isReps -> "$repsDone of $repsPlanned reps done"
+                blocksPlanned > 0 && blocksDone >= blocksPlanned -> "All steps done"
+                else -> "Completed as planned"
+            }
+            val ld = if (load != null && plannedLoad != null && plannedLoad > 0) " · load $load of $plannedLoad planned" else ""
+            return head + ld
+        }
     }
 
     // ---------------------------------------------------------------- plan
@@ -431,6 +479,7 @@ object WorkoutDetail {
                 hrA = hcut(155.0, 165.0), hrB = hcut(155.0, 172.0), hrOver = hcut(172.0, null), hrN = hn,
                 start = from, end = to, group = p?.group ?: 0, reps = p?.reps ?: 1,
                 hrTarget = p?.hrTarget == true && p.loW != null,
+                plannedSec = p?.seconds ?: 0,
             )
         }
         val work = steps.filter { it.isWork }
@@ -494,6 +543,11 @@ object WorkoutDetail {
             cadence = activity.num("average_cadence")?.takeIf { it > 0 },
             steps = steps, work = summary, hasTargets = steps.any { it.loW != null }, stoppedSec = stop?.count { it } ?: 0,
             t = (0 until n step stride).map { i -> time.getOrNull(i)?.toInt() ?: i }, watts = down(watts), heart = down(heart), vel = down(vel), stride = stride,
+            plannedSec = plan.sumOf { it.seconds }.takeIf { it > 0 } ?: event?.num("moving_time")?.toInt() ?: 0,
+            plannedWorkSec = plan.filter { it.kind == Kind.WORK }.sumOf { it.seconds },
+            plannedWork = plan.count { it.kind == Kind.WORK },
+            plannedReps = plan.count { it.kind == Kind.WORK && it.reps > 1 },
+            plannedLoad = event?.num("icu_training_load")?.toInt()?.takeIf { it > 0 },
         )
     }
 

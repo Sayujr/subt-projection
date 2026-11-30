@@ -319,6 +319,63 @@ class WorkoutActivity : Activity() {
         return bmp
     }
 
+    /** Few work steps (4 or fewer): the strip spreads over the full card width with bigger bars, dots and text, and shows done / planned time under each. */
+    private fun stepStripSpread(det: WorkoutDetail.Detail, wPx: Int): Bitmap {
+        val works = det.steps.filter { it.isWork || it.isTest }
+        val n = works.size.coerceAtLeast(1)
+        val hPx = dp(150)
+        val bmp = Bitmap.createBitmap(wPx.coerceAtLeast(10), hPx, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val top = 26f * d; val bottom = top + 70f * d; val gh = bottom - top
+        val cell = wPx.toFloat() / n
+        val centers = List(n) { cell * (it + 0.5f) }
+        val pctP = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 15f * d; isFakeBoldText = true }
+        val nameP = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 14f * d; color = 0xFFC9D0DC.toInt() }
+        var workNo = 0; var testNo = 0
+        for ((k, st) in works.withIndex()) {
+            val cx = centers[k]
+            val bw = 9f * d
+            p.color = 0xFF2F3646.toInt()
+            c.drawRoundRect(RectF(cx - bw, top, cx + bw, bottom), bw, bw, p)
+            p.color = 0xFF4A5265.toInt()
+            c.drawRect(cx - bw, top + gh / 3, cx + bw, top + gh * 2 / 3, p)
+            st.position?.let { pos ->
+                val y = (top + gh * 2 / 3 - pos * gh / 3).toFloat().coerceIn(top + 8f * d, bottom - 8f * d)
+                p.color = 0xFF12151C.toInt(); c.drawCircle(cx, y, 13f * d, p)
+                p.color = rangeColor(st); c.drawCircle(cx, y, 11f * d, p)
+            }
+            val share = if (st.hrTarget) (if (st.inT != null && st.under != null) st.inT + st.under else null) else st.inOrOver
+            val t = share?.let { "${(it * 100).roundToInt()}%" } ?: "–"
+            pctP.color = share?.let { onColor(it) } ?: DIM
+            c.drawText(t, cx - pctP.measureText(t) / 2, 17f * d, pctP)
+            val nm = (if (st.isTest) "Test ${++testNo}" else (if (st.reps > 1) "Rep " else "Block ") + (++workNo))
+            c.drawText(nm, cx - nameP.measureText(nm) / 2, bottom + 22f * d, nameP)
+            val sub = if (st.plannedSec > 0) {
+                val ok = WorkoutDetail.isDone(st.seconds, st.plannedSec)
+                val pct = WorkoutDetail.donePct(st.seconds, st.plannedSec) ?: 0
+                (dur(st.seconds) + " / " + dur(st.plannedSec) + (if (ok) " ✓" else " · $pct%")) to (if (ok) GOOD else WARN)
+            } else dur(st.seconds) to DIM
+            val subP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = sub.second; textSize = 12f * d }
+            while (subP.measureText(sub.first) > cell - 6f * d && subP.textSize > 8f * d) subP.textSize -= 0.5f * d
+            c.drawText(sub.first, cx - subP.measureText(sub.first) / 2, bottom + 42f * d, subP)
+        }
+        // the other steps (warm-up, recoveries, cool-down) as small dots in the gaps between the columns
+        val gaps = MutableList(n + 1) { mutableListOf<WorkoutDetail.Step>() }
+        var seen = 0
+        for (st in det.steps) if (st.isWork || st.isTest) seen++ else gaps[seen.coerceAtMost(n)].add(st)
+        for ((g, list) in gaps.withIndex()) {
+            if (list.isEmpty()) continue
+            val a = if (g == 0) 0f else centers[g - 1]
+            val b = if (g >= n) wPx.toFloat() else centers[g]
+            for ((i, st) in list.withIndex()) {
+                p.color = rangeColor(st)
+                c.drawCircle(a + (b - a) * (i + 1) / (list.size + 1), top + gh / 2, 4f * d, p)
+            }
+        }
+        return bmp
+    }
+
     /** Average against the range: green inside, yellow within 3 % of the range's middle, red further out (same as the bar). */
     private fun avgColor(avg: Double?, lo: Double?, hi: Double?): Int {
         if (avg == null || lo == null || hi == null) return DIM
@@ -444,6 +501,7 @@ class WorkoutActivity : Activity() {
 
         val zAny = if (det.heart.any { it != null } || det.watts.any { it != null }) runCatching { Zones.compute(raw, Prefs.lt1(this).toDouble(), Prefs.cpOverride(this) ?: Prefs.snapshot(this)?.runFtp) }.getOrNull() else null
         val z = if (det.heart.any { it != null }) zAny else null
+        vsPlanCard(det)
         coachCard(det, z, raw)
 
         // Summary
@@ -585,7 +643,7 @@ class WorkoutActivity : Activity() {
             label(c, "Steps" + if (det.hasTargets) " · against your targets" else "")
             if (!det.hasTargets) text(c, "No planned power targets found for this workout, so steps show what you did.", 12.5f, DIM, top = 2)
             if (det.hasTargets && det.steps.count { it.isWork || it.isTest } >= 2) {
-                val strip = stepStrip(det)
+                val strip = if (det.steps.count { it.isWork || it.isTest } <= 4) stepStripSpread(det, contentW()) else stepStrip(det)
                 val hs = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
                 hs.addView(ImageView(this).apply { setImageBitmap(strip) }, ViewGroup.LayoutParams(strip.width, strip.height))
                 c.addView(hs, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, strip.height).apply { topMargin = dp(8); bottomMargin = dp(4) })
@@ -597,6 +655,47 @@ class WorkoutActivity : Activity() {
             }
             if (det.work == null) CoachSheet.attach(this, c) { Coach.workout(det, z) }
         } else text(card(), "intervals.icu has no steps for this activity.", 13f, DIM)
+    }
+
+    /** Thin progress bar: [frac] (0–1, capped at 1) filled in [color] over a dark track. */
+    private fun progressBar(parent: LinearLayout, frac: Double, color: Int, hDp: Int = 4, topDp: Int = 4) {
+        val f = frac.coerceIn(0.0, 1.0).toFloat()
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(0xFF2A3040.toInt()) }
+        if (f > 0f) bar.addView(View(this).apply { setBackgroundColor(color) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, f))
+        if (f < 1f) bar.addView(View(this), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f - f))
+        parent.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(hDp)).apply { topMargin = dp(topDp) })
+    }
+
+    /** "Completed vs plan": run time, work time (or reps) and load against the plan, at the top of SubT, TT and long-run workouts. */
+    private fun vsPlanCard(det: WorkoutDetail.Detail) {
+        val v = det.vsPlan ?: return
+        if (!WorkoutDetail.showVsPlan(det)) return
+        val c = card()
+        BandViews.heading(this, c, "COMPLETED VS PLAN", "How much of the planned session you did. Green when 90% or more of the planned time was done, amber below. Run is moving time against the sum of the planned steps; work is the time in the planned work steps (reps x/y when the plan repeats a step); load is intervals.icu's load against the planned load.")
+        fun row(title: String, done: Int, planned: Int, tail: String?, top: Int) {
+            val ok = WorkoutDetail.isDone(done, planned)
+            val col = if (ok) GOOD else WARN
+            val pct = WorkoutDetail.donePct(done, planned)
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(top), 0, 0) }
+            r.addView(TextView(this).apply { text = title; textSize = 14f; setTextColor(TEXT) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            r.addView(TextView(this).apply {
+                val sb = SpannableStringBuilder(dur(done))
+                sb.setSpan(ForegroundColorSpan(col), 0, sb.length, 0)
+                val s0 = sb.length
+                sb.append("  of ${dur(planned)} · " + (tail ?: "${pct ?: 0}%"))
+                sb.setSpan(RelativeSizeSpan(0.62f), s0, sb.length, 0); sb.setSpan(ForegroundColorSpan(DIM), s0, sb.length, 0)
+                text = sb; textSize = 22f; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); gravity = Gravity.END
+            })
+            c.addView(r)
+            progressBar(c, if (planned > 0) done.toDouble() / planned else 0.0, col, hDp = 6, topDp = 4)
+        }
+        row("Run", v.runSec, v.plannedRunSec, null, 8)
+        if (v.plannedWorkSec > 0) {
+            val repTxt = if (v.repSec % 60 == 0) "${v.repSec / 60}′" else dur(v.repSec)
+            val title = if (v.isReps && v.repSec > 0) "Work (${v.repsPlanned} × $repTxt)" else "Work (main blocks)"
+            row(title, v.workSec, v.plannedWorkSec, if (v.isReps) "${v.repsDone}/${v.repsPlanned} reps" else null, 8)
+        }
+        text(c, v.footnote(), 12.5f, FAINT, top = 8)
     }
 
     /** A judged step's headline share: on or over target (for an HR ceiling, on or under). */
@@ -620,8 +719,23 @@ class WorkoutActivity : Activity() {
         }
         r.addView(View(this).apply { setBackgroundColor(blockColor) }, LinearLayout.LayoutParams(dp(if (judged) 22 else 14), dp(if (judged) 22 else 14)).apply { marginEnd = dp(10) })
         val name = st.kind.label + (if (judged) " $no" else "")
+        val showPlan = st.plannedSec > 0 && (st.kind == WorkoutDetail.Kind.WORK || st.kind == WorkoutDetail.Kind.TEST ||
+            st.kind == WorkoutDetail.Kind.WARMUP || st.kind == WorkoutDetail.Kind.COOLDOWN)
+        val planOk = WorkoutDetail.isDone(st.seconds, st.plannedSec)
         val left = TextView(this).apply {
             val sb = SpannableStringBuilder(dur(st.seconds))
+            if (showPlan) {
+                val a = sb.length
+                sb.append(" / ${dur(st.plannedSec)}")
+                sb.setSpan(RelativeSizeSpan(0.72f), a, sb.length, 0); sb.setSpan(ForegroundColorSpan(DIM), a, sb.length, 0)
+                val b = sb.length
+                if (planOk) { sb.append("  ✓"); sb.setSpan(ForegroundColorSpan(GOOD), b, sb.length, 0) }
+                else {
+                    sb.append("  ${WorkoutDetail.donePct(st.seconds, st.plannedSec) ?: 0}%")
+                    sb.setSpan(RelativeSizeSpan(0.72f), b, sb.length, 0); sb.setSpan(ForegroundColorSpan(WARN), b, sb.length, 0)
+                    sb.setSpan(android.text.style.BackgroundColorSpan(0x33FFC53D), b + 1, sb.length, 0)
+                }
+            }
             val s0 = sb.length
             sb.append("\n$name")
             sb.setSpan(RelativeSizeSpan(0.72f), s0, sb.length, 0); sb.setSpan(ForegroundColorSpan(DIM), s0, sb.length, 0)
@@ -665,6 +779,7 @@ class WorkoutActivity : Activity() {
         r.addView(right)
         if (judged) r.addView(TextView(this).apply { text = if (st.index in opened) "⌃" else "›"; textSize = 18f; setTextColor(FAINT); setPadding(dp(10), 0, 0, 0) })
         box.addView(r)
+        if (showPlan && !planOk) progressBar(box, st.seconds.toDouble() / st.plannedSec, WARN, hDp = 3, topDp = 4)
         if (st.loW != null) {
             // Target range (watts or bpm) written above the ticks, visible without opening the step
             val iv = ImageView(this).apply { setImageBitmap(targetBar(contentW(), st.position, vs, st.loW, st.hiW, labels = true)); scaleType = ImageView.ScaleType.FIT_XY }
