@@ -16,7 +16,7 @@
 - "Strength 0 / 6" in This week: should count gym sessions done (Hevy/intervals) and use the gym plan's target.
 - "• Activity Mon" in Done this week: an unnamed activity, probably the gym session; show it as Gym with its type.
 
-## Bug: SubT run shows "No planned power targets found" (queued, not built)
+## Bug: SubT run shows "No planned power targets found" (built)
 Seen on the 28 Nov "10'x3 SubT Repeats @30KW" run, which intervals.icu has paired with its planned event (event 152918418, paired_activity_id i215874417, power steps in %FTP).
 Likely cause: the workout detail caches the raw activity JSON forever (`WorkoutDetail.save/cached`). If the first fetch happened before intervals.icu paired the activity, or the event GET failed (it's wrapped in runCatching), the cache has no planned event ("e") and never gets one. Since 1.175, run ratings fetch on refresh right after the run syncs, which makes the too-early fetch much more likely.
 Fix:
@@ -26,7 +26,7 @@ Fix:
 - Recoveries without a plan show as "Work 3/5/7": when there are no targets, label steps under 60% of CP as Recovery.
 - Test: cached raw without "e" + paired id → refetch; no pairing → same-day event used.
 
-## Bug: tapping a gym session opens the run workout page (queued, not built)
+## Bug: tapping a gym session opens the run workout page (built)
 "Done this week" (AppScreens.kt ~1659) and the week list (~1609) always call WorkoutActivity.open(activityId). For the Hevy gym activity
 this shows an empty run page ("0:00 · 0.00 km · intervals.icu has no steps"). Expected: the gym detail for that day, judged against the
 targets the app set (training max / weights, compound RPE 8–10, iso and accessory RPE 7–8.5, RPE 7 when missing, avg + max markers),
@@ -35,7 +35,7 @@ Fix: if the item is a gym session (GymPlan.isGym, or gymLabel matches, or a Hevy
 instead; the run page stays for runs/rides. Same rule anywhere else an activity row is tapped (widgets, calendar, Fitness lists).
 Test: unnamed "Intervals.icu Activity" on a Hevy day routes to the gym detail.
 
-## Feature: debug log (queued, not built)
+## Feature: debug log (built)
 Settings → Debug log (off by default; auto-off after 24 h). When on, the app records, in a rolling file (~2 MB, newest kept):
 - every intervals.icu / Hevy / weather request: method, path, HTTP status, time taken, response size. Never keys, auth headers or tokens (redacted).
 - decisions with their inputs: why a workout has/doesn't have planned targets (paired_event_id, event fetched or not, cache used), gym linking (which activity matched which Hevy workout, why skipped), history-fill skips/duplicates, run-window picks, swap suggestions, verdict.
@@ -44,12 +44,12 @@ Screen: "Debug log" with filter chips (All · Network · Decisions · Errors), C
 Each detail page (workout, gym day, run window) gets an overflow "Copy debug info" that copies that screen's inputs (ids, cached/fresh, targets found) plus the last 50 log lines.
 Test: redaction of api-key / Authorization / Ocp-Apim-Subscription-Key; size cap; off = nothing written.
 
-## Queued 29 Nov (not built)
+## Queued 29 Nov (built)
 1. **Step without a band (long run cut short):** 120m E-Steady planned 10′ / 60′ @64–67% / 60′ @67–70% / 10′. Done 10:01 / 37:11 / 28:27 / 6:03. The third step showed as a plain "Step" with no target: matching gives up when a step is shorter than planned. Fix: match laps to plan steps in order, allowing short steps (a lap that ends early still takes that step's target); the last lap before a long gap maps to cool-down.
 2. **Completed vs plan** (mockup docs/mockups/dur.png): on SubT, TT and long-run days a card at the top shows run time done vs planned and work time done vs planned (reps x/y on rep workouts), with load done vs planned. Each step shows "done / planned" with ✓ when ≥ 90%, else an amber % pill and a thin bar.
 3. **Gym session stuck at 0 s / no load:** the activity Hevy made (id 21159756823, no "i" prefix) comes via Strava. intervals.icu keeps Strava activities read-only through its API, so the app's writes fail silently. Fix: on a Hevy day where the only gym activity is a Strava placeholder, create a manual intervals.icu activity "Gym · Isometric" (type WeightTraining, Hevy's start and duration, load 5/10, ratings description, paired with the plan) and hide the Strava placeholder in the app's lists. Log it in Fixed by Training Today; Undo deletes the manual activity. The history fill already skips Strava stubs.
 4. **Week won't pass → suggest walks and hikes:** when the outlook is At risk or Won't pass for "too fresh" / low fatigue, and the plan has no room for more running (rest of week is long-run or race only), propose walks or hikes that close the gap (e.g. "Walk 60 min Sun → Form 4 ✓"), allowed on any day including the long-run day, with "Add to intervals.icu" (planned Walk event with HR steps so its load counts) and Undo. Try a walk first (load ~0.3/min), then a hike (~0.5/min), then a combination.
-## Post-race week resets the streak (queued 30 Nov; not committed per user)
+## Post-race week resets the streak (built)
 Streaks.kt: only the 3 days after a race are EXEMPT, and a week is skipped only when ≥4 of its days are taper/race/exempt.
 A race on a weekend leaves the following week with ≤3 exempt days, so it is judged as a normal week; it fails "too fresh"
 and resets the week streak (5 → 0, as on 30 Nov).

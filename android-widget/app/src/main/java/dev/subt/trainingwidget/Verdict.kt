@@ -110,6 +110,7 @@ object Verdict {
             plan == Plan.REST -> Call.RECOVER
             else -> Call.BUILD
         }
+        DebugLog.decision("verdict: $call (score $score, plan $plan, form ${form.roundToInt()}, fatigue ${(ratio * 100).roundToInt()}%, days to race ${if (daysTo == Long.MAX_VALUE) "none" else daysTo}) ← " + reasons.joinToString("; ") { it.second })
         if (call == Call.BUILD && plan == Plan.EASY && hardYesterday(s)) reasons.add(0, GOOD to "Yesterday's hard session absorbed")
         val headline = when (call) {
             Call.PUSH -> "Good day for quality work"
