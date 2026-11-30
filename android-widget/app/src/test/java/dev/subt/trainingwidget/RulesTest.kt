@@ -3798,4 +3798,85 @@ class RulesTest {
         assertEquals(listOf("t|DEC|why"), DebugLog.filtered(lines, DebugLog.Filter.DECISIONS))
         assertEquals(listOf("t|ERR|boom"), DebugLog.filtered(lines, DebugLog.Filter.ERRORS))
     }
+
+    // ---- Gym taps open the gym detail
+    @Test fun gymSessionTapRoutesToGymDetail() {
+        val hevyDay = LocalDate.of(2026, 11, 28)
+        val days = setOf(hevyDay)
+        // Unnamed "Intervals.icu Activity" on a Hevy day is the gym session
+        assertTrue(GymRoute.isGymSession("Intervals.icu Activity", "", "2026-11-28", days))
+        assertTrue(GymRoute.isGymSession("Intervals.icu Activity", "Workout", "2026-11-28T10:00:00", days))
+        // Same name on a day without Hevy: not known to be gym
+        assertFalse(GymRoute.isGymSession("Intervals.icu Activity", "", "2026-11-27", days))
+        // Runs stay on the run page, even on a Hevy day
+        assertFalse(GymRoute.isGymSession("Intervals.icu Activity", "Run", "2026-11-28", days))
+        assertFalse(GymRoute.isGymSession("10'x3 SubT Repeats", "Run", "2026-11-28", days))
+        // Weight-training type or a gym name
+        assertTrue(GymRoute.isGymSession("Strength", "WeightTraining", "2026-11-20", emptySet()))
+        assertTrue(GymRoute.isGymSession("Gym · Isometric", "", "2026-11-20", emptySet()))
+    }
+
+    // ---- Walk / hike suggestions
+    @Test fun weekOutlookSuggestsWalkWhenRunningCannotFixIt() {
+        val mon = java.time.LocalDate.of(2026, 11, 23)
+        val rules = WeekOutlook.Rules(floor = 45.0, fatMin = 0.8, tolPct = 15)
+        fun days(n: Int, ctl: Double, atl: Double) = (0 until n).map { Day(mon.plusDays(it.toLong()).toString(), ctl, atl) }
+        // Saturday is the long run, Sunday too: nowhere to add easy running, and the week ends too fresh
+        val left = listOf(WeekOutlook.Left(mon.plusDays(5), 30.0, true), WeekOutlook.Left(mon.plusDays(6), 30.0, true))
+        val r = WeekOutlook.judge(days(5, 50.0, 45.0), 50.0, 45.0, left, 0, 0, rules, 0.75)!!
+        assertEquals(WeekOutlook.State.AT_RISK, r.state)
+        assertTrue(r.why!!, r.why!!.contains("too fresh"))
+        val fix = r.fix!!
+        assertTrue(fix.text, fix.text.startsWith("Walk") || fix.text.startsWith("Hike"))
+        assertTrue(fix.adds.isNotEmpty())
+        assertTrue(fix.adds.all { it.date == mon.plusDays(5) || it.date == mon.plusDays(6) })
+        // never on race day
+        val race = listOf(WeekOutlook.Left(mon.plusDays(5), 30.0, true), WeekOutlook.Left(mon.plusDays(6), 30.0, true, race = true))
+        val r2 = WeekOutlook.judge(days(5, 50.0, 45.0), 50.0, 45.0, race, 0, 0, rules, 0.75)!!
+        assertTrue(r2.fix?.adds.orEmpty().none { it.date == mon.plusDays(6) })
+        // the plan the app writes: HR steps so the load counts
+        assertEquals("- 60m 40-50% HR", SwapFlow.walkDoc(60, false, "n").lines().first())
+        assertEquals("- 90m 50-60% HR", SwapFlow.walkDoc(90, true, "n").lines().first())
+        assertEquals(0.3, WeekOutlook.WALK_PER_MIN, 0.0); assertEquals(0.5, WeekOutlook.HIKE_PER_MIN, 0.0)
+    }
+
+    // ---- Post-race recovery week
+    @Test fun recoveryWindowLengthsAndOverlap() {
+        assertEquals(7, Streaks.recoveryDays("RACE_A")); assertEquals(5, Streaks.recoveryDays("RACE_B")); assertEquals(3, Streaks.recoveryDays("RACE_C"))
+        val sat = LocalDate.of(2026, 11, 28)
+        val a = Streaks.RaceRef(sat, "RACE_A", "Marathon"); val c = Streaks.RaceRef(sat, "RACE_C", "10k")
+        val nextMon = LocalDate.of(2026, 11, 30)
+        assertEquals("Marathon", Streaks.recoveryRace(listOf(a), nextMon, nextMon.plusDays(6))!!.name)
+        assertNotNull("C race: Sun, Mon, Tue are inside the 3-day window", Streaks.recoveryRace(listOf(c), nextMon, nextMon.plusDays(6)))
+        assertNull("window over before the week after next", Streaks.recoveryRace(listOf(a), nextMon.plusDays(7), nextMon.plusDays(13)))
+        assertNull("race on the Sunday leaves nothing in that week", Streaks.recoveryRace(listOf(Streaks.RaceRef(sat.plusDays(1), "RACE_A", "x")), nextMon.minusDays(7), sat.plusDays(1)))
+        // outlook: not "won't pass" in a recovery week
+        val lost = WeekOutlook.Result(WeekOutlook.State.LOST, "Form would end at 12: too fresh", null, 12.0)
+        assertEquals(WeekOutlook.State.RECOVERY, WeekOutlook.applyRecovery(lost, "Marathon")!!.state)
+        assertEquals(WeekOutlook.State.LOST, WeekOutlook.applyRecovery(lost, null)!!.state)
+    }
+
+    @Test fun freshWeekAfterRaceDoesNotBreakTheStreak() {
+        val t = LocalDate.now()
+        val badMonday = t.minusWeeks(3).with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+        val raceDay = badMonday.minusDays(2)   // Saturday
+        fun series() = (150 downTo 0).map {
+            val d = t.minusDays(it.toLong())
+            val fresh = !d.isBefore(badMonday) && d.isBefore(badMonday.plusDays(7))
+            Day(d.toString(), 50.0, if (fresh) 30.0 else 52.0)
+        }
+        seedSeries(series(), listOf(Race(raceDay.toString(), "Marathon", "Run", "RACE_A")))
+        val s = Streaks.compute(ctx)!!
+        val wk = s.weeks.first { it.monday == badMonday }
+        assertNull("recovery week doesn't count either way: ${wk.reasons}", wk.passed)
+        assertTrue(wk.kind, wk.kind.startsWith("Recovery week after"))
+        assertTrue(wk.kind.contains("Marathon"))
+        assertTrue(s.weeks.none { it.complete && it.passed == false })
+        assertEquals("streak continues through it", s.weeks.count { it.complete && it.passed == true }, s.weekStreak)
+        // months don't count it as a failed week
+        assertTrue(s.months.all { it.failedWeeks == 0 })
+        // the same fresh week with no race fails, as before
+        seedSeries(series())
+        assertEquals(false, Streaks.compute(ctx)!!.weeks.first { it.monday == badMonday }.passed)
+    }
 }

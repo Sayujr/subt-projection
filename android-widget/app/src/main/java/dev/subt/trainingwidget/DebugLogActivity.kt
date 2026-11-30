@@ -11,7 +11,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.core.content.FileProvider
 import java.io.File
 
 /** Settings → Debug log: the rolling log with filter chips (All · Network · Decisions · Errors), Copy, Share (.txt) and Clear. */
@@ -70,10 +69,11 @@ class DebugLogActivity : Activity() {
     private fun share(text: String) {
         val f = File(File(cacheDir, "shared").apply { mkdirs() }, "training-today-debug-log.txt")
         f.writeText(text)
-        val uri = runCatching { FileProvider.getUriForFile(this, "$packageName.fileprovider", f) }.getOrNull()
+        val uri = LogFileProvider.uriFor(this, f.name)
         val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "Training Today debug log")
-        if (uri != null) i.putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        else i.putExtra(Intent.EXTRA_TEXT, text.takeLast(60_000))
+        i.putExtra(Intent.EXTRA_STREAM, uri)
+        i.clipData = ClipData.newRawUri("debug log", uri)
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         startActivity(Intent.createChooser(i, "Share debug log"))
     }
 }

@@ -13,15 +13,23 @@ import kotlin.math.exp
  * exit Fitness ≥ floor, exit Form in Grey, or the week run on plan (load within tolerance).
  */
 object WeekOutlook {
-    enum class State { ON_TRACK, AT_RISK, LOST }
+    enum class State { ON_TRACK, AT_RISK, LOST, RECOVERY }
 
     /** One remaining day: its date, planned load still to do, and whether it holds the long run or a race (no add-ons there). */
-    data class Left(val date: LocalDate, val plannedLoad: Double, val noAdd: Boolean, val plannedEventLoads: List<Double> = emptyList())
+    data class Left(val date: LocalDate, val plannedLoad: Double, val noAdd: Boolean, val plannedEventLoads: List<Double> = emptyList(), val race: Boolean = false)
 
-    data class Fix(val text: String, val addDate: LocalDate? = null, val addMinutes: Int = 0)
+    /** A walk or hike the fix adds on [date] (load [WALK_PER_MIN] / [HIKE_PER_MIN] per minute). */
+    data class Add(val date: LocalDate, val minutes: Int, val hike: Boolean)
+    data class Fix(val text: String, val addDate: LocalDate? = null, val addMinutes: Int = 0, val adds: List<Add> = emptyList())
     data class Result(val state: State, val why: String?, val fix: Fix?, val projForm: Double?)
 
     data class Rules(val floor: Double, val fatMin: Double, val tolPct: Int)
+
+    const val WALK_PER_MIN = 0.3
+    const val HIKE_PER_MIN = 0.5
+    private val WALK_MINUTES = listOf(30, 45, 60, 75, 90, 120, 150, 180)
+    private val COMBO_MINUTES = listOf(45, 60, 90, 120)
+    fun rateOf(hike: Boolean) = if (hike) HIKE_PER_MIN else WALK_PER_MIN
 
     private val KC = 1 - exp(-1.0 / 42)
     private val KA = 1 - exp(-1.0 / 7)
@@ -75,6 +83,25 @@ object WeekOutlook {
                     return Result(State.AT_RISK, why, Fix("Add $m min easy ${dayName(l.date)} → Form ${f.toInt()} ✓", l.date, m), projForm)
                 }
             }
+            // Running can't fix it (the rest of the week is the long run or a race): a walk, then a hike, then both, on any
+            // remaining day including the long-run day (not race day)
+            val days = left.filter { !it.race }
+            for (hike in listOf(false, true)) for (m in WALK_MINUTES) for (l in days) {
+                val r = play(mapOf(l.date to m * rateOf(hike)))
+                if (verdict(r.first, r.second, r.third) == null) {
+                    val f = r.third.first - r.third.second
+                    return Result(State.AT_RISK, why, Fix("${if (hike) "Hike" else "Walk"} $m min ${dayName(l.date)} → Form ${f.toInt()} ✓", l.date, m, listOf(Add(l.date, m, hike))), projForm)
+                }
+            }
+            for (mw in COMBO_MINUTES) for (mh in COMBO_MINUTES) for (a in days) for (b in days) {
+                if (a.date == b.date) continue
+                val r = play(mapOf(a.date to mw * WALK_PER_MIN, b.date to mh * HIKE_PER_MIN))
+                if (verdict(r.first, r.second, r.third) == null) {
+                    val f = r.third.first - r.third.second
+                    return Result(State.AT_RISK, why, Fix("Walk $mw min ${dayName(a.date)} + hike $mh min ${dayName(b.date)} → Form ${f.toInt()} ✓", a.date, mw,
+                        listOf(Add(a.date, mw, false), Add(b.date, mh, true))), projForm)
+                }
+            }
         } else {
             // Ease off: make one remaining day easy (60 % of its load), then rest it (0), earliest that passes
             for (s in listOf(0.6, 0.0)) for (l in left.filter { it.plannedLoad > 0 && !it.noAdd }) {
@@ -91,11 +118,17 @@ object WeekOutlook {
 
     private fun dayName(d: LocalDate) = if (d == LocalDate.now()) "today" else d.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
 
+    /** A week in the recovery window after a race can't break the streak: no "at risk" / "won't pass", just "Recovery week · streak safe". */
+    fun applyRecovery(res: Result?, recoveryAfter: String?): Result? =
+        if (res != null && res.state != State.ON_TRACK && recoveryAfter != null)
+            Result(State.RECOVERY, "Recovery week after $recoveryAfter", Fix("This week doesn't count and doesn't break the streak"), res.projForm)
+        else res
+
     /** Builds the inputs from the snapshot and judges this week. Null when there's nothing to judge (taper weeks, no data). */
     fun compute(ctx: Context, st: Streaks.Summary): Result? {
         val s = Prefs.snapshot(ctx) ?: return null
         val tw = st.thisWeek ?: return null
-        if (tw.kind.contains("taper")) return null
+        if (tw.kind.contains("taper") && !tw.kind.startsWith("Recovery")) return null
         val floor = tw.floor ?: return null
         val today = LocalDate.now()
         val mon = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -111,14 +144,15 @@ object WeekOutlook {
             val items = s.week.filter { it.date == d.toString() && it.status != WorkoutStatus.DONE }
             val long = items.any { it.type.contains("Run", true) && it.seconds >= 75 * 60 }
             val race = items.any { it.status == WorkoutStatus.RACE }
-            Left(d, items.sumOf { it.load }.toDouble(), long || race)
+            Left(d, items.sumOf { it.load }.toDouble(), long || race, race = race)
         }.toList()
         val weekDone = s.week.filter { it.status == WorkoutStatus.DONE }.sumOf { it.load }
         val weekPlanned = s.week.sumOf { if (it.status == WorkoutStatus.DONE) maxOf(it.plannedLoad, it.load) else it.load }
         // Easy-minute load from this week's done easy runs, else a typical 0.75 per minute
         val easy = s.week.filter { it.status == WorkoutStatus.DONE && it.type.contains("Run", true) && it.name.contains("easy", true) && it.seconds > 0 }
         val perMin = easy.takeIf { it.isNotEmpty() }?.let { e -> e.sumOf { it.load }.toDouble() / (e.sumOf { it.seconds } / 60.0) } ?: 0.75
-        return judge(done, start.ctl, start.atl, left, weekPlanned, weekDone,
+        val res = judge(done, start.ctl, start.atl, left, weekPlanned, weekDone,
             Rules(floor, Prefs.fatigueMin(ctx) / 100.0, Prefs.planTolerance(ctx)), perMin)
+        return applyRecovery(res, tw.recoveryAfter)
     }
 }

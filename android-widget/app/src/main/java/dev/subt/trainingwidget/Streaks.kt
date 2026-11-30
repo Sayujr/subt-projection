@@ -32,6 +32,8 @@ object Streaks {
         val avgForm: Double?, val avgRatio: Double?, val exitCtl: Double?, val exitForm: Double?, val floor: Double?,
         val kind: String, val reasons: List<String>,
         val planned: Int? = null, val actual: Int? = null,
+        /** Name of the race whose recovery window this week overlaps (null when none). A failing recovery week is passed = null. */
+        val recoveryAfter: String? = null,
     ) {
         val adherence: Double? get() = if (planned != null && actual != null && planned > 0) actual.toDouble() / planned else null
     }
@@ -68,7 +70,15 @@ object Streaks {
         return out
     }
 
-    private data class RaceRef(val date: LocalDate, val category: String, val name: String)
+    data class RaceRef(val date: LocalDate, val category: String, val name: String)
+
+    /** Days after a race in which the body is still recovering: A race 7, B 5, C 3. */
+    fun recoveryDays(category: String): Int = when (category) { "RACE_A" -> 7; "RACE_B" -> 5; else -> 3 }
+
+    /** The race whose recovery window (the days after it) overlaps [from]..[to], most recent first; null when none. */
+    fun recoveryRace(races: List<RaceRef>, from: LocalDate, to: LocalDate): RaceRef? =
+        races.filter { r -> !r.date.isAfter(to) && !r.date.plusDays(recoveryDays(r.category).toLong()).isBefore(from) && r.date.isBefore(to) }
+            .maxByOrNull { it.date }
     /** Names that mark a TT / race / CP test: "race", "TT", "time trial", "parkrun", "CP" / "CPT" (but not "race pace"). */
     val TT = Regex("(\\bTT\\b|time ?trial|parkrun|\\bCPT?\\b|\\brace\\b(?!\\s*-?\\s*pace))", RegexOption.IGNORE_CASE)
     fun isTtName(name: String) = TT.containsMatchIn(name)
@@ -202,7 +212,14 @@ object Streaks {
                 kind = "on-plan build week"
                 reasons.add(0, "Passed on plan: load ${ac} vs ${pl} planned")
             }
-            WeekResult(mon, ds, passed, green, complete, avgForm, ratio, exitDay.ctl, exitDay.form, floor, kind, reasons, pl, ac)
+            // A week inside the recovery window after a race that fails doesn't count and doesn't break the streak
+            val rec = recoveryRace(races, mon, mon.plusDays(6))
+            if (rec != null && !passed) {
+                val label = "Recovery week after ${rec.name.take(30)}"
+                return@map WeekResult(mon, ds, null, green, complete, avgForm, ratio, exitDay.ctl, exitDay.form, floor, label,
+                    listOf("$label: doesn't count, doesn't break the streak") + reasons, pl, ac, rec.name)
+            }
+            WeekResult(mon, ds, passed, green, complete, avgForm, ratio, exitDay.ctl, exitDay.form, floor, kind, reasons, pl, ac, rec?.name)
         }
         val done = weeks.filter { it.complete }
         fun streak(list: List<Boolean?>): Int { var n = 0; for (p in list.reversed()) { if (p == null) continue; if (p) n++ else break }; return n }

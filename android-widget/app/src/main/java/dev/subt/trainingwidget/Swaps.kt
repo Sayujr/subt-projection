@@ -36,6 +36,10 @@ object Swaps {
         data class AddEasy(override val date: LocalDate, val minutes: Int, val startMin: Int = DEFAULT_EASY_START, val name: String = "Easy run") : Change()
         data class AddDouble(override val date: LocalDate, val minutes: Int, val startMin: Int, val forName: String) : Change()
         data class AddCopy(override val date: LocalDate, val minutes: Int, val name: String, val startMin: Int) : Change()
+        /** A planned Walk or Hike (heart-rate steps) that adds load without running; only from the week outlook. */
+        data class AddWalk(override val date: LocalDate, val minutes: Int, val hike: Boolean, val startMin: Int = 17 * 60) : Change() {
+            val label get() = if (hike) "Hike" else "Walk"
+        }
         data class LeaveInPlace(val eventId: Long?, val name: String, override val date: LocalDate, val note: String = "not deleted: it stays in intervals.icu and shows as not done") : Change()
     }
 
@@ -273,6 +277,7 @@ object Swaps {
         is Change.AddEasy -> "Add an easy run (${ch.minutes}′) on ${dayLabel(ch.date)}"
         is Change.AddDouble -> "Add a ${ch.minutes}′ double on ${dayLabel(ch.date)} at ${hhmm(ch.startMin)}"
         is Change.AddCopy -> "Add a copy of ${ch.name} on ${dayLabel(ch.date)}"
+        is Change.AddWalk -> "Add a ${ch.minutes}′ ${ch.label.lowercase()} on ${dayLabel(ch.date)}"
         is Change.LeaveInPlace -> "${ch.name} stays on ${dayLabel(ch.date)} (${ch.note})"
     }
 
@@ -299,6 +304,7 @@ object Swaps {
                 is Change.AddEasy -> list?.add(null to Cell(Kind.EASY, ch.minutes, Tag.ADDED))
                 is Change.AddDouble -> list?.add(null to Cell(Kind.EASY, ch.minutes, Tag.DOUBLE, ch.startMin))
                 is Change.AddCopy -> list?.add(null to Cell(Kind.TT, ch.minutes, Tag.ADDED))
+                is Change.AddWalk -> list?.add(null to Cell(Kind.OTHER, ch.minutes, Tag.ADDED))
                 is Change.LeaveInPlace -> {
                     val i = list?.indexOfFirst { it.first != null && it.first == ch.eventId } ?: -1
                     if (list != null && i >= 0 && list[i].second.tag != Tag.MISSED) list[i] = list[i].first to list[i].second.copy(tag = Tag.SKIP)
@@ -315,6 +321,7 @@ object Swaps {
             is Change.AddEasy -> s += 2
             is Change.AddDouble -> s += if (c.win(ch.date).count >= 2) -1.0 else 3.0
             is Change.AddCopy -> { s += 5; if (c.win(ch.date).count == 0) s += 50 }
+            is Change.AddWalk -> s += 4
             is Change.LeaveInPlace -> s += 1
         }
         return s

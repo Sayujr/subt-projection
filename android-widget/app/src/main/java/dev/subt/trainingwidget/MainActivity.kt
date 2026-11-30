@@ -908,7 +908,7 @@ class MainActivity : Activity() {
         }
         row.findViewById<TextView>(R.id.row_meta).text = WidgetRenderer.meta(w) + inTarget + (if (missed) " · missed" else "") + (if (w.activityId != null) "  ›" else "")
         // Done workouts open the detail screen (steps against targets)
-        w.activityId?.let { aid -> row.setOnClickListener { WorkoutActivity.open(this, aid, w.name) } }
+        if (w.activityId != null) row.setOnClickListener { GymRoute.open(this, w) }
         return row
     }
 
@@ -1019,7 +1019,7 @@ class MainActivity : Activity() {
                                 val todays = Prefs.snapshot(this)?.workouts.orEmpty()
                                 if (rows != null) for (i in 0 until minOf(rows.childCount, todays.size)) {
                                     val w = todays[i]
-                                    w.activityId?.let { aid -> rows.getChildAt(i).setOnClickListener { WorkoutActivity.open(this, aid, w.name) } }
+                                    if (w.activityId != null) rows.getChildAt(i).setOnClickListener { GymRoute.open(this, w) }
                                 }
                                 // Long-press the chart card, or tap Coach › under it
                                 CoachSheet.attachBelow(this, col, card) { Coach.load(this) }

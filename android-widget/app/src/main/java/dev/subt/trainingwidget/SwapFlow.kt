@@ -165,6 +165,9 @@ object SwapFlow {
     fun undoRec(ctx: Context): UndoRec? =
         UndoRec.fromJson(sp(ctx).getString("swap_undo", null))?.takeIf { it.day == LocalDate.now().toString() }
 
+    /** Workout text of a planned walk / hike: one heart-rate step (% of max HR), which is what makes intervals.icu count its load. */
+    fun walkDoc(minutes: Int, hike: Boolean, note: String) = "- ${minutes}m ${if (hike) "50-60" else "40-50"}% HR\n\n$note"
+
     /** Writes the option to intervals.icu. If anything fails, what was already done is reversed and the error is thrown. */
     fun apply(ctx: Context, opt: Swaps.Option, missedName: String, missedEventId: Long?): String {
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
@@ -192,6 +195,8 @@ object SwapFlow {
                         easyDoc(ch.minutes, "Added by Training Today (double for ${ch.forName})"))
                     is Swaps.Change.AddCopy -> created += api.createRunEvent(ch.date.toString(), ch.startMin, ch.name, ch.minutes,
                         (missedEventId?.let { api.eventDescription(it) }?.let { "$it\n\n" } ?: "") + "Added by Training Today (copy of missed ${ch.name})")
+                    is Swaps.Change.AddWalk -> created += api.createWalkEvent(ch.date.toString(), ch.startMin, "${ch.label} (save the week)", ch.minutes,
+                        walkDoc(ch.minutes, ch.hike, "Added by Training Today (${ch.label.lowercase()} so this week's load balance passes)"), if (ch.hike) "Hike" else "Walk")
                     is Swaps.Change.LeaveInPlace -> Unit
                 }
             }

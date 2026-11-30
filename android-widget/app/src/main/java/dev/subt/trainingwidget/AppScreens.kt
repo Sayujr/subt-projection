@@ -1606,7 +1606,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             val row = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, 0) }
             row.addView(TextView(a).apply { text = item.title; setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
             row.addView(TextView(a).apply { text = item.line; setTextColor(DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
-            item.activityId?.let { id -> row.setOnClickListener { WorkoutActivity.open(a, id, item.name) } }
+            item.activityId?.let { id -> row.setOnClickListener { GymRoute.open(a, id, item.name ?: item.title, item.key.substringBefore("|")) } }
             c.addView(row)
         }
         Prefs.saveCoachSeen(a, seen + shown.map { it.key })
@@ -1656,7 +1656,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             r.addView(TextView(a).apply { text = WidgetRenderer.meta(w) + "  ›"; setTextColor(DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f) })
-            r.setOnClickListener { WorkoutActivity.open(a, w.activityId!!, w.name) }
+            r.setOnClickListener { GymRoute.open(a, w) }
             c.addView(r)
         }
     }
@@ -1735,6 +1735,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             WeekOutlook.State.ON_TRACK -> "On track" to GOOD
             WeekOutlook.State.AT_RISK -> "At risk" to WARN
             WeekOutlook.State.LOST -> "Won't pass" to BAD
+            WeekOutlook.State.RECOVERY -> "Recovery week · streak safe" to 0xFF5EC8FF.toInt()
         }
         text(c, spans("This week: " to DIM, word to col), 14f, top = 10)
         o.why?.let { text(c, it, 12.5f, DIM, top = 2) }
@@ -1749,7 +1750,28 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         }
         val fix = o.fix
         val creds = Prefs.credentials(a)
-        if (o.state == WeekOutlook.State.AT_RISK && fix?.addDate != null && creds != null) {
+        if (o.state == WeekOutlook.State.AT_RISK && fix != null && fix.adds.isNotEmpty() && creds != null) {
+            val undo = SwapFlow.undoRec(a)
+            val opts = if (undo != null) listOf("Add to intervals.icu", "Undo") else listOf("Add to intervals.icu")
+            chipRow(c, opts, -1) { i ->
+                if (i == 1) {
+                    Thread { val r = runCatching { SwapFlow.undo(a) }
+                        a.runOnUiThread { android.widget.Toast.makeText(a, r.fold({ it }, { "Couldn't undo: ${it.message}" }), android.widget.Toast.LENGTH_LONG).show() } }.start()
+                    return@chipRow
+                }
+                val what = fix.adds.joinToString(" and ") { "a ${it.minutes} min ${if (it.hike) "hike" else "walk"} on ${it.date}" }
+                AlertDialog.Builder(a)
+                    .setTitle("Add " + fix.adds.joinToString(" + ") { "${it.minutes} min ${if (it.hike) "hike" else "walk"}" } + "?")
+                    .setMessage("Adds $what to your intervals.icu calendar, written as heart-rate steps so its load counts. Undo removes it.")
+                    .setPositiveButton("Add") { _, _ ->
+                        val opt = Swaps.Option("week-save-walk", "Walk or hike to save the week", emptyList(),
+                            fix.adds.map { Swaps.Change.AddWalk(it.date, it.minutes, it.hike) }, emptyList(), 0, 0.0)
+                        Thread { val r = runCatching { SwapFlow.apply(a, opt, "this week's load balance", null) }
+                            a.runOnUiThread { android.widget.Toast.makeText(a, r.fold({ it }, { "Couldn't add it: ${it.message}" }), android.widget.Toast.LENGTH_LONG).show() } }.start()
+                    }
+                    .setNegativeButton("Cancel", null).show()
+            }
+        } else if (o.state == WeekOutlook.State.AT_RISK && fix?.addDate != null && creds != null) {
             val undo = SwapFlow.undoRec(a)
             val opts = if (undo != null) listOf("Add to intervals.icu", "Undo") else listOf("Add to intervals.icu")
             chipRow(c, opts, -1) { i ->
