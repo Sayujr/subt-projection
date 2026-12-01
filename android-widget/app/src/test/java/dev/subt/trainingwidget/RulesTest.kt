@@ -4248,4 +4248,15 @@ class RulesTest {
         assertTrue(h("2027-01-23").isClosed)                                    // Sat
         assertEquals(23 * 60 + 30, GymHours.hoursFor(cfg, GymHours.POTROCK, java.time.LocalDate.parse("2027-01-19")).close)
     }
+
+    @Test fun motivationUsesYourOwnNumbersAndCitedStudies() {
+        assertEquals("Your squat: e1RM 160 → 174 lb since 2 Sep (+9%) over 6 sessions.",
+            Motivation.liftTrend(Gym.Lift.SQUAT, 160.0, 174.0, LocalDate.of(2026, 9, 2), 6))
+        assertNull(Motivation.liftTrend(Gym.Lift.SQUAT, 160.0, 161.0, LocalDate.of(2026, 9, 2), 6))
+        assertEquals("12 gym sessions in the last 4 weeks, up from 7 the 4 weeks before.", Motivation.gymVolume(12, 7))
+        assertEquals("Fitness 52 → 56 in 4 weeks (+4): on target (+2 to +4).", Motivation.fitnessTrend(52.0, 56.0))
+        assertTrue(Motivation.fitnessTrend(52.0, 53.0).contains("below target"))
+        // every evidence line names its study (author and year)
+        for (l in Motivation.GYM_WHY + Motivation.RUN_WHY) assertTrue(l.text, Regex("""\b(19|20)\d\d\b""").containsMatchIn(l.text))
+    }
 }

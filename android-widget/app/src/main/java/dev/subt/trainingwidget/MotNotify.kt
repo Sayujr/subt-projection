@@ -6,6 +6,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Motivation notifications: the gym streak at stake, the next step on a lift (with the milestone date), a rotating "why it matters"
@@ -26,6 +27,41 @@ object MotNotify {
             Triple(w.start, d, e)
         }.sortedBy { it.first }
         return rows.map { it.third } to rows.lastOrNull()?.second
+    }
+
+    /** Your strongest lift trend over the last 120 days, else the gym-session count trend. */
+    private fun ownGym(b: GymPlan.Built, today: LocalDate): String? {
+        val from = today.minusDays(120)
+        val trends = Gym.Lift.entries.mapNotNull { l ->
+            val rows = b.hevy.mapNotNull { w ->
+                val d = w.date(zone) ?: return@mapNotNull null
+                if (d.isBefore(from)) return@mapNotNull null
+                val ex = w.exercises.firstOrNull { Gym.liftOfExercise(it.title) == l } ?: return@mapNotNull null
+                bestE1rm(ex.logs)?.let { d to it }
+            }.sortedBy { it.first }
+            if (rows.size < 2) null else Triple(l, rows, rows.last().second / rows.first().second)
+        }
+        trends.maxByOrNull { kotlin.math.abs(it.third - 1) }?.let { (l, rows, _) ->
+            Motivation.liftTrend(l, rows.first().second, rows.last().second, rows.first().first, rows.size)?.let { return it }
+        }
+        val dates = GymPlan.doneDates(b)
+        val last4 = dates.count { !it.isBefore(today.minusDays(28)) }
+        val prev4 = dates.count { !it.isBefore(today.minusDays(56)) && it.isBefore(today.minusDays(28)) }
+        return Motivation.gymVolume(last4, prev4)
+    }
+
+    /** Fitness change over 4 weeks, or this week's load against your 4-week average. */
+    private fun ownRun(ctx: Context): String? {
+        val s = Prefs.snapshot(ctx) ?: return null
+        val days = s.days.sortedBy { it.date }
+        val now = days.lastOrNull() ?: return null
+        val then = days.lastOrNull { it.date <= LocalDate.parse(now.date).minusDays(28).toString() }
+        if (then != null && LocalDate.now().dayOfWeek.value <= 3) return Motivation.fitnessTrend(then.ctl, now.ctl)
+        val done = s.week.filter { it.status == WorkoutStatus.DONE }.sumOf { it.load }
+        val planned = s.week.sumOf { if (it.status == WorkoutStatus.DONE) maxOf(it.plannedLoad, it.load) else it.load }
+        val cut = LocalDate.parse(now.date).minusDays(28).toString()
+        val avg4 = (days.filter { it.date > cut }.sumOf { it.load ?: 0.0 } / 4).roundToInt()
+        return if (planned > 0) Motivation.weekLoad(done, planned, avg4) else then?.let { Motivation.fitnessTrend(it.ctl, now.ctl) }
     }
 
     fun check(ctx: Context) {
@@ -75,11 +111,17 @@ object MotNotify {
             val gymSide = st.gymDay && !st.done
             val runSide = st.runPlanned && !st.runDone
             if (gymSide || runSide) {
-                val pool = if (gymSide && (!runSide || todayD.dayOfYear % 2 == 0)) Motivation.GYM_WHY else Motivation.RUN_WHY
+                val gymPool = gymSide && (!runSide || todayD.dayOfYear % 2 == 0)
+                val pool = if (gymPool) Motivation.GYM_WHY else Motivation.RUN_WHY
+                // Your own numbers first (every other day); studies otherwise
+                val own = if (todayD.toEpochDay() % 2 == 0L) (if (gymPool) ownGym(b, todayD) else ownRun(ctx)) else null
+                if (own != null) Notifier.once(ctx, "mot_why", today) {
+                    Notifier.post(ctx, Notifier.DAILY, 82, if (gymPool) "Your gym progress" else "Your running load", own, if (gymPool) "GYM" else "HOME")
+                }
                 val used = Motivation.parseUsed(Prefs.lastNotified(ctx, "mot_used"))
-                val line = Motivation.pick(pool, used, todayD)
+                val line = if (own != null) null else Motivation.pick(pool, used, todayD)
                 if (line != null) Notifier.once(ctx, "mot_why", today) {
-                    Notifier.post(ctx, Notifier.DAILY, 82, if (pool === Motivation.GYM_WHY) "Why the gym matters" else "Why this run matters", line.text, if (pool === Motivation.GYM_WHY) "GYM" else "HOME")
+                    Notifier.post(ctx, Notifier.DAILY, 82, if (pool === Motivation.GYM_WHY) "Strength for runners: the evidence" else "Running: the evidence", line.text, if (pool === Motivation.GYM_WHY) "GYM" else "HOME")
                     Prefs.setLastNotified(ctx, "mot_used", Motivation.encodeUsed(used + (line.id to todayD), todayD))
                 }
             }

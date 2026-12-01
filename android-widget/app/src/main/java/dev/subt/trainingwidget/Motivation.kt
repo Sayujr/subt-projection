@@ -14,30 +14,52 @@ object Motivation {
 
     class Line(val id: String, val text: String)
 
-    /** Why lifting matters for a runner (each is a finding from the strength-training-for-endurance literature, worded cautiously). */
+    /** Why lifting matters for a runner: specific studies (author, year, who, what changed). */
     val GYM_WHY = listOf(
-        Line("g1", "Heavy strength work improves running economy in trained runners, by a few percent in most trials."),
-        Line("g2", "Strength training is linked to roughly half the sports-injury risk in a large review of trials."),
-        Line("g3", "Running alone doesn't load bone much. Lifting does, and keeps the density you'll want for decades."),
-        Line("g4", "Heavier lifts make the same pace feel easier by raising force per stride, not by adding bulk."),
-        Line("g5", "Resistance training protects muscle through hard run blocks, when running alone can cost you lean mass."),
-        Line("g6", "Strength is kept with far less than it takes to build: one hard session a week holds your gains."),
-        Line("g7", "Tendons stiffen with heavy loading and return more energy per stride. Calves and Achilles are where runners break first."),
-        Line("g8", "Lifting improves insulin sensitivity for a day or two after a session: a quiet recovery benefit."),
-        Line("g9", "Isometric holds build tendon capacity with little fatigue, which is why they fit between run days."),
+        Line("gs1", "Støren et al. 2008: 8 weeks of heavy half-squats (4×4) in well-trained runners → running economy +5% and time to exhaustion at max aerobic speed +21%, with no weight gain."),
+        Line("gs2", "Paavolainen et al. 1999: trained runners who swapped about a third of their training for explosive strength work for 9 weeks ran 5 km about 3% faster, through better economy."),
+        Line("gs3", "Lauersen et al. 2014 (25 trials, 26,610 people): strength training cut sports injuries to under a third and overuse injuries by almost half."),
+        Line("gs4", "Arampatzis et al. 2007: 14 weeks of high-strain loading (about 90% of max) stiffened the Achilles tendon; the same volume at low strain didn't. Heavy beats light for tendons."),
+        Line("gs5", "Rio et al. 2015: 5 × 45 s isometric holds at about 70% of max reduced patellar-tendon pain straight away, for at least 45 minutes. That's why your iso holds stay."),
+        Line("gs6", "Beattie et al. 2017: 40 weeks of strength training in competitive distance runners improved max strength and running economy, with no gain in body mass."),
+        Line("gs7", "Rønnestad & Mujika 2014 review: heavy and explosive strength work improves running economy in endurance runners, by roughly 2–8% across the studies."),
     )
 
-    /** Why running matters (and why the easy days count). */
+    /** Why the running plan works: specific studies. */
     val RUN_WHY = listOf(
-        Line("r1", "Easy running builds mitochondria and capillaries. Most of an endurance week's gain comes from the easy days."),
-        Line("r2", "Elite endurance athletes train about 80% easy and 20% hard. The easy days are what make the hard ones possible."),
-        Line("r3", "Consistency beats heroics: many ordinary weeks in a row do more than one big one."),
-        Line("r4", "Steady running lowers resting heart rate over weeks: your heart pumps more per beat."),
-        Line("r5", "Aerobic fitness is one of the strongest predictors of long-term health. Each step up is linked to lower mortality."),
-        Line("r6", "Threshold work lifts the pace you can hold at the same effort, which is the whole point of a SubT session."),
-        Line("r7", "The workout is the stimulus; the sleep and easy days are where you adapt."),
-        Line("r8", "Time trials teach pacing: your body learns what a pace costs, so race day has no surprises."),
+        Line("rs1", "Seiler & Kjerland 2006: well-trained endurance athletes spent about 75–80% of sessions below the first threshold. Your easy days are that base."),
+        Line("rs2", "Stöggl & Sperlich 2014: 9 weeks of polarized training (mostly easy, some hard) raised VO2peak more than threshold-heavy or volume-only training in well-trained athletes."),
+        Line("rs3", "Esteve-Lanao et al. 2007: runners who kept about 80% of their time easy improved more on a 10 km course than a group doing more moderate-intensity running."),
     )
+
+    // ---------------------------------------------------------------- your own numbers (preferred over studies when there's data)
+
+    /** "Your squat: e1RM 160 → 174 lb since 2 Sep (+9%) over 6 sessions." Null with fewer than 2 sessions or no change. */
+    fun liftTrend(lift: Gym.Lift, first: Double, now: Double, since: LocalDate, sessions: Int): String? {
+        if (sessions < 2 || first <= 0 || kotlin.math.abs(now - first) < 2.5) return null
+        val pct = ((now / first - 1) * 100).roundToInt()
+        val d = since.format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH))
+        return "Your ${lift.label.lowercase(Locale.ENGLISH)}: e1RM ${first.roundToInt()} → ${now.roundToInt()} lb since $d (${if (pct >= 0) "+" else ""}$pct%) over $sessions sessions."
+    }
+
+    /** "12 gym sessions in the last 4 weeks, up from 7 the 4 weeks before." Null when both are zero. */
+    fun gymVolume(last4: Int, prev4: Int): String? = when {
+        last4 == 0 && prev4 == 0 -> null
+        last4 > prev4 -> "$last4 gym sessions in the last 4 weeks, up from $prev4 the 4 weeks before."
+        last4 < prev4 -> "$last4 gym sessions in the last 4 weeks, down from $prev4 the 4 weeks before. Three a week keeps the streak."
+        else -> "$last4 gym sessions in each of the last two 4-week blocks: steady."
+    }
+
+    /** "Fitness 52 → 56 in 4 weeks (+4): on target (+2 to +4)." */
+    fun fitnessTrend(ctlThen: Double, ctlNow: Double): String {
+        val d = ctlNow - ctlThen
+        val verdict = when { d < 2 -> "below target (+2 to +4)"; d > 4 -> "above target: watch fatigue"; else -> "on target (+2 to +4)" }
+        return "Fitness ${ctlThen.roundToInt()} → ${ctlNow.roundToInt()} in 4 weeks (${if (d >= 0) "+" else ""}${d.roundToInt()}): $verdict."
+    }
+
+    /** "This week 307 of 572 planned load; your last 4 weeks averaged 480." */
+    fun weekLoad(done: Int, planned: Int, avg4: Int): String =
+        "This week $done of $planned planned load; your last 4 weeks averaged $avg4."
 
     val MISSED = listOf(
         Line("m1", "One missed day changes nothing. A short iso session today puts you right back on track."),
