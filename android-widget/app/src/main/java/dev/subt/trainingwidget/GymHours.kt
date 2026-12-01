@@ -55,6 +55,24 @@ object GymHours {
     val BREAK: List<Day> = List(7) { i -> if (i < 5) Day(Kind.BREAK, t(6), t(22)) else Day(Kind.BREAK, t(8), t(20)) }
     val HOLIDAY = Day(Kind.HOLIDAY, t(8), t(16))
 
+    /** Fox regular (semester): Mon–Thu 06:00–20:00, Fri 06:00–16:00, Sat–Sun closed. */
+    val FOX_REGULAR: List<Day> = List(7) { i ->
+        when (i) {
+            in 0..3 -> Day(Kind.REGULAR, t(6), t(20))
+            4 -> Day(Kind.REGULAR, t(6), t(16))
+            else -> Day(Kind.CLOSED)
+        }
+    }
+    /** Fox on breaks: the reduced weekday schedule (Mon–Thu 07:00–17:00, Fri 07:00–13:00, weekends closed). Holidays: closed. */
+    val FOX_BREAK: List<Day> = List(7) { i ->
+        when (i) {
+            in 0..3 -> Day(Kind.BREAK, t(7), t(17))
+            4 -> Day(Kind.BREAK, t(7), t(13))
+            else -> Day(Kind.CLOSED)
+        }
+    }
+    fun regularFor(gym: String): List<Day> = if (gym == FOX) FOX_REGULAR else REGULAR
+
     /** The dated list from the backlog, in the editable text format. Fox is closed for its renovation until 17 Jan. */
     val DEFAULT_EXCEPTIONS = """
         # one per line: date or date..date, then closed | holiday | break | HH:MM-HH:MM (optional gym name first)
@@ -67,7 +85,9 @@ object GymHours {
         2027-01-01 closed
         2027-01-02..2027-01-03 holiday
         2027-01-04..2027-01-17 break
-        Fox 2026-11-23..2027-01-17 closed
+        Fox 2026-11-21..2027-01-17 closed
+        # Fox reopens Mon 18 Jan 2027. Fox closes on university holidays (MLK Day, Independence Day, Labor Day, Thanksgiving Thu–Fri)
+        Fox 2027-01-18 closed
     """.trimIndent()
 
     /** Parses the exceptions text; lines that don't parse are skipped (see [badLines]). */
@@ -102,7 +122,7 @@ object GymHours {
 
     /** Everything the rules need: weekly hours per gym (Mon..Sun, [Day] CLOSED allowed), exceptions and travel minutes. */
     data class Config(
-        val weekly: Map<String, List<Day>> = GYMS.associateWith { REGULAR },
+        val weekly: Map<String, List<Day>> = GYMS.associateWith { regularFor(it) },
         val exceptions: List<Exc> = parseExceptions(DEFAULT_EXCEPTIONS),
         val travel: Map<String, Int> = GYMS.associateWith { TRAVEL_DEFAULT },
     ) {
@@ -118,12 +138,12 @@ object GymHours {
     /** What [gym] does on [d]. */
     fun hoursFor(cfg: Config, gym: String, d: LocalDate): Day {
         val dow = d.dayOfWeek.value - 1
-        val regular = cfg.weekly[gym]?.getOrNull(dow) ?: REGULAR[dow]
+        val regular = cfg.weekly[gym]?.getOrNull(dow) ?: regularFor(gym)[dow]
         val e = exceptionFor(cfg, gym, d) ?: return regular
         return when (e.kind) {
             Kind.CLOSED -> Day(Kind.CLOSED)
-            Kind.HOLIDAY -> HOLIDAY
-            Kind.BREAK -> BREAK[dow]
+            Kind.HOLIDAY -> if (gym == FOX) Day(Kind.CLOSED) else HOLIDAY
+            Kind.BREAK -> if (gym == FOX) FOX_BREAK[dow] else BREAK[dow]
             Kind.CUSTOM -> Day(Kind.CUSTOM, e.open ?: 0, e.close ?: 0)
             Kind.REGULAR -> regular
         }
@@ -132,7 +152,7 @@ object GymHours {
     /** True when the day differs from the gym's normal weekday: shorter or longer hours, or closed. */
     fun isSpecial(cfg: Config, gym: String, d: LocalDate): Boolean {
         val h = hoursFor(cfg, gym, d)
-        val regular = cfg.weekly[gym]?.getOrNull(d.dayOfWeek.value - 1) ?: REGULAR[d.dayOfWeek.value - 1]
+        val regular = cfg.weekly[gym]?.getOrNull(d.dayOfWeek.value - 1) ?: regularFor(gym)[d.dayOfWeek.value - 1]
         return h.kind != Kind.REGULAR && (h.isClosed || h.open != regular.open || h.close != regular.close)
     }
 
@@ -212,12 +232,12 @@ object GymHours {
 
         /** Saved hours for one gym weekday (0 = Monday): "06:00-23:30" or "closed"; the built-in value when nothing is saved. */
         fun day(ctx: Context, gym: String, dow: Int): Day {
-            val v = sp(ctx).getString("gymh_${gym}_$dow", null) ?: return REGULAR[dow]
+            val v = sp(ctx).getString("gymh_${gym}_$dow", null) ?: return regularFor(gym)[dow]
             if (v == "closed") return Day(Kind.CLOSED)
             val p = v.split("-")
             val o = p.getOrNull(0)?.let { parseTime(it) }
             val c = p.getOrNull(1)?.let { parseTime(it) }
-            return if (o != null && c != null && c > o) Day(Kind.REGULAR, o, c) else REGULAR[dow]
+            return if (o != null && c != null && c > o) Day(Kind.REGULAR, o, c) else regularFor(gym)[dow]
         }
         fun setDay(ctx: Context, gym: String, dow: Int, d: Day) =
             sp(ctx).edit().putString("gymh_${gym}_$dow", if (d.isClosed) "closed" else "${hhmm(d.open)}-${hhmm(d.close)}").apply()

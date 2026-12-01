@@ -4103,7 +4103,7 @@ class RulesTest {
         assertTrue(GymHours.hoursFor(gh, GymHours.FOX, gd(2026, 11, 30)).isClosed)
         assertEquals(GymHours.POTROCK, GymHours.effectiveGym(gh, GymHours.FOX, gd(2026, 11, 30)))
         assertEquals(GymHours.POTROCK, GymHours.effectiveGym(gh, GymHours.FOX, gd(2027, 1, 17)))
-        assertEquals("Fox is back after 17 Jan", GymHours.FOX, GymHours.effectiveGym(gh, GymHours.FOX, gd(2027, 1, 18)))
+        assertEquals("Fox is back after MLK Day", GymHours.FOX, GymHours.effectiveGym(gh, GymHours.FOX, gd(2027, 1, 19)))
         assertEquals(GymHours.POTROCK, GymHours.effectiveGym(gh, GymHours.POTROCK, gd(2026, 11, 30)))
         assertEquals("a closure of both gyms stays with the chosen one", GymHours.FOX, GymHours.effectiveGym(gh, GymHours.FOX, gd(2026, 12, 25)).let { if (it == GymHours.POTROCK) GymHours.FOX else it })
     }
@@ -4145,8 +4145,8 @@ class RulesTest {
         assertNull(RwText.nightLine(null, zone))
         val close = 23 * 60 + 30
         val by = GymHours.leaveBy(close, 20, 60)
-        assertEquals("Treadmill at Pottruck · open till 23:30 · leave by 22:10", RwText.treadmillLine("Pottruck", close, by, 21 * 60, false))
-        assertEquals("then gym after on a gym day", "Treadmill at Pottruck · open till 23:30 · leave by 22:10 · then gym after", RwText.treadmillLine("Pottruck", close, by, 21 * 60, true))
+        assertEquals("Treadmill at Pottruck · open till 23:30", RwText.treadmillLine("Pottruck", close, by, 21 * 60, false))
+        assertEquals("then gym after on a gym day", "Treadmill at Pottruck · open till 23:30 · then gym after", RwText.treadmillLine("Pottruck", close, by, 21 * 60, true))
         assertNull("gym closed", RwText.treadmillLine(null, close, by, 21 * 60, true))
         assertNull("too late to leave", RwText.treadmillLine("Pottruck", close, by, 22 * 60 + 30, false))
         assertEquals(2, RwText.fallbackLines(night, zone, "Pottruck", close, by, 21 * 60, false).size)
@@ -4236,5 +4236,16 @@ class RulesTest {
         assertEquals("Window 11:45–14:00 · passed 11:45–12:20 · from now 12:30–14:00", label(rwT(d, 12, 20)))
         assertEquals("Window 11:45–14:00 · passed 11:45–12:54 · missed", label(rwT(d, 12, 54)))
         assertEquals("Window 11:45–14:00 · passed", label(rwT(d, 15)))
+    }
+
+    @Test fun foxHoursSemesterBreakAndRenovation() {
+        val cfg = GymHours.Config()
+        fun h(d: String) = GymHours.hoursFor(cfg, GymHours.FOX, java.time.LocalDate.parse(d))
+        assertTrue(h("2026-12-02").isClosed)                                    // renovation
+        assertTrue(h("2027-01-18").isClosed)                                    // MLK Day (reopening day)
+        assertEquals(6 * 60, h("2027-01-19").open); assertEquals(20 * 60, h("2027-01-19").close)   // Tue
+        assertEquals(16 * 60, h("2027-01-22").close)                            // Fri
+        assertTrue(h("2027-01-23").isClosed)                                    // Sat
+        assertEquals(23 * 60 + 30, GymHours.hoursFor(cfg, GymHours.POTROCK, java.time.LocalDate.parse("2027-01-19")).close)
     }
 }
