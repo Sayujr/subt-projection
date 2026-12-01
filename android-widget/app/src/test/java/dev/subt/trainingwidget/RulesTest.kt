@@ -4145,8 +4145,8 @@ class RulesTest {
         assertNull(RwText.nightLine(null, zone))
         val close = 23 * 60 + 30
         val by = GymHours.leaveBy(close, 20, 60)
-        assertEquals("Treadmill at Pottruck · open till 23:30", RwText.treadmillLine("Pottruck", close, by, 21 * 60, false))
-        assertEquals("then gym after on a gym day", "Treadmill at Pottruck · open till 23:30 · then gym after", RwText.treadmillLine("Pottruck", close, by, 21 * 60, true))
+        assertEquals("Treadmill at Pottruck · open till 23:30 · leave home by 22:10", RwText.treadmillLine("Pottruck", close, by, 21 * 60, false))
+        assertEquals("then gym after on a gym day", "Treadmill at Pottruck · open till 23:30 · leave home by 22:10 · then gym after", RwText.treadmillLine("Pottruck", close, by, 21 * 60, true))
         assertNull("gym closed", RwText.treadmillLine(null, close, by, 21 * 60, true))
         assertNull("too late to leave", RwText.treadmillLine("Pottruck", close, by, 22 * 60 + 30, false))
         assertEquals(2, RwText.fallbackLines(night, zone, "Pottruck", close, by, 21 * 60, false).size)
