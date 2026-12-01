@@ -115,3 +115,12 @@ Tests: rule "run first" gating, special-day early notice, closure parsing for th
 Built notes: started windows keep their original span (passed part dotted, usable remainder solid, "missed" when it no longer fits);
 missed-run fallbacks (night window, treadmill with leave-by, "then gym after") under Run windows; Fox regular hours assumed equal to Pottruck's
 (editable); notifications call it "Pottruck" while the app's gym chip stays "Potrock".
+
+## Backlog: principle lines with substance (queued 1 Dec, not built)
+Coaching principles like "consistency beats heroics" are fine when backed by something concrete: a named study, or your own data.
+Example with your data: "Consistency beats heroics: your 6 steadiest weeks (load within ±10% of plan) added +5 fitness; your 2 biggest
+single weeks were followed by a −8 Form dip and lighter weeks." Or with a study: "Consistency: in Kenneally et al. 2018, ... (verify before use)."
+Rules: every principle line carries one number from your history or one cited study (author + year, checked); no bare slogans.
+Candidates: consistency vs big weeks (from your weekly loads and fitness changes), easy days protect the hard ones (your SubT rep quality
+after easy vs moderate days), sleep and adaptation (your HRV/RHR trend vs load), gym frequency vs lift progress (your e1RM change in
+3+/week vs <3/week blocks).
