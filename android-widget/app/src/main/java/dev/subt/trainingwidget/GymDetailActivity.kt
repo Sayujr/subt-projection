@@ -127,6 +127,8 @@ class GymDetailActivity : Activity() {
             val p = GymPlan.workPlanFor(b, s).let { if (s.technique) Gym.techniquePlan(it) else it }
             val st = b.targets.tm.getValue(s.lift!!)
             ui.text(c, "${s.lift.main} · ${p.text}", 17f, GymColors.TEXT, bold = true, top = 4)
+            if (!s.technique && !s.capRpe8 && !s.light) p.topText?.let { ui.text(c, it.replaceFirstChar { ch -> ch.uppercase() }, 14f, GymColors.WARN, top = 2) }
+            if (s.light) ui.text(c, "Lighter week: 2×3 at about 80% of the training max, no top set", 13f, GymColors.WARN, top = 2)
             ui.text(c, "TM ${Gym.n1(st.tm)} lb · ${if (p.single) "single at RPE 8" else "${(p.pct * 100).let { Gym.n1(it) }}% of TM, last set RIR 2"}" +
                 (if (s.technique) " · technique day (race close)" else "") + (if (s.capRpe8) " · cap RPE 8: long run tomorrow" else ""), 12.5f, GymColors.DIM, top = 2)
         } else ui.text(c, "Isometric circuit · take what's free", 17f, GymColors.TEXT, bold = true, top = 4)

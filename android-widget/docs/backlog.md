@@ -209,7 +209,7 @@ HR mode: "- 30m 59-64.5% HR (61-65%FMP) press lap". Power mode: "- 30m 61-65% (5
 - Bars: `powerBar` (band colours + outline box) removed; `targetBar` of 5a8d1bc draws every step and the work average, fed with the derived targets.
 - Load has its own row in Completed vs plan; the summary card shows a walking/stops timeline (`Detail.stopBins`) with the explanation behind the ⓘ.
 
-## Queued 3 Dec — gym bars are weight vs weight target (not RPE)
+## Queued 3 Dec — gym bars are weight vs weight target (not RPE) (built)
 Agreed design (gymd mockup): every exercise has a WEIGHT target from history, and the visual bar is weight against that target.
 - Target per exercise: compound = TM-based working weight (existing). Iso/accessory = the double-progression target from Hevy history
   (last work weight, +1 increment when both sets hit 12 at RPE ≤ 8, hold otherwise). When this exercise has no history, derive it from
@@ -219,7 +219,7 @@ Agreed design (gymd mockup): every exercise has a WEIGHT target from history, an
 - Holds (1 rep) keep "holds ✓" text, not judged.
 Example (Wed 2 Dec): Lat Pulldown 2×12 target 100 lb, did avg 110 / max 120 → bar shows over (above range), RPE text "8.5 / 9 hard".
 
-## Queued 4 Dec — gym heart rate is missing
+## Queued 4 Dec — gym heart rate is missing (built)
 The gym page reads heart rate only from the intervals.icu activity's stream (GymDetailActivity ~235, GymIcu.heartRate). For Hevy sessions
 that activity is either the Strava copy (intervals.icu serves no Strava data through its API) or the manual activity the app created
 (no stream), so it always says "No heart-rate data", although Hevy shows avg 105 bpm (Wed 2 Dec).
@@ -231,7 +231,7 @@ Fix, in order of preference:
 Show the source ("HR from Health Connect"). When nothing exists, say why ("Hevy's heart rate isn't shared with other apps").
 Also put the session's avg HR on the manual intervals.icu activity's description.
 
-## Queued 4 Dec — progression rules per exercise (user's choices)
+## Queued 4 Dec — progression rules per exercise (user's choices) (built)
 - Big leg machines (leg extension, leg curl, glute drive): RIR table on the last work set vs target RIR 2 (RPE 8):
   RIR 3 → +1 step, RIR 4+ → +2 steps, RIR ≤ 2 → same weight.
 - Small / core exercises (calves, hip ab/adduction, crunch, curls, triceps, and other accessories): double progression — stay on the
@@ -243,7 +243,7 @@ Also put the session's avg HR on the manual intervals.icu activity's description
 - When RPE isn't logged on the last work set, every exercise (including the big leg machines) falls back to double progression
   (all work sets at 10 reps → +1 step); the "assume RPE 7" rule is not used for progression decisions.
 
-## Queued 4 Dec — set roles and compound push rules (user-approved with corrections)
+## Queued 4 Dec — set roles and compound push rules (user-approved with corrections) (built)
 Set roles (all exercises, when Hevy doesn't mark them):
 - Warm-up: marked warm-up in Hevy, or RPE ≤ 6.5, or (no RPE, at the start of the exercise, under 85% of that day's top multi-rep weight).
 - Work: every other set. That includes 1–2 rep sets: a heavy single/double at RPE 8+ on a compound is a work/top set, and isometric holds
@@ -255,10 +255,9 @@ Compounds (push mode):
 - Training max only goes up: when a session's e1RM implies a higher TM (TM = 90% of e1RM), it rises to that; a bad day repeats the weight.
 - No RPE: all planned reps at the planned weight → +5 lb (deadlift +10 while under 200×5); missed reps → repeat.
 - Each compound day plans a top set after the work sets, e.g. "3×5 @ 145, then 1 top double @ 160, RPE 9–10".
-- No automatic deloads. Every 8 weeks, if many work sets were RPE 9+ (e.g. ≥ 40% of compound work sets in that block), the app RECOMMENDS a
-  lighter week with Apply/Keep; it never applies it by itself.
+- No automatic deloads and no 8-week / RPE 9+ rule: a lighter week is only ever suggested, by the signals in the next section.
 
-## Queued 4 Dec — lighter gym week, holistic (replaces the "8 weeks / 40% RPE 9+" idea)
+## Queued 4 Dec — lighter gym week, holistic (replaces the "8 weeks / 40% RPE 9+" idea) (built)
 Lifting signals (from Hevy): (1) a compound's e1RM flat or down over its last 3 sessions; (2) same weight × reps logged ≥ 1 RPE higher than
 last time, on 2 lifts within 2 weeks; (3) planned reps missed on the same lift twice running. Suggest a lighter week on (1), or on (2)+(3).
 Running signals (personal): Form below −10 for 2+ days in a row; a week planned at ≥ 115% of the last 4 weeks' average load;
@@ -269,3 +268,15 @@ week (within 2 weeks), else next week. No signals → no deload, however long it
 Lighter week: compounds 2×3 at ~80% TM, no top set; isos same weights, 1 work set; gym load in intervals.icu lowered to match.
 Card shows the exact evidence and dates, e.g. "Squat e1RM flat 3 sessions (174, 173, 174) · 145×5 RPE 8 → 9 · race Dec 21 → lighter week
 Dec 14–20", with Apply / Keep; nothing changes without Apply; Undo restores.
+
+### Built notes (gym, 4 Dec)
+- Rules in `GymRules` (set roles, progression, targets, weight verdict), `GymDeload` (lighter-week signals and timing), tests in `GymRulesTest`.
+- Roles: a low-RPE set (6.5 or lower) is a warm-up only when a harder set follows it, so a last set at RPE 6 stays work and can read as RIR 4. A step up on a small
+  exercise needs 2+ sets at the top weight (a 1-set lighter-week session never steps).
+- Compound push mode: TM = 90% of the best e1RM from sets with a logged RPE (only up); no RPE on the planned sets: all planned reps = +5 lb on the TM (deadlift +10
+  while the planned weight is under 200), else repeat. Top double = weight for 2 reps at RPE 9 from the e1RM implied by the TM (shown in plan, Hevy routine, event text).
+  The old "8 weeks / 40% RPE 9+" bullet is replaced by the lighter-week section; there is no automatic deload.
+- Heart rate: Health Connect (READ_HEART_RATE, asked once on the Gym page, or from the HR card), then Hevy JSON (avg_heart_rate / heart_rate samples when present), then an
+  overlapping intervals.icu activity. Avg HR goes onto the app's manual activity description through FixWrite (Undo in the change history).
+- Lighter week: one card (evidence with dates, Apply / Keep). Apply renames the week's events through GymFlow (history + Undo); the week is remembered in prefs so later plan
+  text stays light until Undo. Low running load with no signals suggests a compound top-set day instead.
