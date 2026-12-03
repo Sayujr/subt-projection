@@ -262,59 +262,19 @@ class WorkoutActivity : Activity() {
         return bmp
     }
 
-    /**
-     * A step's power on one scale in % of CP: behind it only the approved power bands (Easy under 75, Steady 75–88, SubT 88–98, Threshold
-     * 98–105, Above CP over 105, the colours of the Power bands card), the planned target as an outline box with its watts above the
-     * edges, and your average as a dot (green inside the target, amber outside). [easyBand]: the target is "under 75 %" (no lower edge).
-     */
-    private fun powerBar(wPx: Int, cp: Double, loW: Double, hiW: Double, avgW: Double?, easyBand: Boolean): Bitmap {
-        val h = dp(50)
+    /** A thin full-width timeline of the run: running in the normal colour, walking / stopped slices grey. */
+    private fun timelineBar(wPx: Int, stopped: List<Boolean>): Bitmap {
+        val h = dp(6)
         val bmp = Bitmap.createBitmap(wPx.coerceAtLeast(10), h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         val w = bmp.width.toFloat()
-        val barTop = 19f * d; val barH = 9f * d
-        val loP = loW / cp * 100; val hiP = hiW / cp * 100
-        val avgP = avgW?.let { it / cp * 100 }
-        val (s0, s1) = PowerBars.scale(loP, hiP, avgP, easyBand)
-        fun x(pct: Double) = (PowerBars.frac(pct, s0, s1) * w).toFloat()
-        // the approved bands, clipped to a rounded bar
-        val clip = Path().apply { addRoundRect(RectF(0f, barTop, w, barTop + barH), barH / 2, barH / 2, Path.Direction.CW) }
-        c.save(); c.clipPath(clip)
-        val lab = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f * d; textAlign = Paint.Align.CENTER }
-        val bands = PowerBars.visibleBands(s0, s1)
-        for ((b, a, z) in bands) {
-            p.color = (BandViews.POWER_COLS[b.ordinal] and 0x00FFFFFF) or 0x55000000
-            c.drawRect((a * w).toFloat(), barTop, (z * w).toFloat(), barTop + barH, p)
-        }
-        c.restore()
-        for ((b, a, z) in bands) {
-            val cx = ((a + z) / 2 * w).toFloat()
-            if ((z - a) * w < 34f * d) continue
-            lab.color = BandViews.POWER_COLS[b.ordinal]
-            c.drawText(b.short, cx, h - 4f * d, lab)
-        }
-        // the target: outline box, watts above the edges
-        val x0 = if (easyBand) 0f else x(loP); val x1 = x(hiP)
-        val box = RectF(minOf(x0, x1 - 8f * d) , barTop - 3f * d, x1.coerceAtLeast(x0 + 8f * d), barTop + barH + 3f * d)
-        p.style = Paint.Style.STROKE; p.strokeWidth = 2f * d; p.color = TEXT
-        c.drawRoundRect(box, 4f * d, 4f * d, p)
-        p.style = Paint.Style.FILL
-        val num = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f * d; color = DIM }
-        val hiT = hiW.roundToInt().toString(); val loT = loW.roundToInt().toString()
-        val hiX = (box.right - num.measureText(hiT) * 0.3f).coerceAtMost(w - num.measureText(hiT))
-        c.drawText(hiT, hiX.coerceAtLeast(0f), barTop - 6f * d, num)
-        if (!easyBand) {
-            val loX = (box.left - num.measureText(loT) * 0.7f).coerceAtLeast(0f)
-            c.drawText(loT, minOf(loX, hiX - num.measureText(loT) - 3f * d).coerceAtLeast(0f), barTop - 6f * d, num)
-        }
-        // your average
-        if (avgP != null) {
-            val inside = avgW!! >= (if (easyBand) 0.0 else loW) - 0.5 && avgW <= hiW + 0.5
-            val ax = x(avgP).coerceIn(6f * d, w - 6f * d)
-            val cy = barTop + barH / 2
-            p.color = 0xFF161A22.toInt(); c.drawCircle(ax, cy, 7.5f * d, p)
-            p.color = if (inside) GOOD else WARN; c.drawCircle(ax, cy, 5.5f * d, p)
+        val clip = Path().apply { addRoundRect(RectF(0f, 0f, w, h.toFloat()), h / 2f, h / 2f, Path.Direction.CW) }
+        c.clipPath(clip)
+        val n = stopped.size
+        for (i in 0 until n) {
+            p.color = if (stopped[i]) 0xFF4A5263.toInt() else PACE
+            c.drawRect(w * i / n, 0f, w * (i + 1) / n + 1f, h.toFloat(), p)
         }
         return bmp
     }
@@ -568,11 +528,15 @@ class WorkoutActivity : Activity() {
 
         // Summary
         val s = card()
-        label(s, "Summary")
+        BandViews.heading(this, s, "SUMMARY", "Min values leave out the walking or stops (slower than 10:00 /km, or power under 40% of CP). The grey stretches in the bar are those.", color = DIM, size = 11f)
         tiles(s, listOf("Moving time" to dur(det.seconds), "Distance" to km(det.distance), "Load" to (det.load?.toString() ?: "–"), "Elev gain" to (det.elevGain?.let { "${it.roundToInt()} m" } ?: "–")))
         val cpTxt = det.ftp?.let { f -> det.power.avg?.let { "Average ${w(it)} · ${(it / f * 100).roundToInt()}% of CP ${f.roundToInt()} W (your CP that day)" } }
         if (cpTxt != null) text(s, cpTxt, 12.5f, DIM, top = 8)
-        if (det.stoppedSec >= 10) text(s, "Min values leave out ${dur(det.stoppedSec)} of walking or stops (slower than 10:00 /km).", 12f, FAINT, top = 4)
+        if (det.stoppedSec >= 10 && det.stopBins.isNotEmpty()) {
+            s.addView(ImageView(this).apply { setImageBitmap(timelineBar(contentW(), det.stopBins)); scaleType = ImageView.ScaleType.FIT_XY },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(6)).apply { topMargin = dp(8) })
+            text(s, "${dur(det.stoppedSec)} walking/stops", 11f, FAINT, top = 2)
+        }
 
         // Average of all work steps: the main takeaway
         det.work?.let { wk ->
@@ -624,15 +588,8 @@ class WorkoutActivity : Activity() {
                 }
                 row.addView(right)
                 c.addView(row)
-                val cpW = det.ftp
-                if (!wk.hrTarget && cpW != null && cpW > 0) {
-                    val easyOnly = det.steps.filter { it.isWork }.let { l -> l.isNotEmpty() && l.all { it.easyBand } }
-                    val iv = ImageView(this).apply { setImageBitmap(powerBar(contentW(), cpW, wk.loW, wk.hiW, wk.power.avg, easyOnly)); scaleType = ImageView.ScaleType.FIT_XY }
-                    c.addView(iv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)).apply { topMargin = dp(4) })
-                } else {
-                    val iv = ImageView(this).apply { setImageBitmap(targetBar(contentW(), wk.position, if (vt == "in range") 0 else 1, wk.loW, wk.hiW, labels = true)); scaleType = ImageView.ScaleType.FIT_XY }
-                    c.addView(iv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)).apply { topMargin = dp(4) })
-                }
+                val iv = ImageView(this).apply { setImageBitmap(targetBar(contentW(), wk.position, if (vt == "in range") 0 else 1, wk.loW, wk.hiW, labels = true)); scaleType = ImageView.ScaleType.FIT_XY }
+                c.addView(iv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)).apply { topMargin = dp(4) })
             }
             if (wk.inT != null && wk.over != null && wk.under != null) {
                 BandViews.heading(this, c, "TIME ON TARGET",
@@ -741,17 +698,17 @@ class WorkoutActivity : Activity() {
         if (!WorkoutDetail.showVsPlan(det)) return
         val c = card()
         BandViews.heading(this, c, "COMPLETED VS PLAN", "How much of the planned session you did. Green when 90% or more of the planned time was done, amber below. Run is moving time against the sum of the planned steps; work is the time in the planned work steps (reps x/y when the plan repeats a step); load is intervals.icu's load against the planned load.")
-        fun row(title: String, done: Int, planned: Int, tail: String?, top: Int) {
+        fun row(title: String, done: Int, planned: Int, tail: String?, top: Int, fmt: (Int) -> String = { dur(it) }) {
             val ok = WorkoutDetail.isDone(done, planned)
             val col = if (ok) GOOD else WARN
             val pct = WorkoutDetail.donePct(done, planned)
             val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(top), 0, 0) }
             r.addView(TextView(this).apply { text = title; textSize = 14f; setTextColor(TEXT) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             r.addView(TextView(this).apply {
-                val sb = SpannableStringBuilder(dur(done))
+                val sb = SpannableStringBuilder(fmt(done))
                 sb.setSpan(ForegroundColorSpan(col), 0, sb.length, 0)
                 val s0 = sb.length
-                sb.append("  of ${dur(planned)} · " + (tail ?: "${pct ?: 0}%"))
+                sb.append("  of ${fmt(planned)} · " + (tail ?: "${pct ?: 0}%"))
                 sb.setSpan(RelativeSizeSpan(0.62f), s0, sb.length, 0); sb.setSpan(ForegroundColorSpan(DIM), s0, sb.length, 0)
                 text = sb; textSize = 22f; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); gravity = Gravity.END
             })
@@ -764,7 +721,9 @@ class WorkoutActivity : Activity() {
             val title = if (v.isReps && v.repSec > 0) "Work (${v.repsPlanned} × $repTxt)" else "Work (main blocks)"
             row(title, v.workSec, v.plannedWorkSec, if (v.isReps) "${v.repsDone}/${v.repsPlanned} reps" else null, 8)
         }
-        text(c, v.footnote(), 12.5f, FAINT, top = 8)
+        val ld = v.load; val pl = v.plannedLoad
+        if (ld != null && pl != null && pl > 0) row("Load", ld, pl, null, 8) { it.toString() }
+        text(c, v.footnote(withLoad = false), 12.5f, FAINT, top = 8)
     }
 
     /** A judged step's headline share: on or over target (for an HR ceiling, on or under). */
@@ -774,19 +733,11 @@ class WorkoutActivity : Activity() {
         return if (st.hrTarget) (if (i != null && u != null) i + u else null) else st.inOrOver
     }
 
-    /** Under a step's bar: "221 W · 88% in target" (power, the headline) and "HR 127 · under 130 ✓" (heart rate, the second line). */
-    private fun powerLine(parent: LinearLayout, st: WorkoutDetail.Step) {
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(2), 0, dp(2)) }
-        val share = st.inT
-        row.addView(TextView(this).apply {
-            text = w(st.power.avg) + (if (share != null) " · ${(share * 100).roundToInt()}% in target" else "")
-            textSize = 14f; setTextColor(share?.let { onColor(it) } ?: DIM)
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val (hrText, hrOk) = PowerBars.hrLine(st.hr.avg, st.hrLoT, st.hrHiT, st.hrInT, st.hrOverT, upperOnly = st.derivedPower)
-        if (hrText.isNotEmpty()) row.addView(TextView(this).apply {
-            text = hrText; textSize = 13f; gravity = Gravity.END; setTextColor(if (hrOk == false) WARN else DIM)
-        })
-        parent.addView(row)
+    /** Under the bar of a step whose power target is derived (note / Easy band): its heart-rate line, "HR 127 · under 130 ✓". */
+    private fun hrLine(parent: LinearLayout, st: WorkoutDetail.Step) {
+        val (hrText, hrOk) = PowerBars.hrLine(st.hr.avg, st.hrLoT, st.hrHiT, st.hrInT, st.hrOverT, upperOnly = true)
+        if (hrText.isEmpty()) return
+        parent.addView(TextView(this).apply { text = hrText; textSize = 13f; gravity = Gravity.END; setTextColor(if (hrOk == false) WARN else DIM) })
     }
 
     private fun stepRow(parent: LinearLayout, det: WorkoutDetail.Detail, st: WorkoutDetail.Step, no: Int) {
@@ -828,8 +779,7 @@ class WorkoutActivity : Activity() {
             // Small print, each part coloured by its own rule: time in the power range, average vs range, HR in band
             fun part(t: String, color: Int) { val a = sb.length; sb.append(t); sb.setSpan(RelativeSizeSpan(0.72f), a, sb.length, 0); sb.setSpan(ForegroundColorSpan(color), a, sb.length, 0) }
             val inShare = st.inT
-            val barSteps = !st.hrTarget && st.loW != null && st.hiW != null && (det.ftp ?: 0.0) > 0
-            if (judged && inShare != null && !barSteps) {
+            if (judged && inShare != null) {
                 part("\non target ${SubtModel.time(st.inSec)} (${(inShare * 100).roundToInt()}%)", DIM)
                 part("  ·  ", FAINT)
                 run {
@@ -869,15 +819,9 @@ class WorkoutActivity : Activity() {
         if (showPlan && !planOk) progressBar(box, st.seconds.toDouble() / st.plannedSec, WARN, hDp = 3, topDp = 4)
         if (st.loW != null) {
             // Target range (watts or bpm) written above the ticks, visible without opening the step
-            val cp = det.ftp
-            if (!st.hrTarget && st.hiW != null && cp != null && cp > 0) {
-                val iv = ImageView(this).apply { setImageBitmap(powerBar(contentW(), cp, st.loW, st.hiW, st.power.avg, st.easyBand)); scaleType = ImageView.ScaleType.FIT_XY }
-                box.addView(iv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)).apply { topMargin = dp(2) })
-                if (judged) powerLine(box, st)
-            } else {
-                val iv = ImageView(this).apply { setImageBitmap(targetBar(contentW(), st.position, vs, st.loW, st.hiW, labels = true)); scaleType = ImageView.ScaleType.FIT_XY }
-                box.addView(iv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)).apply { topMargin = dp(2) })
-            }
+            val iv = ImageView(this).apply { setImageBitmap(targetBar(contentW(), st.position, vs, st.loW, st.hiW, labels = true)); scaleType = ImageView.ScaleType.FIT_XY }
+            box.addView(iv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)).apply { topMargin = dp(2) })
+            if (judged && st.derivedPower) hrLine(box, st)
         }
         // Work and test steps open up for the full numbers; other steps only show % against target
         if (judged) {

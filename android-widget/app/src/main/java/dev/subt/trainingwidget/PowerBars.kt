@@ -21,7 +21,22 @@ object PowerBars {
     }
 
     /** One step of the description text: its length in seconds (0 when not a time step) and its note. */
-    data class DescStep(val seconds: Int, val note: Note?)
+    data class DescStep(
+        val seconds: Int, val note: Note?,
+        /** The step line itself (lower case): its own label ("Med Int", "rep", "recovery", "rest") decides its role. */
+        val label: String = "",
+        /** The step sits under a Warmup / Cooldown header. */
+        val warm: Boolean = false, val cool: Boolean = false,
+    )
+
+    private val RECOVERY_WORD = Regex("""\b(recover(y|ies)?|rest|jog|float)\b""")
+    private val WORK_WORD = Regex("""\b(int|rep|reps|work|interval)\b""")
+
+    /** The role a step's own label gives: true = work, false = recovery, null = the label says nothing. */
+    fun labelRole(label: String): Boolean? {
+        val l = label.lowercase()
+        return when { RECOVERY_WORD.containsMatchIn(l) -> false; WORK_WORD.containsMatchIn(l) -> true; else -> null }
+    }
 
     private fun pct(v: Double): String = if (Math.abs(v - Math.rint(v)) < 0.05) Math.rint(v).toInt().toString() else String.format(java.util.Locale.US, "%.1f", v)
 
@@ -59,14 +74,21 @@ object PowerBars {
         if (desc.isNullOrBlank()) return emptyList()
         val lines = desc.lines()
         val out = ArrayList<DescStep>()
-        fun step(l: String) = DescStep(secondsIn(l), noteIn(l))
+        var warm = false; var cool = false
+        fun step(l: String) = DescStep(secondsIn(l), noteIn(l), l.lowercase(), warm, cool)
         var i = 0
         while (i < lines.size) {
             val t = lines[i].trim()
             i++
-            if (t.isEmpty()) continue
+            if (t.isEmpty()) { warm = false; cool = false; continue }
             if (t.startsWith("-")) { out += step(t); continue }
-            val reps = REPEAT.find(t)?.groupValues?.get(1)?.toIntOrNull() ?: continue
+            val reps = REPEAT.find(t)?.groupValues?.get(1)?.toIntOrNull()
+            if (reps == null) {
+                val lt = t.lowercase()
+                warm = lt.contains("warm"); cool = lt.contains("cool")
+                continue
+            }
+            warm = false; cool = false
             val group = ArrayList<DescStep>()
             while (i < lines.size && lines[i].trim().startsWith("-")) { group += step(lines[i].trim()); i++ }
             repeat(reps.coerceIn(1, 50)) { out += group }
@@ -78,12 +100,15 @@ object PowerBars {
      * The note for each planned step ([planSeconds] in the order the plan runs, repeats expanded). Same count: matched by position.
      * Otherwise each planned step takes the next description step of the same length.
      */
-    fun matchNotes(planSeconds: List<Int>, steps: List<DescStep>): List<Note?> {
-        if (steps.size == planSeconds.size) return steps.map { it.note }
+    fun matchNotes(planSeconds: List<Int>, steps: List<DescStep>): List<Note?> = matchSteps(planSeconds, steps).map { it?.note }
+
+    /** The description step behind each planned step, matched like [matchNotes]. */
+    fun matchSteps(planSeconds: List<Int>, steps: List<DescStep>): List<DescStep?> {
+        if (steps.size == planSeconds.size) return steps
         var j = 0
         return planSeconds.map { s ->
             val k = (j until steps.size).firstOrNull { steps[it].seconds == s }
-            if (k == null) null else { j = k + 1; steps[k].note }
+            if (k == null) null else { j = k + 1; steps[k] }
         }
     }
 

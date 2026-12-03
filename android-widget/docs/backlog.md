@@ -177,7 +177,7 @@ button "Apply to the next 8 weeks" (confirm dialog with the count), and new Easy
 runs already in the plan, so nothing is rewritten without a tap). `RunTargets` (pure converter, exact round trip), `RunTargetsRun` (writes through `FixWrite.event`:
 logged, Undo, refused if a step count or length would change). Only runs named Easy / E-Steady; "(double)" and "Added by Training Today" runs are left alone.
 HR mode: "- 30m 59-64.5% HR (61-65%FMP) press lap". Power mode: "- 30m 61-65% (59-64.5%HRn) press lap" (the HRn note is not read as power).
-## Queued 3 Dec (after 1.206)
+## Queued 3 Dec (after 1.206) (built: 1 roles from planned steps, 2 load row, 3 walking timeline, 4 original step-bar style)
 1. "60m 125bpm builders" (10 × (5′ + 30″), HR targets, no %FMP notes) showed "Work (20 × 5′) · 16/20 reps". Cause: with power bars, an HR-only
    step with no note gets the Easy band as its target, so the 30″ recoveries also count as work steps. Fix: inside a repeat, the short or
    lower-HR step is recovery (keep the plan's own work/recovery roles; the Easy band only fills in a target, it never makes a step "work").
@@ -201,3 +201,10 @@ HR mode: "- 30m 59-64.5% HR (61-65%FMP) press lap". Power mode: "- 30m 61-65% (5
    warmup and cooldown is work; nothing there is recovery, whatever the targets. Identify these by the workout name (Easy, E-Steady,
    Steady, Long, Progression, alternating/alt miles) and by the plan having no repeat block. The higher/lower rule applies only inside
    interval repeats (e.g. "10x" with a 5′ step and a 30″ step).
+
+### Built notes (queued after 1.206)
+- Roles: `WorkoutDetail.Roles` + `PowerBars.DescStep` (label, Warmup/Cooldown section). Runs on the workout page only: warm-up/cool-down, then the step's own label
+  (`PowerBars.labelRole`), then inside a repeat the higher written target is work and the lower recovery; easy/steady/long/progression/alt-miles names and
+  plans with no repeat block are all work. The Easy band / note only fills targets. Tests: `RolesTest`.
+- Bars: `powerBar` (band colours + outline box) removed; `targetBar` of 5a8d1bc draws every step and the work average, fed with the derived targets.
+- Load has its own row in Completed vs plan; the summary card shows a walking/stops timeline (`Detail.stopBins`) with the explanation behind the ⓘ.

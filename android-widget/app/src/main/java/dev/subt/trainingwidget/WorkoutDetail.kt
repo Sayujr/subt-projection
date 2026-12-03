@@ -98,6 +98,8 @@ object WorkoutDetail {
         val steps: List<Step>, val work: Summary?, val hasTargets: Boolean,
         /** Samples (s) where speed was under 10:00 /km or power under 40 % of FTP: left out of min values (runs only). */
         val stoppedSec: Int = 0,
+        /** The run cut into [STOP_BINS] equal slices of time: true where most of the slice was walking or stopped (runs only; empty otherwise). */
+        val stopBins: List<Boolean> = emptyList(),
         /** Down-sampled streams for the chart (same length): seconds, watts, HR, speed m/s. */
         val t: List<Int>, val watts: List<Double?>, val heart: List<Double?>, val vel: List<Double?>,
         /** Stream index → chart index factor. */
@@ -147,7 +149,7 @@ object WorkoutDetail {
         val workPct get() = donePct(workSec, plannedWorkSec)
         val minutesEarly get() = ((plannedRunSec - runSec) / 60.0).roundToInt()
         /** "Ended 61 min early · load 58 of 103 planned", "All reps done · load 68 of 62 planned". */
-        fun footnote(): String {
+        fun footnote(withLoad: Boolean = true): String {
             val head = when {
                 !isDone(runSec, plannedRunSec) && minutesEarly >= 1 -> "Ended $minutesEarly min early"
                 isReps && repsDone >= repsPlanned -> "All reps done"
@@ -155,7 +157,7 @@ object WorkoutDetail {
                 blocksPlanned > 0 && blocksDone >= blocksPlanned -> "All steps done"
                 else -> "Completed as planned"
             }
-            val ld = if (load != null && plannedLoad != null && plannedLoad > 0) " · load $load of $plannedLoad planned" else ""
+            val ld = if (withLoad && load != null && plannedLoad != null && plannedLoad > 0) " · load $load of $plannedLoad planned" else ""
             return head + ld
         }
     }
@@ -171,11 +173,15 @@ object WorkoutDetail {
         notes: List<PowerBars.Note?> = emptyList(),
         /** Heart-rate-only steps with no note get the approved Easy band (under 75 % of CP) as their power target (runs only). */
         easyFallback: Boolean = false,
+        /** Runs: roles come from reading the planned steps (see [Roles]); null keeps the power-magnitude rule of 5a8d1bc. */
+        roles: Roles? = null,
     ): List<Plan> {
         if (doc == null) return emptyList()
         data class Raw(
             val warm: Boolean, val cool: Boolean, val seconds: Int, val distance: Double, val lo: Double?, val hi: Double?, val group: Int, val reps: Int, val hr: Boolean,
             val hrLo: Double? = null, val hrHi: Double? = null, val note: PowerBars.Note? = null, val band: Boolean = false,
+            /** The step's target as written in the plan (mid of the power or HR range, whatever units), and its label text. */
+            val written: Double? = null, val label: String = "", val descWarm: Boolean = false, val descCool: Boolean = false,
         )
         fun hrTarget(st: JSONObject): Pair<Double?, Double?> {
             val p = st.optJSONObject("hr") ?: return null to null
@@ -228,7 +234,11 @@ object WorkoutDetail {
                             else { lo = h.first; hi = h.second; isHr = true }
                         }
                     }
-                    out += Raw(st.optBoolean("warmup"), st.optBoolean("cooldown"), st.optInt("duration", 0), st.num("distance") ?: 0.0, lo, hi, group, reps, isHr, h.first, h.second, note, band)
+                    fun rawMid(k: String): Double? = st.optJSONObject(k)?.let { o -> (o.num("start") ?: o.num("value"))?.let { a -> (a + (o.num("end") ?: a)) / 2 } }
+                    val written = rawMid("power") ?: rawMid("hr") ?: note?.let { (it.lo + it.hi) / 2 }
+                    val ds = roles?.desc?.getOrNull(out.size)
+                    out += Raw(st.optBoolean("warmup"), st.optBoolean("cooldown"), st.optInt("duration", 0), st.num("distance") ?: 0.0, lo, hi, group, reps, isHr, h.first, h.second, note, band,
+                        written, (ds?.label ?: "") + " " + st.optString("text"), ds?.warm == true, ds?.cool == true)
                 }
             }
         }
@@ -240,6 +250,38 @@ object WorkoutDetail {
             (r.lo + r.hi!!) / 2 >= ftp * 1.05 && (r.seconds >= 60 || r.distance >= 400)
         val basis = main.filter { !isTest(it) }.ifEmpty { main }
         val hardest = (basis.filter { it.seconds >= 120 || it.distance >= 400 }.ifEmpty { basis }).maxOfOrNull { (it.lo!! + it.hi!!) / 2 }
+        if (roles != null) {
+            // Roles from the planned steps only: sections and flags, then the step's own label, then (inside an interval repeat) the higher
+            // planned target as written is work and the lower is recovery. Progression / steady / easy / long plans: all work between warm-up and cool-down.
+            val hi = HashMap<Int, Double>(); val lo = HashMap<Int, Double>()
+            for (r in out) if (r.group > 0 && !r.warm && !r.cool && r.written != null) {
+                hi[r.group] = maxOf(hi[r.group] ?: r.written, r.written); lo[r.group] = minOf(lo[r.group] ?: r.written, r.written)
+            }
+            return out.map { r ->
+                val kind = when {
+                    r.warm || r.descWarm -> Kind.WARMUP
+                    r.cool || r.descCool -> Kind.COOLDOWN
+                    isTest(r) -> Kind.TEST
+                    r.lo == null -> Kind.OTHER
+                    roles.allWork -> Kind.WORK
+                    else -> {
+                        val byLabel = PowerBars.labelRole(r.label)
+                        val work = byLabel ?: when {
+                            r.group <= 0 -> true
+                            r.written == null -> true
+                            hi[r.group]!! - lo[r.group]!! < 1e-6 -> true
+                            else -> r.written > (hi[r.group]!! + lo[r.group]!!) / 2
+                        }
+                        when {
+                            !work -> Kind.RECOVERY
+                            byLabel == null && r.seconds in 1..39 && r.distance <= 0 && r.group > 0 -> Kind.OTHER   // a stride, as before
+                            else -> Kind.WORK
+                        }
+                    }
+                }
+                Plan(kind, r.seconds, r.distance, r.lo, r.hi, r.group, r.reps, r.hr, r.hrLo, r.hrHi, r.note, r.band)
+            }
+        }
         return out.map { r ->
             val kind = when {
                 r.warm -> Kind.WARMUP
@@ -254,6 +296,15 @@ object WorkoutDetail {
             Plan(kind, r.seconds, r.distance, r.lo, r.hi, r.group, r.reps, r.hr, r.hrLo, r.hrHi, r.note, r.band)
         }
     }
+
+    /**
+     * How a run's planned steps get their roles. [desc]: the description step behind each planned step (labels, Warmup / Cooldown sections).
+     * [allWork]: progression, alternating miles, E-Steady / Steady, long and easy runs: every step between warm-up and cool-down is work.
+     */
+    class Roles(val desc: List<PowerBars.DescStep?>, val allWork: Boolean)
+
+    private val ALL_WORK_NAME = Regex("""(?i)\b(easy|e-?steady|steady|long|progression|alt(?:ernating)?\.?\s*miles?)\b""")
+    fun isAllWorkName(name: String?): Boolean = name != null && ALL_WORK_NAME.containsMatchIn(name)
 
     private fun fits(p: Plan, seconds: Double, distance: Double): Boolean = when {
         p.seconds > 0 -> seconds in p.seconds * 0.6..p.seconds * 1.5
@@ -458,6 +509,7 @@ object WorkoutDetail {
     fun rampStart(from: Int, to: Int): Int = if (isShort(from, to)) from else afterRamp(from, to)
     /** Speed under 10:00 /km, or power under 40 % of FTP: a stop or walking, left out of min values. */
     const val STOP_SPEED = 1.667
+    const val STOP_BINS = 120
     fun isStopped(speed: Double?, watts: Double?, ftp: Double?): Boolean =
         (speed != null && speed < STOP_SPEED) || (ftp != null && watts != null && watts < 0.4 * ftp)
 
@@ -481,7 +533,11 @@ object WorkoutDetail {
         val basePlan = flattenPlan(doc, ftp, maxHr, lthr)
         val descSteps = if (isRun && event != null && !event.isNull("description")) PowerBars.parseDescription(event.optString("description")) else emptyList()
         val plan = if (!isRun || !powerBars) basePlan
-            else flattenPlan(doc, ftp, maxHr, lthr, notes = PowerBars.matchNotes(basePlan.map { it.seconds }, descSteps), easyFallback = true)
+            else {
+                val descMatched = PowerBars.matchSteps(basePlan.map { it.seconds }, descSteps)
+                flattenPlan(doc, ftp, maxHr, lthr, notes = descMatched.map { it?.note }, easyFallback = true,
+                    roles = Roles(descMatched, isAllWorkName(activity.optString("name")) || isAllWorkName(event?.optString("name"))))
+            }
         val ivs = intervals?.optJSONArray("icu_intervals")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
         fun secs(iv: JSONObject) = iv.num("moving_time") ?: iv.num("elapsed_time") ?: 0.0
         val matched = align(plan, ivs.map { secs(it) to (it.num("distance") ?: 0.0) })
@@ -597,6 +653,10 @@ object WorkoutDetail {
             hr = Stat(activity.num("average_heartrate")?.takeIf { it > 0 }, hAll?.first, hAll?.second ?: activity.num("max_heartrate")),
             cadence = activity.num("average_cadence")?.takeIf { it > 0 },
             steps = steps, work = summary, hasTargets = steps.any { it.loW != null }, stoppedSec = stop?.count { it } ?: 0,
+            stopBins = if (stop == null || stop.isEmpty()) emptyList() else List(STOP_BINS) { b ->
+                val a = (b.toLong() * stop.size / STOP_BINS).toInt(); val z = maxOf(a + 1, ((b + 1).toLong() * stop.size / STOP_BINS).toInt()).coerceAtMost(stop.size)
+                (a until z).count { stop[it] } * 2 > (z - a)
+            },
             t = (0 until n step stride).map { i -> time.getOrNull(i)?.toInt() ?: i }, watts = down(watts), heart = down(heart), vel = down(vel), stride = stride,
             plannedSec = plan.sumOf { it.seconds }.takeIf { it > 0 } ?: event?.num("moving_time")?.toInt() ?: 0,
             plannedWorkSec = plan.filter { it.kind == Kind.WORK }.sumOf { it.seconds },
