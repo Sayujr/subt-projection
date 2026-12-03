@@ -193,3 +193,7 @@ HR mode: "- 30m 59-64.5% HR (61-65%FMP) press lap". Power mode: "- 30m 61-65% (5
    Note the 30″ recoveries currently show as "Work 2/4/…": covered by item 1.
    Reference for item 4: the step-bar drawing in WorkoutActivity.kt as of commit 5a8d1bc (before 3430043). Restore that exact drawing code
    for step bars and the work-average bar; only feed it the new targets.
+   Rule from the user (3 Dec): work steps are defined by reading the planned workout steps, never guessed from what was run or from the
+   fallback power band. Read, in this order: the Warmup/Cooldown sections and warmup/cooldown flags; the step's own label text
+   (e.g. "Med Int", "rep", "recovery", "rest"); then, inside a repeat, the planned targets exactly as written (the higher planned target is the work step,
+   the lower is recovery). The Easy band fallback or %FMP note never changes a step's role.
