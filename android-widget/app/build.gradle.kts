@@ -72,6 +72,9 @@ android {
 
 dependencies {
     implementation("androidx.work:work-runtime-ktx:2.9.1")
+    // heart rate for gym sessions (Health Connect, read-only)
+    implementation("androidx.health.connect:connect-client:1.1.0-alpha10")
+    implementation("androidx.activity:activity:1.9.3")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")

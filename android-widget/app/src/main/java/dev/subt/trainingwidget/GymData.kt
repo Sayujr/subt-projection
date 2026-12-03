@@ -312,6 +312,36 @@ object GymPlan {
         return GymRules.estimate(title, known, e1rm)
     }
 
+    /** Inputs for [GymDeload] from the caches: Hevy compound sessions, wellness days, weekly loads, races and time trials. */
+    fun deloadInput(ctx: Context, b: Built): GymDeload.Input {
+        val sessions = b.hevy.mapNotNull { w ->
+            val d = w.date(ZONE) ?: return@mapNotNull null
+            val ex = w.exercises.firstOrNull { Gym.liftOfExercise(it.title) != null } ?: return@mapNotNull null
+            val l = Gym.liftOfExercise(ex.title)!!
+            val cls = GymRules.classify(ex.logs, true)
+            val work = cls.filter { it.role == GymRules.Role.WORK }.map { it.set }
+            if (work.isEmpty()) return@mapNotNull null
+            // planned reps missed: every planned set was attempted at the planned weight and a rep was short
+            val pw = GymStore.plannedWeight(ctx, d, l)
+            val sr = GymStore.plannedSetsReps(ctx, d, l)
+            val missed = if (pw == null || sr == null) false else {
+                val atPlan = cls.filter { it.role == GymRules.Role.WORK && !it.top && it.set.weightLb >= pw - 0.5 }.map { it.set }
+                atPlan.size >= sr.first && atPlan.any { it.reps < sr.second }
+            }
+            GymDeload.LiftSession(d, l, work, missed)
+        }
+        val snap = Prefs.snapshot(ctx)
+        fun weekLoad(mon: LocalDate, actual: Boolean): Double = b.items.filter { it.date >= mon.toString() && it.date <= mon.plusDays(6).toString() }
+            .sumOf { if (actual) (if (it.status == WorkoutStatus.DONE) it.load else 0) else maxOf(it.load, it.plannedLoad) }.toDouble()
+        val thisMon = Gym.weekStart(b.today)
+        val last = (4 downTo 1).map { weekLoad(thisMon.minusWeeks(it.toLong()), true) }
+        val planned = mapOf(thisMon to weekLoad(thisMon, false), thisMon.plusWeeks(1) to weekLoad(thisMon.plusWeeks(1), false))
+        val races = snap?.races.orEmpty().mapNotNull { r -> runCatching { LocalDate.parse(r.date) }.getOrNull()?.let { it to r.category } }
+        val tts = b.items.filter { it.status == WorkoutStatus.PLANNED && it.type.contains("Run", true) && it.date >= b.today.toString() && runKind(it) == Gym.RunKind.TT }
+            .mapNotNull { runCatching { LocalDate.parse(it.date) }.getOrNull() }.distinct()
+        return GymDeload.Input(b.today, sessions, snap?.days.orEmpty(), last, planned, races, tts)
+    }
+
     class Built(
         val today: LocalDate, val days: List<Gym.DayIn>, val sessions: Map<LocalDate, Gym.Session>, val items: List<Workout>,
         val hevy: List<HevyWorkout>, val targets: Targets, val logged: Set<LocalDate>, val converted: Boolean,
@@ -495,6 +525,7 @@ object GymSync {
             } catch (e: Exception) { problem = (problem?.plus("; ") ?: "") + "Hevy: ${e.message}" }
         }
         if (creds != null) runCatching { linkActivities(ctx, creds) }.onFailure { DebugLog.error("gym linking", it) }
+        if (creds != null) runCatching { addAvgHr(ctx, creds) }.onFailure { DebugLog.error("gym avg heart rate", it) }
         if (creds != null && problem == null) runCatching { GymRollRun.run(ctx, creds) }.onFailure { DebugLog.error("gym roll-forward", it) }
         if (creds != null && problem == null) runCatching { RunTargetsRun.auto(ctx, creds) }.onFailure { DebugLog.error("run targets auto", it) }
         if (creds != null) runCatching { RunRating.rateRecent(ctx, creds) }.onFailure { DebugLog.error("run rating", it) }
@@ -521,6 +552,29 @@ object GymSync {
             FixWrite.event(ctx, api, ev.eventId!!, ev.date, FixLog.Why.TM_UPDATE, "${ev.name} · training max ${l.label} ${Gym.n1(tm)} lb",
                 org.json.JSONObject().put("description", GymPlan.describe(b, s)))
             GymStore.setDescTm(ctx, l, tm)
+        }
+    }
+
+    /**
+     * The manual activities this app created (the Strava copy is read-only) get the session's average heart rate on their description,
+     * from Health Connect, Hevy or a watch activity ([GymHr]), when one is found within 14 days. Written through [FixWrite], so it is in the
+     * change history with Undo; once per activity.
+     */
+    private fun addAvgHr(ctx: Context, creds: Credentials) {
+        val api = GymIcu(creds)
+        val hevy = GymStore.hevyWorkouts(ctx)
+        val items = GymStore.items(ctx)
+        val done = GymStore.copied(ctx)
+        val since = LocalDate.now().minusDays(14).toString()
+        for (r in FixLog.all(ctx).filter { it.kind == FixLog.Kind.ACTIVITY_CREATED && it.why == FixLog.Why.MANUAL_GYM && !it.undone && it.date >= since && ("H:" + it.target) !in done }) {
+            val h = hevy.filter { it.date()?.toString() == r.date }.maxByOrNull { it.exercises.size } ?: continue
+            val res = GymHr.find(ctx, h, items.filter { it.activityId != r.target }, creds)
+            val line = GymHr.avgLine(res) ?: continue
+            val cur = runCatching { api.getActivity(r.target) }.getOrNull() ?: continue
+            val desc = if (cur.isNull("description")) "" else cur.optString("description")
+            if (!desc.contains("Avg HR")) FixWrite.activity(ctx, api, r.target, r.date, FixLog.Why.GYM_FIX, r.title, org.json.JSONObject().put("description", (desc + "\n" + line).trim()))
+            GymStore.addCopied(ctx, "H:" + r.target)
+            DebugLog.decision(ctx, "gym hr: ${r.target} on ${r.date} ← $line")
         }
     }
 

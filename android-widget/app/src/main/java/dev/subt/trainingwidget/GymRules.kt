@@ -56,6 +56,18 @@ object GymRules {
         return Split(sets.filterIndexed { i, _ -> r[i] == Role.WARMUP }, sets.filterIndexed { i, _ -> r[i] == Role.WORK }, sets.filterIndexed { i, _ -> r[i] == Role.HOLD })
     }
 
+    class Classified(val set: Gym.SetLog, val role: Role, val top: Boolean) {
+        /** The set as the judge should see it: unmarked warm-ups become warm-ups. */
+        val judged: Gym.SetLog get() = if (role == Role.WARMUP && !set.warmup) Gym.SetLog("warmup", set.weightLb, set.reps, logged(set), set.durationSec) else set
+    }
+
+    /** Every set with its role, and (compounds) whether it is a top set. */
+    fun classify(sets: List<Gym.SetLog>, compound: Boolean): List<Classified> {
+        val r = roles(sets, compound)
+        val tops = if (compound) splitTop(sets.filterIndexed { i, _ -> r[i] == Role.WORK }).second else emptyList()
+        return sets.mapIndexed { i, s -> Classified(s, r[i], tops.any { it === s }) }
+    }
+
     /** The work sets at the top weight (back-off and drop sets leave progression alone). */
     fun topWeightSets(work: List<Gym.SetLog>): List<Gym.SetLog> {
         if (work.isEmpty()) return emptyList()

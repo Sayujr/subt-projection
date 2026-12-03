@@ -20,7 +20,11 @@ class HevyExercise(val title: String, val templateId: String, val sets: List<Hev
     val logs: List<Gym.SetLog> get() = sets.map { it.toLog() }
 }
 
-class HevyWorkout(val id: String, val title: String, val start: Instant?, val end: Instant?, val exercises: List<HevyExercise>) {
+class HevyWorkout(
+    val id: String, val title: String, val start: Instant?, val end: Instant?, val exercises: List<HevyExercise>,
+    /** Heart rate in Hevy's own workout JSON, when it has any (one value per sample), and its average. */
+    val hr: List<Int> = emptyList(), val hrAvg: Int? = null,
+) {
     fun date(zone: ZoneId = ZoneId.systemDefault()): LocalDate? = start?.atZone(zone)?.toLocalDate()
     /** The compound lift this session was built around, if it has one. */
     val lift: Gym.Lift? get() = exercises.firstNotNullOfOrNull { Gym.liftOfExercise(it.title) }
@@ -42,10 +46,28 @@ object HevyParse {
 
     private fun instant(s: String?): Instant? = runCatching { OffsetDateTime.parse(s ?: return null).toInstant() }.getOrNull()
 
+    /** Heart-rate samples in a workout's JSON under any of the usual names: numbers, or objects with bpm / heart_rate / value. */
+    fun hrSamples(o: JSONObject): List<Int> {
+        for (k in listOf("heart_rate_samples", "heart_rate", "hr_samples", "heartrate")) {
+            val a = o.optJSONArray(k) ?: continue
+            val v = (0 until a.length()).mapNotNull { i ->
+                when (val x = a.opt(i)) {
+                    is Number -> x.toInt()
+                    is JSONObject -> listOf("bpm", "beats_per_minute", "heart_rate", "value").firstNotNullOfOrNull { f -> if (x.has(f) && !x.isNull(f)) x.optInt(f) else null }
+                    else -> null
+                }
+            }.filter { it in 30..250 }
+            if (v.isNotEmpty()) return v
+        }
+        return emptyList()
+    }
+
+    fun hrAvg(o: JSONObject): Int? = listOf("avg_heart_rate", "average_heart_rate", "avg_hr").firstNotNullOfOrNull { k -> if (o.has(k) && !o.isNull(k)) o.optInt(k).takeIf { it in 30..250 } else null }
+
     fun workout(o: JSONObject): HevyWorkout {
         val a = o.optJSONArray("exercises") ?: JSONArray()
         return HevyWorkout(o.optString("id"), o.optString("title"), instant(o.optString("start_time")), instant(o.optString("end_time")),
-            (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { exercise(it) })
+            (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { exercise(it) }, hrSamples(o), hrAvg(o))
     }
 
     fun workouts(arr: JSONArray?): List<HevyWorkout> =

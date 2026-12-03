@@ -54,7 +54,7 @@ class GymDetailActivity : Activity() {
     private lateinit var col: LinearLayout
     private lateinit var ui: GymUi
     private var date: LocalDate = LocalDate.now()
-    private var hr: List<Int>? = null
+    private var hr: GymHr.Result? = null
     private var hrLoading = false
     private var busy = false
 
@@ -68,6 +68,11 @@ class GymDetailActivity : Activity() {
         setContentView(sv)
         render()
         if (GymSync.stale(this, 10)) GymSync.refreshAsync(this) { runOnUiThread { if (!isFinishing) render() } }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == GymHr.REQ_HEALTH) { hr = null; hrLoading = false; render() }
     }
 
     private fun render() {
@@ -194,50 +199,35 @@ class GymDetailActivity : Activity() {
         if (mainEx != null) mainCard(b, mainEx)
         val c = ui.card(col)
         val isIso = mainEx == null
-        ui.label(c, if (isIso) "Isometric · RPE target 7–8.5" else "Accessories · RPE target 7–8.5",
-            "Work sets only. Iso hold sets are logged as 1 rep, so they are not judged: they show as \"holds ✓\". Green when average and max RPE are inside 7–8.5; amber when either is outside; red when max RPE is above 10.")
+        ui.label(c, if (isIso) "Isometric · weight against target" else "Accessories · weight against target",
+            "The bar is the weight: the white tick is the average, the ▲ the max, the green band is the target minus 5 lb up to the target. Green: in the band. Amber: under. Red: over. The target comes from this exercise's earlier sessions: big leg machines step up by the RIR table (RIR 3 is +1 step, RIR 4+ is +2, target RIR 2), other exercises by double progression to 10 reps, and a last set with no logged RPE always uses double progression. With no history it is estimated from the closest similar machine or your e1RM. Warm-ups (marked, RPE 6.5 or lower, or light sets at the start) are left out; holds are judged against their own hold target. RPE is text only: avg · max.")
         if (others.isEmpty()) ui.text(c, "No other exercises logged", 13f, GymColors.FAINT, top = 4)
         var assumed = false
-        for (e in others) {
-            val logs = e.logs
-            val j = Gym.judge(logs, Gym.ACC_LO, Gym.ACC_HI, null, null, excludeOneRep = true)
-            val col2 = GymColors.of(j.verdict)
-            val work = logs.filter { !it.warmup && it.reps > 1 }
-            val setsTxt = if (work.isEmpty()) "holds only" else "${work.size}×${work.first().reps} @ ${Gym.n1(Math.rint(work.first().weightLb))} lb"
-            val inc = Gym.learnIncrement(logs.map { it.weightLb })
-            val next = Gym.nextWeight(logs, inc)
-            val right = when {
-                j.verdict == Gym.Verdict.NONE && j.holds > 0 -> "holds ✓"
-                j.avgRpe == null -> "—"
-                else -> "RPE avg ${fmtRpe(j.avgRpe, j.anyAssumed)} · max ${fmtRpe(j.maxRpe!!, j.anyAssumed)}" + when (j.verdict) { Gym.Verdict.GREEN -> " ✓"; Gym.Verdict.AMBER -> if (j.avgRpe < Gym.ACC_LO) " · easy" else " · hard"; else -> " · too hard" }
-            }
-            if (j.anyAssumed) assumed = true
-            val sub = if (j.workSets > 0) "weight avg ${Gym.n1(Math.rint(j.avgW))} · max ${Gym.n1(Math.rint(j.maxW))}" +
-                (if (next != null && next > j.maxW + 0.1) " · next time ${Gym.n1(Math.rint(next))} lb" else "") + (if (j.holds > 0) " · holds ✓" else "") else null
-            ui.row(c, "${e.title} · $setsTxt", right, col2, sub)
-            if (j.avgRpe != null) ui.addView(c, RangeBarView(this, 5.0, 10.0, Gym.ACC_LO, Gym.ACC_HI, j.avgRpe, j.maxRpe, col2) { fmtRpe(it) }, top = 0)
-        }
+        for (e in others) if (accessoryRow(b, c, e)) assumed = true
         if (assumed) ui.text(c, "* ${Gym.ASSUMED_HELP}", 12f, GymColors.DIM, top = 6)
         // heart rate
-        val gi = b.doneGym(date)
         val hc = ui.card(col)
-        ui.label(hc, "Heart rate · exercises shaded", "From the intervals.icu activity. The blocks are an estimate: Hevy has no timestamps per set, so the session is split by number of sets (warm-up, main lift, the rest).")
-        val aid = gi?.activityId
-        if (aid == null) ui.text(hc, "No intervals.icu activity for this day yet", 13f, GymColors.FAINT, top = 4)
-        else {
-            val data = hr
-            if (data == null) {
-                ui.text(hc, "Loading…", 13f, GymColors.FAINT, top = 4)
-                if (!hrLoading) {
-                    hrLoading = true
-                    val creds = Prefs.credentials(this)
-                    Thread {
-                        val l = if (creds == null) emptyList() else GymIcu(creds).heartRate(aid)
-                        runOnUiThread { hr = l; hrLoading = false; if (!isFinishing) render() }
-                    }.start()
-                }
-            } else if (data.isEmpty()) ui.text(hc, "No heart-rate data for this session", 13f, GymColors.FAINT, top = 4)
-            else ui.addView(hc, HrView(this, data, hrBlocks(w, mainEx)), top = 8)
+        ui.label(hc, "Heart rate · exercises shaded", "Health Connect heart-rate samples for the Hevy session's start to end (allow it once under Gym). If there are none, Hevy's own workout data, then a watch activity in intervals.icu that overlaps the session. The blocks are an estimate: Hevy has no timestamps per set, so the session is split by number of sets (warm-up, main lift, the rest).")
+        val res = hr
+        if (res == null) {
+            ui.text(hc, "Loading…", 13f, GymColors.FAINT, top = 4)
+            if (!hrLoading) {
+                hrLoading = true
+                val app = applicationContext
+                val creds = Prefs.credentials(this)
+                val items = b.items
+                Thread {
+                    val r = GymHr.find(app, w, items, creds)
+                    runOnUiThread { hr = r; hrLoading = false; if (!isFinishing) render() }
+                }.start()
+            }
+        } else if (res.series.isEmpty() && res.avg == null) {
+            ui.text(hc, "No heart-rate data for this session", 13f, GymColors.DIM, top = 4)
+            res.why?.let { ui.text(hc, it, 12.5f, GymColors.FAINT, top = 2) }
+            if (res.needsPermission) ui.button(hc, "Allow Health Connect heart rate") { if (!GymHr.request(this)) ui.toast("Health Connect couldn't open") }
+        } else {
+            ui.text(hc, (res.source ?: "Heart rate") + (res.avg?.let { " · avg $it bpm" } ?: "") + (res.max?.let { " · max $it" } ?: ""), 13f, GymColors.HEART, top = 4)
+            if (res.series.isNotEmpty()) ui.addView(hc, HrView(this, res.series, hrBlocks(w, mainEx)), top = 8)
         }
         ui.text(col, "Logged in Hevy: ${w.title} · ${w.date(zone)?.let { Gym.dayLabel(it) } ?: ""}", 11.5f, GymColors.FAINT).setPadding(ui.dp(4), 0, 0, 0)
     }
@@ -255,21 +245,59 @@ class GymDetailActivity : Activity() {
         return out
     }
 
+    private fun accessoryRow(b: GymPlan.Built, c: LinearLayout, e: HevyExercise): Boolean {
+        val cls = GymRules.classify(e.logs, false)
+        val workSets = cls.filter { it.role == GymRules.Role.WORK }.map { it.set }
+        val holdSets = cls.filter { it.role == GymRules.Role.HOLD }.map { it.set }
+        val j = Gym.judge(cls.filter { it.role != GymRules.Role.HOLD }.map { it.judged }, Gym.ACC_LO, Gym.ACC_HI, null, null, excludeOneRep = false)
+        val tg = GymPlan.exerciseTarget(b.hevy, e.title, date, b.targets.e1rm)
+        val setsTxt = if (workSets.isEmpty()) "holds only" else "${workSets.size}×${workSets.first().reps} @ ${Gym.n1(Math.rint(workSets.first().weightLb))} lb"
+        val wv = if (workSets.isEmpty()) Gym.Verdict.NONE else GymRules.weightVerdict(workSets.map { it.weightLb }.average(), workSets.maxOf { it.weightLb }, tg.weight)
+        val right = if (workSets.isEmpty()) "holds" else GymRules.rpeText(j.avgRpe, j.maxRpe, j.anyAssumed, Gym.ACC_LO, Gym.ACC_HI)
+        val inc = tg.step
+        val next = if (workSets.isEmpty()) null else GymRules.nextTarget(GymRules.kindOf(e.title), workSets, inc)
+        val sub = if (workSets.isEmpty()) null else {
+            val avgW = workSets.map { it.weightLb }.average(); val maxW = workSets.maxOf { it.weightLb }
+            "weight avg ${Gym.n1(Math.rint(avgW))} · max ${Gym.n1(Math.rint(maxW))} · target ${Gym.n1(tg.weight)} lb" + (if (tg.estimated) " (${tg.basis})" else "") +
+                (GymRules.weightWord(wv).takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "") +
+                (if (maxW < tg.lo - 0.5) " · ${Gym.n1(Math.rint(maxW))} lb is the new target" else if (next != null && next.next > maxW + 0.1) " · next time ${Gym.n1(next.next)} lb" else "")
+        }
+        ui.row(c, "${e.title} · $setsTxt", right, if (j.verdict == Gym.Verdict.NONE) GymColors.DIM else GymColors.of(j.verdict), sub)
+        if (workSets.isNotEmpty()) {
+            val ws = workSets.map { it.weightLb }
+            val lo = minOf(tg.lo - 10, ws.min() - 5); val hi = maxOf(tg.weight + 10, ws.max() + 5)
+            ui.addView(c, RangeBarView(this, lo, hi, tg.lo, tg.weight, ws.average(), ws.max(), GymColors.of(wv)) { Gym.n1(Math.rint(it * 10) / 10) }, top = 0)
+        }
+        if (holdSets.isNotEmpty()) {
+            val hw = holdSets.map { it.weightLb }
+            val ht = tg.holdWeight
+            if (ht == null || hw.all { it <= 1.0 }) ui.text(c, "holds ✓" + (if (hw.any { it > 1.0 }) " · ${Gym.n1(Math.rint(hw.max()))} lb (no earlier hold to compare)" else ""), 12f, GymColors.DIM, top = 2)
+            else {
+                val hv = GymRules.weightVerdict(hw.average(), hw.max(), ht)
+                ui.text(c, "holds avg ${Gym.n1(Math.rint(hw.average()))} · max ${Gym.n1(Math.rint(hw.max()))} · hold target ${Gym.n1(ht)} lb · ${GymRules.weightWord(hv)}", 12f, GymColors.of(hv), top = 2)
+                ui.addView(c, RangeBarView(this, minOf(ht - 15, hw.min() - 5), maxOf(ht + 10, hw.max() + 5), ht - 5, ht, hw.average(), hw.max(), GymColors.of(hv)) { Gym.n1(Math.rint(it * 10) / 10) }, top = 0)
+            }
+        }
+        return j.anyAssumed
+    }
+
     private fun mainCard(b: GymPlan.Built, e: HevyExercise) {
         val lift = Gym.liftOfExercise(e.title)!!
-        val logs = e.logs
-        val work = logs.filter { !it.warmup }
-        // the weight planned for the session: the one most work sets were done at (a heavier set then shows as above range)
-        val pw = work.groupingBy { Math.rint(it.weightLb) }.eachCount().entries.sortedWith(compareByDescending<Map.Entry<Double, Int>> { it.value }.thenBy { it.key }).firstOrNull()?.key ?: 0.0
-        val wLo = pw - 5; val wHi = pw + 5
-        val j = Gym.judge(logs, Gym.MAIN_LO, Gym.MAIN_HI, wLo, wHi, excludeOneRep = false)
+        val cls = GymRules.classify(e.logs, true)
+        val repSets = cls.filter { it.role == GymRules.Role.WORK && !it.top }.map { it.set }
+        val topSets = cls.filter { it.top }.map { it.set }
+        // the weight planned for the session: saved when the session advanced the training max, else the one most work sets were done at
+        val stored = GymStore.plannedWeight(this, date, lift)
+        val pw = stored ?: repSets.groupingBy { Math.rint(it.weightLb) }.eachCount().entries.sortedWith(compareByDescending<Map.Entry<Double, Int>> { it.value }.thenBy { it.key }).firstOrNull()?.key ?: 0.0
+        val wLo = pw - 5; val wHi = if (stored != null) pw else pw + 5
+        val j = Gym.judge(cls.filter { !it.top }.map { it.judged }, Gym.MAIN_LO, Gym.MAIN_HI, wLo, wHi, excludeOneRep = false)
         val vc = GymColors.of(j.verdict)
         val st = b.targets.tm.getValue(lift)
         val c = ui.card(col)
-        ui.label(c, "Main lift · against target", "Work sets are judged on RPE 8–10 and a weight within 5 lb of the plan. Warm-ups are shown grey and judged separately (RPE 6–7, 7–8 accepted). The white marker is the average, the ▲ the max: red when max RPE is above 10 or the max weight is above the weight range, even when the average is fine.")
+        ui.label(c, "Main lift · against target", "Work sets are judged on a weight within 5 lb below the planned weight up to it, and RPE 8–10 (text). Warm-ups are shown grey. A heavy double or single after the work sets is the top set: its weight is not held against the work weight, it feeds the e1RM and training max. The white marker is the average, the ▲ the max: red when the max weight is above the planned weight.")
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(0, ui.dp(6), 0, 0) }
         val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        ui.text(left, "${lift.main} · ${j.workSets}×${work.lastOrNull()?.reps ?: 0} @ ${Gym.n1(pw)} lb", 15f)
+        ui.text(left, "${lift.main} · ${repSets.size}×${repSets.lastOrNull()?.reps ?: 0} @ ${Gym.n1(pw)} lb", 15f)
         ui.text(left, "TM ${Gym.n1(st.tm)} lb · last set RIR target 2", 12.5f, GymColors.DIM, top = 1)
         top.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = android.view.Gravity.END }
@@ -277,24 +305,27 @@ class GymDetailActivity : Activity() {
         ui.text(right, "sets on target", 11.5f, GymColors.FAINT).gravity = android.view.Gravity.END
         top.addView(right)
         c.addView(top)
-        val dots = logs.map { s ->
+        val dots = cls.map { k ->
+            val s = k.set
             val inBand = s.rpe >= Gym.MAIN_LO - 0.01 && s.rpe <= Gym.MAIN_HI + 0.01
-            DotSet(if (s.warmup) "W ${Gym.n1(Math.rint(s.weightLb))}×${s.reps}" else "${Gym.n1(Math.rint(s.weightLb))}×${s.reps}", s.rpe, s.warmup,
-                if (s.warmup) GymColors.GREY else if (inBand && s.weightLb <= wHi + 0.5) GymColors.GOOD else if (s.weightLb > wHi + 0.5) GymColors.BAD else GymColors.WARN, s.rpeAssumed)
+            val w = Gym.n1(Math.rint(s.weightLb)) + "×" + s.reps
+            DotSet(if (k.role == GymRules.Role.WARMUP) "W $w" else if (k.top) "▲ $w" else w, s.rpe, k.role == GymRules.Role.WARMUP,
+                if (k.role == GymRules.Role.WARMUP) GymColors.GREY else if (k.top) (if (s.rpe <= 10.0 + 0.01) GymColors.GOOD else GymColors.BAD)
+                else if (inBand && s.weightLb <= wHi + 0.5) GymColors.GOOD else if (s.weightLb > wHi + 0.5) GymColors.BAD else GymColors.WARN, s.rpeAssumed)
         }
         ui.addView(c, SetDotsView(this, dots, Gym.MAIN_LO, Gym.MAIN_HI), top = 6)
         if (j.anyAssumed) ui.text(c, "* ${Gym.ASSUMED_HELP}", 12f, GymColors.DIM, top = 4)
         ui.text(c, "Work sets only" + (j.warmupAvgRpe?.let { " · warm-ups ${fmtRpe(it)} ${if (j.warmupOk == true) "✓" else "·"} (target 6–7)" } ?: ""), 12f, GymColors.FAINT)
-        if (j.avgRpe != null) {
-            ui.label(c, if (j.anyAssumed) "RPE* · avg and max" else "RPE · avg and max", if (j.anyAssumed) Gym.ASSUMED_HELP + ". The * marks values that include sets with no logged RPE." else null, if (j.verdict == Gym.Verdict.GREEN) "both in 8–10 ✓" else if (j.verdict == Gym.Verdict.RED) "max out of range" else "outside 8–10", vc)
-            ui.addView(c, RangeBarView(this, 6.0, 10.0, Gym.MAIN_LO, Gym.MAIN_HI, j.avgRpe, j.maxRpe, vc) { fmtRpe(it) }, top = 2)
-        }
+        if (j.avgRpe != null) ui.text(c, GymRules.rpeText(j.avgRpe, j.maxRpe, j.anyAssumed, Gym.MAIN_LO, Gym.MAIN_HI) + (if (j.verdict == Gym.Verdict.GREEN) " ✓" else ""), 13f, GymColors.DIM, top = 6)
         if (j.workSets > 0) {
             val wInside = j.maxW <= wHi + 0.5 && j.avgW >= wLo - 0.5
-            ui.label(c, "Weight · avg and max", null, if (wInside) "both in ${Gym.n1(wLo)}–${Gym.n1(wHi)} ✓" else "max above ${Gym.n1(wHi)}", if (wInside) GymColors.GOOD else GymColors.BAD)
-            ui.addView(c, RangeBarView(this, wLo - 15, wHi + 15, wLo, wHi, j.avgW, j.maxW, if (j.maxW > wHi + 0.5) GymColors.BAD else GymColors.GOOD) { Gym.n1(Math.rint(it * 10) / 10) }, top = 2)
+            ui.label(c, "Weight · avg and max", null, if (wInside) "both in ${Gym.n1(wLo)}–${Gym.n1(wHi)} ✓" else if (j.maxW > wHi + 0.5) "over ${Gym.n1(wHi)}" else "under ${Gym.n1(wLo)}", if (wInside) GymColors.GOOD else if (j.maxW > wHi + 0.5) GymColors.BAD else GymColors.WARN)
+            ui.addView(c, RangeBarView(this, wLo - 15, wHi + 15, wLo, wHi, j.avgW, j.maxW, if (j.maxW > wHi + 0.5) GymColors.BAD else if (wInside) GymColors.GOOD else GymColors.WARN) { Gym.n1(Math.rint(it * 10) / 10) }, top = 2)
         }
-        ui.text(c, "Avg shows how the session went · max catches one set that ran too heavy or too hard (red if max > 10 or above the weight range, even when avg is fine).", 11.5f, GymColors.FAINT, top = 2)
+        for (t in topSets) {
+            val e1 = Gym.e1rm(t.weightLb, t.reps, GymRules.logged(t))
+            ui.text(c, "Top set ${Gym.n1(Math.rint(t.weightLb))}×${t.reps}" + (GymRules.logged(t)?.let { " @ RPE ${Gym.n1(it)}" } ?: " (no RPE)") + (e1?.let { " · e1RM ${Gym.n1(Math.rint(it))} lb" } ?: ""), 13f, GymColors.TEXT, top = 6)
+        }
         val note = b.targets.notes[lift]
         ui.text(c, note ?: "Next TM ${Gym.n1(st.tm)} lb", 12.5f, GymColors.GOOD, top = 6)
     }

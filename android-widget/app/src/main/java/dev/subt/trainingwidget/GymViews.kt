@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -279,7 +280,38 @@ object GymCards {
         val out = ArrayList<Gym.Suggestion>()
         Gym.fatigueSuggestion(b.days, b.sessions, b.today, reason)?.let { out += it }
         Gym.missedSuggestion(b.days, b.sessions, b.today, GymPlan.doneDates(b))?.let { out += it }
-        return out.filter { !dismissed.getBoolean("gym_dismiss_${it.kind}_${b.today}", false) && it.options.isNotEmpty() }
+        runCatching { lightSuggestion(ctx, b) }.onFailure { DebugLog.error("gym lighter week", it) }.getOrNull()?.let { out += it }
+        return out.filter { !dismissed.getBoolean("gym_dismiss_${it.kind}_${b.today}", false) && !dismissed.getBoolean("gym_dismiss_${it.kind}", false) && it.options.isNotEmpty() }
+    }
+
+    private fun md(d: LocalDate) = "${d.month.name.take(3).lowercase().replaceFirstChar { it.uppercase() }} ${d.dayOfMonth}"
+
+    /**
+     * The lighter gym week (signals from Hevy and from running load, see [GymDeload]) or, with fresh legs and no signals, a compound top-set
+     * day. Only ever a suggestion: nothing is written until Apply, and Undo puts the events back.
+     */
+    fun lightSuggestion(ctx: Context, b: GymPlan.Built): Gym.Suggestion? {
+        val o = GymDeload.evaluate(GymPlan.deloadInput(ctx, b))
+        when (o.kind) {
+            GymDeload.Kind.LIGHT -> {
+                val from = o.from ?: return null; val to = o.to ?: return null
+                val lw = GymStore.lightWeek(ctx)
+                if (lw != null && lw.first == from) return null
+                val edits = b.sessions.values.filter { it.kind != Gym.Kind.NONE && !it.date.isBefore(maxOf(from, b.today)) && !it.date.isAfter(to) && !it.light }
+                    .map { Gym.Edit(it.date, it.copy(light = true, technique = false)) }
+                if (edits.isEmpty()) return null
+                return Gym.Suggestion("light|$from|$to", "Lighter gym week ${md(from)}–${md(to)}?", GymDeload.evidenceLine(o),
+                    listOf(Gym.Option("Compounds 2×3 at about 80% of the training max, no top set; isometrics at the same weights with 1 work set; gym load lowered", edits)))
+            }
+            GymDeload.Kind.TOP_SET -> {
+                val target = Gym.nextHardDay(b.days, b.sessions, b.today.plusDays(1)) ?: return null
+                if (ChronoUnit.DAYS.between(b.today, target) > 7) return null
+                val lift = Gym.nextLift(b.sessions.values.filter { it.kind == Gym.Kind.COMPOUND }.groupingBy { it.lift!! }.eachCount())
+                return Gym.Suggestion("topset", "Fresh legs: a ${lift.label.lowercase()} top-set day?", o.signals.first() + ". A compound day with a top double after the work sets fits now.",
+                    listOf(Gym.Option("${Gym.dayLabel(target)} becomes ${lift.label.lowercase()} (3 work sets, then a top double)", listOf(Gym.Edit(target, Gym.compoundSession(target, lift, b.byDate))))))
+            }
+            GymDeload.Kind.NONE -> return null
+        }
     }
 
     private val selected = HashMap<String, Int>()
@@ -300,7 +332,9 @@ object GymCards {
         val btnRow = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
         val applyBtn = ui.button(btnRow, "Apply in intervals.icu", primary = true) { confirmApply(ui, b, s, s.options[sel], onChange) }
         val keep = ui.button(btnRow, "Keep plan") {
-            a.getSharedPreferences("training_widget", Context.MODE_PRIVATE).edit().putBoolean("gym_dismiss_${s.kind}_${b.today}", true).apply(); onChange()
+            a.getSharedPreferences("training_widget", Context.MODE_PRIVATE).edit().putBoolean("gym_dismiss_${s.kind}_${b.today}", true).apply()
+            if (s.kind.startsWith("light|")) GymStore.dismiss(a, s.kind)
+            onChange()
         }
         applyBtn.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f).apply { topMargin = ui.dp(8); marginEnd = ui.dp(6) }
         keep.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { topMargin = ui.dp(8) }
@@ -314,6 +348,7 @@ object GymCards {
         val changes = GymFlow.diff(b, desired, o.edits.map { it.date }.toSet())
         runApply(ui, "${s.title}: ${o.title}".take(80), changes) { applied ->
             if (applied) for (e in o.edits) if (e.session.avoid.isNotEmpty()) GymStore.setAvoid(ui.a, e.date, e.session.avoid)
+            if (applied && s.kind.startsWith("light|")) s.kind.split("|").let { p -> GymStore.setLightWeek(ui.a, LocalDate.parse(p[1]), LocalDate.parse(p[2])) }
             onChange()
         }
     }

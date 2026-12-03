@@ -3304,11 +3304,11 @@ class RulesTest {
         assertEquals(1.0, Gym.backToBest(1.0, 185.0, 180.0), 0.0)
         assertEquals(-2.0, Gym.backToBest(-2.0, 170.0, 180.0), 0.0)
         assertEquals(0.0, Gym.backToBest(0.0, 170.0, 180.0), 0.0)
-        // push mode: the training max only goes up. RPE 6 at 145x5 gives e1RM 145/0.762 = 190 -> TM 170, above 150
+        // push mode: the training max only goes up. RPE 6 at 145x5 gives e1RM 145/0.762 = 190 -> TM 172.5, above 150
         val st = Gym.TmState(150.0, "2026-11-01", 200.0, 0)
         val sets = listOf(Gym.SetLog("warmup", 95.0, 5, 6.0), Gym.SetLog("normal", 145.0, 5, 6.0), Gym.SetLog("normal", 145.0, 5, 6.0), Gym.SetLog("normal", 145.0, 5, 6.0))
         val (n, note) = Gym.advance(st, "2026-11-20", sets)
-        assertEquals(170.0, n.tm, 0.0); assertEquals(1, n.times); assertTrue(note!!, note.contains("up to 170"))
+        assertEquals(172.5, n.tm, 0.0); assertEquals(1, n.times); assertTrue(note!!, note.contains("up to 172.5"))
         // a bad day (RPE 9.5 at the planned weight) never lowers it
         val (bad, _) = Gym.advance(Gym.TmState(180.0, "2026-11-01", 200.0, 0), "2026-11-20", listOf(Gym.SetLog("normal", 145.0, 5, 9.5), Gym.SetLog("normal", 145.0, 4, 10.0), Gym.SetLog("normal", 145.0, 3, 10.0)))
         assertEquals(180.0, bad.tm, 0.0)

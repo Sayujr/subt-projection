@@ -119,6 +119,7 @@ object GymFlow {
         for (id in u.created) try { IcuApi(creds).deleteEvent(id) } catch (e: Exception) { failed++ }
         if (failed > 0) throw IOException("$failed change(s) couldn't be undone; try again (the rest went back)")
         GymStore.saveUndoStack(ctx, stack.dropLast(1))
+        if (u.label.startsWith("Lighter gym week")) GymStore.setLightWeek(ctx, null, null)
         FixLog.markUndone(ctx, FixLog.all(ctx).filter { r -> r.why == FixLog.Why.PLAN_CHANGE && !r.undone && (u.renames.any { it.id.toString() == r.target } || r.target.toLongOrNull() in u.created) }.map { it.id }.toSet())
         return "Undone: ${u.label}"
     }

@@ -50,6 +50,27 @@ class GymActivity : Activity() {
         render()
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == GymHr.REQ_HEALTH && !isFinishing) render()
+    }
+
+    /** Once: explains and opens Health Connect's heart-rate permission (only when Health Connect is there and it isn't granted yet). */
+    private fun askHealthOnce() {
+        if (GymStore.flag(this, "gym_hc_asked") || !GymHr.available(this)) return
+        GymStore.setFlag(this, "gym_hc_asked")
+        val app = applicationContext
+        Thread {
+            if (GymHr.granted(app)) return@Thread
+            runOnUiThread {
+                if (!isFinishing) android.app.AlertDialog.Builder(this).setTitle("Heart rate from Health Connect")
+                    .setMessage("Hevy sessions don't carry heart rate into intervals.icu. Allow read-only access to heart rate in Health Connect and the gym page shows it for each session, and its average goes on the gym activity. You can also allow it later from a session's heart-rate card.")
+                    .setPositiveButton("Allow") { _, _ -> GymHr.request(this) }
+                    .setNegativeButton("Not now", null).show()
+            }
+        }.start()
+    }
+
     override fun onResume() {
         super.onResume()
         if (Prefs.credentials(this) != null && GymSync.stale(this, 15) && !syncing) {
@@ -76,6 +97,7 @@ class GymActivity : Activity() {
         syncError?.let { ui.text(col, "Couldn't update everything: $it", 12f, GymColors.WARN).setPadding(ui.dp(4), 0, 0, ui.dp(8)) }
         if (tab == Tab.CALENDAR) calendar(b) else progress(b)
         if (!syncing) HistoryFillUi.askOnce(this) { runOnUiThread { if (!isFinishing) render() } }
+        askHealthOnce()
     }
 
     // ---------------------------------------------------------------- calendar

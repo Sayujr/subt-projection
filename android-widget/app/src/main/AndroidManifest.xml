@@ -10,11 +10,14 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Run windows: only asked for when you tap "Use where I am now"; coarse, foreground only -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Gym: heart rate of a Hevy session from Health Connect, read-only, asked once from the Gym page -->
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
 
     <queries>
         <package android:name="com.anthropic.claude" />
         <package android:name="ai.rainbow.android" />
         <package android:name="com.hevy" />
+        <package android:name="com.google.android.apps.healthdata" />
         <package android:name="ai.rainbow.weather" />
         <package android:name="app.rainbow.weather" />
         <intent>
@@ -60,6 +63,25 @@
         <activity
             android:name=".GymDetailActivity"
             android:exported="false" />
+
+        <!-- Health Connect shows this when you ask why the app reads heart rate -->
+        <activity
+            android:name=".HealthRationaleActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
+        </activity>
+        <activity-alias
+            android:name=".ViewPermissionUsageActivity"
+            android:exported="true"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE"
+            android:targetActivity=".HealthRationaleActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
 
         <activity
             android:name=".DebugLogActivity"
