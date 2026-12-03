@@ -257,3 +257,15 @@ Compounds (push mode):
 - Each compound day plans a top set after the work sets, e.g. "3×5 @ 145, then 1 top double @ 160, RPE 9–10".
 - No automatic deloads. Every 8 weeks, if many work sets were RPE 9+ (e.g. ≥ 40% of compound work sets in that block), the app RECOMMENDS a
   lighter week with Apply/Keep; it never applies it by itself.
+
+## Queued 4 Dec — lighter gym week, holistic (replaces the "8 weeks / 40% RPE 9+" idea)
+Lifting signals (from Hevy): (1) a compound's e1RM flat or down over its last 3 sessions; (2) same weight × reps logged ≥ 1 RPE higher than
+last time, on 2 lifts within 2 weeks; (3) planned reps missed on the same lift twice running. Suggest a lighter week on (1), or on (2)+(3).
+Running signals (personal): Form below −10 for 2+ days in a row; a week planned at ≥ 115% of the last 4 weeks' average load;
+ATL ≥ 1.3 × CTL on 2 days in the same week. Any one suggests the lighter gym week.
+Timing: merge with what's coming in running: the week before an A/B race, the 3 days before a TT/CPT, a planned running recovery/taper
+week (within 2 weeks), else next week. No signals → no deload, however long it's been. Low running load (Form > +5, no race/TT within
+10 days) → suggest a compound top-set day instead.
+Lighter week: compounds 2×3 at ~80% TM, no top set; isos same weights, 1 work set; gym load in intervals.icu lowered to match.
+Card shows the exact evidence and dates, e.g. "Squat e1RM flat 3 sessions (174, 173, 174) · 145×5 RPE 8 → 9 · race Dec 21 → lighter week
+Dec 14–20", with Apply / Keep; nothing changes without Apply; Undo restores.
