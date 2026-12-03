@@ -218,3 +218,15 @@ Agreed design (gymd mockup): every exercise has a WEIGHT target from history, an
 - RPE stays as text only on the row ("RPE avg 8.5 · max 9 · hard", 7* when not logged); no RPE bar.
 - Holds (1 rep) keep "holds ✓" text, not judged.
 Example (Wed 2 Dec): Lat Pulldown 2×12 target 100 lb, did avg 110 / max 120 → bar shows over (above range), RPE text "8.5 / 9 hard".
+
+## Queued 4 Dec — gym heart rate is missing
+The gym page reads heart rate only from the intervals.icu activity's stream (GymDetailActivity ~235, GymIcu.heartRate). For Hevy sessions
+that activity is either the Strava copy (intervals.icu serves no Strava data through its API) or the manual activity the app created
+(no stream), so it always says "No heart-rate data", although Hevy shows avg 105 bpm (Wed 2 Dec).
+Fix, in order of preference:
+1. Health Connect: read heart-rate samples for the Hevy session's start–end window (needs the Health Connect HR read permission,
+   asked once on the Gym page). Hevy and the watch both write HR there.
+2. Hevy's own workout data, if its API exposes heart rate for the workout (check the workout JSON).
+3. Otherwise an intervals.icu activity from the watch overlapping the session (Garmin strength activity).
+Show the source ("HR from Health Connect"). When nothing exists, say why ("Hevy's heart rate isn't shared with other apps").
+Also put the session's avg HR on the manual intervals.icu activity's description.
