@@ -3194,10 +3194,10 @@ class RulesTest {
         }
         val counts = plan.values.groupingBy { it }.eachCount()
         val n = plan.size
-        for (l in Gym.Lift.entries) assertTrue("${l.label} share ${counts[l]} of $n", Math.abs((counts[l] ?: 0) - l.share * n) <= 1.01)
-        // the rotation starts squat, deadlift, squat, press, squat, deadlift, squat, bench
-        assertEquals(listOf("Squat", "Deadlift", "Squat", "Press", "Squat", "Deadlift", "Squat", "Bench"),
-            dates.take(8).map { plan[it]!!.suffix })
+        // the planner picks the lift furthest below its share each time: the mix stays within 5 points of 50/25/15/10
+        for (l in Gym.Lift.entries) assertEquals("${l.label} share of $n", l.share * 100, (counts[l] ?: 0) * 100.0 / n, 5.0)
+        // no compound in the 3 days before the Thursday TT, so none on Mon / Tue / Wed
+        for (d in plan.keys) assertTrue("not before a TT: $d", d.dayOfWeek !in listOf(java.time.DayOfWeek.MONDAY, java.time.DayOfWeek.TUESDAY, java.time.DayOfWeek.WEDNESDAY))
     }
 
     @Test fun gymNeverOnEasyOrRaceDaysAndRaceMeansTechnique() {

@@ -305,7 +305,7 @@ class SwapActivity : Activity() {
         Thread {
             var ok = true
             val msg = try { SwapFlow.apply(applicationContext, o, m.workout.name, m.workout.eventId) }
-            catch (e: Exception) { ok = false; "Couldn't apply: ${e.message ?: e.javaClass.simpleName}. Anything already done was put back." }
+            catch (e: Exception) { ok = false; if (e is PartialApply) e.message ?: "Stopped part-way" else "Couldn't apply: ${e.message ?: e.javaClass.simpleName}" }
             runOnUiThread {
                 busy = false
                 status = msg

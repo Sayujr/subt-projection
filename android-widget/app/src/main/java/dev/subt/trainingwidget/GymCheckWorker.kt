@@ -20,6 +20,10 @@ class GymCheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
         DebugLog.decision(ctx, "worker: gym check")
+        // once a day: sync, which also rolls missed gym sessions forward (moves them in the calendar and intervals.icu)
+        if (Prefs.credentials(ctx) != null && java.time.LocalTime.now().hour >= 1) runCatching {
+            Notifier.once(ctx, "gym_roll_check", java.time.LocalDate.now().toString()) { GymSync.refresh(ctx) }
+        }
         runCatching { NotifyExtras.run(ctx) }
         Result.success()
     }

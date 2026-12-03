@@ -118,7 +118,8 @@ object HistoryFill {
         return Plan(cands, failed, retract.distinctBy { it.id })
     }
 
-    class Result(val done: Int, val failed: Int)
+    /** [left]: not tried because intervals.icu kept answering 429 (the run stops and keeps what was written). */
+    class Result(val done: Int, val failed: Int, val left: Int = 0, val stoppedBy: String? = null)
 
     /** Writes the loads (3 at a time), logging in batches of 100 under one bulk id. [onProgress] gets (done, total) from worker threads. */
     fun run(ctx: Context, plan: Plan, onProgress: (Int, Int) -> Unit = { _, _ -> }): Result {
@@ -127,18 +128,21 @@ object HistoryFill {
         val api = GymIcu(creds)
         val batch = FixLog.newId()
         val queue = ConcurrentLinkedQueue<FixLog.Rec>()
-        val ok = AtomicInteger(); val bad = AtomicInteger()
+        val ok = AtomicInteger(); val bad = AtomicInteger(); val left = AtomicInteger()
+        val halted = java.util.concurrent.atomic.AtomicReference<String?>(null)
         val lock = Any()
         fun flush() = synchronized(lock) { val l = ArrayList<FixLog.Rec>(); while (true) l += (queue.poll() ?: break); FixLog.addAll(ctx, l) }
         val pool = Executors.newFixedThreadPool(3)
         try {
             for (c in plan.cands) pool.execute {
+                if (halted.get() != null) { left.incrementAndGet(); return@execute }
                 try {
                     val before = JSONObject().put("icu_training_load", c.row.load ?: JSONObject.NULL)
                     queue.add(FixWrite.activity(ctx, api, c.row.id, c.row.date, FixLog.Why.LOAD_FILL, c.row.name.ifBlank { c.row.type.ifBlank { "Activity" } },
                         JSONObject().put("icu_training_load", c.newLoad), batch = batch, knownBefore = before, log = false))
                     ok.incrementAndGet()
-                } catch (e: Exception) { bad.incrementAndGet() }
+                } catch (e: RateLimitException) { halted.compareAndSet(null, Pacing.reason(e)); left.incrementAndGet() }
+                catch (e: Exception) { bad.incrementAndGet() }
                 val n = ok.get() + bad.get()
                 if (n % 100 == 0) flush()
                 onProgress(n, plan.count)
@@ -148,7 +152,7 @@ object HistoryFill {
             pool.awaitTermination(2, TimeUnit.HOURS)
             flush()
         }
-        return Result(ok.get(), bad.get())
+        return Result(ok.get(), bad.get(), left.get(), halted.get())
     }
 }
 
@@ -206,11 +210,14 @@ object HistoryFillUi {
         val prog = TextView(a).apply { text = "Writing 0 of ${plan.count}…"; setPadding(48, 32, 48, 8); textSize = 15f }
         val dlg = AlertDialog.Builder(a).setTitle("Filling loads").setView(prog).setCancelable(false).show()
         Thread {
+            IcuHttp.onWait = { _, ms -> a.runOnUiThread { if (dlg.isShowing) prog.text = "intervals.icu asked us to slow down: waiting ${(ms + 999) / 1000} s, then carrying on…" } }
             val r = runCatching { HistoryFill.run(app, plan) { n, t -> a.runOnUiThread { if (dlg.isShowing) prog.text = "Writing $n of $t…" } } }
+            IcuHttp.onWait = null
             a.runOnUiThread {
                 busy = false
                 runCatching { dlg.dismiss() }
-                val msg = r.fold({ "✓ Filled ${it.done} activities" + (if (it.failed > 0) ", ${it.failed} failed (run it again from Settings → Gym)" else "") + ". See Fixed by Training Today. The Years page updates in a minute." },
+                val msg = r.fold({ "✓ Filled ${it.done} activities" + (if (it.failed > 0) ", ${it.failed} failed (run it again from Settings → Gym)" else "") +
+                    (if (it.stoppedBy != null) ". Stopped: ${it.stoppedBy}. ${it.left} not tried yet; run it again from Settings → Gym to do the rest" else "") + ". See Fixed by Training Today. The Years page updates in a minute." },
                     { "Couldn't fill: ${it.message ?: it.javaClass.simpleName}" })
                 say(msg)
                 if (!a.isFinishing) Toast.makeText(a, msg, Toast.LENGTH_LONG).show()

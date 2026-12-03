@@ -485,38 +485,14 @@ class IcuApi(private val creds: Credentials) {
             .firstOrNull { s -> s.optJSONArray("types")?.let { t -> (0 until t.length()).any { t.optString(it) == "Run" } } == true }
             ?: throw IOException("No Run sport settings found in intervals.icu")
         val id = run.opt("id")?.toString() ?: throw IOException("Run sport settings have no id")
-        val conn = Net.open(URL("$BASE/athlete/$ath/sport-settings/${URLEncoder.encode(id, "UTF-8")}"))
-        try {
-            conn.requestMethod = "PUT"; conn.doOutput = true
-            conn.connectTimeout = 15_000; conn.readTimeout = 25_000
-            val token = Base64.encodeToString("API_KEY:${creds.apiKey}".toByteArray(), Base64.NO_WRAP)
-            conn.setRequestProperty("Authorization", "Basic $token")
-            conn.setRequestProperty("Content-Type", "application/json")
-            conn.outputStream.use { it.write(JSONObject().put("ftp", ftp).toString().toByteArray()) }
-            val code = conn.responseCode
-            DebugLog.net(conn, code)
-            if (code == 401 || code == 403) throw AuthException()
-            if (code !in 200..299) throw IOException("intervals.icu returned HTTP $code")
-        } finally { conn.disconnect() }
+        sendJson("PUT", "/athlete/$ath/sport-settings/${URLEncoder.encode(id, "UTF-8")}", JSONObject().put("ftp", ftp))
     }
 
     /** Sets one wellness field for a day in intervals.icu (used to correct an obviously wrong sleep value). */
     /** Changes a race's priority (RACE_A / RACE_B / RACE_C), only when you confirm it on the Race screen. */
     fun updateEventCategory(eventId: Long, category: String) {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
-        val conn = Net.open(URL("$BASE/athlete/$ath/events/$eventId"))
-        try {
-            conn.requestMethod = "PUT"; conn.doOutput = true
-            conn.connectTimeout = 15_000; conn.readTimeout = 25_000
-            val token = Base64.encodeToString("API_KEY:${creds.apiKey}".toByteArray(), Base64.NO_WRAP)
-            conn.setRequestProperty("Authorization", "Basic $token")
-            conn.setRequestProperty("Content-Type", "application/json")
-            conn.outputStream.use { it.write(JSONObject().put("category", category).toString().toByteArray()) }
-            val code = conn.responseCode
-            DebugLog.net(conn, code)
-            if (code == 401 || code == 403) throw AuthException()
-            if (code !in 200..299) throw IOException("intervals.icu returned HTTP $code")
-        } finally { conn.disconnect() }
+        sendJson("PUT", "/athlete/$ath/events/$eventId", JSONObject().put("category", category))
     }
 
     /** The "Coach notes" NOTE events in [start]..[end]: date → (event id, description). Read-only. */
@@ -613,93 +589,23 @@ class IcuApi(private val creds: Credentials) {
     /** Deletes an event. Only used by Undo, and only for events the missed-session feature itself created. */
     fun deleteEvent(eventId: Long) {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
-        val conn = Net.open(URL("$BASE/athlete/$ath/events/$eventId"))
-        try {
-            conn.requestMethod = "DELETE"
-            conn.connectTimeout = 15_000; conn.readTimeout = 25_000
-            val token = Base64.encodeToString("API_KEY:${creds.apiKey}".toByteArray(), Base64.NO_WRAP)
-            conn.setRequestProperty("Authorization", "Basic $token")
-            val code = conn.responseCode
-            DebugLog.net(conn, code)
-            if (code == 401 || code == 403) throw AuthException()
-            if (code !in 200..299) throw IOException("intervals.icu returned HTTP $code")
-        } finally { conn.disconnect() }
+        IcuHttp.request(creds, "DELETE", "/athlete/$ath/events/$eventId")
     }
 
-    private fun sendJson(method: String, path: String, body: JSONObject): String {
-        val conn = Net.open(URL("$BASE$path"))
-        try {
-            conn.requestMethod = method; conn.doOutput = true
-            conn.connectTimeout = 15_000; conn.readTimeout = 25_000
-            val token = Base64.encodeToString("API_KEY:${creds.apiKey}".toByteArray(), Base64.NO_WRAP)
-            conn.setRequestProperty("Authorization", "Basic $token")
-            conn.setRequestProperty("Content-Type", "application/json")
-            conn.setRequestProperty("Accept", "application/json")
-            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            val code = conn.responseCode
-            DebugLog.net(conn, code)
-            if (code == 401 || code == 403) throw AuthException()
-            if (code !in 200..299) throw IOException("intervals.icu returned HTTP $code")
-            return conn.inputStream.bufferedReader().use { it.readText() }
-        } finally { conn.disconnect() }
-    }
+    private fun sendJson(method: String, path: String, body: JSONObject): String = IcuHttp.request(creds, method, path, body)
 
     fun updateWellness(date: String, fields: JSONObject) {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
-        val conn = Net.open(URL("$BASE/athlete/$ath/wellness/${URLEncoder.encode(date, "UTF-8")}"))
-        try {
-            conn.requestMethod = "PUT"
-            conn.doOutput = true
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 25_000
-            val token = Base64.encodeToString("API_KEY:${creds.apiKey}".toByteArray(), Base64.NO_WRAP)
-            conn.setRequestProperty("Authorization", "Basic $token")
-            conn.setRequestProperty("Content-Type", "application/json")
-            conn.outputStream.use { it.write(fields.toString().toByteArray()) }
-            val code = conn.responseCode
-            DebugLog.net(conn, code)
-            if (code == 401 || code == 403) throw AuthException()
-            if (code !in 200..299) throw IOException("intervals.icu returned HTTP $code")
-        } finally {
-            conn.disconnect()
-        }
+        sendJson("PUT", "/athlete/$ath/wellness/${URLEncoder.encode(date, "UTF-8")}", fields)
     }
 
     private fun getText(path: String, params: Map<String, String>): String {
         val query = params.entries.joinToString("&") { "${it.key}=${URLEncoder.encode(it.value, "UTF-8")}" }
-        val conn = Net.open(URL("$BASE$path?$query"))
-        try {
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 25_000
-            val token = Base64.encodeToString("API_KEY:${creds.apiKey}".toByteArray(), Base64.NO_WRAP)
-            conn.setRequestProperty("Authorization", "Basic $token")
-            conn.setRequestProperty("Accept", "application/json")
-            val code = conn.responseCode
-            DebugLog.net(conn, code)
-            if (code == 401 || code == 403) throw AuthException()
-            if (code !in 200..299) throw IOException("intervals.icu returned HTTP $code")
-            return conn.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            conn.disconnect()
-        }
+        return IcuHttp.request(creds, "GET", "$BASE$path?$query")
     }
 
     private fun getObject(path: String): JSONObject {
-        val conn = Net.open(URL("$BASE$path"))
-        try {
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 25_000
-            val token = Base64.encodeToString("API_KEY:${creds.apiKey}".toByteArray(), Base64.NO_WRAP)
-            conn.setRequestProperty("Authorization", "Basic $token")
-            conn.setRequestProperty("Accept", "application/json")
-            val code = conn.responseCode
-            DebugLog.net(conn, code)
-            if (code == 401 || code == 403) throw AuthException()
-            if (code !in 200..299) throw IOException("intervals.icu returned HTTP $code")
-            return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-        } finally {
-            conn.disconnect()
-        }
+        return JSONObject(IcuHttp.request(creds, "GET", "$BASE$path"))
     }
 
     /** Running FTP from the athlete's sport settings (used to turn %FTP steps into watts). */
@@ -865,23 +771,7 @@ class IcuApi(private val creds: Credentials) {
         val query = params.entries.joinToString("&") {
             "${it.key}=${URLEncoder.encode(it.value, "UTF-8")}"
         }
-        val conn = Net.open(URL("$BASE$path?$query"))
-        try {
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 25_000
-            val token = Base64.encodeToString("API_KEY:${creds.apiKey}".toByteArray(), Base64.NO_WRAP)
-            conn.setRequestProperty("Authorization", "Basic $token")
-            conn.setRequestProperty("Accept", "application/json")
-            val code = conn.responseCode
-            DebugLog.net(conn, code)
-            if (code == 401 || code == 403) throw AuthException()
-            if (code == 404) throw IOException("Athlete not found (HTTP 404) – check the athlete ID")
-            if (code !in 200..299) throw IOException("intervals.icu returned HTTP $code")
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            return JSONArray(body)
-        } finally {
-            conn.disconnect()
-        }
+        return JSONArray(IcuHttp.request(creds, "GET", "$BASE$path?$query", notFoundText = "Athlete not found (HTTP 404) – check the athlete ID"))
     }
 
     companion object {

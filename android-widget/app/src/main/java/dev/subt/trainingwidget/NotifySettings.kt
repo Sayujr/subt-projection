@@ -66,6 +66,8 @@ object NotifySettings {
             example = "Last call: leave now to fit your session before Pottruck closes at 21:00"),
         Cat("gym_special", "Special days (early closing, holidays, closed)", "Early in the morning, even if the run isn't done: plans the run window and the gym around the hours", true, 7 * 60 + 30, group = G_GYM,
             example = "Pottruck closes 16:00 today (holiday hours) · run 11:00–12:00 window, then gym by 15:15"),
+        Cat("gym_roll", "Missed gym session moved", "When a planned gym session wasn't logged by the end of its day and moved to the next available day (also in intervals.icu; Undo is in Fixed by Training Today)", true, null, group = G_GYM,
+            example = "Monday's iso moved to Tuesday"),
         // ---- Motivation
         Cat("mot_streak", "Streak at stake", "When this week's gym sessions are all that stand between you and the streak", true, 17 * 60, group = G_MOT,
             example = "Gym streak at stake: 2 of 3 this week · 9 weeks running. One more by Sunday keeps it."),
@@ -93,7 +95,7 @@ object NotifySettings {
         Cat("streak", "Weekly streak result", "Mondays", true, null, group = G_OTHER, example = "Week passed: streak now 6 weeks."),
         Cat("update", "App update ready", "A new version is ready in Settings → App updates", true, null, group = G_OTHER, example = "Training Today 1.200 is ready"),
     )
-    private val NEW_KEYS = setOf("load_wed", "load_gap", "load_trend", "load_outlook", "gym_after", "gym_closing", "gym_last", "gym_special",
+    private val NEW_KEYS = setOf("load_wed", "load_gap", "load_trend", "load_outlook", "gym_after", "gym_closing", "gym_last", "gym_special", "gym_roll",
         "mot_streak", "mot_lift", "mot_why", "mot_wins", "mot_recap", "mot_missed", "mot_usual")
 
     const val ALERTS_FROM_DEFAULT = 9 * 60

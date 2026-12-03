@@ -98,18 +98,39 @@ object Gym {
 
     class DayIn(val date: LocalDate, val run: RunKind, val hasGym: Boolean)
 
-    private val CYCLE = listOf(Lift.SQUAT, Lift.DEADLIFT, Lift.SQUAT, Lift.PRESS, Lift.SQUAT, Lift.DEADLIFT, Lift.SQUAT, Lift.BENCH)
+    /** Share of compound sessions each lift should have over the long run: squat 50, deadlift 25, press 15, bench 10 %. */
+    val SHARES: Map<Lift, Double> get() = Lift.entries.associateWith { it.share }
 
     /**
-     * The next lift: the 8-step rotation squat, deadlift, squat, press, squat, deadlift, squat, bench (50/25/12.5/12.5, 10/5/3/2 over 20 days),
-     * unless the history leaves that lift more than 1.5 sessions ahead of its share, then the lift furthest behind its share.
+     * The next lift: the one furthest below its share of all compound sessions so far including this one (share × (sessions + 1) − its
+     * count). Ties go to the bigger share (squat, deadlift, press, bench), so the 6-month mix stays within a point or two of 50/25/15/10.
      */
     fun nextLift(counts: Map<Lift, Int>): Lift {
-        val total = counts.values.sum()
-        val n = total + 1
-        val cand = CYCLE[total % CYCLE.size]
-        if ((counts[cand] ?: 0) - cand.share * total <= 1.5) return cand
+        val n = counts.values.sum() + 1
         return Lift.entries.maxByOrNull { l -> l.share * n - (counts[l] ?: 0) + (3 - l.ordinal) * 1e-6 }!!
+    }
+
+    // ---------------------------------------------------------------- race and time-trial rules
+
+    /** No compound lift in the 7 days before a race. */
+    const val RACE_NO_COMPOUND_DAYS = 7
+    /** No compound lift in the 3 days before a planned TT or CPT. */
+    const val TT_NO_COMPOUND_DAYS = 3
+
+    /** No gym at all on race day or the day before. */
+    fun gymAllowed(d: LocalDate, byDate: Map<LocalDate, DayIn>): Boolean =
+        byDate[d]?.run != RunKind.RACE && byDate[d.plusDays(1)]?.run != RunKind.RACE
+
+    /**
+     * Whether a compound lift may go on [d] as far as races and time trials are concerned (the run-day rule, SubT / TT / long only,
+     * is separate): not on race day, not in the 7 days before a race, not in the 3 days before a planned TT or CPT.
+     * The planner and the missed-session roll-forward both use this.
+     */
+    fun compoundAllowed(d: LocalDate, byDate: Map<LocalDate, DayIn>): Boolean {
+        if (byDate[d]?.run == RunKind.RACE) return false
+        if ((1..RACE_NO_COMPOUND_DAYS).any { byDate[d.plusDays(it.toLong())]?.run == RunKind.RACE }) return false
+        if ((1..TT_NO_COMPOUND_DAYS).any { byDate[d.plusDays(it.toLong())]?.run == RunKind.TT }) return false
+        return true
     }
 
     /**
@@ -131,13 +152,13 @@ object Gym {
                 out[d] = f; counts[f] = (counts[f] ?: 0) + 1; last = d
             } else {
                 val since = last?.let { ChronoUnit.DAYS.between(it, d).toInt() } ?: 99
-                val elig = byDate[d]?.run?.hard == true
+                val elig = byDate[d]?.run?.hard == true && compoundAllowed(d, byDate)
                 val nearFixed = fixed.keys.any { it != d && abs(ChronoUnit.DAYS.between(it, d)) < MIN_GAP }
                 if (elig && since >= MIN_GAP && !nearFixed) {
                     // wait for a day nearer the ideal gap when one is still to come (up to 11 days after the last one)
                     val later = last != null && since < IDEAL_GAP && (1..(11 - since)).any { k ->
                         val dd = d.plusDays(k.toLong())
-                        byDate[dd]?.run?.hard == true && !dd.isAfter(to) && fixed.keys.none { fx -> abs(ChronoUnit.DAYS.between(fx, dd)) < MIN_GAP }
+                        byDate[dd]?.run?.hard == true && compoundAllowed(dd, byDate) && !dd.isAfter(to) && fixed.keys.none { fx -> abs(ChronoUnit.DAYS.between(fx, dd)) < MIN_GAP }
                     }
                     if (!later) {
                         val l = nextLift(counts)
@@ -158,7 +179,8 @@ object Gym {
         var d = from
         while (!d.isAfter(to)) {
             val l = comp[d]
-            out[d] = if (l != null) compoundSession(d, l, byDate) else Session(d, if (byDate[d]?.hasGym == true) Kind.ISO else Kind.NONE)
+            out[d] = if (l != null) compoundSession(d, l, byDate)
+                else Session(d, if (byDate[d]?.hasGym == true && gymAllowed(d, byDate)) Kind.ISO else Kind.NONE)
             d = d.plusDays(1)
         }
         return out
@@ -531,8 +553,7 @@ object Gym {
         return days.filter { !it.date.isBefore(from) && it.run.hard }.sortedBy { it.date }.firstOrNull { di ->
             val d = di.date
             val near = spacing && plan.values.any { it.kind == Kind.COMPOUND && it.date != ignore && abs(ChronoUnit.DAYS.between(it.date, d)) < MIN_GAP }
-            val beforeRace = (1..2).any { runOn(byDate, d.plusDays(it.toLong())) == RunKind.RACE }
-            !near && !beforeRace && plan[d]?.kind != Kind.COMPOUND
+            !near && compoundAllowed(d, byDate) && plan[d]?.kind != Kind.COMPOUND
         }?.date
     }
 

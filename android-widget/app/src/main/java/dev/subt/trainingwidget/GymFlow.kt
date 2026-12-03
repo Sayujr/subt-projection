@@ -57,6 +57,11 @@ object GymFlow {
     /** The one-time conversion: every planned day in the horizon as the plan has it. */
     fun conversion(b: GymPlan.Built): List<Change> = diff(b, b.sessions.filterKeys { !it.isBefore(b.today) })
 
+    /**
+     * Writes the changes one by one (paced, 429 retried; see [IcuHttp]). If one fails, the ones already written stay (logged, with Undo),
+     * and a [PartialApply] says how many went through; the rest is worked out again from the calendar next time, so applying again
+     * carries on where it stopped.
+     */
     fun apply(ctx: Context, label: String, changes: List<Change>): String {
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
         if (changes.isEmpty()) return "Nothing to change"
@@ -64,33 +69,40 @@ object GymFlow {
         val renames = ArrayList<GymStore.Undo.Rename>()
         val created = ArrayList<Long>()
         val planLog = ArrayList<FixLog.Rec>()
-        try {
-            for (c in changes) when (c) {
-                is Change.Rename -> {
-                    val e = api.getEvent(c.eventId)
-                    val old = GymStore.Undo.Rename(c.eventId, e.optString("name"), if (e.isNull("description")) "" else e.optString("description"),
-                        if (e.has("icu_training_load") && !e.isNull("icu_training_load")) e.optInt("icu_training_load") else null)
-                    api.editEvent(c.eventId, c.newName, c.newDesc, c.newLoad)
-                    renames += old
-                    val bef = org.json.JSONObject().put("name", old.name).put("description", old.desc).put("icu_training_load", old.load ?: org.json.JSONObject.NULL)
-                    val aft = org.json.JSONObject().put("name", c.newName).put("description", c.newDesc)
-                    if (c.newLoad != null) aft.put("icu_training_load", c.newLoad)
-                    planLog += FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), LocalDate.now().toString(), FixLog.Why.PLAN_CHANGE, FixLog.Kind.EVENT, c.eventId.toString(), "$label: ${old.name}", bef, aft)
+        var stopped: Exception? = null
+        var done = 0
+        for (c in changes) {
+            try {
+                when (c) {
+                    is Change.Rename -> {
+                        val e = api.getEvent(c.eventId)
+                        val old = GymStore.Undo.Rename(c.eventId, e.optString("name"), if (e.isNull("description")) "" else e.optString("description"),
+                            if (e.has("icu_training_load") && !e.isNull("icu_training_load")) e.optInt("icu_training_load") else null)
+                        api.editEvent(c.eventId, c.newName, c.newDesc, c.newLoad)
+                        renames += old
+                        val bef = org.json.JSONObject().put("name", old.name).put("description", old.desc).put("icu_training_load", old.load ?: org.json.JSONObject.NULL)
+                        val aft = org.json.JSONObject().put("name", c.newName).put("description", c.newDesc)
+                        aft.put("icu_training_load", c.newLoad)
+                        planLog += FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), LocalDate.now().toString(), FixLog.Why.PLAN_CHANGE, FixLog.Kind.EVENT, c.eventId.toString(), "$label: ${old.name}", bef, aft)
+                    }
+                    is Change.Create -> {
+                        val nid = api.createGymEvent(c.date.toString(), c.startMin, c.name, c.desc, c.load)
+                        created += nid
+                        planLog += FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), c.date.toString(), FixLog.Why.PLAN_CHANGE, FixLog.Kind.EVENT_CREATED, nid.toString(), c.name,
+                            null, org.json.JSONObject().put("name", c.name))
+                    }
                 }
-                is Change.Create -> {
-                    val nid = api.createGymEvent(c.date.toString(), c.startMin, c.name, c.desc, c.load)
-                    created += nid
-                    planLog += FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), c.date.toString(), FixLog.Why.PLAN_CHANGE, FixLog.Kind.EVENT_CREATED, nid.toString(), c.name,
-                        null, org.json.JSONObject().put("name", c.name))
-                }
-            }
-        } catch (e: Exception) {
-            for (r in renames.reversed()) runCatching { api.editEvent(r.id, r.name, r.desc, r.load) }
-            for (id in created) runCatching { IcuApi(creds).deleteEvent(id) }
-            throw e
+                done++
+            } catch (e: Exception) { stopped = e; break }
         }
-        GymStore.saveUndoStack(ctx, GymStore.undoStack(ctx) + GymStore.Undo(label, LocalDate.now().toString(), renames, created))
-        FixLog.addAll(ctx, planLog)
+        if (renames.isNotEmpty() || created.isNotEmpty()) {
+            GymStore.saveUndoStack(ctx, GymStore.undoStack(ctx) + GymStore.Undo(label, LocalDate.now().toString(), renames, created))
+            FixLog.addAll(ctx, planLog)
+        }
+        if (stopped != null) {
+            DebugLog.error("gym apply stopped after $done of ${changes.size}", stopped)
+            throw PartialApply(Pacing.Progress(done, changes.size, Pacing.reason(stopped)))
+        }
         return "Applied in intervals.icu: ${renames.size} renamed, ${created.size} added"
     }
 
@@ -105,7 +117,7 @@ object GymFlow {
         var failed = 0
         for (r in u.renames.reversed()) try { api.editEvent(r.id, r.name, r.desc, r.load) } catch (e: Exception) { failed++ }
         for (id in u.created) try { IcuApi(creds).deleteEvent(id) } catch (e: Exception) { failed++ }
-        if (failed > 0) throw IOException("$failed change(s) couldn't be undone; try again")
+        if (failed > 0) throw IOException("$failed change(s) couldn't be undone; try again (the rest went back)")
         GymStore.saveUndoStack(ctx, stack.dropLast(1))
         FixLog.markUndone(ctx, FixLog.all(ctx).filter { r -> r.why == FixLog.Why.PLAN_CHANGE && !r.undone && (u.renames.any { it.id.toString() == r.target } || r.target.toLongOrNull() in u.created) }.map { it.id }.toSet())
         return "Undone: ${u.label}"

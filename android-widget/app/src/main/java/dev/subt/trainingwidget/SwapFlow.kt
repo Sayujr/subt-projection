@@ -169,22 +169,39 @@ object SwapFlow {
     /** Workout text of a planned walk / hike: one heart-rate step (% of max HR), which is what makes intervals.icu count its load. */
     fun walkDoc(minutes: Int, hike: Boolean, note: String) = "- ${minutes}m ${if (hike) "50-60" else "40-50"}% HR\n\n$note"
 
-    /** Writes the option to intervals.icu. If anything fails, what was already done is reversed and the error is thrown. */
+    /** Where a partly applied option stopped: "day|signature|changes done". Valid the same day, for the same option. */
+    private fun progressKey(opt: Swaps.Option, missedEventId: Long?): String =
+        LocalDate.now().toString() + "|" + (missedEventId ?: 0L) + "|" + opt.changes.joinToString("|") { it.toString() }.hashCode()
+
+    private fun savedProgress(ctx: Context, key: String): Int =
+        sp(ctx).getString("swap_progress", null)?.split("#")?.takeIf { it.size == 2 && it[0] == key }?.get(1)?.toIntOrNull() ?: 0
+
+    /**
+     * Writes the option to intervals.icu, one change at a time (paced, 429 retried; see [IcuHttp]). If a change fails, what was
+     * already done stays (nothing is rolled back: that would need more requests), Undo covers it, and a [PartialApply] says how far
+     * it got; applying the same option again carries on with the rest.
+     */
     fun apply(ctx: Context, opt: Swaps.Option, missedName: String, missedEventId: Long?): String {
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
         val api = IcuApi(creds)
-        val moved = ArrayList<Mv>()
-        val created = ArrayList<Long>()
+        val key = progressKey(opt, missedEventId)
+        val start = savedProgress(ctx, key).coerceAtMost(opt.changes.size)
+        val prev = if (start > 0) undoRec(ctx) else null
+        val moved = ArrayList<Mv>(prev?.moves.orEmpty())
+        val created = ArrayList<Long>(prev?.created.orEmpty())
         // intervals.icu only counts load for planned runs written as workout steps ("- 35m 61-65%"),
         // so added runs copy the power range of this week's own easy run (default 61-65 % of CP)
-        val easyPct = run {
+        var easyPctCache: String? = null
+        fun easyPct(): String = easyPctCache ?: run {
             val ref = RunWindows.weekRuns(ctx).firstOrNull { it.eventId != null && it.status != WorkoutStatus.DONE && Weather.typeOf(it) == Weather.RunType.EASY }
             val desc = ref?.eventId?.let { api.eventDescription(it) }
             desc?.let { Regex("""(\d{2,3})\s*-\s*(\d{2,3})\s*%""").find(it) }?.let { "${it.groupValues[1]}-${it.groupValues[2]}%" } ?: "61-65%"
-        }
-        fun easyDoc(minutes: Int, note: String) = "- ${minutes}m $easyPct\n\n$note"
+        }.also { easyPctCache = it }
+        fun easyDoc(minutes: Int, note: String) = "- ${minutes}m ${easyPct()}\n\n$note"
+        var done = start
         try {
-            for (ch in opt.changes) {
+            for ((i, ch) in opt.changes.withIndex()) {
+                if (i < start) continue
                 when (ch) {
                     is Swaps.Change.Move -> {
                         api.moveEvent(ch.eventId, ch.to.toString(), ch.startLocal)
@@ -200,13 +217,15 @@ object SwapFlow {
                         walkDoc(ch.minutes, ch.hike, "Added by Training Today (${ch.label.lowercase()} so this week's load balance passes)"), if (ch.hike) "Hike" else "Walk")
                     is Swaps.Change.LeaveInPlace -> Unit
                 }
+                done = i + 1
             }
         } catch (e: Exception) {
-            for (m in moved.reversed()) runCatching { api.moveEvent(m.id, m.from, m.fromStart) }
-            for (id in created) runCatching { api.deleteEvent(id) }
-            throw e
+            if (moved.isNotEmpty() || created.isNotEmpty()) sp(ctx).edit().putString("swap_undo", UndoRec(LocalDate.now().toString(), missedName, moved, created).toJson()).apply()
+            sp(ctx).edit().putString("swap_progress", "$key#$done").apply()
+            DebugLog.error("swap apply stopped after $done of ${opt.changes.size}", e)
+            throw PartialApply(Pacing.Progress(done, opt.changes.size, Pacing.reason(e)))
         }
-        sp(ctx).edit().putString("swap_undo", UndoRec(LocalDate.now().toString(), missedName, moved, created).toJson()).apply()
+        sp(ctx).edit().remove("swap_progress").putString("swap_undo", UndoRec(LocalDate.now().toString(), missedName, moved, created).toJson()).apply()
         missedEventId?.let { mark(ctx, it, "applied") }
         Refresh.now(ctx.applicationContext, replace = true)
         return "Applied in intervals.icu: ${moved.size} moved, ${created.size} added"
@@ -217,12 +236,16 @@ object SwapFlow {
         val rec = undoRec(ctx) ?: throw IllegalStateException("Nothing to undo")
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
         val api = IcuApi(creds)
-        var failed = 0
-        for (m in rec.moves.reversed()) try { api.moveEvent(m.id, m.from, m.fromStart) } catch (e: Exception) { failed++ }
-        for (id in rec.created) try { api.deleteEvent(id) } catch (e: Exception) { failed++ }
+        val movesLeft = ArrayList<Mv>(); val createdLeft = ArrayList<Long>()
+        var why: String? = null
+        for (m in rec.moves.reversed()) try { api.moveEvent(m.id, m.from, m.fromStart) } catch (e: Exception) { movesLeft += m; why = why ?: Pacing.reason(e) }
+        for (id in rec.created) try { api.deleteEvent(id) } catch (e: Exception) { createdLeft += id; why = why ?: Pacing.reason(e) }
+        val failed = movesLeft.size + createdLeft.size
+        // what went back stays back; only the rest is kept for the next try
         if (failed == 0) sp(ctx).edit().remove("swap_undo").apply()
+        else sp(ctx).edit().putString("swap_undo", UndoRec(rec.day, rec.label, movesLeft.reversed(), createdLeft).toJson()).apply()
         Refresh.now(ctx.applicationContext, replace = true)
-        if (failed > 0) throw java.io.IOException("$failed change(s) couldn't be undone; try again")
+        if (failed > 0) throw PartialApply(Pacing.Progress(rec.moves.size + rec.created.size - failed, rec.moves.size + rec.created.size, why), "Put back")
         return "Undone: everything is back as it was"
     }
 }

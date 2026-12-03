@@ -132,29 +132,7 @@ object GymStore {
 class GymIcu(private val creds: Credentials) {
     private val ath get() = URLEncoder.encode(creds.athleteId, "UTF-8")
 
-    private fun call(method: String, path: String, body: JSONObject? = null): String {
-        val conn: HttpURLConnection = Net.open(URL("https://intervals.icu/api/v1$path"))
-        try {
-            conn.requestMethod = method
-            conn.connectTimeout = 15_000; conn.readTimeout = 25_000
-            conn.setRequestProperty("Authorization", "Basic " + Base64.encodeToString("API_KEY:${creds.apiKey}".toByteArray(), Base64.NO_WRAP))
-            conn.setRequestProperty("Accept", "application/json")
-            if (body != null) {
-                conn.doOutput = true
-                conn.setRequestProperty("Content-Type", "application/json")
-                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            }
-            val code = conn.responseCode
-            DebugLog.net(conn, code)
-            if (code == 401 || code == 403) { DebugLog.log(null, DebugLog.ERR, "intervals.icu $method $path rejected: HTTP $code"); throw AuthException() }
-            if (code !in 200..299) {
-                val body = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() }?.take(200) }.getOrNull().orEmpty()
-                DebugLog.log(null, DebugLog.ERR, "intervals.icu $method $path failed: HTTP $code $body")
-                throw IOException("intervals.icu returned HTTP $code")
-            }
-            return conn.inputStream.bufferedReader().use { it.readText() }
-        } finally { conn.disconnect() }
-    }
+    private fun call(method: String, path: String, body: JSONObject? = null): String = IcuHttp.request(creds, method, path, body)
 
     fun getEvent(id: Long): JSONObject = JSONObject(call("GET", "/athlete/$ath/events/$id"))
 
@@ -192,6 +170,16 @@ class GymIcu(private val creds: Credentials) {
 
     /** Deletes a completed activity (only the Hevy placeholder when a Garmin gym activity exists the same day). */
     fun deleteActivity(id: String) { call("DELETE", "/activity/" + URLEncoder.encode(id, "UTF-8")) }
+
+    /** Adds a planned event from stored fields (Undo of a dropped session); JSON nulls are left out. Returns the new id. */
+    fun createEventRaw(fields: JSONObject): Long {
+        val b = JSONObject()
+        for (k in fields.keys()) if (!fields.isNull(k)) b.put(k, fields.get(k))
+        return JSONObject(call("POST", "/athlete/$ath/events", b)).getLong("id")
+    }
+
+    /** Removes a planned event (only a session that a move replaced; see [FixWrite.dropEvent]). */
+    fun deleteEvent(id: Long) { call("DELETE", "/athlete/$ath/events/$id") }
 
     /** Writes the given fields onto a planned event. */
     fun putEvent(id: Long, body: JSONObject) { call("PUT", "/athlete/$ath/events/$id", body) }
@@ -474,6 +462,7 @@ object GymSync {
             } catch (e: Exception) { problem = (problem?.plus("; ") ?: "") + "Hevy: ${e.message}" }
         }
         if (creds != null) runCatching { linkActivities(ctx, creds) }.onFailure { DebugLog.error("gym linking", it) }
+        if (creds != null && problem == null) runCatching { GymRollRun.run(ctx, creds) }.onFailure { DebugLog.error("gym roll-forward", it) }
         if (creds != null) runCatching { RunRating.rateRecent(ctx, creds) }.onFailure { DebugLog.error("run rating", it) }
         runCatching { refreshDescriptions(ctx, creds) }.onFailure { DebugLog.error("training-max descriptions", it) }
         if (problem != null) throw IOException(problem)

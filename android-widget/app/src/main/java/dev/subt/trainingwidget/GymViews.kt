@@ -329,7 +329,7 @@ object GymCards {
             .setPositiveButton("Apply") { _, _ ->
                 Thread {
                     var ok = true
-                    val msg = try { GymFlow.apply(a.applicationContext, label, changes) } catch (e: Exception) { ok = false; "Couldn't apply: ${e.message ?: e.javaClass.simpleName}. Anything already done was put back." }
+                    val msg = try { GymFlow.apply(a.applicationContext, label, changes) } catch (e: Exception) { ok = false; if (e is PartialApply) e.message ?: "Stopped part-way" else "Couldn't apply: ${e.message ?: e.javaClass.simpleName}" }
                     GymSync.refreshAsync(a.applicationContext) { a.runOnUiThread { done(ok) } }
                     a.runOnUiThread { ui.toast(msg) }
                 }.start()
