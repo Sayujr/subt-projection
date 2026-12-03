@@ -3304,17 +3304,17 @@ class RulesTest {
         assertEquals(1.0, Gym.backToBest(1.0, 185.0, 180.0), 0.0)
         assertEquals(-2.0, Gym.backToBest(-2.0, 170.0, 180.0), 0.0)
         assertEquals(0.0, Gym.backToBest(0.0, 170.0, 180.0), 0.0)
-        // through a logged session: RPE 6 on the last set = +1%, doubled while below the best
-        val st = Gym.TmState(180.0, "2026-11-01", 200.0, 0)
+        // push mode: the training max only goes up. RPE 6 at 145x5 gives e1RM 145/0.762 = 190 -> TM 170, above 150
+        val st = Gym.TmState(150.0, "2026-11-01", 200.0, 0)
         val sets = listOf(Gym.SetLog("warmup", 95.0, 5, 6.0), Gym.SetLog("normal", 145.0, 5, 6.0), Gym.SetLog("normal", 145.0, 5, 6.0), Gym.SetLog("normal", 145.0, 5, 6.0))
         val (n, note) = Gym.advance(st, "2026-11-20", sets)
-        assertEquals(180.0 * 1.02, n.tm, 2.6); assertEquals(1, n.times); assertTrue(note!!, note.contains("+2"))
-        // a weight more than 10% over plan becomes the new baseline
-        val (big, note2) = Gym.advance(st, "2026-11-20", listOf(Gym.SetLog("normal", 170.0, 5, 8.0)))
-        assertTrue(big.tm > 180.0); assertTrue(note2!!.contains("baseline"))
-        // a technique day changes nothing
+        assertEquals(170.0, n.tm, 0.0); assertEquals(1, n.times); assertTrue(note!!, note.contains("up to 170"))
+        // a bad day (RPE 9.5 at the planned weight) never lowers it
+        val (bad, _) = Gym.advance(Gym.TmState(180.0, "2026-11-01", 200.0, 0), "2026-11-20", listOf(Gym.SetLog("normal", 145.0, 5, 9.5), Gym.SetLog("normal", 145.0, 4, 10.0), Gym.SetLog("normal", 145.0, 3, 10.0)))
+        assertEquals(180.0, bad.tm, 0.0)
+        // a technique / light day changes nothing
         val (tech, _) = Gym.advance(st, "2026-11-20", listOf(Gym.SetLog("normal", 120.0, 3, 6.0), Gym.SetLog("normal", 120.0, 3, 6.0)))
-        assertEquals(180.0, tech.tm, 0.0); assertEquals(0, tech.times)
+        assertEquals(150.0, tech.tm, 0.0); assertEquals(0, tech.times)
     }
 
     @Test fun gymE1rmAgreesWithEpleyAndRpeChart() {
@@ -3455,8 +3455,8 @@ class RulesTest {
         val sets = listOf(Gym.SetLog("normal", 145.0, 5, null), Gym.SetLog("normal", 145.0, 5, null), Gym.SetLog("normal", 145.0, 5, null))
         assertTrue(sets.all { it.rpeAssumed }); assertEquals(7.0, sets[0].rpe, 0.0)
         val (n, _) = Gym.advance(st, "2026-11-20", sets)
-        // last set RPE 7 -> RIR 3 vs target 2 -> +1 RIR -> +0.5% (doubled while below best): 180 -> 182.5 (rounded to 2.5)
-        assertEquals("assumed RPE 7 counts as +1 RIR", Gym.nextTm(180.0, Gym.backToBest(0.5, Gym.e1rm(145.0, 5, 7.0), 200.0)), n.tm, 0.0)
+        // no RPE logged: all planned reps (3x5 @ 145) done -> +5 lb on the training max, the assumed 7 is not used
+        assertEquals(185.0, n.tm, 0.0)
         val j = Gym.judge(sets, Gym.MAIN_LO, Gym.MAIN_HI, 140.0, 150.0, false)
         assertEquals(7.0, j.avgRpe!!, 0.0); assertEquals(7.0, j.maxRpe!!, 0.0); assertTrue(j.anyAssumed)
         assertEquals("7 is below the main-lift band", Gym.Verdict.AMBER, j.verdict)

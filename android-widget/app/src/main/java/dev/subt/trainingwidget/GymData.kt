@@ -90,6 +90,26 @@ object GymStore {
     fun descTm(ctx: Context, l: Gym.Lift): Double? = sp(ctx).getString("gym_desc_tm_${l.name}", null)?.toDoubleOrNull()
     fun setDescTm(ctx: Context, l: Gym.Lift, tm: Double) = sp(ctx).edit().putString("gym_desc_tm_${l.name}", tm.toString()).apply()
 
+    /** The compound weight the plan had for a lift's session on [d] (saved when that session advanced the training max). */
+    fun plannedWeight(ctx: Context, d: LocalDate, l: Gym.Lift): Double? = sp(ctx).getString("gym_pw_${l.name}_$d", null)?.substringBefore("|")?.toDoubleOrNull()
+    /** Planned sets and reps saved with the weight, or null. */
+    fun plannedSetsReps(ctx: Context, d: LocalDate, l: Gym.Lift): Pair<Int, Int>? = runCatching {
+        val p = (sp(ctx).getString("gym_pw_${l.name}_$d", null) ?: return null).split("|")
+        p[1].toInt() to p[2].toInt()
+    }.getOrNull()
+    fun setPlannedWeight(ctx: Context, d: LocalDate, l: Gym.Lift, p: Gym.WorkPlan) =
+        sp(ctx).edit().putString("gym_pw_${l.name}_$d", "${p.weight}|${p.sets}|${p.reps}").apply()
+
+    /** The lighter gym week the user applied: first and last day (or null). */
+    fun lightWeek(ctx: Context): Pair<LocalDate, LocalDate>? = runCatching {
+        val a = sp(ctx).getString("gym_light_week", null) ?: return null
+        LocalDate.parse(a.substringBefore("|")) to LocalDate.parse(a.substringAfter("|"))
+    }.getOrNull()
+    fun setLightWeek(ctx: Context, from: LocalDate?, to: LocalDate?) =
+        sp(ctx).edit().apply { if (from == null || to == null) remove("gym_light_week") else putString("gym_light_week", "$from|$to") }.apply()
+    fun dismissed(ctx: Context, key: String): Boolean = sp(ctx).getBoolean("gym_dismiss_$key", false)
+    fun dismiss(ctx: Context, key: String) = sp(ctx).edit().putBoolean("gym_dismiss_$key", true).apply()
+
     fun flag(ctx: Context, k: String): Boolean = sp(ctx).getBoolean(k, false)
     fun setFlag(ctx: Context, k: String) = sp(ctx).edit().putBoolean(k, true).apply()
 
@@ -229,7 +249,7 @@ object GymPlan {
     )
 
     /** One work-set's best e1RM across a lift's logged exercises. */
-    private fun bestE1rm(sets: List<Gym.SetLog>): Double? = sets.filter { !it.warmup }.mapNotNull { Gym.e1rm(it.weightLb, it.reps, it.rpe) }.maxOrNull()
+    private fun bestE1rm(sets: List<Gym.SetLog>): Double? = GymRules.split(sets, true).work.mapNotNull { Gym.e1rm(it.weightLb, it.reps, GymRules.logged(it)) }.maxOrNull()
 
     /** Training maxes (advanced by every session logged since last time), current / best e1RM and the iso weights. [persist] saves the TM state. */
     fun targets(ctx: Context, hevy: List<HevyWorkout>, today: LocalDate, persist: Boolean = true): Targets {
@@ -250,7 +270,8 @@ object GymPlan {
             val recent = sessions.filter { ChronoUnit.DAYS.between(it.first, today) <= 84 }.mapNotNull { bestE1rm(it.second) }.maxOrNull() ?: bestAll
             var st = GymStore.tm(ctx, l) ?: Gym.TmState(Gym.initialTm(recent), sessions.last().first.toString(), bestAll, sessions.size)
             for ((d, logs) in sessions) if (d.toString() > st.asOf) {
-                val (n, note) = Gym.advance(st, d.toString(), logs)
+                if (persist) GymStore.setPlannedWeight(ctx, d, l, Gym.workPlan(st.tm, st.times))
+                val (n, note) = Gym.advance(st, d.toString(), logs, l)
                 st = n; if (note != null) notes[l] = note
             }
             st = Gym.TmState(st.tm, st.asOf, max(st.best, bestAll), st.times)
@@ -262,14 +283,33 @@ object GymPlan {
             var found: Double? = null
             for (w in hevy.sortedByDescending { it.start }) {
                 val ex = w.exercises.firstOrNull { e -> slot.keys.any { e.title.lowercase().contains(it) } } ?: continue
-                val logs = ex.logs
-                val inc = Gym.learnIncrement(logs.map { it.weightLb })
-                found = Gym.nextWeight(logs, inc)?.let { Math.rint(it * 2) / 2 }
+                found = exerciseTarget(hevy, ex.title, null, e1).weight.takeIf { t -> t > 0 }
                 if (found != null) break
             }
             found ?: slot.defaultLb
         }
         return Targets(tm, e1, best, notes, iso, hevy.isNotEmpty())
+    }
+
+    /** Logged sets of [title] on days before [before] (all days when null), oldest first, one list per day. */
+    private fun history(hevy: List<HevyWorkout>, title: String, before: LocalDate?): List<List<Gym.SetLog>> {
+        val key = title.lowercase()
+        return hevy.filter { w -> before == null || w.date(ZONE)?.isBefore(before) == true }.sortedBy { it.start }
+            .mapNotNull { w -> w.exercises.filter { it.title.lowercase() == key }.takeIf { it.isNotEmpty() }?.flatMap { it.logs } }
+    }
+
+    /**
+     * The weight target for [title] as it stood before the session on [before] (null: now): from its own history by the progression rules,
+     * else estimated from the closest similar exercise or your e1RM (then [GymRules.ExTarget.estimated] is true).
+     */
+    fun exerciseTarget(hevy: List<HevyWorkout>, title: String, before: LocalDate?, e1rm: Map<Gym.Lift, Double>): GymRules.ExTarget {
+        GymRules.targetFor(title, history(hevy, title, before))?.let { return it }
+        val known = HashMap<String, GymRules.ExTarget>()
+        for (t in hevy.flatMap { w -> w.exercises.map { it.title } }.distinct()) {
+            if (t.equals(title, true) || GymRules.kindOf(t) == GymRules.ExKind.COMPOUND) continue
+            GymRules.targetFor(t, history(hevy, t, before))?.let { known[t] = it }
+        }
+        return GymRules.estimate(title, known, e1rm)
     }
 
     class Built(
@@ -316,6 +356,7 @@ object GymPlan {
         }
         val planned = Gym.planSessions(days, fixed.filterKeys { !it.isBefore(from) }, history, today, to)
         val sessions = LinkedHashMap<LocalDate, Gym.Session>()
+        val lightWk = GymStore.lightWeek(ctx)
         for (dd in days) {
             val day = dd.date
             sessions[day] = if (!day.isBefore(today)) {
@@ -323,6 +364,7 @@ object GymPlan {
                 val av = GymStore.avoid(ctx, day)
                 var r = s
                 for (part in av) r = Gym.afterFeel(r, part)
+                if (lightWk != null && r.kind != Gym.Kind.NONE && !day.isBefore(lightWk.first) && !day.isAfter(lightWk.second)) r = r.copy(light = true)
                 r
             } else pastSession(items, hevy, day)
         }
@@ -346,6 +388,7 @@ object GymPlan {
 
     fun workPlanFor(b: Built, s: Gym.Session): Gym.WorkPlan {
         val st = b.targets.tm.getValue(s.lift!!)
+        if (s.light) return Gym.lightPlan(st.tm)
         return Gym.workPlan(st.tm, st.times + ordinal(b, s))
     }
 
@@ -354,7 +397,7 @@ object GymPlan {
             val idx = b.sessions.values.count { it.kind == Gym.Kind.COMPOUND && !it.date.isBefore(b.today) && it.date.isBefore(s.date) } + b.targets.tm.values.sumOf { it.times }
             Gym.compoundDescription(s, workPlanFor(b, s), idx)
         }
-        Gym.Kind.ISO -> Gym.isoDescription(b.targets.isoLb, s.avoid, Gym.legOnly(s))
+        Gym.Kind.ISO -> Gym.isoDescription(b.targets.isoLb, s.avoid, Gym.legOnly(s), s.light)
         Gym.Kind.NONE -> ""
     }
 

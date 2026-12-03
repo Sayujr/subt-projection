@@ -88,6 +88,8 @@ object Gym {
         /** Saturday squat / deadlift before the Sunday long run: top sets capped at RPE 8. */
         val capRpe8: Boolean = false,
         val avoid: Set<Body> = emptySet(),
+        /** Lighter gym week (applied by the user): compounds 2×3 at about 80% of the training max, no top set; isos one work set. */
+        val light: Boolean = false,
     ) {
         val eventName: String get() = when (kind) {
             Kind.COMPOUND -> lift!!.eventName
@@ -202,7 +204,10 @@ object Gym {
     /** Isometric keeps the event's load; compound is double. */
     fun compoundLoad(isoLoad: Int) = isoLoad * 2
 
-    fun loadFor(s: Session, isoLoad: Int) = if (s.kind == Kind.COMPOUND) compoundLoad(isoLoad) else isoLoad
+    fun loadFor(s: Session, isoLoad: Int): Int {
+        val base = if (s.kind == Kind.COMPOUND) compoundLoad(isoLoad) else isoLoad
+        return if (s.light) max(1, Math.round(base * 0.6).toInt()) else base
+    }
 
     // ---------------------------------------------------------------- estimated 1RM, training max, progression
 
@@ -226,18 +231,26 @@ object Gym {
 
     fun initialTm(bestE1rm: Double) = roundTo(0.9 * bestE1rm, 2.5)
 
-    class WorkPlan(val sets: Int, val reps: Int, val pct: Double, val weight: Double, val single: Boolean) {
+    class WorkPlan(val sets: Int, val reps: Int, val pct: Double, val weight: Double, val single: Boolean, val topWeight: Double? = null) {
         val text: String get() = "${sets}×$reps @ ${n1(weight)} lb"
+        /** "then 1 top double @ 160 lb, RPE 9–10" (null on single, technique and lighter days). */
+        val topText: String? get() = topWeight?.let { "then 1 top double @ ${n1(it)} lb, RPE 9–10" }
     }
+
+    /** The top double after the work sets: weight for 2 reps at RPE 9 from the e1RM implied by the training max (TM = 90% of e1RM). */
+    fun topSetWeight(tm: Double, workWeight: Double): Double = max(workWeight + 5.0, round5(pctOf1rm(2, 9.0) * tm / 0.9))
+
+    /** Lighter week: 2×3 at about 80% of the training max, no top set. */
+    fun lightPlan(tm: Double) = WorkPlan(2, 3, 0.80, max(45.0, round5(tm * 0.80)), false)
 
     /**
      * Today's working sets from the training max. [timesDone] is how many times this lift has been done: the first three
      * times are 3×5 @ 80 %, 3×4 @ 82.5 %, 3×3 @ 85 %; every 4th time is a single at RPE 8 (100 % of TM). Weights round to 5 lb.
      */
     fun workPlan(tm: Double, timesDone: Int): WorkPlan = when (((timesDone % 4) + 4) % 4) {
-        0 -> WorkPlan(3, 5, 0.80, round5(tm * 0.80), false)
-        1 -> WorkPlan(3, 4, 0.825, round5(tm * 0.825), false)
-        2 -> WorkPlan(3, 3, 0.85, round5(tm * 0.85), false)
+        0 -> round5(tm * 0.80).let { WorkPlan(3, 5, 0.80, it, false, topSetWeight(tm, it)) }
+        1 -> round5(tm * 0.825).let { WorkPlan(3, 4, 0.825, it, false, topSetWeight(tm, it)) }
+        2 -> round5(tm * 0.85).let { WorkPlan(3, 3, 0.85, it, false, topSetWeight(tm, it)) }
         else -> WorkPlan(1, 1, 1.0, round5(tm), true)
     }
 
@@ -430,9 +443,9 @@ object Gym {
     )
 
     /** Isometric session text. [weights] is the weight in lb for each slot (same order as [ISO_SLOTS]). */
-    fun isoDescription(weights: List<Double>, avoid: Set<Body> = emptySet(), legOnly: Boolean = false): String {
+    fun isoDescription(weights: List<Double>, avoid: Set<Body> = emptySet(), legOnly: Boolean = false, light: Boolean = false): String {
         val lines = ArrayList<String>()
-        lines += "Isometric · 25 min · take what's free"
+        lines += (if (light) "Lighter week · " else "") + "Isometric · 25 min · take what's free"
         var i = 0
         val extra = ArrayList<String>()
         for ((idx, s) in ISO_SLOTS.withIndex()) {
@@ -441,7 +454,7 @@ object Gym {
             if (i < 5) {
                 i++
                 val w = weights.getOrNull(idx) ?: s.defaultLb
-                lines += clamp("$i. ${s.label.substringBefore(" (")} 2×12 @ ${lbKg(w)}")
+                lines += clamp("$i. ${s.label.substringBefore(" (")} ${if (light) 1 else 2}×12 @ ${lbKg(w)}")
             } else extra += s.label.substringBefore(" (").substringBefore(" /").lowercase(Locale.US)
         }
         lines += "Holds 30–45 s, log each as 1 rep"
@@ -503,11 +516,13 @@ object Gym {
         val lift = s.lift!!
         val p = if (s.technique) techniquePlan(plan) else plan
         val lines = ArrayList<String>()
-        lines += "Compound · ${lift.suffix.uppercase(Locale.US)} · 25 min"
+        lines += (if (s.light) "Lighter week · " else "") + "Compound · ${lift.suffix.uppercase(Locale.US)} · 25 min"
         val warm = ramp(p.weight).joinToString(", ") { "${n1(it.first)}×${it.second}" }
         lines += clamp("Warm-up: leg ext 1×12 · ramp $warm")
         lines += clamp("Main: ${lift.main} ${p.sets}×${p.reps} @ ${lbKg(p.weight)}")
+        if (!s.technique && !s.capRpe8 && !s.light && !p.single) p.topWeight?.let { lines += clamp("Top: 1×2 @ ${lbKg(it)} · RPE 9–10") }
         lines += when {
+            s.light -> "No top set · RPE 7–8 · rest 2 min"
             s.technique -> "Technique day (race close): crisp reps, RPE 6–7"
             s.capRpe8 -> "Cap at RPE 8 (long run tomorrow) · rest 2–3 min"
             p.single -> "Single at RPE 8 · rest 3 min"
@@ -598,22 +613,31 @@ object Gym {
      * Moves a lift's training max on by one logged session (its [sets]). A technique day (2 light sets) changes nothing; a weight
      * more than 10 % over the plan becomes the new baseline (returned note says so); otherwise the last work set decides.
      */
-    fun advance(st: TmState, date: String, sets: List<SetLog>): Pair<TmState, String?> {
-        val work = sets.filter { !it.warmup }
+    fun advance(st: TmState, date: String, sets: List<SetLog>, lift: Lift? = null): Pair<TmState, String?> {
+        val work = GymRules.split(sets, true).work
         if (work.isEmpty()) return st to null
         val planned = workPlan(st.tm, st.times)
-        val last = work.last()
         val maxW = work.maxOf { it.weightLb }
-        val e = e1rm(last.weightLb, last.reps, last.rpe)
-        val best = max(st.best, e ?: 0.0)
-        if (work.size <= 2 && maxW < planned.weight * 0.9 && !planned.single) return TmState(st.tm, date, best, st.times) to "Technique day: training max unchanged"
-        if (isBigJump(maxW, planned.weight) && e != null) return TmState(initialTm(e), date, best, st.times + 1) to "You lifted ${n1(maxW)} lb, more than 10% over the plan: taken as the new baseline"
-        val pct = backToBest(tmAdjustPct(work.size, planned.sets, last.reps, planned.reps, last.rpe), e, st.best)
-        return TmState(nextTm(st.tm, pct), date, best, st.times + 1) to when {
-            pct > 0 -> "Training max +${n1(pct)}%"
-            pct < 0 -> "Training max ${n1(pct)}%"
-            else -> "Training max stays"
+        val best = max(st.best, work.mapNotNull { e1rm(it.weightLb, it.reps, GymRules.logged(it)) }.maxOrNull() ?: 0.0)
+        val tops = GymRules.splitTop(work).second
+        if (work.size <= 2 && !planned.single && maxW <= planned.weight + 0.5 && tops.isEmpty())
+            return TmState(st.tm, date, best, st.times) to "Light or technique day: training max unchanged"
+        // push mode, e1RM from every work / top set that has an RPE: the training max only goes up (90% of the e1RM)
+        val rated = work.filter { GymRules.logged(it) != null }.mapNotNull { s -> e1rm(s.weightLb, s.reps, GymRules.logged(s))?.let { it to s } }.maxByOrNull { it.first }
+        if (rated != null) {
+            val cand = initialTm(rated.first)
+            if (cand > st.tm + 0.01) {
+                val s = rated.second
+                return TmState(cand, date, best, st.times + 1) to "Training max up to ${n1(cand)} lb (e1RM ${n1(Math.rint(rated.first))} from ${n1(s.weightLb)}×${s.reps} @ RPE ${n1(s.rpe)})"
+            }
         }
+        // no RPE on the planned sets: every planned rep at the planned weight is +5 lb (deadlift +10 while under 200), a miss repeats
+        val atPlan = work.filter { it.weightLb >= planned.weight - 0.5 }
+        if (atPlan.none { GymRules.logged(it) != null } && atPlan.count { it.reps >= planned.reps } >= planned.sets) {
+            val step = if (lift == Lift.DEADLIFT && planned.weight < 200) 10.0 else 5.0
+            return TmState(st.tm + step, date, best, st.times + 1) to "All planned reps done: training max +${n1(step)} lb"
+        }
+        return TmState(st.tm, date, best, st.times + 1) to "Training max stays (repeat the weight)"
     }
 
     // ---------------------------------------------------------------- helpers for the screens

@@ -161,13 +161,14 @@ object GymHevy {
         val sets = ArrayList<Triple<String, Double?, Int>>()
         for ((w, r) in Gym.ramp(p.weight)) sets += Triple("warmup", Gym.lbToKg(w), r)
         repeat(p.sets) { sets += Triple("normal", Gym.lbToKg(p.weight), p.reps) }
+        p.topWeight?.let { sets += Triple("normal", Gym.lbToKg(it), 2) }
         val list = ArrayList<RoutineEx>()
         ex(t, MAIN_KEYS.getValue(lift), sets, 180)?.let { list += it }
         for (a in Gym.accessories(lift, index, avoid)) {
             val keys = listOf(a.name, a.name.replace("-", " "), a.name.split(" ").takeLast(2).joinToString(" "))
             ex(t, keys, accSets(a))?.let { list += it }
         }
-        return RoutineSpec("Compound · ${lift.suffix}", list, "${p.sets}×${p.reps} @ ${Gym.lbKg(p.weight)}")
+        return RoutineSpec("Compound · ${lift.suffix}", list, "${p.sets}×${p.reps} @ ${Gym.lbKg(p.weight)}" + (p.topText?.let { ", $it" } ?: ""))
     }
 
     private fun isoSpecFromSlots(t: List<Pair<String, String>>, title: String, isoLb: List<Double>): RoutineSpec {
@@ -252,7 +253,12 @@ object GymHevy {
                 RoutineEx(e.templateId, e.title, e.sets.map { (type, w, reps) -> if (type == "warmup" || w == null || reps <= 1) Triple(type, w, reps) else Triple(type, kg, reps) }, e.rest, e.notes)
             }
         }
-        return RoutineSpec(title, exs, base.notes)
+        // lighter week: one work set per exercise (the first rep set; warm-ups and holds stay)
+        val out = if (!s.light) exs else exs.map { e ->
+            val first = e.sets.indexOfFirst { it.first != "warmup" && it.third > 1 }
+            RoutineEx(e.templateId, e.title, e.sets.filterIndexed { i, t -> t.first == "warmup" || t.third <= 1 || i == first }, e.rest, e.notes)
+        }
+        return RoutineSpec(title, out, base.notes)
     }
 
     /** Fills today's routine with the target weights (PUT on a routine this app created). Returns the routine id. */
