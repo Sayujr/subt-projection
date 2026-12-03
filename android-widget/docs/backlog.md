@@ -240,3 +240,5 @@ Also put the session's avg HR on the manual intervals.icu activity's description
 - Step size = the smallest weight jump logged on that machine (default 5 lb).
 - Never step down automatically. If the user lifts less, that becomes the new target; the app only notes it.
 - Compounds keep their SBS training-max rules. Holds (1-rep) are not progressed.
+- When RPE isn't logged on the last work set, every exercise (including the big leg machines) falls back to double progression
+  (all work sets at 10 reps → +1 step); the "assume RPE 7" rule is not used for progression decisions.
