@@ -177,3 +177,19 @@ button "Apply to the next 8 weeks" (confirm dialog with the count), and new Easy
 runs already in the plan, so nothing is rewritten without a tap). `RunTargets` (pure converter, exact round trip), `RunTargetsRun` (writes through `FixWrite.event`:
 logged, Undo, refused if a step count or length would change). Only runs named Easy / E-Steady; "(double)" and "Added by Training Today" runs are left alone.
 HR mode: "- 30m 59-64.5% HR (61-65%FMP) press lap". Power mode: "- 30m 61-65% (59-64.5%HRn) press lap" (the HRn note is not read as power).
+## Queued 3 Dec (after 1.206)
+1. "60m 125bpm builders" (10 × (5′ + 30″), HR targets, no %FMP notes) showed "Work (20 × 5′) · 16/20 reps". Cause: with power bars, an HR-only
+   step with no note gets the Easy band as its target, so the 30″ recoveries also count as work steps. Fix: inside a repeat, the short or
+   lower-HR step is recovery (keep the plan's own work/recovery roles; the Easy band only fills in a target, it never makes a step "work").
+   Also count reps per work step (10, not 20) and label the strip "Work (10 × 5′)". Test with this exact description.
+2. Completed vs plan: give load its own row with a bar, like Run and Work ("Load 29 of 31 · 94%"), instead of only the footnote.
+3. Summary card: replace the line "Min values leave out 5:36 of walking or stops (slower than 10:00 /km)" with a visual: a thin full-width
+   timeline bar of the run where walking/stopped stretches are shaded grey (running in the normal colour), with a small "5:36 walking/stops"
+   label. The ⓘ keeps the explanation (min values leave these out; slower than 10:00 /km).
+4. PRIORITY: restore the original step-bar style (as before 1.206: thin bar, target range as the bright segment with its two watt ticks,
+   white tick for your average, bar colour by verdict: green in range, amber under/over; "205 W · in range" on the right). 1.206 replaced it
+   with an outline box over band colours, which the user didn't want. Keep the new data (power targets from %FMP notes / Easy band) but draw
+   them in the original style. Remove the band-colour background and the outline box. Same for the rep strip (unchanged) and the work-average bar.
+   Note the 30″ recoveries currently show as "Work 2/4/…": covered by item 1.
+   Reference for item 4: the step-bar drawing in WorkoutActivity.kt as of commit 5a8d1bc (before 3430043). Restore that exact drawing code
+   for step bars and the work-average bar; only feed it the new targets.
