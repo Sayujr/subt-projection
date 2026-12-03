@@ -124,7 +124,7 @@ Rules: every principle line carries one number from your history or one cited st
 Candidates: consistency vs big weeks (from your weekly loads and fitness changes), easy days protect the hard ones (your SubT rep quality
 after easy vs moderate days), sleep and adaptation (your HRV/RHR trend vs load), gym frequency vs lift progress (your e1RM change in
 3+/week vs <3/week blocks).
-## Queued 2 Dec (not committed, per user)
+## Queued 2 Dec (not committed, per user) (built)
 1. Missed gym sessions roll forward automatically. A planned gym session (iso or compound) not logged by the end of its day moves to
    the next available day, in both the app calendar and intervals.icu (a move, never a delete).
    - "Available" means: no gym session there yet, the gym is open (hours), and for compounds only SubT/TT/long days. An iso can go on any day.
@@ -140,7 +140,7 @@ after easy vs moderate days), sleep and adaptation (your HRV/RHR trend vs load),
    Extra rules (2 Dec): no compound in the 7 days before a race (iso only); no compound in the 3 days before a planned TT or CPT.
    These apply both to the planner and to roll-forward moves. No gym at all on race day or the day before.
 
-## Queued 3 Dec — power bars on HR-targeted runs
+## Queued 3 Dec — power bars on HR-targeted runs (built)
 When a run's plan has HR targets only, the app still judges and draws the step bars against power targets derived from the run type
 (CP from the day): Easy and long: the target comes from the run's own note (e.g. 60-75%FMP); with no note, the approved Easy band (<75% of CP).
 SubT, TT and CPT: their own planned power targets (already exact), never a derived band. A step with both HR and power uses the power.
@@ -155,5 +155,18 @@ The HR target stays shown as a second line ("HR 120–145 · in range 82%").
    "- 60m 64-67%" → "- 60m 57-75% HR (64-67%FMP)".
    Correction: only "E-Steady" long runs are converted to HR + %FMP. Other long runs (e.g. alternating miles) keep their power targets untouched.
 
-## Standing rule (3 Dec)
+## Standing rule (3 Dec) (built)
 Never change the length of a scheduled workout or its steps when rewriting targets, notes or descriptions (app or by hand).
+
+### Built notes (3 Dec)
+- Roll-forward: `GymRoll` (rules) and `GymRollRun` (runs after each gym sync and once a day from the 30-minute gym check). A missed compound that takes
+  an iso's place drops that iso event (kept in Fixed by Training Today; Undo adds it back). A session logged the day before or after counts as logged.
+  A missed iso only looks to the end of its own week; a missed compound up to 10 days ahead of today.
+- Planner rules (race: none in the 7 days before; TT/CPT: none in the 3 days before; no gym on race day or the day before) are in `Gym.compoundAllowed` /
+  `Gym.gymAllowed`, shared by the planner and the roll-forward.
+- Lift mix: `Gym.nextLift` takes the lift furthest below its share each time (test: within ±5 points over the plan horizon).
+- 429 pacing: `IcuHttp` (every intervals.icu request) + `Pacing` (2 requests/second, Retry-After / backoff, 5 tries). Gym apply, swap apply/undo and the history
+  fill keep what was applied and say how far they got; applying again resumes.
+- Power bars: `PowerBars` (notes parser, bands, scale, texts), `WorkoutDetail.flattenPlan` (notes / Easy band), `WorkoutActivity.powerBar`.
+- Standing rule: `FixWrite.event` refuses a description rewrite on a scheduled run that changes its step count or step lengths (`PowerBars.sameStepLengths`).
+  The pending "Rewrite format" (easy runs split in 2, E-Steady to HR + %FMP) is not built: it still waits for "go" and would need that rule's exception for the 60m → 2x 30m split.

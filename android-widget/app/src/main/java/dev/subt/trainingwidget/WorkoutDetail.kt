@@ -24,7 +24,15 @@ object WorkoutDetail {
     /** Seconds and metres in a heart-rate band, and its share (0–1) of the step's heart-rate samples. */
     data class Cut(val sec: Double, val m: Double, val frac: Double)
     /** [loW]/[hiW] hold the target range: watts, or bpm when [hrTarget]. */
-    data class Plan(val kind: Kind, val seconds: Int, val distance: Double, val loW: Double?, val hiW: Double?, val group: Int, val reps: Int, val hrTarget: Boolean = false)
+    data class Plan(
+        val kind: Kind, val seconds: Int, val distance: Double, val loW: Double?, val hiW: Double?, val group: Int, val reps: Int, val hrTarget: Boolean = false,
+        /** The step's heart-rate range in bpm, whenever the plan has one (also when power is the target). */
+        val hrLo: Double? = null, val hrHi: Double? = null,
+        /** The power range came from bracketed step text ("(61-65%FMP)"), as % of CP. */
+        val note: PowerBars.Note? = null,
+        /** No power target and no note: the approved Easy band (under 75 % of CP) stands in. */
+        val easyBand: Boolean = false,
+    )
 
     data class Step(
         val index: Int, val kind: Kind, val seconds: Int, val distance: Double,
@@ -43,7 +51,13 @@ object WorkoutDetail {
         val hrTarget: Boolean = false,
         /** Seconds the planned step this lap was matched to asked for (0 = none or a distance step). */
         val plannedSec: Int = 0,
+        /** The step's heart-rate range (bpm) and the share of it under the ceiling / over it, when power is the target; see [PowerBars]. */
+        val hrLoT: Double? = null, val hrHiT: Double? = null, val hrInT: Double? = null, val hrOverT: Double? = null,
+        /** Power taken from the step's bracketed note ("61–65%FMP"), or the Easy band standing in (no note). */
+        val note: PowerBars.Note? = null, val easyBand: Boolean = false,
     ) {
+        /** The power range is not an intervals.icu target: it comes from a note or the Easy band. */
+        val derivedPower get() = note != null || easyBand
         val isWork get() = kind == Kind.WORK
         val isTest get() = kind == Kind.TEST
         /** Share of the step judged at or above the bottom of the range. */
@@ -106,7 +120,15 @@ object WorkoutDetail {
 
     /** The card shows on SubT, time-trial and long-run workouts that have a plan to compare with. */
     fun showVsPlan(det: Detail): Boolean = det.vsPlan != null &&
-        (SubtWorkouts.isSubtWorkout(det.name) || Streaks.isTtName(det.name) || Zones.isLong(det.name, det.date, maxOf(det.seconds, det.plannedSec)))
+        (SubtWorkouts.isSubtWorkout(det.name) || Streaks.isTtName(det.name) || Zones.isLong(det.name, det.date, maxOf(det.seconds, det.plannedSec)) ||
+            det.steps.any { it.derivedPower })
+
+    /** An easy "2x 30m" out-and-back (two repeated steps, not a SubT or time-trial session): its steps are Out and Back. */
+    fun isOutAndBack(det: Detail): Boolean {
+        val works = det.steps.filter { it.isWork }
+        return works.size == 2 && works.all { it.reps == 2 } && works[0].group == works[1].group && works[0].group > 0 &&
+            !SubtWorkouts.isSubtWorkout(det.name) && !Streaks.isTtName(det.name)
+    }
 
     /** A step or run counts as done when at least 90 % of the planned time was done. */
     fun isDone(done: Int, planned: Int): Boolean = planned <= 0 || done >= planned * 0.9
@@ -143,9 +165,18 @@ object WorkoutDetail {
     private fun JSONObject.num(k: String): Double? = if (has(k) && !isNull(k)) optDouble(k).takeUnless { it.isNaN() } else null
 
     /** Planned steps in the order they're run (repeats expanded), targets in watts. */
-    fun flattenPlan(doc: JSONObject?, ftp: Double?, maxHr: Double? = null, lthr: Double? = null): List<Plan> {
+    fun flattenPlan(
+        doc: JSONObject?, ftp: Double?, maxHr: Double? = null, lthr: Double? = null,
+        /** Per planned step (in order, repeats expanded): the power note from the step text, see [PowerBars.matchNotes]. */
+        notes: List<PowerBars.Note?> = emptyList(),
+        /** Heart-rate-only steps with no note get the approved Easy band (under 75 % of CP) as their power target (runs only). */
+        easyFallback: Boolean = false,
+    ): List<Plan> {
         if (doc == null) return emptyList()
-        data class Raw(val warm: Boolean, val cool: Boolean, val seconds: Int, val distance: Double, val lo: Double?, val hi: Double?, val group: Int, val reps: Int, val hr: Boolean)
+        data class Raw(
+            val warm: Boolean, val cool: Boolean, val seconds: Int, val distance: Double, val lo: Double?, val hi: Double?, val group: Int, val reps: Int, val hr: Boolean,
+            val hrLo: Double? = null, val hrHi: Double? = null, val note: PowerBars.Note? = null, val band: Boolean = false,
+        )
         fun hrTarget(st: JSONObject): Pair<Double?, Double?> {
             val p = st.optJSONObject("hr") ?: return null to null
             val units = p.optString("units")
@@ -186,16 +217,26 @@ object WorkoutDetail {
                 } else {
                     var (lo, hi) = target(st)
                     var isHr = false
-                    if (lo == null) { val h = hrTarget(st); lo = h.first; hi = h.second; isHr = lo != null }
-                    out += Raw(st.optBoolean("warmup"), st.optBoolean("cooldown"), st.optInt("duration", 0), st.num("distance") ?: 0.0, lo, hi, group, reps, isHr)
+                    var note: PowerBars.Note? = null
+                    var band = false
+                    val h = hrTarget(st)
+                    if (lo == null) {
+                        val n = notes.getOrNull(out.size)
+                        if (n != null && ftp != null && ftp > 0) { lo = n.lo / 100 * ftp; hi = n.hi / 100 * ftp; note = n }
+                        else if (h.first != null) {
+                            if (easyFallback && ftp != null && ftp > 0) { lo = 0.0; hi = PowerBars.EASY_TOP / 100 * ftp; band = true }
+                            else { lo = h.first; hi = h.second; isHr = true }
+                        }
+                    }
+                    out += Raw(st.optBoolean("warmup"), st.optBoolean("cooldown"), st.optInt("duration", 0), st.num("distance") ?: 0.0, lo, hi, group, reps, isHr, h.first, h.second, note, band)
                 }
             }
         }
         walk(doc.optJSONArray("steps"), 0, 1)
         // Hardest step of 2 min+ (or 400 m+) sets the bar, so 20–30 s strides don't; fall back to any step
-        val main = out.filter { !it.warm && !it.cool && it.lo != null }
+        val main = out.filter { !it.warm && !it.cool && it.lo != null && !it.band }
         // A test effort: a long (1 min / 400 m) power step at 105 % of FTP or more. It doesn't set the bar for work steps.
-        fun isTest(r: Raw) = !r.warm && !r.cool && !r.hr && r.lo != null && ftp != null && ftp > 0 &&
+        fun isTest(r: Raw) = !r.warm && !r.cool && !r.hr && !r.band && r.lo != null && ftp != null && ftp > 0 &&
             (r.lo + r.hi!!) / 2 >= ftp * 1.05 && (r.seconds >= 60 || r.distance >= 400)
         val basis = main.filter { !isTest(it) }.ifEmpty { main }
         val hardest = (basis.filter { it.seconds >= 120 || it.distance >= 400 }.ifEmpty { basis }).maxOfOrNull { (it.lo!! + it.hi!!) / 2 }
@@ -203,13 +244,14 @@ object WorkoutDetail {
             val kind = when {
                 r.warm -> Kind.WARMUP
                 r.cool -> Kind.COOLDOWN
+                r.band -> Kind.WORK
                 isTest(r) -> Kind.TEST
                 r.lo == null || hardest == null -> Kind.OTHER
                 r.seconds in 1..39 && r.distance <= 0 -> if ((r.lo!! + r.hi!!) / 2 >= hardest!! * 0.75) Kind.OTHER else Kind.RECOVERY
                 (r.lo!! + r.hi!!) / 2 >= hardest!! * 0.75 -> Kind.WORK
                 else -> Kind.RECOVERY
             }
-            Plan(kind, r.seconds, r.distance, r.lo, r.hi, r.group, r.reps, r.hr)
+            Plan(kind, r.seconds, r.distance, r.lo, r.hi, r.group, r.reps, r.hr, r.hrLo, r.hrHi, r.note, r.band)
         }
     }
 
@@ -432,7 +474,12 @@ object WorkoutDetail {
         val isRun = activity.optString("type").contains("Run", ignoreCase = true)
         val nAll = maxOf(watts.size, vel.size)
         val stop: BooleanArray? = if (isRun) BooleanArray(nAll) { isStopped(vel.getOrNull(it), watts.getOrNull(it), ftp) } else null
-        val plan = flattenPlan(event?.optJSONObject("workout_doc"), ftp, maxHr, lthr)
+        // Runs planned by heart rate only: the power for each step comes from its bracketed note ("(61-65%FMP)"), else the Easy band
+        val doc = event?.optJSONObject("workout_doc")
+        val basePlan = flattenPlan(doc, ftp, maxHr, lthr)
+        val descSteps = if (isRun && event != null && !event.isNull("description")) PowerBars.parseDescription(event.optString("description")) else emptyList()
+        val plan = if (!isRun) basePlan
+            else flattenPlan(doc, ftp, maxHr, lthr, notes = PowerBars.matchNotes(basePlan.map { it.seconds }, descSteps), easyFallback = true)
         val ivs = intervals?.optJSONArray("icu_intervals")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
         fun secs(iv: JSONObject) = iv.num("moving_time") ?: iv.num("elapsed_time") ?: 0.0
         val matched = align(plan, ivs.map { secs(it) to (it.num("distance") ?: 0.0) })
@@ -455,6 +502,9 @@ object WorkoutDetail {
             val hrr = if (has) range(heart, fHr, to, stop = stop) else null
             val vr = if (has) range(vel, f2, to, floor = 0.6, smooth = 5, stop = stop) else null
             val tl = if (has && p?.loW != null && p.hiW != null) tally(if (p.hrTarget) heart else pSeries, vel, if (p.hrTarget) fHr else f2, to, p.loW, p.hiW) else null
+            // the heart-rate line under a power-judged step: share under / inside / over its HR range (after the HR lag)
+            val ht = if (has && p != null && !p.hrTarget && p.hrLo != null && p.hrHi != null) tally(heart, vel, fHr, to, p.hrLo, p.hrHi) else null
+            val hn2 = ht?.let { (it.u + it.i + it.o).toDouble() }
             val jn = tl?.let { (it.u + it.i + it.o).toDouble() }
             fun frac(c: Int?) = if (tl == null || jn == null) null else c!! / jn
             val hn = if (has) (from.coerceAtLeast(0)..to.coerceAtMost(heart.lastIndex)).count { heart[it] != null }.toDouble() else 0.0
@@ -480,6 +530,9 @@ object WorkoutDetail {
                 start = from, end = to, group = p?.group ?: 0, reps = p?.reps ?: 1,
                 hrTarget = p?.hrTarget == true && p.loW != null,
                 plannedSec = p?.seconds ?: 0,
+                hrLoT = p?.hrLo, hrHiT = p?.hrHi,
+                hrInT = if (ht == null || hn2 == null) null else (ht.u + ht.i) / hn2, hrOverT = if (ht == null || hn2 == null) null else ht.o / hn2,
+                note = p?.note, easyBand = p?.easyBand == true,
             )
         }
         val work = steps.filter { it.isWork }

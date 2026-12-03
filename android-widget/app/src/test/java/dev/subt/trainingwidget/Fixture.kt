@@ -132,6 +132,59 @@ object Fixture {
             .put("e", org.json.JSONObject().put("id", 5).put("workout_doc", doc))
     }
 
+    /** One step of a made-up run: seconds, average watts, average heart rate. */
+    class Seg(val sec: Int, val watts: Double, val hr: Double)
+
+    /** The real description formats of heart-rate-only runs, with the power only in the bracketed notes. */
+    const val DESC_OUT_BACK = "2x\n- 30m 59-64.5% HR (61-65%FMP) press lap"
+    const val DESC_E_STEADY = "Warmup\n- 10m 59-64% HR (61-65%FMP) press lap\n\n- 60m 60-70% HR (64-67%FMP) press lap\n- 60m 67-73% HR (67-70%FMP) press lap\n\nCooldown\n- 10m 59-66% HR (61-65%FMP) press lap"
+
+    private fun hrStep(sec: Int, lo: Double, hi: Double) = org.json.JSONObject().put("duration", sec).put("hr", org.json.JSONObject().put("start", lo).put("end", hi).put("units", "%hr"))
+
+    /** workout_doc of "2x 30m" (an easy out-and-back). */
+    fun outBackDoc() = org.json.JSONObject().put("steps", org.json.JSONArray()
+        .put(org.json.JSONObject().put("reps", 2).put("steps", org.json.JSONArray().put(hrStep(1800, 59.0, 64.5)))))
+
+    /** workout_doc of the E-Steady long run (warm-up, two 60 m blocks, cool-down). */
+    fun eSteadyDoc() = org.json.JSONObject().put("steps", org.json.JSONArray()
+        .put(hrStep(600, 59.0, 64.0).put("warmup", true)).put(hrStep(3600, 60.0, 70.0)).put(hrStep(3600, 67.0, 73.0)).put(hrStep(600, 59.0, 66.0).put("cooldown", true)))
+
+    /** A completed run whose plan has heart-rate targets only; [description] holds the power notes. Streams follow [segs]; CP is 350 W. */
+    fun hrRunRaw(id: String, name: String, description: String?, doc: org.json.JSONObject, segs: List<Seg>): org.json.JSONObject {
+        val watts = org.json.JSONArray(); val hr = org.json.JSONArray(); val vel = org.json.JSONArray(); val time = org.json.JSONArray()
+        val ivs = org.json.JSONArray()
+        var t = 0
+        for (sg in segs) {
+            val start = t
+            var dist = 0.0
+            repeat(sg.sec) {
+                val pw = sg.watts + 5 * sin(t / 9.0)
+                val v = pw / 350.0 * 3.4
+                watts.put(pw); hr.put(sg.hr + 2 * sin(t / 53.0)); vel.put(v); time.put(t)
+                dist += v; t++
+            }
+            ivs.put(org.json.JSONObject().put("type", "WORK").put("start_index", start).put("end_index", t).put("moving_time", sg.sec).put("elapsed_time", sg.sec)
+                .put("distance", dist).put("average_watts", sg.watts).put("average_heartrate", sg.hr).put("max_heartrate", sg.hr + 4).put("average_speed", dist / sg.sec).put("average_cadence", 86.0))
+        }
+        fun st(type: String, data: org.json.JSONArray) = org.json.JSONObject().put("type", type).put("data", data)
+        val ev = org.json.JSONObject().put("id", 7).put("workout_doc", doc).put("moving_time", t)
+        if (description != null) ev.put("description", description)
+        return org.json.JSONObject()
+            .put("a", org.json.JSONObject().put("id", id).put("name", name).put("type", "Run").put("start_date_local", today.minusDays(1).toString() + "T07:30:00")
+                .put("moving_time", t).put("distance", 21000.0).put("icu_training_load", 70).put("icu_ftp", 350.0).put("average_heartrate", 135.0).put("paired_event_id", 7))
+            .put("i", org.json.JSONObject().put("icu_intervals", ivs))
+            .put("s", org.json.JSONArray().put(st("time", time)).put(st("watts", watts)).put(st("heartrate", hr)).put(st("velocity_smooth", vel)))
+            .put("e", ev)
+    }
+
+    /** "2x 30m" easy out and back: 221 W / HR 119 out, 232 W / HR 131 back. */
+    fun outBackRaw(id: String = "i998", description: String? = DESC_OUT_BACK) =
+        hrRunRaw(id, "60m Easy", description, outBackDoc(), listOf(Seg(1802, 221.0, 119.0), Seg(1798, 232.0, 131.0)))
+
+    /** E-Steady long run: 10 m warm-up, 60 m at 228 W, 60 m at 242 W, 10 m cool-down. */
+    fun eSteadyRaw(id: String = "i997", description: String? = DESC_E_STEADY) =
+        hrRunRaw(id, "120m E-Steady", description, eSteadyDoc(), listOf(Seg(600, 214.0, 118.0), Seg(3600, 228.0, 128.0), Seg(3600, 242.0, 134.0), Seg(600, 212.0, 120.0)))
+
     /** Seeds the app's storage with everything the screens read, and keeps it offline. */
     fun seed(ctx: Context) {
         Net.offline = true

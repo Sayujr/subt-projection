@@ -212,7 +212,12 @@ object FixWrite {
 
     fun event(ctx: Context, api: GymIcu, id: Long, date: String, why: FixLog.Why, title: String, body: JSONObject) {
         val keys = body.keys().asSequence().toList()
-        val before = previous(api.getEvent(id), keys)
+        val cur = api.getEvent(id)
+        // standing rule: a rewritten description never changes the length of a scheduled run or its steps
+        if (body.has("description") && cur.optString("type").contains("Run", ignoreCase = true) &&
+            !PowerBars.sameStepLengths(if (cur.isNull("description")) null else cur.optString("description"), body.optString("description")))
+            throw IllegalStateException("Refused: this would change the length of the scheduled workout or its steps")
+        val before = previous(cur, keys)
         api.putEvent(id, body)
         val after = JSONObject(); for (k in keys) after.put(k, body.get(k))
         FixLog.add(ctx, FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), date, why, FixLog.Kind.EVENT, id.toString(), title, before, after))

@@ -205,6 +205,14 @@ class ScreensTest {
             File(outDir, "example_note.txt").writeText(Prefs.coachNotes(ctx).values.first())
             ctl.pause().stop().destroy()
         }
+        // Heart-rate-planned runs: power bars from the %FMP notes (easy "2x 30m" out and back, E-Steady long run)
+        for ((rid, raw, shot) in listOf(Triple("i998", Fixture.outBackRaw(), "workout_easy_outback"), Triple("i997", Fixture.eSteadyRaw(), "workout_esteady"))) safely(shot) {
+            WorkoutDetail.save(ctx, rid, raw)
+            val ctl = Robolectric.buildActivity(WorkoutActivity::class.java, Intent(ctx, WorkoutActivity::class.java).putExtra(WorkoutActivity.EXTRA_ID, rid)).setup()
+            settle()
+            capture(shot, ctl.get().window.decorView)
+            ctl.pause().stop().destroy()
+        }
         // Fitness & fatigue: am I on track?
         safely("fitness") {
             val ctl = Robolectric.buildActivity(FitnessActivity::class.java, Intent(ctx, FitnessActivity::class.java)).setup()
