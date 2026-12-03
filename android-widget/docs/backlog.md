@@ -230,3 +230,13 @@ Fix, in order of preference:
 3. Otherwise an intervals.icu activity from the watch overlapping the session (Garmin strength activity).
 Show the source ("HR from Health Connect"). When nothing exists, say why ("Hevy's heart rate isn't shared with other apps").
 Also put the session's avg HR on the manual intervals.icu activity's description.
+
+## Queued 4 Dec — progression rules per exercise (user's choices)
+- Big leg machines (leg extension, leg curl, glute drive): RIR table on the last work set vs target RIR 2 (RPE 8):
+  RIR 3 → +1 step, RIR 4+ → +2 steps, RIR ≤ 2 → same weight.
+- Small / core exercises (calves, hip ab/adduction, crunch, curls, triceps, and other accessories): double progression — stay on the
+  weight until every work set reaches 10 reps (top target = 10, not 12); then +1 step, or +2 steps if the last set was RIR 3+ (RPE ≤ 7).
+- Rep ranges otherwise learned from each exercise's history; RPE missing = 7 (as now).
+- Step size = the smallest weight jump logged on that machine (default 5 lb).
+- Never step down automatically. If the user lifts less, that becomes the new target; the app only notes it.
+- Compounds keep their SBS training-max rules. Holds (1-rep) are not progressed.
