@@ -124,3 +124,36 @@ Rules: every principle line carries one number from your history or one cited st
 Candidates: consistency vs big weeks (from your weekly loads and fitness changes), easy days protect the hard ones (your SubT rep quality
 after easy vs moderate days), sleep and adaptation (your HRV/RHR trend vs load), gym frequency vs lift progress (your e1RM change in
 3+/week vs <3/week blocks).
+## Queued 2 Dec (not committed, per user)
+1. Missed gym sessions roll forward automatically. A planned gym session (iso or compound) not logged by the end of its day moves to
+   the next available day, in both the app calendar and intervals.icu (a move, never a delete).
+   - "Available" means: no gym session there yet, the gym is open (hours), and for compounds only SubT/TT/long days. An iso can go on any day.
+   - When the target day already has an iso, a missed compound replaces that iso (the iso is dropped from that day: the moved compound counts).
+     A missed iso sits on the next free day; if the week has none, it's skipped for the week (the gym streak shows it).
+   - Runs first: the move never puts gym on a race day or the day before a race.
+   - Logged in Fixed by Training Today with Undo (moves back). A notification says "Monday's iso moved to Tuesday".
+2. "Couldn't apply: intervals.icu returned HTTP 429" (too many requests). Writes need to pace themselves: retry after the Retry-After
+   time with backoff, and space bulk writes (e.g. ≤ 2 requests per second). The applied part is kept and the rest resumes, never half-done
+   without saying so.
+3. 6-month mix shows Squat 45% (target 50%), Deadlift 18% (25%), Press 18% (15%), Bench 18% (10%) over 11 sessions; the planner should keep
+   the ratio closer (pick the lift furthest below its share each time). Check it with the real calendar.
+   Extra rules (2 Dec): no compound in the 7 days before a race (iso only); no compound in the 3 days before a planned TT or CPT.
+   These apply both to the planner and to roll-forward moves. No gym at all on race day or the day before.
+
+## Queued 3 Dec — power bars on HR-targeted runs
+When a run's plan has HR targets only, the app still judges and draws the step bars against power targets derived from the run type
+(CP from the day): Easy and long: the target comes from the run's own note (e.g. 60-75%FMP); with no note, the approved Easy band (<75% of CP).
+SubT, TT and CPT: their own planned power targets (already exact), never a derived band. A step with both HR and power uses the power.
+The HR target stays shown as a second line ("HR 120–145 · in range 82%").
+   Power for the bars may sit in bracketed step text, not as an intervals target: e.g. "- 60m 57-75% HR (60-75%FMP)" or
+   "(Med Int 91-94%SSp)". The app parses any "a-b%" inside brackets (any label right after %, e.g. %FMP or %SSp, so intervals doesn't read it as a target) as % of CP for that step; it takes precedence over the derived
+   run-type band. intervals.icu only uses the HR as the target.
+   Bars for all run types (mockup scratchpad/mock/pw.png): one scale per step with NO new reference bands: the background uses the app's approved power bands
+   (Easy <75%, Steady 75–88%, SubT 88–98%, Threshold 98–105%, Above CP >105%, same colours as the Power bands card); the step target as a green outline; your average as a white tick; watts above the target edges; HR as a second line.
+   Rewrite format (pending "go"): Easy runs split in 2 for out-and-back, e.g. 60m → "2x\n- 30m 57-75% HR (60-75%FMP)".
+   Long runs keep their own steady splits; only each step's power target becomes HR + the same power as a note, e.g.
+   "- 60m 64-67%" → "- 60m 57-75% HR (64-67%FMP)".
+   Correction: only "E-Steady" long runs are converted to HR + %FMP. Other long runs (e.g. alternating miles) keep their power targets untouched.
+
+## Standing rule (3 Dec)
+Never change the length of a scheduled workout or its steps when rewriting targets, notes or descriptions (app or by hand).
