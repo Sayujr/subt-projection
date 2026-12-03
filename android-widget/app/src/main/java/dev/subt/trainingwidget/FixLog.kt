@@ -17,7 +17,7 @@ object FixLog {
 
     enum class Why(val label: String) {
         GYM_FIX("Gym fix"), PAIRING("Paired with plan"), LOAD_FILL("Load fill"), RUN_RATING("Run rating"), DUPLICATE("Duplicate removed"),
-        PLANNED_LOAD("Planned load copied"), TM_UPDATE("Training max"), PLAN_CHANGE("Plan change"), HEVY("Hevy"), MANUAL_GYM("Gym from Strava"), GYM_ROLL("Gym moved"), OTHER("Change")
+        PLANNED_LOAD("Planned load copied"), TM_UPDATE("Training max"), PLAN_CHANGE("Plan change"), HEVY("Hevy"), MANUAL_GYM("Gym from Strava"), GYM_ROLL("Gym moved"), RUN_TARGETS("Run targets"), OTHER("Change")
     }
 
     /**

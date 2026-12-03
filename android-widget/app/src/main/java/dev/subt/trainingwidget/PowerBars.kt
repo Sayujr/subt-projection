@@ -35,6 +35,7 @@ object PowerBars {
     fun noteIn(line: String): Note? {
         for (b in BRACKET.findAll(line)) {
             val m = NOTE.find(b.groupValues[1]) ?: continue
+            if (m.groupValues[3].equals("HRn", ignoreCase = true)) continue   // "(59-64.5%HRn)": the heart-rate note of Power mode, not power
             val lo = m.groupValues[1].toDouble(); val hi = m.groupValues[2].toDouble()
             return Note(min(lo, hi), max(lo, hi), m.groupValues[3])
         }

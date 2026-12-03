@@ -242,6 +242,7 @@ class SetupActivity : Activity() {
         section("num", "Your numbers", if (dev > 0) "$dev differ from intervals.icu" else "Weight, CP, RHR, HRV, SubT, PBs", !widgetMode, groups["num"]!!)
         section("send", "Send to intervals.icu", "Optional, asks before each change", false, groups["send"]!!)
         section("rules", "Rules", "Plan tolerance, streak bands, marathon power", false, rulesViews())
+        section("targets", "Training targets", "Easy & E-Steady runs: ${RunTargetsStore.mode(this).label}", false, runTargetViews())
         section("rw", "Run windows", rwSub(), intent?.getStringExtra(EXTRA_OPEN) == "rw", runWindowViews())
         section("gym", "Gym", gymSub(), intent?.getStringExtra(EXTRA_OPEN) == "gym", gymViews())
         section("home", "Home screen", "Order of the cards on Today", false, homeOrderViews())
@@ -682,6 +683,72 @@ class SetupActivity : Activity() {
         )
     }
 
+
+    // ---------------------------------------------------------------- Training targets
+
+    private var targetStatus: TextView? = null
+
+    /** Settings → Training targets: what the watch follows on Easy and E-Steady runs, the HR ranges by step role, and applying it to the plan. */
+    private fun runTargetViews(): List<View> {
+        val d = resources.displayMetrics.density
+        fun head(t: String) = TextView(this).apply { text = t.uppercase(); setTextColor(0xFF9AA3B2.toInt()); textSize = 11f; letterSpacing = 0.08f; setPadding(0, (16 * d).toInt(), 0, 0) }
+        val out = ArrayList<View>()
+        targetStatus = TextView(this).apply { setTextColor(0xFF3DD68C.toInt()); textSize = 13f; setPadding(0, (8 * d).toInt(), 0, 0) }
+        out += head("Easy & E-Steady runs: watch target")
+        val row = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL; setPadding(0, (8 * d).toInt(), 0, 0) }
+        fun chips() {
+            row.removeAllViews()
+            for (m in RunTargets.Mode.entries) row.addView(TextView(this).apply {
+                val on = RunTargetsStore.mode(this@SetupActivity) == m
+                text = m.label; textSize = 13.5f; setTextColor(if (on) 0xFFF2F4F8.toInt() else 0xFF9AA3B2.toInt())
+                setBackgroundResource(if (on) R.drawable.chip_on else R.drawable.chip_off)
+                gravity = android.view.Gravity.CENTER; setPadding((14 * d).toInt(), (9 * d).toInt(), (14 * d).toInt(), (9 * d).toInt())
+                setOnClickListener { RunTargetsStore.setMode(this@SetupActivity, m); chips(); targetStatus?.text = "Saved. Tap Apply to change the next 8 weeks; new Easy / E-Steady runs follow it automatically." }
+            }, android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = (8 * d).toInt() })
+        }
+        chips()
+        out += row
+        out += note("Only the workout text changes (never the number or length of steps), only for runs named Easy or E-Steady, and every change is listed in Fixed by Training Today with Undo. The app's bars always use power: from the target, or from the %FMP note in HR mode.")
+        out += head("HR range when a step has none")
+        for (role in RunTargets.Role.entries) {
+            val field = EditText(this).apply {
+                setText(RunTargetsStore.hrRange(this@SetupActivity, role)); setTextColor(0xFFF2F4F8.toInt()); textSize = 15f; setBackgroundResource(R.drawable.input_bg); isSingleLine = true
+                setPadding((12 * d).toInt(), (8 * d).toInt(), (12 * d).toInt(), (8 * d).toInt()); inputType = android.text.InputType.TYPE_CLASS_TEXT
+                setOnFocusChangeListener { _, has -> if (!has) { if (!RunTargetsStore.setHrRange(this@SetupActivity, role, text.toString())) { setText(RunTargetsStore.hrRange(this@SetupActivity, role)); targetStatus?.text = "Use a range like 59-64.5." } } }
+            }
+            out += TextView(this).apply { text = "${role.label} (% of max HR)"; setTextColor(0xFFF2F4F8.toInt()); textSize = 13.5f; setPadding(0, (8 * d).toInt(), 0, 0) }
+            out += field
+        }
+        out += targetStatus!!
+        out += smallButton("Apply to the next 8 weeks") {
+            val creds = Prefs.credentials(this)
+            if (creds == null) { targetStatus?.text = "Connect intervals.icu first." } else {
+                targetStatus?.text = "Reading the planned runs…"
+                val app = applicationContext
+                Thread {
+                    val r = runCatching { RunTargetsRun.candidates(app, creds) }
+                    runOnUiThread {
+                        r.onFailure { targetStatus?.text = "Couldn't read the plan: ${it.message ?: it.javaClass.simpleName}" }
+                        r.onSuccess { c ->
+                            if (c.isEmpty()) targetStatus?.text = "Nothing to change: every Easy / E-Steady run in the next 8 weeks is already in ${RunTargetsStore.mode(app).label}."
+                            else android.app.AlertDialog.Builder(this).setTitle("Change ${c.size} run${if (c.size == 1) "" else "s"}?")
+                                .setMessage("Rewrites the workout text to ${RunTargetsStore.mode(app).label}; step counts and lengths stay as they are. Undo is in Fixed by Training Today.\n\n" +
+                                    c.take(12).joinToString("\n") { "• ${it.date} ${it.name}" } + (if (c.size > 12) "\n… and ${c.size - 12} more" else ""))
+                                .setPositiveButton("Change ${c.size}") { _, _ ->
+                                    targetStatus?.text = "Writing…"
+                                    Thread {
+                                        val p = runCatching { RunTargetsRun.apply(app, creds, c) }
+                                        runOnUiThread { targetStatus?.text = p.fold({ it.text("Changed") }, { "Couldn't change: ${it.message ?: it.javaClass.simpleName}" }) }
+                                    }.start()
+                                }.setNegativeButton("Cancel", null).show()
+                        }
+                    }
+                }.start()
+            }
+        }
+        out += smallButton("Fixed by Training Today") { FixedActivity.open(this) }
+        return out
+    }
 
     // ---------------------------------------------------------------- Run windows
 

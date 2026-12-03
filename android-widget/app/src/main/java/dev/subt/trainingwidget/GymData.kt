@@ -453,6 +453,7 @@ object GymSync {
         }
         if (creds != null) runCatching { linkActivities(ctx, creds) }.onFailure { DebugLog.error("gym linking", it) }
         if (creds != null && problem == null) runCatching { GymRollRun.run(ctx, creds) }.onFailure { DebugLog.error("gym roll-forward", it) }
+        if (creds != null && problem == null) runCatching { RunTargetsRun.auto(ctx, creds) }.onFailure { DebugLog.error("run targets auto", it) }
         if (creds != null) runCatching { RunRating.rateRecent(ctx, creds) }.onFailure { DebugLog.error("run rating", it) }
         runCatching { refreshDescriptions(ctx, creds) }.onFailure { DebugLog.error("training-max descriptions", it) }
         if (problem != null) throw IOException(problem)

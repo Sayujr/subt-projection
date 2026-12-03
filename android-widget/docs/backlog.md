@@ -170,3 +170,10 @@ Never change the length of a scheduled workout or its steps when rewriting targe
 - Power bars: `PowerBars` (notes parser, bands, scale, texts), `WorkoutDetail.flattenPlan` (notes / Easy band), `WorkoutActivity.powerBar`.
 - Standing rule: `FixWrite.event` refuses a description rewrite on a scheduled run that changes its step count or step lengths (`PowerBars.sameStepLengths`).
   The pending "Rewrite format" (easy runs split in 2, E-Steady to HR + %FMP) is not built: it still waits for "go" and would need that rule's exception for the 60m → 2x 30m split.
+
+## Easy & E-Steady watch target: HR or Power (4 Dec) (built)
+Settings → Training targets: "Easy & E-Steady runs: watch target = HR (power as note) | Power (HR as note)", default HR, HR ranges by step role editable,
+button "Apply to the next 8 weeks" (confirm dialog with the count), and new Easy / E-Steady events follow the mode automatically (the first sync only notes the
+runs already in the plan, so nothing is rewritten without a tap). `RunTargets` (pure converter, exact round trip), `RunTargetsRun` (writes through `FixWrite.event`:
+logged, Undo, refused if a step count or length would change). Only runs named Easy / E-Steady; "(double)" and "Added by Training Today" runs are left alone.
+HR mode: "- 30m 59-64.5% HR (61-65%FMP) press lap". Power mode: "- 30m 61-65% (59-64.5%HRn) press lap" (the HRn note is not read as power).
