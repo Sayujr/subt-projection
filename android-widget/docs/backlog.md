@@ -208,3 +208,13 @@ HR mode: "- 30m 59-64.5% HR (61-65%FMP) press lap". Power mode: "- 30m 61-65% (5
   plans with no repeat block are all work. The Easy band / note only fills targets. Tests: `RolesTest`.
 - Bars: `powerBar` (band colours + outline box) removed; `targetBar` of 5a8d1bc draws every step and the work average, fed with the derived targets.
 - Load has its own row in Completed vs plan; the summary card shows a walking/stops timeline (`Detail.stopBins`) with the explanation behind the ⓘ.
+
+## Queued 3 Dec — gym bars are weight vs weight target (not RPE)
+Agreed design (gymd mockup): every exercise has a WEIGHT target from history, and the visual bar is weight against that target.
+- Target per exercise: compound = TM-based working weight (existing). Iso/accessory = the double-progression target from Hevy history
+  (last work weight, +1 increment when both sets hit 12 at RPE ≤ 8, hold otherwise). When this exercise has no history, derive it from
+  the closest exercise you've done (same machine family / muscle) or your e1RM; label it "estimated". Range = target −5 lb .. target.
+- Bar: weight avg (white tick) and max (▲) against the target range, green in range, amber under, red over; weights at the ends.
+- RPE stays as text only on the row ("RPE avg 8.5 · max 9 · hard", 7* when not logged); no RPE bar.
+- Holds (1 rep) keep "holds ✓" text, not judged.
+Example (Wed 2 Dec): Lat Pulldown 2×12 target 100 lb, did avg 110 / max 120 → bar shows over (above range), RPE text "8.5 / 9 hard".
