@@ -197,3 +197,7 @@ HR mode: "- 30m 59-64.5% HR (61-65%FMP) press lap". Power mode: "- 30m 61-65% (5
    fallback power band. Read, in this order: the Warmup/Cooldown sections and warmup/cooldown flags; the step's own label text
    (e.g. "Med Int", "rep", "recovery", "rest"); then, inside a repeat, the planned targets exactly as written (the higher planned target is the work step,
    the lower is recovery). The Easy band fallback or %FMP note never changes a step's role.
+   Exception (user, 3 Dec): in progression workouts, alternating miles, E-Steady/Steady blocks and easy out-and-back, every step between
+   warmup and cooldown is work; nothing there is recovery, whatever the targets. Identify these by the workout name (Easy, E-Steady,
+   Steady, Long, Progression, alternating/alt miles) and by the plan having no repeat block. The higher/lower rule applies only inside
+   interval repeats (e.g. "10x" with a 5′ step and a 30″ step).
