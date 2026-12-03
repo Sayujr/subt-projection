@@ -242,3 +242,18 @@ Also put the session's avg HR on the manual intervals.icu activity's description
 - Compounds keep their SBS training-max rules. Holds (1-rep) are not progressed.
 - When RPE isn't logged on the last work set, every exercise (including the big leg machines) falls back to double progression
   (all work sets at 10 reps → +1 step); the "assume RPE 7" rule is not used for progression decisions.
+
+## Queued 4 Dec — set roles and compound push rules (user-approved with corrections)
+Set roles (all exercises, when Hevy doesn't mark them):
+- Warm-up: marked warm-up in Hevy, or RPE ≤ 6.5, or (no RPE, at the start of the exercise, under 85% of that day's top multi-rep weight).
+- Work: every other set. That includes 1–2 rep sets: a heavy single/double at RPE 8+ on a compound is a work/top set, and isometric holds
+  are work too, with their own weight target (the hold target from history, lower than the rep-set target). Holds are judged against the
+  hold target; rep sets against the rep target.
+- Back-off/drop sets after the work sets count as work for the session average; progression uses the sets at the top weight.
+Compounds (push mode):
+- e1RM from every work/top set (reps + RPE, Tuchscherer chart); a heavy double at RPE 10 at a new weight is progress.
+- Training max only goes up: when a session's e1RM implies a higher TM (TM = 90% of e1RM), it rises to that; a bad day repeats the weight.
+- No RPE: all planned reps at the planned weight → +5 lb (deadlift +10 while under 200×5); missed reps → repeat.
+- Each compound day plans a top set after the work sets, e.g. "3×5 @ 145, then 1 top double @ 160, RPE 9–10".
+- No automatic deloads. Every 8 weeks, if many work sets were RPE 9+ (e.g. ≥ 40% of compound work sets in that block), the app RECOMMENDS a
+  lighter week with Apply/Keep; it never applies it by itself.
