@@ -52,9 +52,16 @@ object GymRollRun {
                 FixWrite.event(ctx, api, id, m.item.date.toString(), FixLog.Why.GYM_ROLL, GymRoll.title(m), JSONObject().put("start_date_local", "${m.to}T$time"))
                 done += m
                 DebugLog.decision(ctx, "gym roll: ${GymRoll.text(m)} (event $id)")
+                // the displaced iso is never deleted: it moves to the next free day of that week, or stays (skipped for the week)
                 val iso = m.replaces?.eventId
-                if (iso != null) runCatching { FixWrite.dropEvent(ctx, api, iso, m.to.toString(), FixLog.Why.GYM_ROLL, "Gym · Isometric", "replaced by the moved compound") }
-                    .onFailure { DebugLog.error("gym roll: dropping the iso $iso on ${m.to} failed", it) }
+                val isoTo = m.replacedTo
+                if (iso != null && isoTo != null) runCatching {
+                    val isl = byId[iso]?.startLocal
+                    val itime = isl?.takeIf { it.length > 11 && it[10] == 'T' }?.substring(11) ?: "00:00:00"
+                    FixWrite.event(ctx, api, iso, m.to.toString(), FixLog.Why.GYM_ROLL, "${m.to.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }}'s iso moved to ${isoTo.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }}",
+                        JSONObject().put("start_date_local", "${isoTo}T$itime"))
+                }.onFailure { DebugLog.error("gym roll: moving the displaced iso $iso failed", it) }
+                else if (iso != null) DebugLog.decision(ctx, "gym roll: iso on ${m.to} stays (no free day this week), skipped for the week")
             } catch (e: Exception) {
                 DebugLog.error("gym roll: stopped after ${done.size} of ${res.moves.size} (the rest resumes next sync)", e)
                 break

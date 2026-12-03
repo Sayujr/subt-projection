@@ -171,16 +171,6 @@ class GymIcu(private val creds: Credentials) {
     /** Deletes a completed activity (only the Hevy placeholder when a Garmin gym activity exists the same day). */
     fun deleteActivity(id: String) { call("DELETE", "/activity/" + URLEncoder.encode(id, "UTF-8")) }
 
-    /** Adds a planned event from stored fields (Undo of a dropped session); JSON nulls are left out. Returns the new id. */
-    fun createEventRaw(fields: JSONObject): Long {
-        val b = JSONObject()
-        for (k in fields.keys()) if (!fields.isNull(k)) b.put(k, fields.get(k))
-        return JSONObject(call("POST", "/athlete/$ath/events", b)).getLong("id")
-    }
-
-    /** Removes a planned event (only a session that a move replaced; see [FixWrite.dropEvent]). */
-    fun deleteEvent(id: Long) { call("DELETE", "/athlete/$ath/events/$id") }
-
     /** Writes the given fields onto a planned event. */
     fun putEvent(id: Long, body: JSONObject) { call("PUT", "/athlete/$ath/events/$id", body) }
 
@@ -288,7 +278,7 @@ object GymPlan {
     ) {
         val byDate = days.associateBy { it.date }
         fun gymItems(d: LocalDate) = items.filter { it.date == d.toString() && isGym(it) }
-        fun plannedGym(d: LocalDate) = gymItems(d).firstOrNull { it.status == WorkoutStatus.PLANNED && it.eventId != null }
+        fun plannedGym(d: LocalDate) = gymItems(d).filter { it.status == WorkoutStatus.PLANNED && it.eventId != null }.let { l -> l.firstOrNull { Gym.liftOfEventName(it.name) != null } ?: l.firstOrNull() }
         fun doneGym(d: LocalDate) = gymItems(d).firstOrNull { it.status == WorkoutStatus.DONE }
         fun runs(d: LocalDate) = items.filter { it.date == d.toString() && it.type.contains("Run", true) }
         fun hevyOn(d: LocalDate): HevyWorkout? = hevy.filter { it.date(ZONE) == d }.maxByOrNull { it.exercises.size }

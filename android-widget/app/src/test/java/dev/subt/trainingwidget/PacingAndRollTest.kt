@@ -239,9 +239,18 @@ class PacingAndRollTest {
         val r = roll(listOf(item(mon, Gym.Kind.COMPOUND, Gym.Lift.SQUAT)), planned = listOf(iso), ds = ds, today = mon.plusDays(1))
         val m = r.moves.single()
         assertEquals(mon.plusDays(1), m.to)
-        assertEquals("the iso there is dropped", iso, m.replaces)
+        assertEquals("the iso there is displaced, never deleted", iso, m.replaces)
+        assertEquals("and moves to the next free day of that week", mon.plusDays(2), m.replacedTo)
         assertEquals("Monday's squat moved to Tuesday", GymRoll.text(m))
-        assertTrue(GymRoll.title(m).contains("replaces"))
+        assertTrue(GymRoll.title(m).contains("iso moved to Wednesday"))
+        assertEquals(listOf("Monday's squat moved to Tuesday", "Tuesday's iso moved to Wednesday"), GymRoll.notificationText(listOf(m)).lines())
+        // Wednesday taken and gym closed Thu-Sun: the iso stays put (two gym events that day) and counts as skipped for the week
+        val full = roll(listOf(item(mon, Gym.Kind.COMPOUND, Gym.Lift.SQUAT)), planned = listOf(iso, item(mon.plusDays(2), Gym.Kind.ISO)), ds = ds, today = mon.plusDays(1),
+            open = { it <= mon.plusDays(2) })
+        val fm = full.moves.single()
+        assertEquals(mon.plusDays(1), fm.to); assertNull(fm.replacedTo)
+        assertEquals(listOf(iso), full.skipped)
+        assertTrue(GymRoll.title(fm).contains("stays"))
         // with a TT on Thursday, Tuesday is inside the 3 days before it: the next hard day is the TT day itself
         val withTt = days(mon.minusDays(10), 60)
         val r2 = roll(listOf(item(mon, Gym.Kind.COMPOUND, Gym.Lift.SQUAT)), ds = withTt, today = mon.plusDays(1))

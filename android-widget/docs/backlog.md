@@ -160,7 +160,7 @@ Never change the length of a scheduled workout or its steps when rewriting targe
 
 ### Built notes (3 Dec)
 - Roll-forward: `GymRoll` (rules) and `GymRollRun` (runs after each gym sync and once a day from the 30-minute gym check). A missed compound that takes
-  an iso's place drops that iso event (kept in Fixed by Training Today; Undo adds it back). A session logged the day before or after counts as logged.
+  an iso's day never deletes that iso: it moves to the next free day of the same week, or stays put (two gym events that day) and counts as skipped for the week. A session logged the day before or after counts as logged.
   A missed iso only looks to the end of its own week; a missed compound up to 10 days ahead of today.
 - Planner rules (race: none in the 7 days before; TT/CPT: none in the 3 days before; no gym on race day or the day before) are in `Gym.compoundAllowed` /
   `Gym.gymAllowed`, shared by the planner and the roll-forward.

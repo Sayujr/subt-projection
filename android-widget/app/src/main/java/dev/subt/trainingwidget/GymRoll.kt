@@ -11,15 +11,16 @@ import java.util.Locale
  *
  * Available means: no gym session on that day yet, the gym is open, never race day or the day before a race (the run plan comes first),
  * and for a compound also a SubT / TT / long-run day with the race rule (none in the 7 days before a race) and the time-trial rule
- * (none in the 3 days before a planned TT or CPT). A compound may replace an isometric session there (that iso is dropped from the day);
- * an isometric session only takes a free day, and when the rest of its week has none it is skipped for the week.
+ * (none in the 3 days before a planned TT or CPT). A compound may take the day of an isometric session: that iso is never deleted, it moves
+ * to the next free day of the same week (same rules as any iso), and when the week has none it stays where it is (two gym events that day)
+ * and counts as skipped for the week. An isometric session only takes a free day, and when the rest of its week has none it is skipped.
  */
 object GymRoll {
     /** A gym session in the calendar: iso or compound, with its intervals.icu event when there is one. */
     class Item(val date: LocalDate, val kind: Gym.Kind, val lift: Gym.Lift?, val eventId: Long?)
 
-    /** [replaces]: the isometric session on the target day that the moved compound takes the place of. */
-    class Move(val item: Item, val to: LocalDate, val replaces: Item?)
+    /** [replaces]: the isometric session on the target day that the moved compound takes the day of; [replacedTo]: where that iso moves (null = it stays). */
+    class Move(val item: Item, val to: LocalDate, val replaces: Item?, val replacedTo: LocalDate? = null)
 
     class Result(val moves: List<Move>, val skipped: List<Item>)
 
@@ -57,8 +58,19 @@ object GymRoll {
                 d = d.plusDays(1)
             }
             if (found == null) { skipped += m; continue }
-            moves += found
             taken[found.to] = Item(found.to, m.kind, m.lift, m.eventId)
+            val displaced = found.replaces
+            if (displaced != null) {
+                var e = found.to.plusDays(1)
+                var isoTo: LocalDate? = null
+                while (!e.isAfter(weekEnd(found.to))) {
+                    if (taken[e] == null && e !in busy && Gym.gymAllowed(e, byDate) && open(e)) { isoTo = e; break }
+                    e = e.plusDays(1)
+                }
+                if (isoTo != null) taken[isoTo] = Item(isoTo, Gym.Kind.ISO, null, displaced.eventId) else skipped += displaced
+                found = Move(found.item, found.to, displaced, isoTo)
+            }
+            moves += found
         }
         return Result(moves, skipped)
     }
@@ -72,8 +84,10 @@ object GymRoll {
     fun text(m: Move): String = "${dayName(m.item.date)}'s ${what(m.item)} moved to ${dayName(m.to)}"
 
     /** The Fixed by Training Today title. */
-    fun title(m: Move): String = text(m) + (if (m.replaces != null) " (replaces that day's iso)" else "")
+    fun title(m: Move): String = text(m) + (if (m.replaces != null) (if (m.replacedTo != null) " (that day's iso moved to ${dayName(m.replacedTo)})" else " (that day's iso stays, skipped this week)") else "")
 
     /** The notification body for several moves: one per line. */
-    fun notificationText(moves: List<Move>): String = moves.joinToString("\n") { text(it) }
+    fun notificationText(moves: List<Move>): String = moves.flatMap { m ->
+        listOf(text(m)) + (if (m.replaces != null && m.replacedTo != null) listOf("${dayName(m.to)}'s iso moved to ${dayName(m.replacedTo)}") else emptyList())
+    }.joinToString("\n")
 }

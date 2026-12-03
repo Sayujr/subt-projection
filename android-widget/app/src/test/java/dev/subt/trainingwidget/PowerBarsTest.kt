@@ -174,7 +174,7 @@ class PowerBarsPlanTest {
     }
 
     @Test fun workoutDetailJudgesEachStepAgainstItsNote() {
-        val det = WorkoutDetail.fromRaw(Fixture.outBackRaw(), null)
+        val det = WorkoutDetail.fromRaw(Fixture.outBackRaw(), null, powerBars = true)
         assertTrue(det.hasTargets)
         val works = det.steps.filter { it.isWork }
         assertEquals(2, works.size)
@@ -191,19 +191,22 @@ class PowerBarsPlanTest {
         assertTrue(PowerBars.hrLine(works[1].hr.avg, works[1].hrLoT, works[1].hrHiT, works[1].hrInT, works[1].hrOverT, true).second == false)
         assertTrue(WorkoutDetail.isOutAndBack(det))
         assertTrue("Completed vs plan shows for notes", WorkoutDetail.showVsPlan(det))
-        assertFalse(WorkoutDetail.isOutAndBack(WorkoutDetail.fromRaw(Fixture.eSteadyRaw(), null)))
+        assertFalse(WorkoutDetail.isOutAndBack(WorkoutDetail.fromRaw(Fixture.eSteadyRaw(), null, powerBars = true)))
         assertFalse(WorkoutDetail.isOutAndBack(WorkoutDetail.fromRaw(Fixture.workoutRaw(), null)))
     }
 
     @Test fun eSteadyRunHasPowerBlocksAndNoNoteRunFallsBackToEasy() {
-        val det = WorkoutDetail.fromRaw(Fixture.eSteadyRaw(), null)
+        val det = WorkoutDetail.fromRaw(Fixture.eSteadyRaw(), null, powerBars = true)
         val works = det.steps.filter { it.isWork }
         assertEquals(2, works.size)
         assertEquals(0.64 * 350, works[0].loW!!, 0.01); assertEquals(0.70 * 350, works[1].hiW!!, 0.01)
         assertEquals(0, works[0].vsTarget); assertEquals(0, works[1].vsTarget)
-        val plain = WorkoutDetail.fromRaw(Fixture.outBackRaw(description = null), null)
+        val plain = WorkoutDetail.fromRaw(Fixture.outBackRaw(description = null), null, powerBars = true)
         assertTrue(plain.steps.filter { it.isWork }.all { it.easyBand && it.hiW!! == 0.75 * 350 })
         // a SubT workout keeps its own planned targets
-        assertTrue(WorkoutDetail.fromRaw(Fixture.workoutRaw(), null).steps.none { it.derivedPower })
+        assertTrue(WorkoutDetail.fromRaw(Fixture.workoutRaw(), null, powerBars = true).steps.none { it.derivedPower })
+        // without powerBars (coach, run rating, zones) the plan stays heart-rate judged, as before
+        val old = WorkoutDetail.fromRaw(Fixture.outBackRaw(), null)
+        assertTrue(old.steps.filter { it.isWork }.all { it.hrTarget && !it.derivedPower })
     }
 }

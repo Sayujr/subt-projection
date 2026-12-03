@@ -13,7 +13,7 @@ import java.time.LocalDate
  * listed, and put back with Undo (not for deletions). Stored as JSON in the app's files, newest last.
  */
 object FixLog {
-    enum class Kind { ACTIVITY, EVENT, EVENT_CREATED, ACTIVITY_DELETED, ACTIVITY_CREATED, NOTE, EVENT_DELETED }
+    enum class Kind { ACTIVITY, EVENT, EVENT_CREATED, ACTIVITY_DELETED, ACTIVITY_CREATED, NOTE }
 
     enum class Why(val label: String) {
         GYM_FIX("Gym fix"), PAIRING("Paired with plan"), LOAD_FILL("Load fill"), RUN_RATING("Run rating"), DUPLICATE("Duplicate removed"),
@@ -29,7 +29,7 @@ object FixLog {
         val id: String, val at: Long, val date: String, val why: Why, val kind: Kind, val target: String, val title: String,
         val before: JSONObject?, val after: JSONObject?, val undone: Boolean = false, val batch: String? = null, val note: String? = null,
     ) {
-        val undoable get() = !undone && (kind == Kind.ACTIVITY || kind == Kind.EVENT || kind == Kind.EVENT_CREATED || kind == Kind.ACTIVITY_CREATED || kind == Kind.EVENT_DELETED)
+        val undoable get() = !undone && (kind == Kind.ACTIVITY || kind == Kind.EVENT || kind == Kind.EVENT_CREATED || kind == Kind.ACTIVITY_CREATED)
         val cannotUndo get() = kind == Kind.ACTIVITY_DELETED
 
         fun toJson(): JSONObject = JSONObject().put("id", id).put("at", at).put("d", date).put("w", why.name).put("k", kind.name).put("t", target).put("ti", title)
@@ -90,7 +90,6 @@ object FixLog {
         if (r.kind == Kind.ACTIVITY_CREATED) return "added gym activity ${r.after?.optString("name")?.ifBlank { null } ?: r.title}" +
             (r.after?.optInt("moving_time")?.takeIf { it > 0 }?.let { " (${it / 60} min)" } ?: "") +
             (r.after?.optInt("icu_training_load")?.takeIf { it > 0 }?.let { ", load $it" } ?: "") + " (the Strava copy is read-only)"
-        if (r.kind == Kind.EVENT_DELETED) return "dropped planned session " + (r.before?.optString("name")?.ifBlank { null } ?: r.title) + (r.note?.let { " ($it)" } ?: "")
         if (r.kind == Kind.EVENT_CREATED) return "added planned session " + (r.after?.optString("name")?.ifBlank { null } ?: r.title)
         if (r.kind == Kind.NOTE) return r.note ?: r.title
         val keys = (r.after?.keys()?.asSequence()?.toList() ?: emptyList()).filter { it != "elapsed_time" }
@@ -157,7 +156,6 @@ object FixLog {
             Kind.EVENT -> api.putEvent(r.target.toLong(), undoBody(r))
             Kind.EVENT_CREATED -> IcuApi(creds).deleteEvent(r.target.toLong())
             Kind.ACTIVITY_CREATED -> api.deleteActivity(r.target)
-            Kind.EVENT_DELETED -> api.createEventRaw(r.before ?: throw IllegalStateException("Nothing to restore"))
             else -> {}
         }
         markUndone(ctx, setOf(r.id))
@@ -200,14 +198,6 @@ object FixWrite {
         api.deleteActivity(id)
         FixLog.add(ctx, FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), date, FixLog.Why.DUPLICATE, FixLog.Kind.ACTIVITY_DELETED, id, title,
             previous(cur, listOf("name", "type", "moving_time", "icu_training_load")), null))
-    }
-
-    /** Removes a planned session that a move replaced; its fields are kept so Undo can add it back. */
-    fun dropEvent(ctx: Context, api: GymIcu, id: Long, date: String, why: FixLog.Why, title: String, note: String) {
-        val cur = api.getEvent(id)
-        val before = previous(cur, listOf("category", "type", "name", "description", "start_date_local", "moving_time", "icu_training_load"))
-        api.deleteEvent(id)
-        FixLog.add(ctx, FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), date, why, FixLog.Kind.EVENT_DELETED, id.toString(), title, before, null, note = note))
     }
 
     fun event(ctx: Context, api: GymIcu, id: Long, date: String, why: FixLog.Why, title: String, body: JSONObject) {

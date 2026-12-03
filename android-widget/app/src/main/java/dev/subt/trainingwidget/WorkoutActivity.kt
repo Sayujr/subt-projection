@@ -549,11 +549,14 @@ class WorkoutActivity : Activity() {
     // ---------------------------------------------------------------- screen
 
     private fun show(raw: JSONObject) {
-        val det = try { WorkoutDetail.fromRaw(raw, Prefs.cpOverride(this) ?: Prefs.snapshot(this)?.runFtp) } catch (e: Exception) {
+        val ftpFallback = Prefs.cpOverride(this) ?: Prefs.snapshot(this)?.runFtp
+        // the page's bars use power from notes / the Easy band; the coach recap and run rating judge the plan as written
+        val detPlain = try { WorkoutDetail.fromRaw(raw, ftpFallback) } catch (e: Exception) { null }
+        val det = try { WorkoutDetail.fromRaw(raw, ftpFallback, powerBars = true) } catch (e: Exception) {
             col.removeAllViews(); header("Workout", ""); text(col, "Couldn't read this workout: ${e.message}", 14f, WARN); return
         }
         col.removeAllViews()
-        RunRating.rateAsync(this, raw, det)
+        RunRating.rateAsync(this, raw, detPlain ?: det)
         val ride = det.isRide
         val dateTxt = runCatching { LocalDate.parse(det.date).format(DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.getDefault())) }.getOrDefault(det.date)
         header(det.name, "$dateTxt · ${det.type}")
@@ -561,7 +564,7 @@ class WorkoutActivity : Activity() {
         val zAny = if (det.heart.any { it != null } || det.watts.any { it != null }) runCatching { Zones.compute(raw, Prefs.lt1(this).toDouble(), Prefs.cpOverride(this) ?: Prefs.snapshot(this)?.runFtp) }.getOrNull() else null
         val z = if (det.heart.any { it != null }) zAny else null
         vsPlanCard(det)
-        coachCard(det, z, raw)
+        coachCard(detPlain ?: det, z, raw)
 
         // Summary
         val s = card()
@@ -662,7 +665,7 @@ class WorkoutActivity : Activity() {
                 c.addView(BandViews.statRow(this, "155–172", wk.hrB.sec, wk.hrB.frac * 100, wk.hrB.m, emphasised = true, decimals = 2, pctColor = hrColor(wk.hrB.frac, wk.hrOver.frac)))
                 c.addView(BandViews.statRow(this, "Over 172", wk.hrOver.sec, wk.hrOver.frac * 100, wk.hrOver.m, decimals = 2, pctColor = if (wk.hrOver.frac > 0.20) BAD else null))
             }
-            CoachSheet.attach(this, c) { Coach.workout(det, z) }
+            CoachSheet.attach(this, c) { Coach.workout(detPlain ?: det, z) }
         }
 
         // Test efforts (long hard steps at or above CP) are kept out of the work numbers
@@ -719,7 +722,7 @@ class WorkoutActivity : Activity() {
                 val no = when { st.isWork -> ++workNo; st.isTest -> ++testNo; else -> 0 }
                 stepRow(c, det, st, no)
             }
-            if (det.work == null) CoachSheet.attach(this, c) { Coach.workout(det, z) }
+            if (det.work == null) CoachSheet.attach(this, c) { Coach.workout(detPlain ?: det, z) }
         } else text(card(), "intervals.icu has no steps for this activity.", 13f, DIM)
     }
 

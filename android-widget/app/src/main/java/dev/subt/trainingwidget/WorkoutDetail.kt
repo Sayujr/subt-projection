@@ -464,6 +464,8 @@ object WorkoutDetail {
     fun build(
         activity: JSONObject, intervals: JSONObject?, streams: JSONArray?, event: JSONObject?, fallbackFtp: Double?,
         fallbackMaxHr: Double? = 194.0, fallbackLthr: Double? = 172.0,
+        /** The workout page only: HR-only run steps get power from their notes / the Easy band. Everything else (coach, rating, zones) keeps the plan as written. */
+        powerBars: Boolean = false,
     ): Detail {
         val ftp = activity.num("icu_ftp")?.takeIf { it > 0 } ?: fallbackFtp
         val watts = stream(streams, "watts"); val heart = stream(streams, "heartrate"); val vel = stream(streams, "velocity_smooth")
@@ -478,7 +480,7 @@ object WorkoutDetail {
         val doc = event?.optJSONObject("workout_doc")
         val basePlan = flattenPlan(doc, ftp, maxHr, lthr)
         val descSteps = if (isRun && event != null && !event.isNull("description")) PowerBars.parseDescription(event.optString("description")) else emptyList()
-        val plan = if (!isRun) basePlan
+        val plan = if (!isRun || !powerBars) basePlan
             else flattenPlan(doc, ftp, maxHr, lthr, notes = PowerBars.matchNotes(basePlan.map { it.seconds }, descSteps), easyFallback = true)
         val ivs = intervals?.optJSONArray("icu_intervals")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
         fun secs(iv: JSONObject) = iv.num("moving_time") ?: iv.num("elapsed_time") ?: 0.0
@@ -604,8 +606,8 @@ object WorkoutDetail {
         )
     }
 
-    fun fromRaw(raw: JSONObject, fallbackFtp: Double?): Detail =
-        build(raw.getJSONObject("a"), raw.optJSONObject("i"), raw.optJSONArray("s"), raw.optJSONObject("e"), fallbackFtp)
+    fun fromRaw(raw: JSONObject, fallbackFtp: Double?, powerBars: Boolean = false): Detail =
+        build(raw.getJSONObject("a"), raw.optJSONObject("i"), raw.optJSONArray("s"), raw.optJSONObject("e"), fallbackFtp, powerBars = powerBars)
 
     // ---------------------------------------------------------------- cache (one file per workout)
 
