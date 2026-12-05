@@ -1,0 +1,134 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;background:#0b0d12;color:#f2f4f8;font:14px/1.35 Roboto,system-ui,sans-serif;padding:18px;display:flex;gap:18px;align-items:flex-start;width:2050px}
+.ph{width:390px;flex-shrink:0;background:#12151c;border-radius:22px;padding:12px;box-sizing:border-box}
+.tag{font:600 12px Roboto;color:#ffc53d;letter-spacing:.05em;margin:2px 4px 8px}
+.card{background:#1f2430;border-radius:16px;padding:12px;margin-bottom:10px}
+.in{background:#262c3a;border-radius:14px;padding:10px 8px 6px}
+.lab{font-size:11px;letter-spacing:.09em;color:#9aa3b2;text-transform:uppercase}
+.hd{display:flex;justify-content:space-between;align-items:baseline}
+.nums{display:flex;gap:14px;margin:2px 4px 4px}.nums div{flex:1}.nums .l{font-size:11px;letter-spacing:.08em}
+.nums .v{font-size:24px;white-space:nowrap;font-weight:600}.nums .d{font-size:12px}
+h2{margin:2px 0 0;font-size:19px}.sub{color:#9aa3b2;font-size:12.5px}
+.dots{display:flex;gap:6px;justify-content:center;margin:8px 0 0}.dots i{width:7px;height:7px;border-radius:50%;background:#3a4150}.dots i.on{background:#4ea1ff;width:18px;border-radius:4px}
+.row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #2a3040;font-size:13.5px}.row:last-child{border:0}
+.row span:first-child{color:#c9d0dc}.row b{font-weight:500}
+.bad{color:#ff7a7a}.ok{color:#3dd68c}.warn{color:#ffc53d}.dim{color:#9aa3b2}
+.fix{margin-top:8px;background:#18261f;border:1px solid #2b5a40;border-radius:10px;padding:7px 10px;font-size:12.5px}
+.leg{font-size:11px;color:#6b7386;margin-top:2px}
+</style></head><body>
+<div id="root" style="display:flex;gap:18px"></div>
+<script>
+// ---------- model (same formulas as the app: CTL τ42, ATL τ7)
+const KC=1-Math.exp(-1/42),KA=1-Math.exp(-1/7);
+const DAY=864e5,today=new Date(2026,11,5),D=i=>new Date(today.getTime()+i*DAY);
+const fmtD=d=>d.getDate()+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()];
+// weekly pattern Mon..Sun
+const wk=[0,83,34,85,29,50,87];
+function loadFor(i,scale){const d=D(i),dw=(d.getDay()+6)%7;let l=wk[dw]*scale;return l}
+const H=84, RACE=112; // history days, race in 16 weeks (27 Mar)
+let hist=[],c=62,a=64;
+for(let i=-H;i<0;i++){const s=1.3+0.08*Math.sin(i/9)+i/84*-0.05;let l=loadFor(i,s);c+=(l-c)*KC;a+=(l-a)*KA;hist.push([i,c,a])}
+const C0=c,A0=a;
+function planLoads(){const L=[];for(let i=0;i<=RACE;i++){let sc=1.36*(1+i/7*0.012);if(i>RACE-14)sc*=0.6;if(i==RACE)sc=0;L.push(loadFor(i,sc))}return L}
+function run(L){let c=C0,a=A0;return L.map((l,i)=>{c+=(l-c)*KC;a+=(l-a)*KA;return[i,c,a]})}
+const PL=planLoads(),P=run(PL);
+const sc=(f)=>{const L=PL.slice();f(L);return run(L)};
+const S1=sc(L=>L[0]=0), S3=sc(L=>{L[0]=0;L[1]=0;L[2]=0}), SD=sc(L=>L[5]-=40);
+// ---------- drawing
+const W=362;
+function homeChart(o){ // o: {fwd, scen, scenCol}
+ const H1=170,H2=110,top=24,x0=30,x1=W-8,from=-42,to=o.fwd;
+ const X=i=>x0+(i-from)/(to-from)*(x1-x0);
+ const vis=hist.filter(p=>p[0]>=from).concat(P.filter(p=>p[0]<=to));
+ const vals=vis.flatMap(p=>[p[1],p[2]]).concat(o.scen?o.scen.filter(p=>p[0]<=to).flatMap(p=>[p[1],p[2]]):[]);
+ const lo=Math.floor(Math.min(...vals)/5)*5-2,hi=Math.ceil(Math.max(...vals)/5)*5+2;
+ const Y=v=>top+(H1-top)*(1-(v-lo)/(hi-lo));
+ const fTop=H1+14,fBot=fTop+H2-18,FY=v=>fTop+(fBot-fTop)*(1-(v+25)/(35));
+ let g='';
+ for(let v=Math.ceil(lo/5)*5;v<=hi;v+=5)g+=`<line x1="${x0}" x2="${x1}" y1="${Y(v)}" y2="${Y(v)}" stroke="#4a5265" stroke-dasharray="1 4"/><text x="4" y="${Y(v)+4}" fill="#6b7386" font-size="10">${v}</text>`;
+ // form zones
+ g+=`<rect x="${x0-6}" y="${FY(10)}" width="${x1-x0+6}" height="${FY(5)-FY(10)}" fill="#24405a" opacity=".7"/>`;
+ g+=`<rect x="${x0-6}" y="${FY(5)}" width="${x1-x0+6}" height="${FY(-10)-FY(5)}" fill="#3a3f4b" opacity=".6"/>`;
+ g+=`<rect x="${x0-6}" y="${FY(-10)}" width="${x1-x0+6}" height="${FY(-25)-FY(-10)}" fill="#1f3a2c" opacity=".7"/>`;
+ [5,0,-10].forEach(v=>g+=`<text x="4" y="${FY(v)+4}" fill="#6b7386" font-size="10">${v>0?'+'+v:v}</text>`);
+ g+=`<text x="${x1-2}" y="${FY(10)+12}" fill="#5ec8ff" font-size="10" text-anchor="end">Fresh</text>`;
+ // week grid + dates
+ for(let i=from;i<=to;i++){const d=D(i);if(d.getDay()==5&&((i-from)%14<7)){g+=`<line x1="${X(i)}" x2="${X(i)}" y1="${top}" y2="${fBot}" stroke="#2f3646"/><text x="${X(i)}" y="${fBot+14}" fill="#6b7386" font-size="10" text-anchor="middle">${fmtD(d)}</text>`}}
+ const hp=hist.filter(p=>p[0]>=from).concat([P[0]]);
+ // fitness area
+ g+=`<defs><linearGradient id="gf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4ea1ff" stop-opacity=".35"/><stop offset="1" stop-color="#4ea1ff" stop-opacity="0"/></linearGradient></defs>`;
+ g+=`<polygon fill="url(#gf)" points="${hp.map(p=>X(p[0])+','+Y(p[1])).join(' ')} ${X(0)},${H1} ${X(from)},${H1}"/>`;
+ const line=(pts,k,col,dash,w,op)=>`<polyline fill="none" stroke="${col}" stroke-width="${w||2}" ${dash?'stroke-dasharray="5 4"':''} opacity="${op??1}" points="${pts.map(p=>X(p[0])+','+(k==3?FY(p[1]-p[2]):Y(p[k]))).join(' ')}"/>`;
+ g+=line(hp,2,'#b07cff')+line(hp,1,'#4ea1ff',0,2.4)+line(hp,3,'#c9d0dc',0,1.6);
+ const pf=P.filter(p=>p[0]<=to),op=o.scen?0.35:1;
+ g+=line(pf,2,'#b07cff',1,2,op)+line(pf,1,'#4ea1ff',1,2.4,op)+line(pf,3,'#c9d0dc',1,1.6,op);
+ if(o.scen){const sf=o.scen.filter(p=>p[0]<=to);
+  g+=`<polygon fill="#ff7a7a" opacity=".22" points="${pf.map(p=>X(p[0])+','+Y(p[1])).join(' ')} ${sf.slice().reverse().map(p=>X(p[0])+','+Y(p[1])).join(' ')}"/>`;
+  g+=line(sf,2,'#d8b4ff',1,2.4)+line(sf,1,'#ffc53d',1,2.8)+line(sf,3,'#ffc53d',1,2);
+  o.skip.forEach(i=>g+=`<text x="${X(i)}" y="${top+2}" fill="#ff7a7a" font-size="12" text-anchor="middle">✕</text>`);
+  const e=sf[sf.length-1],pe=pf[pf.length-1];g+=`<text x="${x1}" y="${Y(e[1])+14}" fill="#ffc53d" font-size="11" text-anchor="end">${f1(e[1]-pe[1])}</text>`;}
+ g+=`<line x1="${X(0)}" x2="${X(0)}" y1="${top-6}" y2="${fBot}" stroke="#9aa3b2" stroke-width="1"/><text x="${X(0)-3}" y="${top-8}" fill="#fff" font-size="11" text-anchor="end">today</text><text x="${X(0)+3}" y="${top-8}" fill="#6b7386" font-size="11">${o.scen?'what if':'plan'}</text>`;
+ g+=`<circle cx="${X(0)}" cy="${Y(P[0][1])}" r="3.5" fill="#4ea1ff"/>`;
+ return `<svg width="${W}" height="${fBot+20}">${g}</svg>`;
+}
+function longChart(scen){ // 12 wk ago -> race, target band
+ const Hh=130,x0=30,x1=W-30,from=-84,to=RACE,X=i=>x0+(i-from)/(to-from)*(x1-x0);
+ const bandLo=i=>hist[0][1]+ (i-from)/28*2, bandHi=i=>hist[0][1]+(i-from)/28*4;
+ const cap=P[RACE-14][1]+1.5;
+ const lo2=i=>Math.min(bandLo(i),cap-2),hi2=i=>Math.min(bandHi(i),cap);
+ const all=hist.map(p=>p[1]).concat(P.map(p=>p[1]),[cap]);const lo=Math.min(...all)-2,hi=Math.max(...all)+2;
+ const Y=v=>8+(Hh-20)*(1-(v-lo)/(hi-lo));
+ let g='',up=[],dn=[];for(let i=from;i<=to-14;i+=7){up.push(X(i)+','+Y(hi2(i)));dn.unshift(X(i)+','+Y(lo2(i)))}
+ g+=`<polygon fill="#3dd68c" opacity=".22" points="${up.concat(dn).join(' ')}"/>`;
+ const pl=(pts,col,dash,w)=>`<polyline fill="none" stroke="${col}" stroke-width="${w}" ${dash?'stroke-dasharray="5 4"':''} points="${pts.map(p=>X(p[0])+','+Y(p[1])).join(' ')}"/>`;
+ g+=pl(hist,'#4ea1ff',0,2)+pl(P,'#4ea1ff',1,2);
+ if(scen)g+=pl(scen,'#ffc53d',1,2);
+ g+=`<line x1="${X(0)}" x2="${X(0)}" y1="4" y2="${Hh-12}" stroke="#9aa3b2"/><line x1="${X(RACE)}" x2="${X(RACE)}" y1="4" y2="${Hh-12}" stroke="#ffc53d"/>`;
+ g+=`<text x="${x0}" y="${Hh}" fill="#6b7386" font-size="10">12 wk ago</text><text x="${X(0)}" y="${Hh}" fill="#6b7386" font-size="10" text-anchor="middle">today</text><text x="${X(RACE)}" y="${Hh}" fill="#ffc53d" font-size="10" text-anchor="middle">27 Mar</text>`;
+ const pk=P[RACE-14],sk=scen?scen[RACE-14]:null;
+ g+=`<text x="${X(RACE)+3}" y="${Y(pk[1])}" fill="#c9d0dc" font-size="10">${pk[1].toFixed(0)}</text>`;
+ return `<svg width="${W}" height="${Hh+4}">${g}</svg>`;
+}
+const f1=v=>(v>=0?'+':'−')+Math.abs(v).toFixed(1), f0=v=>(Math.round(v)>=0?'+':'−')+Math.abs(Math.round(v));
+const form=p=>p[1]-p[2];
+function header(title,s,k){k=k||1;const p=P[0],sP=s?s[1]:P[1];
+ if(!s)return `<div class="nums"><div><div class="l" style="color:#4ea1ff">FITNESS</div><div class="v">${p[1].toFixed(0)} <span class="d ok">▲0.6 6w</span></div></div><div><div class="l" style="color:#b07cff">FATIGUE</div><div class="v">${p[2].toFixed(0)} <span class="d dim">▼3.5 6w</span></div></div><div><div class="l dim">FORM</div><div class="v">${f0(form(p))} <span class="d dim">Grey</span></div></div></div>`;
+ const t=s[k],pt=P[k];
+ return `<div class="nums"><div><div class="l" style="color:#4ea1ff">FITNESS · ${k==1?'TMRW':fmtD(D(k)).toUpperCase()}</div><div class="v">${t[1].toFixed(1)} <span class="d bad">${f1(t[1]-pt[1])}</span></div></div><div><div class="l" style="color:#b07cff">FATIGUE</div><div class="v">${t[2].toFixed(0)} <span class="d ok">${f1(t[2]-pt[2])}</span></div></div><div><div class="l dim">FORM</div><div class="v">${f0(form(t))} <span class="d warn">${f1(form(t)-form(pt))}</span></div></div></div>`}
+function back(s){let st=s.findIndex((p,i)=>Math.abs(p[1]-P[i][1])>=0.3);if(st<0)return 0;for(let i=st;i<s.length;i++)if(Math.abs(s[i][1]-P[i][1])<0.3)return i;return null}
+function terms(s,streak,fix,k){k=k||1;const sun=1,race=RACE;const pS=P[sun],sS=s[sun],pN=P[8],sN=s[8];
+ const b=back(s);
+ return `<div class="card"><div class="lab">Short term</div>
+ <div class="row"><span>Fitness ${k==1?'tomorrow':fmtD(D(k))}</span><b>${s[k][1].toFixed(1)} <span class="bad">${f1(s[k][1]-P[k][1])}</span></b></div>
+ <div class="row"><span>Fatigue ${k==1?'tomorrow':fmtD(D(k))}</span><b>${s[k][2].toFixed(1)} <span class="ok">${f1(s[k][2]-P[k][2])}</span></b></div>
+ <div class="row"><span>Form Sunday · next Sunday</span><b>${f0(form(sS))} <span class="warn">(${f0(form(sS)-form(pS))})</span> · ${f0(form(sN))} <span class="warn">(${f0(form(sN)-form(pN))})</span></b></div>
+ <div class="row"><span>Fatigue ÷ Fitness</span><b>${(sS[2]/sS[1]).toFixed(2)} <span class="dim">plan ${(pS[2]/pS[1]).toFixed(2)}</span></b></div>
+ <div class="row"><span>This week's streak</span><b>${streak}</b></div></div>
+ <div class="card"><div class="hd"><span class="lab">Long term · to Spring Marathon</span><span class="dim">ⓘ</span></div>${longChart(s)}
+ <div class="leg">━ Fitness ┅ plan <span style="color:#ffc53d">┅ what if</span> ▒ target band</div>
+ <div class="row"><span>Fitness in 2 / 4 weeks</span><b><span class="bad">${f1(s[14][1]-P[14][1])}</span> / <span class="bad">${f1(s[28][1]-P[28][1])}</span></b></div>
+ <div class="row"><span>Fitness at taper (13 Mar)</span><b>${s[RACE-14][1].toFixed(1)} <span class="bad">${f1(s[RACE-14][1]-P[RACE-14][1])}</span></b></div>
+ <div class="row"><span>Gap under 0.3 Fitness again</span><b>${b===0?'no gap':b?fmtD(D(b))+' ('+b+' days)':'not before the race'}</b></div>
+ <div class="row"><span>Build rate this month</span><b>${f1(s[28][1]-hist[hist.length-28][1])} <span class="dim">plan ${f1(P[28][1]-hist[hist.length-28][1])}</span></b></div>
+ ${fix?`<div class="fix">${fix}</div>`:''}</div>`}
+function dots(n){return `<div class="dots">${[0,1,2,3,4].map(i=>`<i class="${i==n?'on':''}"></i>`).join('')}</div>`}
+const R=document.getElementById('root');
+function phone(tag,html){R.insertAdjacentHTML('beforeend',`<div class="ph"><div class="tag">${tag}</div>${html}</div>`)}
+// 0: exactly as now
+phone('1 · AS IT IS NOW (unchanged, swipe ←)',`<div class="card"><div class="hd"><span class="lab" style="color:#fff;font-size:13px">TODAY · SAT 5 DEC</span><span class="dim">8:16 PM ⟳</span></div>
+<div class="row" style="border:0"><span>○ 🏃 60m E-Steady</span><b>60m · 50</b></div>
+<div class="in">${header('',null)}${homeChart({fwd:14})}</div>${dots(0)}</div>
+<div class="dim" style="font-size:12px;margin:0 6px">The chart, numbers and chips stay exactly as today. The dots are the only addition; swiping the chart moves to the what-if pages.</div>`);
+// 1: as planned
+phone('2 · AS PLANNED (baseline for the what-ifs)',`<div class="card"><div class="hd"><span class="lab">As planned · to Spring Marathon</span><span class="dim">ⓘ</span></div>
+<div class="in">${header('',null)}${homeChart({fwd:28})}</div>${dots(1)}</div>${terms(P,'<span class="ok">✓ passes</span>')}`);
+// 2: skip today
+phone('3 · SKIP TODAY\'S RUN',`<div class="card"><div class="hd"><span class="lab">What if · skip today</span><span class="dim">ⓘ</span></div><h2>Skip 60m E-Steady</h2><div class="sub">−50 load · <span style="color:#ffc53d">yellow dashed</span> = what if, faint = plan</div>
+<div class="in">${header('',S1)}${homeChart({fwd:28,scen:S1,skip:[0]})}</div>${dots(2)}</div>${terms(S1,'<span class="ok">✓ still passes</span>','↻ <b>Move it to Mon 7</b> instead: same Fitness by 13 Dec, streak ✓')}`);
+// 3: miss 3 days
+phone('4 · MISS THE NEXT 3 DAYS',`<div class="card"><div class="hd"><span class="lab">What if · Sat 5 – Mon 7</span><span class="dim">ⓘ</span></div><h2>Miss 3 days</h2><div class="sub">E-Steady + Long run · −137 load</div>
+<div class="in">${header('',S3)}${homeChart({fwd:28,scen:S3,skip:[0,1,2]})}</div>${dots(3)}</div>${terms(S3,'<span class="bad">✗ too fresh (Form +8 avg)</span>','Smallest save: <b>long run Tue</b>, SubT to Wed → streak ✓')}`);
+// 4: skip double
+phone('5 · SKIP THE DOUBLE\'S 2ND RUN',`<div class="card"><div class="hd"><span class="lab">What if · Thu 10 PM</span><span class="dim">ⓘ</span></div><h2>Skip Thursday's 2nd run</h2><div class="sub">−40 load · AM SubT stays</div>
+<div class="in">${header('',SD,6)}${homeChart({fwd:28,scen:SD,skip:[5]})}</div>${dots(4)}</div>${terms(SD,'<span class="ok">✓ still passes</span>',null,6)}`);
+</script></body></html>
