@@ -281,7 +281,7 @@ Dec 14–20", with Apply / Keep; nothing changes without Apply; Undo restores.
 - Lighter week: one card (evidence with dates, Apply / Keep). Apply renames the week's events through GymFlow (history + Undo); the week is remembered in prefs so later plan
   text stays light until Undo. Low running load with no signals suggests a compound top-set day instead.
 
-## Queued 5 Dec — gym page around progressive overload (mockup docs/mockups/gym-overload.png)
+## Queued 5 Dec — gym page around progressive overload (mockup docs/mockups/gym-overload.png) (built)
 Replaces the weight-vs-range bars on the gym detail page (built 4 Dec).
 1. Today card: "N of M exercises overloaded" (heavier or more reps than last time at RPE ≤ cap, or RPE not logged), today's volume
    (sets × reps × weight, work sets only) vs last time, counts "work sets · warm-ups · iso holds ◆", and two lines over the last 8 sessions:
@@ -295,3 +295,12 @@ Replaces the weight-vs-range bars on the gym detail page (built 4 Dec).
    red with a concrete fix. Exercise → muscle group mapping from Hevy exercise templates (primary muscle), else a built-in table.
 5. HR fix: the watch-activity fallback must only use strength/gym-type activities overlapping ≥ 50% of the Hevy window — never walks/runs
    (it took "Philadelphia Walking" 20:22–20:28 after the 19:47–20:11 gym on 3 Dec).
+
+### Built notes (gym, 5 Dec)
+- Logic in `GymOverload` (pure, tested in `GymOverloadTest`), views in `GymOverloadViews` (Canvas views + `GymOverloadUi`); the old weight-vs-range bars on the gym detail page are gone.
+- Expected range per exercise = last time's top work weight up to the target from `GymRules` (compounds: the planned weight). Dot: green = heavier and at/above the range with the top set at RPE 8.5 or
+  easier (compounds 9.5) or no RPE; amber = heavier but RPE over that; grey = held, lighter or inside the range. "Overloaded" = heavier or more reps than last time and not amber.
+  Tiles: grey warm-up, coloured work set (grey when the exercise was held), purple diamond hold. Exercises with only holds, or no earlier session, get no range.
+- Muscle groups: last full month until the 14th, then the month so far; Hevy template `primary_muscle_group` (cached a week in gym_muscles.json, fetched on sync) else the built-in table;
+  arms are not counted. Aims in Settings → Gym (defaults 14/12/8/8/10/8/6/6). Green from 75% of the aim, amber from 50%, red under half; lagging = lowest group under 75%, fix = sets per session to reach 75% of the aim.
+- HR fix: `GymHr.watchCandidates` accepts only done strength / gym-type activities with a known start that cover at least 50% of the Hevy window; walks, runs and anything without a start time are never used.

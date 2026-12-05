@@ -805,6 +805,23 @@ class SetupActivity : Activity() {
         }
         gymChips()
         out += gymRow
+        out += head("Muscle group aims (work sets per week)")
+        for (g in GymOverload.Group.entries) {
+            val row = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(0, (8 * d).toInt(), 0, 0) }
+            val value = TextView(this).apply { setTextColor(0xFFF2F4F8.toInt()); textSize = 16f; gravity = android.view.Gravity.CENTER; minWidth = (56 * d).toInt() }
+            fun show() { value.text = "${GymStore.muscleAim(this@SetupActivity, g)}" }
+            fun btn(t: String, delta: Int) = TextView(this).apply {
+                text = t; textSize = 18f; setTextColor(0xFF4EA1FF.toInt()); gravity = android.view.Gravity.CENTER; setBackgroundResource(R.drawable.chip_off)
+                setOnClickListener { GymStore.setMuscleAim(this@SetupActivity, g, GymStore.muscleAim(this@SetupActivity, g) + delta); show() }
+            }
+            row.addView(TextView(this).apply { text = g.label; setTextColor(0xFFF2F4F8.toInt()); textSize = 14.5f }, android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(btn("−", -1), android.widget.LinearLayout.LayoutParams((40 * d).toInt(), (36 * d).toInt()))
+            row.addView(value)
+            row.addView(btn("+", 1), android.widget.LinearLayout.LayoutParams((40 * d).toInt(), (36 * d).toInt()))
+            show()
+            out += row
+        }
+        out += note("The gym page's Muscle groups card compares each group's work sets per week (last month) with these aims. Defaults: quads 14, hamstrings 12, glutes 8, calves 8, back 10, chest 8, shoulders 6, core 6.")
         out += head("One-time setup")
         out += smallButton("Set up Hevy routines") { GymSetup.hevy(GymUi(this)) { gymSay(it) } }
         out += note("Shows what it will create first: a Hevy folder \"Current\" with Isometric · Potrock, Isometric · Fox and four Compound routines. Your logged workouts and your own routines are never changed.")

@@ -14,7 +14,6 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
-import kotlin.math.abs
 
 /**
  * Heart rate for a Hevy gym session (backlog 4 Dec). In order: Health Connect samples for the session's start-end window, then the heart
@@ -91,15 +90,29 @@ object GymHr {
 
     // ---------------------------------------------------------------- the three sources
 
-    private fun overlaps(w: Workout, h: HevyWorkout, zone: ZoneId): Boolean {
-        if (w.type.contains("Run", true) || w.activityId == null || w.status != WorkoutStatus.DONE) return false
-        val hs = h.start?.atZone(zone)?.toLocalDateTime() ?: return false
-        val he = (h.end ?: h.start.plusSeconds(45 * 60)).atZone(zone).toLocalDateTime()
-        val s = w.startLocal?.let { runCatching { LocalDateTime.parse(it.take(19)) }.getOrNull() } ?: return w.type.contains("Weight", true) || w.type.contains("Strength", true)
-        val e = s.plusSeconds(maxOf(w.seconds, 600).toLong())
-        val slack = Duration.ofMinutes(15)
-        return s.minus(slack).isBefore(he) && e.plus(slack).isAfter(hs)
+    /** Only strength / gym-type activities: never a walk, run, hike or ride. */
+    fun isGymType(type: String): Boolean {
+        val t = type.lowercase()
+        if (listOf("run", "walk", "hike", "ride", "bike", "cycl", "swim", "row", "ski", "skate").any { t.contains(it) }) return false
+        return t.contains("weight") || t.contains("strength") || t.contains("gym")
     }
+
+    /** Share (0..1) of the Hevy window [hs]..[he] that the watch activity [w] covers; 0 when its start time is unknown. */
+    fun overlapShare(w: Workout, hs: LocalDateTime, he: LocalDateTime): Double {
+        val s = w.startLocal?.let { runCatching { LocalDateTime.parse(it.take(19)) }.getOrNull() } ?: return 0.0
+        if (w.seconds <= 0) return 0.0
+        val e = s.plusSeconds(w.seconds.toLong())
+        val from = if (s.isAfter(hs)) s else hs
+        val to = if (e.isBefore(he)) e else he
+        val win = Duration.between(hs, he).seconds
+        if (win <= 0 || !to.isAfter(from)) return 0.0
+        return Duration.between(from, to).seconds.toDouble() / win
+    }
+
+    /** Watch activities that may supply heart rate for the Hevy window: strength / gym type, done, overlapping at least 50% of the window. */
+    fun watchCandidates(items: List<Workout>, hs: LocalDateTime, he: LocalDateTime): List<Workout> =
+        items.filter { it.activityId != null && it.status == WorkoutStatus.DONE && isGymType(it.type) && overlapShare(it, hs, he) >= 0.5 }
+            .sortedByDescending { overlapShare(it, hs, he) }
 
     /**
      * Heart rate for the Hevy session [h]: Health Connect, then Hevy's own data, then a watch activity in [items] (intervals.icu activities
@@ -125,7 +138,9 @@ object GymHr {
         // 3. a watch activity in intervals.icu that overlaps the session
         if (creds != null) {
             val api = GymIcu(creds)
-            for (w in items.filter { overlaps(it, h, zone) }) {
+            val hs = start?.atZone(zone)?.toLocalDateTime()
+            val he = end?.atZone(zone)?.toLocalDateTime()
+            for (w in (if (hs != null && he != null) watchCandidates(items, hs, he) else emptyList())) {
                 val l = runCatching { api.heartRate(w.activityId!!) }.getOrDefault(emptyList())
                 if (l.isNotEmpty()) {
                     // one value per second: thin to one per STEP so every source has the same shape

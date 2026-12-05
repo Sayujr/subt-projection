@@ -131,6 +131,18 @@ class HevyApi(private val key: String) {
         return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { it.optString("id") to it.optString("title") }.filter { it.first.isNotBlank() }
     }
 
+    /** Exercise template id to Hevy's primary muscle group (primary_muscle_group), for the muscle-group card. */
+    fun templateMuscles(maxPages: Int = 15): Map<String, String> {
+        val a = paged("/exercise_templates", "exercise_templates", 100, maxPages)
+        val out = HashMap<String, String>()
+        for (i in 0 until a.length()) {
+            val o = a.optJSONObject(i) ?: continue
+            val id = o.optString("id"); val m = o.optString("primary_muscle_group")
+            if (id.isNotBlank() && m.isNotBlank() && m != "null") out[id] = m
+        }
+        return out
+    }
+
     private fun paged(path: String, field: String, size: Int, maxPages: Int): JSONArray {
         val out = JSONArray()
         var page = 1

@@ -51,6 +51,20 @@ object GymStore {
         })
     }
 
+    // ---- muscle groups (Hevy template primary muscle, cached a week) and the weekly aims
+    fun saveMuscles(ctx: Context, m: Map<String, String>) = runCatching {
+        file(ctx, "gym_muscles.json").writeText(JSONObject().put("at", System.currentTimeMillis()).put("m", JSONObject(m)).toString())
+    }
+    private fun musclesRaw(ctx: Context): JSONObject? = runCatching { JSONObject(file(ctx, "gym_muscles.json").readText()) }.getOrNull()
+    fun musclesAt(ctx: Context): Long = musclesRaw(ctx)?.optLong("at") ?: 0L
+    fun muscles(ctx: Context): Map<String, String> {
+        val o = musclesRaw(ctx)?.optJSONObject("m") ?: return emptyMap()
+        return o.keys().asSequence().associateWith { o.optString(it) }
+    }
+    fun muscleAim(ctx: Context, g: GymOverload.Group): Int = sp(ctx).getInt("gym_aim_${g.name}", g.aim)
+    fun setMuscleAim(ctx: Context, g: GymOverload.Group, v: Int) = sp(ctx).edit().putInt("gym_aim_${g.name}", v.coerceIn(0, 40)).apply()
+    fun muscleAims(ctx: Context): Map<GymOverload.Group, Int> = GymOverload.Group.entries.associateWith { muscleAim(ctx, it) }
+
     // ---- settings
     fun defaultGym(ctx: Context): String = sp(ctx).getString("gym_default", "Potrock") ?: "Potrock"
     fun setDefaultGym(ctx: Context, g: String) = sp(ctx).edit().putString("gym_default", g).apply()
@@ -522,6 +536,8 @@ object GymSync {
                 val api = HevyApi(key)
                 GymStore.saveHevy(ctx, api.workouts())
                 runCatching { GymStore.saveRoutines(ctx, api.routines()) }
+                if (System.currentTimeMillis() - GymStore.musclesAt(ctx) > 7 * 24 * 3600_000L)
+                    runCatching { GymStore.saveMuscles(ctx, api.templateMuscles()) }.onFailure { DebugLog.error("gym muscles", it) }
             } catch (e: Exception) { problem = (problem?.plus("; ") ?: "") + "Hevy: ${e.message}" }
         }
         if (creds != null) runCatching { linkActivities(ctx, creds) }.onFailure { DebugLog.error("gym linking", it) }

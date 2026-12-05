@@ -711,7 +711,25 @@ class ScreensTest {
             val texts = ArrayList<String>()
             fun walk(v: View) { if (v is TextView) texts += v.text.toString(); if (v is ViewGroup) for (k in 0 until v.childCount) walk(v.getChildAt(k)) }
             walk(root)
-            assertTrue("detail shows the main lift and sets on target: $texts", texts.any { it.contains("sets on target") } && texts.any { it.startsWith("MAIN LIFT") })
+            assertTrue("detail shows the overload cards: $texts", texts.any { it.contains("exercises overloaded") } && texts.any { it.startsWith("EACH EXERCISE") } &&
+                texts.any { it.startsWith("TRENDS") } && texts.any { it.startsWith("MUSCLE GROUPS") })
+            ctl.pause().stop().destroy()
+        }
+        // the progressive-overload page on an isometric day (backlog 5 Dec): Today card, each exercise with whiskers and tiles, trends, muscle groups
+        safely("gym_detail_overload") {
+            val iso = b.hevy.filter { it.lift == null }.maxByOrNull { it.start!! }!!
+            val i = Intent(ctx, GymDetailActivity::class.java).putExtra(GymDetailActivity.EXTRA_DATE, iso.date(java.time.ZoneId.systemDefault()).toString())
+            val ctl = Robolectric.buildActivity(GymDetailActivity::class.java, i).setup()
+            settle()
+            val root = ctl.get().window.decorView
+            capture("gym_detail_overload", root)
+            val texts = ArrayList<String>()
+            fun walk(v: View) { if (v is TextView) texts += v.text.toString(); if (v is ViewGroup) for (k in 0 until v.childCount) walk(v.getChildAt(k)) }
+            walk(root)
+            assertTrue("today card: $texts", texts.any { it.contains("exercises overloaded") } && texts.any { it.contains("work sets ·") && it.contains("iso hold") })
+            assertTrue("each exercise has a one-line verdict: $texts", texts.any { it.startsWith("=") || it.startsWith("↑") || it.startsWith("↓") })
+            assertTrue("trend chips: $texts", texts.containsAll(listOf("Volume", "Work sets", "Iso holds")))
+            assertTrue("muscle groups: $texts", texts.any { it.startsWith("MUSCLE GROUPS") } && texts.any { it.startsWith("Lagging:") || it.startsWith("Every group") })
             ctl.pause().stop().destroy()
         }
         safely("gym_detail_plan") {
