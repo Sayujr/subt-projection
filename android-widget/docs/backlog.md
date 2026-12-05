@@ -304,3 +304,12 @@ Replaces the weight-vs-range bars on the gym detail page (built 4 Dec).
 - Muscle groups: last full month until the 14th, then the month so far; Hevy template `primary_muscle_group` (cached a week in gym_muscles.json, fetched on sync) else the built-in table;
   arms are not counted. Aims in Settings → Gym (defaults 14/12/8/8/10/8/6/6). Green from 75% of the aim, amber from 50%, red under half; lagging = lowest group under 75%, fix = sets per session to reach 75% of the aim.
 - HR fix: `GymHr.watchCandidates` accepts only done strength / gym-type activities with a known start that cover at least 50% of the Hevy window; walks, runs and anything without a start time are never used.
+
+## Queued 5 Dec — gym page feedback on 1.222 (not built)
+1. Today chart: not fixed to 8 sessions. Range chips like the Fitness chart (8 sessions · 4 wk · 3 mo · 6 mo · 1 yr · All) and swipe back in time. Dates as "Nov 7"/"Dec 4" (month shown at month changes), not bare day numbers.
+2. Trends bars: weekly and monthly scroll back (swipe), window chips, and a trend line on top (4-week rolling average on weekly, 3-month on monthly) plus a dashed overall-average line.
+3. Verbose footnotes out (whisker legend, "December so far … tap a chip", muscle explainer) → behind ⓘ only. Keep the per-exercise verdict lines (user likes those).
+4. Muscle groups: count all sets. Stacked bar: work sets solid, iso holds lighter, warm-ups faint; total vs aim. Add Biceps / Triceps rows (all exercises mapped). Month scrollable (‹ Nov ›).
+5. Never step down: a lighter top set never becomes "the new target" (Back Extension 295 vs 305 → target stays 305).
+6. Lighter-week card: lifting signals only from lifts with a session in the last 28 days. A compound not done for 21+ days → push heavy instead ("Squat last done N weeks ago: go for a heavy double"), never a deload from stale sessions.
+7. Notifications must agree with the Week card: "Week at risk" re-checks WeekOutlook at send time and never fires when the card says On track; the Friday "N load short of plan" says whether the streak is still safe.
