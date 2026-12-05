@@ -280,3 +280,18 @@ Dec 14–20", with Apply / Keep; nothing changes without Apply; Undo restores.
   overlapping intervals.icu activity. Avg HR goes onto the app's manual activity description through FixWrite (Undo in the change history).
 - Lighter week: one card (evidence with dates, Apply / Keep). Apply renames the week's events through GymFlow (history + Undo); the week is remembered in prefs so later plan
   text stays light until Undo. Low running load with no signals suggests a compound top-set day instead.
+
+## Queued 5 Dec — gym page around progressive overload (mockup docs/mockups/gym-overload.png)
+Replaces the weight-vs-range bars on the gym detail page (built 4 Dec).
+1. Today card: "N of M exercises overloaded" (heavier or more reps than last time at RPE ≤ cap, or RPE not logged), today's volume
+   (sets × reps × weight, work sets only) vs last time, counts "work sets · warm-ups · iso holds ◆", and two lines over the last 8 sessions:
+   volume and work sets.
+2. Each exercise: a line of the top work-set weight over recent sessions; today's dot drawn on whiskers showing today's expected range
+   (from the progression rules); dot colour: green = at/above range with RPE ≤ cap (or not logged); amber = heavier but RPE over cap;
+   grey = held/in range. Under it, set tiles: grey = warm-up, coloured = work set (same colours), purple ◆ = iso hold (no range, no bar).
+   One-line verdict + next step ("↑ +15 lb · overload ✓ · next 110"). Being over target is never bad by itself.
+3. Trends card: weekly and monthly bars with chips Volume / Work sets / Iso holds.
+4. Muscle groups card (monthly): work sets per week per group vs an aim (editable in Settings → Gym, sensible defaults), lagging group in
+   red with a concrete fix. Exercise → muscle group mapping from Hevy exercise templates (primary muscle), else a built-in table.
+5. HR fix: the watch-activity fallback must only use strength/gym-type activities overlapping ≥ 50% of the Hevy window — never walks/runs
+   (it took "Philadelphia Walking" 20:22–20:28 after the 19:47–20:11 gym on 3 Dec).
