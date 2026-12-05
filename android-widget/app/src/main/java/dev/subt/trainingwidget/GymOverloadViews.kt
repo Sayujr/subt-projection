@@ -63,7 +63,7 @@ class TwoLineChartView(ctx: Context, private val labels: List<String>, private v
         fun line(v: List<Double>, color: Int) {
             if (v.isEmpty()) return
             val lo = v.min(); val hi = max(v.max(), lo + 1e-6)
-            fun y(q: Double) = bot - (0.06 + 0.88 * ((q - lo) / (hi - lo)).toFloat()) * (bot - top)
+            fun y(q: Double) = bot - (0.06f + 0.88f * ((q - lo) / (hi - lo)).toFloat()) * (bot - top)
             val p = Path()
             for ((i, q) in v.withIndex()) if (i == 0) p.moveTo(x(i), y(q)) else p.lineTo(x(i), y(q))
             c.drawPath(p, pt(color).apply { style = Paint.Style.STROKE; strokeWidth = 2.4f * d; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND })
