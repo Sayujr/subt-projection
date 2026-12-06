@@ -238,4 +238,52 @@ class GymRulesTest {
         val line = GymDeload.evidenceLine(o)
         assertTrue(line, line.contains("Squat e1RM flat 3 sessions") && line.contains("race Dec 21 → lighter week Dec 14–Dec 20"))
     }
+
+    // ---------------------------------------------------------------- lighter week card makes sense (6 Dec)
+
+    @Test fun raceAndRecoveryWeeksStayOutOfTheAverage() {
+        // Mondays Nov 2, 9, 16, 23: the race on Sun Nov 15 makes Nov 9 the race week and Nov 16 the recovery week
+        val last = listOf(300.0, 80.0, 90.0, 320.0)
+        val race = listOf(LocalDate.of(2026, 11, 15))
+        val dec7 = LocalDate.of(2026, 12, 7)
+        assertNotNull("against the dragged-down average 300 looks big", GymDeload.bigPlannedWeek(last, mapOf(dec7 to 300.0), today))
+        assertNull("against normal weeks (310) it does not", GymDeload.bigPlannedWeek(last, mapOf(dec7 to 300.0), today, from = dec7, races = race))
+        assertEquals(GymDeload.excludedWeeks(race), setOf(LocalDate.of(2026, 11, 9), LocalDate.of(2026, 11, 16)))
+    }
+
+    @Test fun runningSignalIsAboutTheLighterWeekOrTheWeekBefore() {
+        val last = listOf(300.0, 320.0, 340.0, 340.0)
+        val dec7 = LocalDate.of(2026, 12, 7)
+        assertNull("a big week two weeks later says nothing", GymDeload.bigPlannedWeek(last, mapOf(LocalDate.of(2026, 12, 21) to 400.0), today, from = dec7))
+        val before = GymDeload.bigWeek(last, mapOf(LocalDate.of(2026, 11, 30) to 420.0), today, from = dec7)!!
+        assertEquals("the week before the lighter week counts", LocalDate.of(2026, 11, 30), before.monday)
+        val o = GymDeload.evaluate(input(last = last, planned = mapOf(dec7 to 400.0)))
+        assertEquals(GymDeload.Kind.LIGHT, o.kind)
+        assertEquals("your running load is up 23 % next week", o.plain)
+    }
+
+    @Test fun lowFormTodayDoesNotJustifyALighterWeekTwoWeeksOut() {
+        val days = listOf(wd("2026-11-30", 50.0, 56.0), wd("2026-12-01", 50.0, 62.0), wd("2026-12-02", 50.0, 64.0), wd("2026-12-03", 50.0, 61.5))
+        val near = GymDeload.evaluate(input(days = days))
+        assertEquals(GymDeload.Kind.LIGHT, near.kind); assertTrue(near.plain, near.plain.startsWith("you have been run down for 3 days"))
+        val far = GymDeload.evaluate(input(days = days, races = listOf(LocalDate.of(2026, 12, 21) to "RACE_A")))
+        assertEquals("the window starts Dec 14, more than a week away", GymDeload.Kind.NONE, far.kind)
+    }
+
+    @Test fun noCardWhenNoCompoundIsInTheWindow() {
+        val d = LocalDate.of(2026, 12, 16)
+        val iso = Gym.Session(d, Gym.Kind.ISO, light = true)
+        val comp = Gym.Session(d.plusDays(1), Gym.Kind.COMPOUND, Gym.Lift.SQUAT, light = true)
+        assertTrue(!GymDeload.worthSuggesting(listOf(iso)))
+        assertTrue(GymDeload.worthSuggesting(listOf(iso, comp)))
+        val lines = GymDeload.changeLines(listOf(comp, iso))
+        assertEquals(2, lines.size)
+        assertTrue(lines[0], lines[0].startsWith("Wed 16 isometrics"))
+        assertTrue(lines[1], lines[1].contains("squat 2×3 at about 80 %"))
+    }
+
+    @Test fun keepPlanIsRememberedForTheWholeWeek() {
+        assertEquals("lightweek|2026-12-14", GymDeload.weekKey(LocalDate.of(2026, 12, 16)))
+        assertEquals(GymDeload.weekKey(LocalDate.of(2026, 12, 14)), GymDeload.weekKey(LocalDate.of(2026, 12, 20)))
+    }
 }

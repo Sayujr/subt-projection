@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.RemoteViews
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
@@ -142,7 +143,7 @@ object WidgetRenderer {
         views.removeAllViews(R.id.graphs)
         views.addView(
             R.id.graphs,
-            graphs(ctx, s, style, OneVariant.TILE, widthDp - 24, available - rows * 22, Prefs.period(ctx, id))
+            graphs(ctx, s, style, OneVariant.TILE, widthDp - 24, available - rows * 22, Prefs.period(ctx, id), withMin = inApp)
         )
         return views
     }
@@ -244,7 +245,7 @@ object WidgetRenderer {
      * Bitmaps are drawn at the estimated size; ImageViews stretch them to the exact space.
      */
     private fun graphs(
-        ctx: Context, s: State, style: GraphStyle, variant: OneVariant, wDp: Int, hDp: Int, period: Int,
+        ctx: Context, s: State, style: GraphStyle, variant: OneVariant, wDp: Int, hDp: Int, period: Int, withMin: Boolean = false,
     ): RemoteViews {
         val layout = when (style) {
             GraphStyle.THREE -> R.layout.graphs_three
@@ -288,7 +289,10 @@ object WidgetRenderer {
                     OneVariant.SLIM -> Triple(wDp, hDp - 38, WIDGET_BG)
                 }
                 // Two weeks of the plan ahead, dashed
-                rv.setImageViewBitmap(R.id.trend_chart, Charts.combined(days, px(cw), px(ch), d, bg, labels = ch >= 110, future = futureDays))
+                // In the app, the dotted "Min" Fitness line: no doubles and one easy run missed every week
+                val minLine = if (withMin && s.isToday && futureDays.isNotEmpty())
+                    runCatching { WhatIf.minFitness(s.snap!!, LocalDate.now(), LocalTime.now().hour >= 20) }.getOrNull() else null
+                rv.setImageViewBitmap(R.id.trend_chart, Charts.combined(days, px(cw), px(ch), d, bg, labels = ch >= 110, future = futureDays, minLine = minLine))
             }
         }
         return rv

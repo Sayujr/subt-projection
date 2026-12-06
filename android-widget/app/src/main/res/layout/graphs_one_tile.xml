@@ -120,6 +120,31 @@
                     android:layout_marginStart="4dp" />
             </LinearLayout>
         </LinearLayout>
+        <LinearLayout
+            android:id="@+id/min_col"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="0.8"
+            android:orientation="vertical"
+            android:visibility="gone">
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:singleLine="true"
+                android:text="MIN"
+                android:textColor="#FFC53D"
+                android:textSize="9sp"
+                android:letterSpacing="0.08" />
+            <TextView
+                android:id="@+id/min_value"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:singleLine="true"
+                android:text="–"
+                android:textColor="@color/text"
+                android:textSize="24sp"
+                android:fontFamily="sans-serif-medium" />
+        </LinearLayout>
     </LinearLayout>
     <ImageView
         android:id="@+id/trend_chart"

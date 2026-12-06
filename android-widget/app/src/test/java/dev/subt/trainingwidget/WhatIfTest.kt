@@ -204,4 +204,79 @@ class WhatIfTest {
         assertTrue(!WeekOutlook.streakSafe(res(WeekOutlook.State.LOST)))
         assertTrue(!WeekOutlook.streakSafe(null))
     }
+
+    // ---- 1.225 feedback: short subtitle, plain consequence, Min line, chips
+
+    private fun gym(name: String, load: Int, date: LocalDate) =
+        Workout(name, "WeightTraining", 2400, load, 0.0, WorkoutStatus.PLANNED, date.toString(), startLocal = "${date}T18:00:00")
+
+    @Test fun subtitleCountsSessionsByKind() {
+        val sk = listOf(WhatIf.Skipped(today, "a", 60.0), WhatIf.Skipped(today, "b", 60.0), WhatIf.Skipped(today, "c", 60.0),
+            WhatIf.Skipped(today, "g1", 30.0, WhatIf.Sport.GYM), WhatIf.Skipped(today, "g2", 27.0, WhatIf.Sport.GYM))
+        assertEquals("3 runs + 2 gym · \u2212237 load", WhatIf.countsLine(sk, emptyMap()))
+        assertEquals("1 run · \u221250 load", WhatIf.countsLine(listOf(WhatIf.Skipped(today, "x", 50.0)), emptyMap()))
+        val items = listOf(run("Easy", 30, today.plusDays(1)), gym("Gym · Isometric", 20, today.plusDays(1)))
+        val s = snap(plan(1 to 50.0), items)
+        val sc = WhatIf.scenario(WhatIf.Kind.MISS_DAYS, WhatIf.Input(s, today, missDays = 2))!!
+        assertEquals("1 run + 1 gym · \u221250 load", sc.subtitle)
+    }
+
+    @Test fun consequenceIsOnePlainLine() {
+        val s = snap(plan(0 to 0.0), listOf(run("60m E-Steady", 50, today.plusDays(1))))
+        val sc = WhatIf.scenario(WhatIf.Kind.SKIP_TODAY, WhatIf.Input(s, today))!!
+        val base = WhatIf.simulate(s, today, WhatIf.baseLoads(s, today), today.plusDays(80))!!
+        val alt = WhatIf.simulate(s, today, sc.loads, today.plusDays(80))!!
+        val t = WhatIf.consequence(sc, base, alt, today, WeekOutlook.State.AT_RISK)
+        assertTrue(t, t.startsWith("\u2212") && t.contains(" Fitness by Wed") && t.contains("back on plan in ") && t.endsWith("streak at risk"))
+        assertTrue(!WhatIf.consequence(sc, base, alt, today, WeekOutlook.State.ON_TRACK).contains("streak"))
+        val tiny = snap(plan(0 to 0.0, 1 to 1.0), listOf(run("Easy", 1, today.plusDays(1))))
+        val sc2 = WhatIf.scenario(WhatIf.Kind.SKIP_TODAY, WhatIf.Input(tiny, today))!!
+        val b2 = WhatIf.simulate(tiny, today, WhatIf.baseLoads(tiny, today), today.plusDays(30))!!
+        val a2 = WhatIf.simulate(tiny, today, sc2.loads, today.plusDays(30))!!
+        assertEquals("Fitness barely changes", WhatIf.consequence(sc2, b2, a2, today, null))
+    }
+
+    @Test fun dayWords() {
+        assertEquals("today", WhatIf.dayWord(today, today))
+        assertEquals("tomorrow", WhatIf.dayWord(today.plusDays(1), today))
+        assertEquals("Thu", WhatIf.dayWord(today.plusDays(3), today))
+        assertEquals("17 Dec", WhatIf.dayWord(today.plusDays(10), today))
+    }
+
+    @Test fun doublesPageReadsTheDayAfterTheDouble() {
+        val d = today.plusDays(3)
+        val items = listOf(run("AM SubT", 80, d, start = "07:00:00"), run("PM easy", 25, d, secs = 2400, start = "17:00:00"))
+        val s = snap(plan(3 to 105.0), items)
+        assertEquals(d.plusDays(1), WhatIf.scenario(WhatIf.Kind.AS_PLANNED, WhatIf.Input(s, today))!!.afterDay)
+    }
+
+    @Test fun minDropsDoublesAndOneEasyRunPerWeek() {
+        val dbl = today.plusDays(2)
+        val items = listOf(
+            run("Easy", 30, today.plusDays(1)),
+            run("AM SubT", 80, dbl, start = "07:00:00"), run("PM easy", 25, dbl, secs = 2400, start = "17:00:00"),
+            run("Easy 2", 30, today.plusDays(3)),
+            run("Easy", 30, today.plusDays(8)),
+        )
+        val s = snap(plan(1 to 30.0, 2 to 105.0, 3 to 30.0, 8 to 30.0), items)
+        val m = WhatIf.minLoads(s, today)!!
+        assertEquals("the first easy run of the week is missed", 0.0, m[today.plusDays(1)]!!, 0.5)
+        assertEquals("the double's 2nd run is dropped, the 1st stays", 80.0, m[dbl]!!, 0.5)
+        assertEquals("only one easy run a week", 30.0, m[today.plusDays(3)]!!, 0.5)
+        assertEquals("and one the next week", 0.0, m[today.plusDays(8)]!!, 0.5)
+        val min = WhatIf.minFitness(s, today)!!
+        val base = WhatIf.simulate(s, today, WhatIf.baseLoads(s, today), today.plusDays(80))!!
+        assertTrue(min[today.plusDays(40).toString()]!! < base.ctlOn(today.plusDays(40))!!)
+        assertNull("today is not in the Min line", min[today.toString()])
+    }
+
+    @Test fun noMinLineWhenNothingWouldChange() {
+        val s = snap(plan(1 to 70.0), listOf(run("SubT", 70, today.plusDays(1))))
+        assertNull(WhatIf.minLoads(s, today))
+        assertNull(WhatIf.minFitness(s, today))
+    }
+
+    @Test fun everyPageHasAShortButtonLabel() {
+        for (k in WhatIf.Kind.entries) assertTrue(k.name, k.chip.isNotBlank() && k.chip.length <= 12)
+    }
 }

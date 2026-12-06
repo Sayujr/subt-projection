@@ -357,7 +357,8 @@ object GymPlan {
             .sumOf { if (actual) (if (it.status == WorkoutStatus.DONE) it.load else 0) else maxOf(it.load, it.plannedLoad) }.toDouble()
         val thisMon = Gym.weekStart(b.today)
         val last = (4 downTo 1).map { weekLoad(thisMon.minusWeeks(it.toLong()), true) }
-        val planned = mapOf(thisMon to weekLoad(thisMon, false), thisMon.plusWeeks(1) to weekLoad(thisMon.plusWeeks(1), false))
+        // this week and the next three: the lighter week can be up to two weeks out, and the week before it counts too
+        val planned = (0..3).associate { k -> thisMon.plusWeeks(k.toLong()) to weekLoad(thisMon.plusWeeks(k.toLong()), false) }
         val races = snap?.races.orEmpty().mapNotNull { r -> runCatching { LocalDate.parse(r.date) }.getOrNull()?.let { it to r.category } }
         val tts = b.items.filter { it.status == WorkoutStatus.PLANNED && it.type.contains("Run", true) && it.date >= b.today.toString() && runKind(it) == Gym.RunKind.TT }
             .mapNotNull { runCatching { LocalDate.parse(it.date) }.getOrNull() }.distinct()

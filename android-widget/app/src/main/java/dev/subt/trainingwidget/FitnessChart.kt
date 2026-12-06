@@ -104,9 +104,12 @@ object FitnessChart {
             val tx = x(today) - text.measureText("today") / 2
             if (tx > left + 50f * d && tx + text.measureText("today") < right - 50f * d) c.drawText("today", tx, bmp.height - 3f * d, text)
         }
+        val altBy = altPts.toMap()
         ChartHits.put(bmp,
             hist.map { (date, v) -> ChartHits.Hit(x(date), y(v), "${date.format(df)} · Fitness ${Math.round(v)}", FormColors.FITNESS) } +
-                proj.map { (date, v) -> ChartHits.Hit(x(date), y(v), "${date.format(df)} · plan ${Math.round(v)}", FormColors.FITNESS) })
+                proj.map { (date, v) ->
+                    ChartHits.Hit(x(date), y(v), "${date.format(df)} · plan ${Math.round(v)}" + (altBy[date]?.let { " · what if ${Math.round(it)}" } ?: ""), FormColors.FITNESS)
+                })
         return bmp
     }
 }

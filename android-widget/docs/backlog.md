@@ -329,7 +329,8 @@ Bug seen: last compound weeks ago, today is a SubT day, yet gym = Isometric beca
 ## Ready 6 Dec — gym duplicates (code committed, not built)
 The app added "Gym · Isometric" copies next to the real session from Hevy (with HR load). Now: never adds a copy when a real gym activity (duration + load, any source) is there, waits 3 h after the workout before adding one, and removes its own earlier copies on days with a real session (logged in Changes).
 
-## Queued 6 Dec — feedback on 1.225 what-if pages (not built)
+## Queued 6 Dec — feedback on 1.225 what-if pages (code committed, not built)
+Built: page buttons above the card (Now · Plan · Skip next · Miss N …); what-if chart = Fitness only, about a week back then ahead, y zoomed, plan faint solid, what-if dashed, gap shaded; one plain consequence line ("−5.3 Fitness by Wed · back on plan in 21 days · streak at risk"); subtitle "3 runs + 2 gym · −237 load"; doubles page reads the day after the first double; dotted amber "Min" Fitness line on page 1 (in the app) and a MIN column after Form in the scrub; scrub date on the card title line on page 1 and on its own line on the what-if pages; what-if pages use page 1 sizes (9 / 24 / 10 sp); what-if chart and the long-term chart are scrubbable. Dots stay as an extra.
 1. Swiping is hard: add small page buttons/chips above the chart card (Now · Plan · Skip today · Miss 3 · Double …); swipe stays as an extra.
 2. What-if pages: future-focused. Show ~1 week of past, the rest ahead. Fitness only on the what-if chart, y zoomed to the Fitness range (granularity), plan faint vs what-if dashed + gap shaded. Consequence first and plain (e.g. "−5.3 Fitness by Wed · back on plan in N days · streak at risk").
 3. Subtitle short: "3 runs + 2 gym · −237 load" instead of every session name (no cut-off names). Doubles page: numbers at the day after the double, not "tomorrow" (±0.0 is meaningless).
@@ -344,7 +345,8 @@ Steps page counted the 8:29 warm-up lap as Work 1 (loose length match). Now reps
 ## Ready 6 Dec — gym sessions named from Hevy (code committed, not built)
 Done list said "Gym · Isometric" for today's squat session (name came from the plan event). Now the name and load come from what Hevy logged: compound work sets (squat/deadlift/press/bench) → "Gym · Compound · Squat", iso-only → Isometric. Load always stays intervals.icu's own (HR load from Hevy); 5/10 only on the app's manual copies (no HR) and on sessions with no load. Misnamed ones renamed (logged, undoable).
 
-## Queued 6 Dec — lighter-week card makes sense or stays away (not built)
+## Queued 6 Dec — lighter-week card makes sense or stays away (code committed, not built)
+Built: no card unless a compound lift sits in the window (iso-only windows, e.g. the 3 days before a TT, give nothing); running signals only for the lighter week or the week before it, against an average that skips race and recovery weeks; Why / When / What lines, numbers behind an ⓘ tap; Keep plan is remembered for the whole week (key lightweek|Monday).
 Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-week average — but (a) Dec 16–18 already has no compounds (3 days before the TT on Dec 19), so "compounds 2×3 at 80 %" can't happen there; (b) this week's load says nothing about Dec 16–18; (c) 4-week average dragged down by the post-race weeks; (d) wall of text.
 - Card only when something would really change: never propose compounds inside a no-compound window; nothing to change → no card.
 - Running signal must be about the lighter week or the week right before it, against a 4-week average that skips race/recovery weeks.

@@ -16,15 +16,18 @@ object WhatIf {
     private val KC = 1 - exp(-1.0 / 42)
     private val KA = 1 - exp(-1.0 / 7)
 
-    enum class Kind(val key: String, val label: String) {
-        AS_PLANNED("planned", "As planned · doubles"),
-        SKIP_TODAY("skip_today", "Skip the next run"),
-        MISS_DAYS("miss_days", "Miss the next days"),
-        SKIP_DOUBLE("skip_double", "Skip the double's 2nd run"),
-        SKIP_LONG("skip_long", "Skip this week's long run"),
-        SKIP_SUBT("skip_subt", "Skip the next SubT"),
-        ADD_EASY("add_easy", "Add 30 min easy"),
+    /** [chip] is the short name on the page button above the card. */
+    enum class Kind(val key: String, val label: String, val chip: String) {
+        AS_PLANNED("planned", "As planned · doubles", "Plan"),
+        SKIP_TODAY("skip_today", "Skip the next run", "Skip next"),
+        MISS_DAYS("miss_days", "Miss the next days", "Miss days"),
+        SKIP_DOUBLE("skip_double", "Skip the double's 2nd run", "No double"),
+        SKIP_LONG("skip_long", "Skip this week's long run", "No long run"),
+        SKIP_SUBT("skip_subt", "Skip the next SubT", "No SubT"),
+        ADD_EASY("add_easy", "Add 30 min easy", "+30 easy"),
     }
+
+    enum class Sport { RUN, GYM, OTHER }
 
     /** End-of-day values, one per date from today on. */
     class Series(val dates: List<LocalDate>, val ctl: List<Double>, val atl: List<Double>) {
@@ -36,7 +39,7 @@ object WhatIf {
         val last: LocalDate get() = dates.last()
     }
 
-    data class Skipped(val date: LocalDate, val name: String, val load: Double)
+    data class Skipped(val date: LocalDate, val name: String, val load: Double, val sport: Sport = Sport.RUN)
 
     /** One what-if: the changed daily loads and what was taken out (or put in). */
     class Scenario(
@@ -53,6 +56,11 @@ object WhatIf {
 
     private fun ld(s: String): LocalDate? = runCatching { LocalDate.parse(s) }.getOrNull()
     fun isRun(w: Workout) = w.type.contains("Run", ignoreCase = true)
+    fun sportOf(w: Workout): Sport = when {
+        isRun(w) -> Sport.RUN
+        w.type.contains("Weight", true) || w.type.contains("Gym", true) || w.name.startsWith("Gym", true) -> Sport.GYM
+        else -> Sport.OTHER
+    }
     private fun isLong(w: Workout) = isRun(w) && w.seconds >= 75 * 60
 
     // ------------------------------------------------------------------ projection
@@ -132,19 +140,19 @@ object WhatIf {
             for (it in items) m[it.date] = ((m[it.date] ?: 0.0) - it.load).coerceAtLeast(0.0)
             return m
         }
-        fun skip(w: Workout) = ld(w.date)?.let { Skipped(it, w.name, w.load.toDouble()) }
+        fun skip(w: Workout) = ld(w.date)?.let { Skipped(it, w.name, w.load.toDouble(), sportOf(w)) }
         fun dayName(d: LocalDate) = if (d == today) "today" else d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH) + " " + d.dayOfMonth
         return when (kind) {
             Kind.AS_PLANNED -> {
                 val dbls = doubles(s, today, inp.evening)
                 if (dbls.isEmpty()) return null
                 val sk = dbls.map { Skipped(it.date, it.name, it.load) }
-                Scenario(kind, "Without doubles", "${dbls.size} second run${if (dbls.size == 1) "" else "s"} dropped", remove(sk), sk, emptyMap(), today.plusDays(1))
+                Scenario(kind, "Without doubles", "${dbls.size} 2nd run${if (dbls.size == 1) "" else "s"} dropped · ${signedInt(-sk.sumOf { it.load })} load", remove(sk), sk, emptyMap(), dbls.first().date.plusDays(1))
             }
             Kind.SKIP_TODAY -> {
                 val w = open.firstOrNull { isRun(it) && it.load > 0 } ?: return null
                 val sk = skip(w) ?: return null
-                Scenario(kind, "Skip ${w.name}", "−${w.load} load · ${dayName(sk.date)}", remove(listOf(sk)), listOf(sk), emptyMap(), sk.date.plusDays(1))
+                Scenario(kind, "Skip ${w.name}", countsLine(listOf(sk), emptyMap()), remove(listOf(sk)), listOf(sk), emptyMap(), sk.date.plusDays(1))
             }
             Kind.MISS_DAYS -> {
                 val first = open.firstOrNull { (ld(it.date) ?: today) == today }?.let { today } ?: today.plusDays(1)
@@ -153,23 +161,22 @@ object WhatIf {
                 val sk = open.filter { ld(it.date) in days }.mapNotNull { skip(it) }
                 if (sk.sumOf { it.load } <= 0.0) return null
                 val m = LinkedHashMap(base); for (d in days) if (m.containsKey(d)) m[d] = 0.0
-                val kinds = sk.filter { it.load > 0 }.joinToString(" + ") { it.name.take(14) }
-                Scenario(kind, "Miss $n days", "$kinds · −${sk.sumOf { it.load }.roundToInt()} load", m, sk, emptyMap(), days.last().plusDays(1))
+                Scenario(kind, "Miss $n days", countsLine(sk, emptyMap()), m, sk, emptyMap(), days.last().plusDays(1))
             }
             Kind.SKIP_DOUBLE -> {
                 val dbl = doubles(s, today, inp.evening).firstOrNull { !it.date.isAfter(today.plusDays(7)) } ?: return null
                 val sk = Skipped(dbl.date, dbl.name, dbl.load)
-                Scenario(kind, "Skip ${dayName(dbl.date)}'s 2nd run", "−${dbl.load.roundToInt()} load · ${dbl.name}", remove(listOf(sk)), listOf(sk), emptyMap(), dbl.date.plusDays(1))
+                Scenario(kind, "Skip ${dayName(dbl.date)}'s 2nd run", countsLine(listOf(sk), emptyMap()), remove(listOf(sk)), listOf(sk), emptyMap(), dbl.date.plusDays(1))
             }
             Kind.SKIP_LONG -> {
                 val w = open.firstOrNull { isLong(it) && ld(it.date)?.isAfter(sunday) == false } ?: return null
                 val sk = skip(w) ?: return null
-                Scenario(kind, "Skip the long run", "${w.name} · −${w.load} load", remove(listOf(sk)), listOf(sk), emptyMap(), sk.date.plusDays(1))
+                Scenario(kind, "Skip the long run", countsLine(listOf(sk), emptyMap()), remove(listOf(sk)), listOf(sk), emptyMap(), sk.date.plusDays(1))
             }
             Kind.SKIP_SUBT -> {
                 val w = open.firstOrNull { isRun(it) && it.name.contains("subt", true) && it.load > 0 } ?: return null
                 val sk = skip(w) ?: return null
-                Scenario(kind, "Skip ${w.name}", "−${w.load} load · ${dayName(sk.date)}", remove(listOf(sk)), listOf(sk), emptyMap(), sk.date.plusDays(1))
+                Scenario(kind, "Skip ${w.name}", countsLine(listOf(sk), emptyMap()), remove(listOf(sk)), listOf(sk), emptyMap(), sk.date.plusDays(1))
             }
             Kind.ADD_EASY -> {
                 val raceDays = open.filter { isLong(it) }.map { it.date }.toSet() + s.races.map { it.date }
@@ -178,9 +185,92 @@ object WhatIf {
                 } ?: return null
                 val load = 30 * inp.easyPerMin
                 val m = LinkedHashMap(base); m[day] = (m[day] ?: 0.0) + load
-                Scenario(kind, "Add 30 min easy", "+${load.roundToInt()} load · ${dayName(day)}", m, emptyList(), mapOf(day to load), day.plusDays(1))
+                Scenario(kind, "Add 30 min easy", "30 min easy · +${load.roundToInt()} load", m, emptyList(), mapOf(day to load), day.plusDays(1))
             }
         }
+    }
+
+    /** "3 runs + 2 gym · −237 load": what a what-if takes out (or puts in), counted by sport, then the load change. */
+    fun countsLine(skipped: List<Skipped>, added: Map<LocalDate, Double>): String {
+        val real = skipped.filter { it.load > 0 }
+        val runs = real.count { it.sport == Sport.RUN }
+        val gym = real.count { it.sport == Sport.GYM }
+        val other = real.count { it.sport == Sport.OTHER }
+        val parts = ArrayList<String>()
+        if (runs > 0) parts += "$runs run${if (runs == 1) "" else "s"}"
+        if (gym > 0) parts += "$gym gym"
+        if (other > 0) parts += "$other other"
+        val delta = added.values.sum() - skipped.sumOf { it.load }
+        return (if (parts.isEmpty()) "" else parts.joinToString(" + ") + " · ") + signedInt(delta) + " load"
+    }
+
+    /** "today", "tomorrow", a weekday inside the next week, else "12 Dec". */
+    fun dayWord(d: LocalDate, today: LocalDate): String = when {
+        d == today -> "today"
+        d == today.plusDays(1) -> "tomorrow"
+        d.isAfter(today) && d.isBefore(today.plusDays(7)) -> d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)
+        else -> "${d.dayOfMonth} ${d.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)}"
+    }
+
+    /**
+     * The one plain line under a what-if's title: "−5.3 Fitness by Wed · back on plan in 21 days · streak at risk".
+     * Fitness is read the day after the change ([Scenario.afterDay]); [streak] is this week's state with the change.
+     */
+    fun consequence(sc: Scenario, base: Series, alt: Series, today: LocalDate, streak: WeekOutlook.State?): String {
+        val at = sc.afterDay.let { if (it.isAfter(base.last)) base.last else it }
+        val diff = (alt.ctlOn(at) ?: 0.0) - (base.ctlOn(at) ?: 0.0)
+        val parts = ArrayList<String>()
+        if (kotlin.math.abs(diff) < SAME) parts += "Fitness barely changes"
+        else {
+            parts += "${signed1(diff)} Fitness by ${dayWord(at, today)}"
+            when (val g = gap(base, alt, sc.afterDay)) {
+                is Gap.Closes -> parts += "back on plan in ${g.days} day${if (g.days == 1) "" else "s"}"
+                is Gap.NotInPlan -> parts += "not back on plan before the plan ends"
+                is Gap.None -> Unit
+            }
+        }
+        when (streak) {
+            WeekOutlook.State.AT_RISK -> parts += "streak at risk"
+            WeekOutlook.State.LOST -> parts += "streak lost"
+            else -> Unit
+        }
+        return parts.joinToString(" · ")
+    }
+
+    // ------------------------------------------------------------------ the "Min" line on the Today chart
+
+    /**
+     * Planned loads with the least you could do and still follow the plan: every double's 2nd run dropped and, in each week,
+     * the first open easy run missed. Null when that changes nothing (no doubles, no easy runs to miss).
+     */
+    fun minLoads(s: Snapshot, today: LocalDate, evening: Boolean = false): Map<LocalDate, Double>? {
+        val base = baseLoads(s, today)
+        if (base.isEmpty()) return null
+        val m = LinkedHashMap(base)
+        fun take(d: LocalDate, load: Double) { m[d] = ((m[d] ?: 0.0) - load).coerceAtLeast(0.0) }
+        val dbl = doubles(s, today, evening)
+        for (x in dbl) take(x.date, x.load)
+        val dblKeys = dbl.map { Triple(it.date, it.name, it.load) }.toSet()
+        val easy = openItems(s, today, evening).filter { w ->
+            val d = ld(w.date)
+            d != null && isRun(w) && w.load > 0 && !isLong(w) && w.name.contains("easy", true) && Triple(d, w.name, w.load.toDouble()) !in dblKeys
+        }
+        val byWeek = easy.groupBy { ld(it.date)!!.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) }
+        for (list in byWeek.values) {
+            val w = list.minByOrNull { it.date } ?: continue
+            take(ld(w.date)!!, w.load.toDouble())
+        }
+        return if (m == base) null else m
+    }
+
+    /** Fitness (end of day, from tomorrow on) of the [minLoads] plan by date string, for the dotted Min line; null when there is none. */
+    fun minFitness(s: Snapshot, today: LocalDate, evening: Boolean = false): Map<String, Double>? {
+        val loads = minLoads(s, today, evening) ?: return null
+        val until = s.proj.maxOfOrNull { it.date }?.let { ld(it) } ?: return null
+        val sr = simulate(s, today, loads, until) ?: return null
+        val out = LinkedHashMap<String, Double>()
+        for (i in sr.dates.indices) if (sr.dates[i].isAfter(today)) out[sr.dates[i].toString()] = sr.ctl[i]
+        return out.takeIf { it.isNotEmpty() }
     }
 
     // ------------------------------------------------------------------ checkpoints and metrics

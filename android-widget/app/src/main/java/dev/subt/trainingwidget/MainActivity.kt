@@ -939,6 +939,11 @@ class MainActivity : Activity() {
         val ctlV = root.findViewById<TextView>(R.id.ctl_value); val ctlD = root.findViewById<TextView>(R.id.ctl_delta)
         val atlV = root.findViewById<TextView>(R.id.atl_value); val atlD = root.findViewById<TextView>(R.id.atl_delta)
         val formV = root.findViewById<TextView>(R.id.form_value); val formZ = root.findViewById<TextView>(R.id.form_zone)
+        // The scrubbed date goes on its own line: the card's title line (never squeezed next to Fitness), and Min shows after Form
+        val titleV = root.findViewById<TextView>(R.id.title)
+        val minCol = root.findViewById<View>(R.id.min_col); val minV = root.findViewById<TextView>(R.id.min_value)
+        val minLine = if (snap.today == LocalDate.now().toString())
+            runCatching { WhatIf.minFitness(snap, LocalDate.now(), java.time.LocalTime.now().hour >= 20) }.getOrNull() else null
         val df = DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())
         // The chart draws history + only the future days after the last history day
         val chartDays = days + future.filter { it.date > days.last().date }
@@ -954,11 +959,15 @@ class MainActivity : Activity() {
                     if (i == lastI) return@setOnTouchListener true
                     lastI = i
                     val day = chartDays[i]
-                    iv.setImageBitmap(Charts.combined(days, v.width, v.height, d, WidgetRenderer.TILE_BG, labels, highlight = i, future = future))
+                    iv.setImageBitmap(Charts.combined(days, v.width, v.height, d, WidgetRenderer.TILE_BG, labels, highlight = i, future = future, minLine = minLine))
                     val z = FormZone.of(day.form)
                     ctlV?.text = day.ctl.roundToInt().toString()
-                    ctlD?.text = runCatching { LocalDate.parse(day.date).format(df) }.getOrDefault(day.date) + if (i > days.lastIndex) " · plan" else ""
-                    ctlD?.setTextColor(0xFFF2F4F8.toInt())
+                    titleV?.text = (runCatching { LocalDate.parse(day.date).format(df) }.getOrDefault(day.date) + if (i > days.lastIndex) " · plan" else "")
+                        .uppercase(Locale.getDefault())
+                    ctlD?.text = ""
+                    val mv = if (i > days.lastIndex) minLine?.get(day.date) else null
+                    minCol?.visibility = if (mv != null) View.VISIBLE else View.GONE
+                    if (mv != null) minV?.text = mv.roundToInt().toString()
                     atlV?.text = day.atl.roundToInt().toString(); atlD?.text = ""
                     formV?.text = (if (day.form > 0) "+" else "") + day.form.roundToInt(); formV?.setTextColor(z.color)
                     formZ?.text = z.label; formZ?.setTextColor(z.color)
@@ -1018,6 +1027,8 @@ class MainActivity : Activity() {
                             val wi = WhatIfUi(this) { p -> whatIfPage = p; content.post { drawContent() } }
                             val wiPages = runCatching { WhatIfUi.available(this) }.getOrDefault(emptyList())
                             if (whatIfPage > wiPages.size) whatIfPage = 0
+                            // Small page buttons above the card (swiping stays as an extra)
+                            if (wiPages.isNotEmpty()) wi.chips(col, whatIfPage, wiPages)
                             if (whatIfPage > 0) {
                                 wi.build(col, wiPages[whatIfPage - 1], whatIfPage, wiPages.size, wDp)
                             } else {

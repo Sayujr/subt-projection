@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Typeface
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.style.AbsoluteSizeSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.util.TypedValue
@@ -13,6 +14,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -57,6 +59,14 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
     private val BAD = 0xFFFF7A7A.toInt()
     private val BLUE = 0xFF4EA1FF.toInt()
     private val loc = Locale.getDefault()
+
+    // The same text sizes as page 1 (the Today chart card) on every what-if page
+    private val LABEL_SP = 9f      // FITNESS / FATIGUE / FORM labels
+    private val NUM_SP = 24f       // the big numbers
+    private val SMALL_SP = 10f     // deltas next to the numbers
+    private val TITLE_SP = 13f     // card title
+    private val BODY_SP = 13f      // body text, rows
+    private val META_SP = 12f      // secondary lines
     private val dm = DateTimeFormatter.ofPattern("d MMM", loc)
 
     companion object {
@@ -100,9 +110,30 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
+    // ---------------------------------------------------------------- page buttons
+
+    /** Small buttons above the card: Now, then one per page. Tapping one opens that page (swiping stays as an extra). */
+    fun chips(parent: LinearLayout, current: Int, kinds: List<WhatIf.Kind>) {
+        val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+        fun chip(label: String, idx: Int) {
+            val on = idx == current
+            row.addView(TextView(a).apply {
+                text = label; setTextSize(TypedValue.COMPLEX_UNIT_SP, META_SP)
+                setTextColor(if (on) TEXT else DIM)
+                setBackgroundResource(if (on) R.drawable.chip_on else R.drawable.chip_off)
+                setPadding(dp(10), dp(5), dp(10), dp(5)); setSingleLine(true)
+                setOnClickListener { onPage(idx) }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+        }
+        chip("Now", 0)
+        kinds.forEachIndexed { i, k -> chip(if (k == WhatIf.Kind.MISS_DAYS) "Miss ${WhatIfPrefs.missDays(a)}" else k.chip, i + 1) }
+        val sv = HorizontalScrollView(a).apply { isHorizontalScrollBarEnabled = false; addView(row) }
+        parent.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+    }
+
     // ---------------------------------------------------------------- small views
 
-    private fun tv(parent: ViewGroup, t: CharSequence, sp: Float = 14f, color: Int = TEXT, bold: Boolean = false, top: Int = 0): TextView {
+    private fun tv(parent: ViewGroup, t: CharSequence, sp: Float = BODY_SP, color: Int = TEXT, bold: Boolean = false, top: Int = 0): TextView {
         val v = TextView(a).apply {
             text = t; setTextSize(TypedValue.COMPLEX_UNIT_SP, sp); setTextColor(color)
             if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -111,35 +142,41 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
         parent.addView(v); return v
     }
 
+    /** The small caps label above a block, in page 1's label size. */
+    private fun label(parent: ViewGroup, t: String, color: Int = DIM, top: Int = 0): TextView =
+        tv(parent, t, LABEL_SP, color, top = top).apply { letterSpacing = 0.08f; setSingleLine(true) }
+
     private fun card(parent: LinearLayout): LinearLayout {
         val c = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setBackgroundResource(R.drawable.tile_bg); setPadding(dp(14), dp(12), dp(14), dp(12)) }
         parent.addView(c, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
         return c
     }
 
+    /** Colored runs; a size above 1 is an absolute size in sp (the small deltas), 1 keeps the text view's size. */
     private fun spans(vararg parts: Triple<String, Int, Float>): CharSequence {
         val sb = SpannableStringBuilder()
         for ((t, c, size) in parts) {
             val s = sb.length; sb.append(t)
             sb.setSpan(ForegroundColorSpan(c), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            if (size != 1f) sb.setSpan(RelativeSizeSpan(size), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (size > 1f) sb.setSpan(AbsoluteSizeSpan(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size, a.resources.displayMetrics).roundToInt(), false), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            else if (size != 1f) sb.setSpan(RelativeSizeSpan(size), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         return sb
     }
     private fun big(t: String, c: Int = TEXT) = Triple(t, c, 1f)
-    private fun small(t: String, c: Int = DIM) = Triple(t, c, 0.72f)
+    private fun small(t: String, c: Int = DIM) = Triple(t, c, SMALL_SP)
 
     private fun kv(parent: LinearLayout, k: String, v: CharSequence) {
         val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(5), 0, dp(5)) }
-        r.addView(TextView(a).apply { text = k; setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setTextColor(DIM) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        r.addView(TextView(a).apply { text = v; setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setTextColor(TEXT); gravity = Gravity.END })
+        r.addView(TextView(a).apply { text = k; setTextSize(TypedValue.COMPLEX_UNIT_SP, BODY_SP); setTextColor(DIM) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        r.addView(TextView(a).apply { text = v; setTextSize(TypedValue.COMPLEX_UNIT_SP, BODY_SP); setTextColor(TEXT); gravity = Gravity.END })
         parent.addView(r)
     }
 
     private fun box(label: String, value: CharSequence): LinearLayout = LinearLayout(a).apply {
         orientation = LinearLayout.VERTICAL; setBackgroundResource(R.drawable.chip_off); setPadding(dp(10), dp(8), dp(10), dp(8))
-        addView(TextView(a).apply { text = value; setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f); setTextColor(TEXT) })
-        addView(TextView(a).apply { text = label; setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f); setTextColor(DIM) })
+        addView(TextView(a).apply { text = value; setTextSize(TypedValue.COMPLEX_UNIT_SP, NUM_SP); setTextColor(TEXT) })
+        addView(TextView(a).apply { text = label; setTextSize(TypedValue.COMPLEX_UNIT_SP, META_SP); setTextColor(DIM) })
     }
 
     private fun boxGrid(parent: LinearLayout, boxes: List<View>) {
@@ -155,13 +192,14 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
 
     // ---------------------------------------------------------------- the page
 
-    private fun delta(v: Double, goodWhenUp: Boolean = true, digits: Boolean = true): Triple<String, Int, Float> {
+    private fun delta(v: Double, goodWhenUp: Boolean = true): Triple<String, Int, Float> {
         val t = WhatIf.signed1(v)
         val c = when { abs(v) < 0.05 -> DIM; (v > 0) == goodWhenUp -> GOOD; else -> BAD }
         return small(" $t", c)
     }
 
     /** Adds the what-if page for [kind] (cards for the chart, short term and long term) to [parent]. */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     fun build(parent: LinearLayout, kind: WhatIf.Kind, current: Int, count: Int, wDp: Int) {
         val ctx = a
         val snap = Prefs.snapshot(ctx)
@@ -183,7 +221,6 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
 
         // Streak: this week with and without the change, via the same WeekOutlook rules as the Week card
         val st = runCatching { Streaks.compute(ctx) }.getOrNull()
-        val outBase = st?.let { runCatching { WeekOutlook.compute(ctx, it) }.getOrNull() }
         val outAlt = st?.let { runCatching { WeekOutlook.compute(ctx, it, sc.loads) }.getOrNull() }
         val rules = WeekOutlook.Rules(st?.thisWeek?.floor ?: 0.0, Prefs.fatigueMin(ctx) / 100.0, Prefs.planTolerance(ctx))
 
@@ -192,43 +229,83 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
         root.setOnTouchListener { _, e -> sd.onTouchEvent(e); true }
         parent.addView(root, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        // ---- chart card
+        // ---- chart card: title, subtitle, the one-line consequence, then the readout and the chart
         val c1 = card(root)
-        tv(c1, if (asPlanned) "AS PLANNED · TO ${raceName.uppercase(loc)}" else "WHAT IF", 11f, DIM)
-        tv(c1, sc.title, 21f, TEXT, true, 2)
-        tv(c1, sc.subtitle + if (asPlanned) "" else " · dashed = what if, faint = plan", 12.5f, DIM)
+        label(c1, if (asPlanned) "AS PLANNED · TO ${raceName.uppercase(loc)}" else "WHAT IF")
+        tv(c1, sc.title, TITLE_SP, TEXT, true, 2)
+        tv(c1, sc.subtitle, META_SP, DIM)
+        val taperA = alt.ctlOn(taperDate); val taperB = base.ctlOn(taperDate)
+        val consequence = if (asPlanned && taperA != null && taperB != null) WhatIf.doublesLine(taperB - taperA, taperWhere, snap.doubleHistory)
+            else WhatIf.consequence(sc, base, alt, today, outAlt?.state)
+        tv(c1, consequence, BODY_SP, TEXT, top = 6)
 
+        // The readout: the date on its own line, then Fitness / Fatigue / Form of that day with the change against the plan
         val hz = when (WhatIfPrefs.horizon(ctx)) {
             0 -> today.plusDays(14)
             1 -> (cp.tt ?: today.plusDays(21)).coerceAtLeast(today.plusDays(14)).coerceAtMost(today.plusDays(56))
             2 -> cp.race ?: today.plusDays(42)
             else -> today.plusDays(42)
         }.let { if (asPlanned) maxOf(it, today.plusDays(28)) else it }.let { if (it.isAfter(base.last)) base.last else it }
-        val histDays = snap.days.takeLast(42)
-
-        // numbers: the day after the miss, with deltas vs the plan
-        run {
-            val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
-            val ctlA = alt.ctlOn(after) ?: 0.0; val ctlB = base.ctlOn(after) ?: 0.0
-            val atlA = alt.atlOn(after) ?: 0.0; val atlB = base.atlOn(after) ?: 0.0
-            val fA = ctlA - atlA; val fB = ctlB - atlB
-            fun col(label: String, v: CharSequence) {
-                val l = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-                l.addView(TextView(a).apply { text = label; textSize = 10.5f; setTextColor(FormColors.FITNESS.takeIf { label.startsWith("FIT") } ?: DIM); letterSpacing = 0.06f })
-                l.addView(TextView(a).apply { text = v; textSize = 24f; setTextColor(TEXT) })
-                r.addView(l, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            }
-            val dayTxt = if (after == today.plusDays(1)) "TOMORROW" else after.format(dm).uppercase(loc)
-            col("FITNESS · $dayTxt", spans(big(WhatIf.f1(ctlA)), delta(ctlA - ctlB)))
-            col("FATIGUE", spans(big(WhatIf.f1(atlA)), delta(atlA - atlB, goodWhenUp = false)))
-            col("FORM", spans(big(WhatIf.signedInt(fA), FormZone.of(fA).color), delta(fA - fB)))
-            c1.addView(r)
+        val chartStart = today.minusDays(7)
+        val histDays = snap.days.filter { it.date >= chartStart.toString() }
+        val dateFmt = DateTimeFormatter.ofPattern("EEE d MMM", loc)
+        val dateTv = tv(c1, "", META_SP, DIM, top = 8)
+        val numRow = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(2), 0, 0) }
+        fun col(label: String, color: Int): TextView {
+            val l = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+            l.addView(TextView(a).apply { text = label; setTextSize(TypedValue.COMPLEX_UNIT_SP, LABEL_SP); setTextColor(color); letterSpacing = 0.08f; setSingleLine(true) })
+            val v = TextView(a).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, NUM_SP); setTextColor(TEXT); setSingleLine(true) }
+            l.addView(v)
+            numRow.addView(l, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            return v
         }
-        val chartBmp = WhatIfCharts.top(histDays, base, alt, sc.skipped.map { it.date }, hz, dp(wDp - 28).coerceAtLeast(200), dp(210), d, fadePlan = !asPlanned,
-            altColor = if (asPlanned) WhatIfCharts.GREEN else WhatIfCharts.ALT)
-        c1.addView(ImageView(a).apply { setImageBitmap(chartBmp); scaleType = ImageView.ScaleType.FIT_XY },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(210)).apply { topMargin = dp(8) })
-        if (asPlanned) tv(c1, spans(Triple("┅ with doubles   ", FormColors.FITNESS, 1f), Triple("┅ without doubles (2nd runs dropped)", WhatIfCharts.GREEN, 1f)), 11.5f, DIM, top = 4)
+        val ctlTv = col("FITNESS", FormColors.FITNESS); val atlTv = col("FATIGUE", FormColors.FATIGUE); val frmTv = col("FORM", DIM)
+        c1.addView(numRow)
+        fun readout(dt: LocalDate, scrubbing: Boolean) {
+            val h = histDays.firstOrNull { it.date == dt.toString() }
+            if (dt.isBefore(today) && h != null) {
+                dateTv.text = dt.format(dateFmt)
+                ctlTv.text = spans(big(WhatIf.f1(h.ctl))); atlTv.text = spans(big(WhatIf.f1(h.atl)))
+                frmTv.text = spans(big(WhatIf.signedInt(h.form), FormZone.of(h.form).color))
+                return
+            }
+            val ctlA = alt.ctlOn(dt) ?: return; val ctlB = base.ctlOn(dt) ?: return
+            val atlA = alt.atlOn(dt) ?: return; val atlB = base.atlOn(dt) ?: return
+            val fA = ctlA - atlA; val fB = ctlB - atlB
+            dateTv.text = dt.format(dateFmt) + if (scrubbing) " · vs plan" else " · the day after"
+            ctlTv.text = spans(big(WhatIf.f1(ctlA)), delta(ctlA - ctlB))
+            atlTv.text = spans(big(WhatIf.f1(atlA)), delta(atlA - atlB, goodWhenUp = false))
+            frmTv.text = spans(big(WhatIf.signedInt(fA), FormZone.of(fA).color), delta(fA - fB))
+        }
+        readout(after, false)
+
+        val chartWpx = dp(wDp - 28).coerceAtLeast(200); val chartHpx = dp(170)
+        val skippedDates = sc.skipped.map { it.date }
+        val altColor = if (asPlanned) WhatIfCharts.GREEN else WhatIfCharts.ALT
+        fun draw(hl: LocalDate?) = WhatIfCharts.focus(histDays, base, alt, skippedDates, chartStart, hz, chartWpx, chartHpx, d, fadePlan = !asPlanned, altColor = altColor, highlight = hl)
+        val chartBmp = draw(null)
+        val iv = ImageView(a).apply { setImageBitmap(chartBmp); scaleType = ImageView.ScaleType.FIT_XY }
+        // Touch and drag on the chart to read any day; lift to come back to the day after the change
+        var lastScrub: LocalDate? = null
+        iv.setOnTouchListener { v, e ->
+            try {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                        if (v.width > 0) {
+                            val dt = WhatIfCharts.dateAt(e.x * chartBmp.width / v.width, chartBmp.width, d, chartStart, hz)
+                            if (dt != lastScrub) { lastScrub = dt; readout(dt, true); iv.setImageBitmap(draw(dt)) }
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { lastScrub = null; readout(after, false); iv.setImageBitmap(chartBmp); true }
+                    else -> true
+                }
+            } catch (t: Throwable) { true }
+        }
+        c1.addView(iv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, chartHpx).apply { topMargin = dp(8) })
+        if (asPlanned) tv(c1, spans(Triple("┅ without doubles (2nd runs dropped)  ", WhatIfCharts.GREEN, 1f), Triple("━ plan with doubles", FormColors.FITNESS, 1f)), META_SP, DIM, top = 4)
+        else tv(c1, spans(Triple("┅ what if  ", WhatIfCharts.ALT, 1f), Triple("━ plan (faint)  ", FormColors.FITNESS, 1f), Triple("✕ skipped", BAD, 1f)), META_SP, DIM, top = 4)
 
         if (WhatIfPrefs.show(ctx, "boxes")) {
             // Fitness / Form on the next TT or race (morning of), else in two weeks
@@ -242,7 +319,6 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
                 return if (asPlanned) box(label, spans(big(fmt(b1)), small(" / ${fmt(a1)}")))
                 else box(label, spans(big(fmt(a1)), delta(a1 - b1)))
             }
-            val taperA = alt.ctlOn(taperDate); val taperB = base.ctlOn(taperDate)
             val streakBox = if (asPlanned) {
                 val wb = WhatIf.weeksPassing(base, baseLoads, baseLoads, today, rules)
                 val wa = WhatIf.weeksPassing(alt, sc.loads, baseLoads, today, rules)
@@ -252,15 +328,13 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
                 pair("Fitness $ttLabel", mornA, mornB, false), pair("Form that day", formA, formB, true),
                 pair("Fitness at $taperWhere", taperA, taperB, false), streakBox,
             ))
-            if (asPlanned && taperA != null && taperB != null)
-                tv(c1, WhatIf.doublesLine(taperB - taperA, taperWhere, snap.doubleHistory), 13f, TEXT, top = 8)
         }
         dots(c1, current, count)
 
         // ---- short term
         if (WhatIfPrefs.show(ctx, "short")) {
             val c2 = card(root)
-            tv(c2, "SHORT TERM", 11f, DIM)
+            label(c2, "SHORT TERM")
             val dayWord = if (after == today.plusDays(1)) "tomorrow" else after.format(dm)
             fun row(k: String, v: Double?, b: Double?, up: Boolean = true) {
                 kv(c2, k, if (v == null || b == null) "–" else spans(big(WhatIf.f1(v)), delta(v - b, up)))
@@ -282,11 +356,14 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
         // ---- long term
         if (WhatIfPrefs.show(ctx, "long")) {
             val c3 = card(root)
-            tv(c3, "LONG TERM · TO ${raceName.uppercase(loc)}", 11f, DIM)
+            label(c3, "LONG TERM · TO ${raceName.uppercase(loc)}")
             if (band != null) {
                 val bmp = FitnessChart.render(snap, band, dp(wDp - 28).coerceAtLeast(200), dp(130), d, alt = alt.dates.indices.filter { alt.dates[it].isAfter(today) }.map { alt.dates[it] to alt.ctl[it] })
-                c3.addView(ImageView(a).apply { setImageBitmap(bmp); scaleType = ImageView.ScaleType.FIT_XY }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(130)).apply { topMargin = dp(6) })
-                tv(c3, spans(Triple("━ Fitness  ", FormColors.FITNESS, 1f), Triple("┅ what if  ", WhatIfCharts.ALT, 1f), Triple("▒ target band", GOOD, 1f)), 11.5f, DIM, top = 4)
+                val lv = ImageView(a).apply { setImageBitmap(bmp); scaleType = ImageView.ScaleType.FIT_XY }
+                c3.addView(lv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(130)).apply { topMargin = dp(6) })
+                // Touch and drag to read any day (plan and what if)
+                ChartHits.get(bmp)?.let { Scrub.attach(lv, bmp, it) }
+                tv(c3, spans(Triple("━ Fitness  ", FormColors.FITNESS, 1f), Triple("┅ what if  ", WhatIfCharts.ALT, 1f), Triple("▒ target band", GOOD, 1f)), META_SP, DIM, top = 4)
             }
             fun dd(n: Int): Double? { val dt = today.plusDays(n.toLong()); val x = alt.ctlOn(dt); val y = base.ctlOn(dt); return if (x != null && y != null) x - y else null }
             val d2 = dd(14); val d4 = dd(28)
@@ -334,6 +411,6 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
                 }
             }
         }
-        if (line != null) tv(parent, line, 13f, GOOD, top = 8).apply { setBackgroundResource(R.drawable.chip_off); setPadding(dp(10), dp(8), dp(10), dp(8)) }
+        if (line != null) tv(parent, line, BODY_SP, GOOD, top = 8).apply { setBackgroundResource(R.drawable.chip_off); setPadding(dp(10), dp(8), dp(10), dp(8)) }
     }
 }

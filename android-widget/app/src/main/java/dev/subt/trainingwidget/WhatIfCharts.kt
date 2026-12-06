@@ -120,4 +120,107 @@ object WhatIfCharts {
         }
         return bmp
     }
+
+    private fun plotLeft(d: Float) = 26f * d
+    private fun plotRight(w: Int, d: Float) = w - 6f * d
+
+    /** The date under a touch at [xBmp] (bitmap pixels) on a [focus] chart [w] wide, drawn from [start] to [end]. */
+    fun dateAt(xBmp: Float, w: Int, density: Float, start: LocalDate, end: LocalDate): LocalDate {
+        val left = plotLeft(density); val right = plotRight(w, density)
+        val span = max(1L, ChronoUnit.DAYS.between(start, end))
+        val f = ((xBmp - left) / (right - left)).coerceIn(0f, 1f)
+        return start.plusDays(Math.round(f * span).toLong())
+    }
+
+    /**
+     * The what-if chart: Fitness only, about a week of the past then the future from [start] to [end], the y axis zoomed to the Fitness
+     * values in view. The plan is a solid line (faint under a what-if, [fadePlan]), the what-if dashed with the gap between shaded.
+     * [highlight] draws a crosshair and dots on that day (the scrub).
+     */
+    fun focus(
+        hist: List<Day>, base: WhatIf.Series, alt: WhatIf.Series?, skipped: List<LocalDate>, start: LocalDate, end: LocalDate,
+        w: Int, h: Int, density: Float, fadePlan: Boolean, altColor: Int = ALT, highlight: LocalDate? = null,
+    ): Bitmap {
+        val bmp = Bitmap.createBitmap(w.coerceAtLeast(40), h.coerceAtLeast(40), Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp); val d = density
+        val today = base.dates.first()
+        val histDays = hist.mapNotNull { day ->
+            runCatching { LocalDate.parse(day.date) }.getOrNull()?.takeIf { !it.isBefore(start) && !it.isAfter(today) }?.let { it to day }
+        }
+        val span = max(1L, ChronoUnit.DAYS.between(start, end)).toFloat()
+        val left = plotLeft(d); val right = plotRight(bmp.width, d)
+        val top = 12f * d; val bottom = bmp.height - 14f * d
+        fun x(dt: LocalDate) = left + ChronoUnit.DAYS.between(start, dt) / span * (right - left)
+        val fut = base.dates.indices.filter { !base.dates[it].isAfter(end) }
+        val altIdx = alt?.let { a -> a.dates.indices.filter { !a.dates[it].isAfter(end) } } ?: emptyList()
+        val vals = histDays.map { it.second.ctl } + fut.map { base.ctl[it] } + altIdx.map { alt!!.ctl[it] }
+        if (vals.isEmpty()) return bmp
+        var lo = vals.min(); var hi = vals.max()
+        if (hi - lo < 3.0) { val m = (hi + lo) / 2; lo = m - 1.5; hi = m + 1.5 }
+        val pad = (hi - lo) * 0.12; lo -= pad; hi += pad
+        fun y(v: Double) = (bottom - (v - lo) / (hi - lo) * (bottom - top)).toFloat()
+
+        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = LABEL; textSize = 9.5f * d }
+        val grid = Paint().apply { color = 0x229AA3B2; strokeWidth = 1f }
+        for (k in 0..3) {
+            val v = lo + (hi - lo) * (k + 0.5) / 4
+            c.drawLine(left, y(v), right, y(v), grid)
+            c.drawText(if (hi - lo < 8) String.format(Locale.US, "%.1f", v) else Math.round(v).toString(), 0f, y(v) + 3.5f * d, text)
+        }
+        fun stroke(col: Int, wd: Float, dash: Boolean) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = wd * d; color = col; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
+            if (dash) pathEffect = DashPathEffect(floatArrayOf(5f * d, 4f * d), 0f)
+        }
+        fun path(pts: List<Pair<LocalDate, Double>>) = Path().apply { pts.forEachIndexed { i, (dt, v) -> if (i == 0) moveTo(x(dt), y(v)) else lineTo(x(dt), y(v)) } }
+        val ctlH = histDays.map { it.first to it.second.ctl }
+        val planPts = fut.map { base.dates[it] to base.ctl[it] }
+        val altPts = altIdx.map { alt!!.dates[it] to alt.ctl[it] }
+        val planA = if (alt != null && fadePlan) 0x66 else 0xFF
+
+        // the gap between plan and what-if
+        if (alt != null && altIdx.size > 1) {
+            val a = Path()
+            val n = min(fut.size, altIdx.size)
+            for (i in 0 until n) { val xx = x(base.dates[fut[i]]); if (i == 0) a.moveTo(xx, y(base.ctl[fut[i]])) else a.lineTo(xx, y(base.ctl[fut[i]])) }
+            for (i in n - 1 downTo 0) a.lineTo(x(alt.dates[altIdx[i]]), y(alt.ctl[altIdx[i]]))
+            a.close()
+            c.drawPath(a, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fade(altColor, 0x33) })
+        }
+        // today
+        c.drawLine(x(today), 0f, x(today), bottom, Paint().apply { color = 0x55FFFFFF; strokeWidth = 1f * d })
+        c.drawText("today", (x(today) - text.measureText("today") - 3f * d).coerceAtLeast(left), 8f * d, Paint(text).apply { color = 0xFFF2F4F8.toInt() })
+        c.drawText(if (alt != null && fadePlan) "plan · what if" else "plan", x(today) + 3f * d, 8f * d, text)
+        // history, the plan, the what-if
+        c.drawPath(path(ctlH), stroke(FormColors.FITNESS, 2.2f, false))
+        c.drawPath(path(ctlH.takeLast(1) + planPts), stroke(fade(FormColors.FITNESS, planA), 2f, false))
+        if (alt != null) c.drawPath(path(ctlH.takeLast(1) + altPts), stroke(altColor, 2.4f, true))
+        // ✕ on the skipped days
+        val xp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = RED; textSize = 11f * d; isFakeBoldText = true; textAlign = Paint.Align.CENTER }
+        for (sk in skipped) if (!sk.isBefore(start) && !sk.isAfter(end)) c.drawText("✕", x(sk), top + 2f * d, xp)
+        // the scrub crosshair
+        if (highlight != null && !highlight.isBefore(start) && !highlight.isAfter(end)) {
+            c.drawLine(x(highlight), 0f, x(highlight), bottom, Paint().apply { color = 0x99FFFFFF.toInt(); strokeWidth = 1.2f * d })
+            fun dot(v: Double?, col: Int) {
+                if (v == null) return
+                c.drawCircle(x(highlight), y(v), 4.6f * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF222733.toInt() })
+                c.drawCircle(x(highlight), y(v), 3.2f * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = col })
+            }
+            val h0 = histDays.firstOrNull { it.first == highlight }?.second?.ctl
+            dot(base.ctlOn(highlight) ?: h0, FormColors.FITNESS)
+            if (alt != null) dot(alt.ctlOn(highlight), altColor)
+        }
+        // dates along the bottom: weekly for a short window, else every two weeks
+        val df = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
+        val step = if (span <= 42f) 7L else 14L
+        var dt = start.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.MONDAY))
+        var lastEdge = -1e9f
+        while (!dt.isAfter(end)) {
+            val xx = x(dt); val t = dt.format(df)
+            if (xx - lastEdge > text.measureText(t) + 14f * d && xx + text.measureText(t) / 2 < bmp.width) {
+                c.drawText(t, xx - text.measureText(t) / 2, bmp.height - 2f * d, text); lastEdge = xx
+            }
+            dt = dt.plusDays(step)
+        }
+        return bmp
+    }
 }

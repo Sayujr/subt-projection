@@ -560,7 +560,8 @@ object Gym {
 
     class Edit(val date: LocalDate, val session: Session)
     class Option(val title: String, val edits: List<Edit>)
-    class Suggestion(val kind: String, val title: String, val why: String, val options: List<Option>)
+    /** [why] is the short plain text on the card; [evidence] (numbers) sits behind the ⓘ tap. */
+    class Suggestion(val kind: String, val title: String, val why: String, val options: List<Option>, val evidence: String = "")
 
     private fun runOn(byDate: Map<LocalDate, DayIn>, d: LocalDate) = byDate[d]?.run ?: RunKind.NONE
 

@@ -24,6 +24,8 @@ object Charts {
     const val SUBT = 0xFFFF9F5A.toInt()
     private const val LEFT_LABELS = 24f
     const val FITNESS_COLOR = 0xFF4EA1FF.toInt()
+    /** The dotted "Min" Fitness line on the Today chart. */
+    const val MIN_COLOR = 0xFFFFC53D.toInt()
 
     /** Maps data to a rectangle on the canvas. */
     private class Frame(val r: RectF, val n: Int, val pad: Float, lo0: Double, hi0: Double, minSpan: Double = 4.0) {
@@ -240,10 +242,10 @@ object Charts {
     }
 
     /** Fitness (filled) + Fatigue (line) on a shared scale inside [r]. */
-    private fun drawFitFat(c: Canvas, r: RectF, days: List<Day>, density: Float, bg: Int, labels: Boolean, split: Int = days.lastIndex): Frame {
+    private fun drawFitFat(c: Canvas, r: RectF, days: List<Day>, density: Float, bg: Int, labels: Boolean, split: Int = days.lastIndex, extraLo: Double? = null): Frame {
         val ctl = days.map { it.ctl }
         val atl = days.map { it.atl }
-        val f = Frame(r, days.size, 4f * density, min(ctl.min(), atl.min()), max(ctl.max(), atl.max()))
+        val f = Frame(r, days.size, 4f * density, min(min(ctl.min(), atl.min()), extraLo ?: Double.MAX_VALUE), max(ctl.max(), atl.max()))
         drawFilledLine(c, f, ctl, FormColors.FITNESS, density, bg, split)
         c.drawPath(pathOf(f, atl.take(split + 1)), stroke(FormColors.FATIGUE, density, 1.5f))
         if (split < atl.lastIndex) {
@@ -283,12 +285,17 @@ object Charts {
     fun combined(
         history: List<Day>, w: Int, h: Int, density: Float, bg: Int, labels: Boolean = false, highlight: Int? = null,
         future: List<Day> = emptyList(),
+        /** Fitness (by yyyy-MM-dd) of the "Min" plan: no doubles, one easy run missed a week. Drawn thin and dotted after today. */
+        minLine: Map<String, Double>? = null,
     ): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         if (history.size < 2) return bmp
         // History then the planned days ahead (dashed); split = today
         val days = history + future.filter { it.date > history.last().date }
         val split = history.lastIndex
+        val minPts: List<Pair<Int, Double>> = if (minLine == null) emptyList()
+            else (split + 1..days.lastIndex).mapNotNull { i -> minLine[days[i].date]?.let { i to it } }
+        val extraLo: Double? = minPts.minOfOrNull { it.second }
         val c = Canvas(bmp)
         val form = days.map { it.form }
 
@@ -302,7 +309,7 @@ object Charts {
 
         val ctl = days.map { it.ctl }
         val atl = days.map { it.atl }
-        val ft = Frame(top, days.size, 4f * density, min(ctl.min(), atl.min()), max(ctl.max(), atl.max()))
+        val ft = Frame(top, days.size, 4f * density, min(min(ctl.min(), atl.min()), extraLo ?: Double.MAX_VALUE), max(ctl.max(), atl.max()))
         if (labels) drawValueGrid(c, ft, top, density)
         // Keep regular date labels clear of the gold peak date
         val peakAvoid = if (labels && split >= 9) {
@@ -312,7 +319,19 @@ object Charts {
             (dx - 4f * density)..(dx + dw + 4f * density)
         } else null
         drawGrid(c, ft, days, chartH, h, w, density, labels, peakAvoid)
-        drawFitFat(c, top, days, density, bg, labels = false, split = split)
+        drawFitFat(c, top, days, density, bg, labels = false, split = split, extraLo = extraLo)
+        if (minPts.isNotEmpty()) {
+            val mp = Path().apply { moveTo(ft.x(split), ft.y(ctl[split])); for ((i, v) in minPts) lineTo(ft.x(i), ft.y(v)) }
+            c.drawPath(mp, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = 1f * density; color = MIN_COLOR; strokeCap = Paint.Cap.ROUND
+                pathEffect = DashPathEffect(floatArrayOf(0.5f * density, 3f * density), 0f)
+            })
+            if (labels) {
+                val t = labelPaint(density).apply { color = MIN_COLOR }
+                val (li, lv) = minPts.last()
+                c.drawText("min", (ft.x(li) - t.measureText("min") - 2f * density).coerceAtLeast(left), ft.y(lv) + 11f * density, t)
+            }
+        }
         val fb = drawForm(c, bottom, form, density, bg, labels, split)
         if (split < days.lastIndex) {
             val x = ft.x(split)
@@ -334,6 +353,7 @@ object Charts {
             c.drawLine(x, 0f, x, chartH, line)
             dot(c, x, ft.y(ctl[highlight]), FormColors.FITNESS, density, bg)
             dot(c, x, ft.y(atl[highlight]), FormColors.FATIGUE, density, bg)
+            minPts.firstOrNull { it.first == highlight }?.let { dot(c, x, ft.y(it.second), MIN_COLOR, density, bg) }
             dot(c, x, fb.y(form[highlight]), FormZone.of(form[highlight]).color, density, bg)
         }
         return bmp

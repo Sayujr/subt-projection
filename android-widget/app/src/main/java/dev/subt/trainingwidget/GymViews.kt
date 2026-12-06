@@ -323,13 +323,18 @@ object GymCards {
         when (o.kind) {
             GymDeload.Kind.LIGHT -> {
                 val from = o.from ?: return null; val to = o.to ?: return null
+                // "Keep plan" and "applied" are remembered for the whole week, however the window's first day moves
+                if (GymStore.dismissed(ctx, GymDeload.weekKey(from))) return null
                 val lw = GymStore.lightWeek(ctx)
-                if (lw != null && lw.first == from) return null
+                if (lw != null && Gym.weekStart(lw.first) == Gym.weekStart(from)) return null
                 val edits = b.sessions.values.filter { it.kind != Gym.Kind.NONE && !it.date.isBefore(maxOf(from, b.today)) && !it.date.isAfter(to) && !it.light }
                     .map { Gym.Edit(it.date, it.copy(light = true, technique = false)) }
-                if (edits.isEmpty()) return null
-                return Gym.Suggestion("light|$from|$to", "Lighter gym week ${md(from)}–${md(to)}?", GymDeload.evidenceLine(o),
-                    listOf(Gym.Option("Compounds 2×3 at about 80% of the training max, no top set; isometrics at the same weights with 1 work set; gym load lowered", edits)))
+                // Nothing to lighten (e.g. compounds are already blocked on these days before a race or TT): no card
+                if (edits.isEmpty() || !GymDeload.worthSuggesting(edits.map { it.session })) return null
+                val what = GymDeload.changeLines(edits.map { it.session }).joinToString("; ")
+                val why = "Why: ${o.plain.ifBlank { "your body is asking for a lighter week" }}\nWhen: ${md(from)}–${md(to)} · ${o.timing}\nWhat: $what"
+                return Gym.Suggestion("light|$from|$to", "Lighter gym week ${md(from)}–${md(to)}?", why,
+                    listOf(Gym.Option("Lighter sessions on ${edits.size} day${if (edits.size == 1) "" else "s"}", edits)), GymDeload.evidenceLine(o))
             }
             GymDeload.Kind.TOP_SET -> {
                 val target = Gym.nextHardDay(b.days, b.sessions, b.today.plusDays(1)) ?: return null
@@ -359,6 +364,12 @@ object GymCards {
         ui.label(c, "Gym · suggested change", "A change is only written to intervals.icu when you tap Apply and confirm. Events are renamed or added, never deleted; Undo puts them back.")
         ui.text(c, s.title, 20f, GymColors.WARN, bold = true, top = 4)
         ui.text(c, s.why, 13f, GymColors.DIM, top = 2)
+        if (s.evidence.isNotBlank()) {
+            // The numbers behind the reason: tap ⓘ
+            val ev = ui.text(c, s.evidence, 12f, GymColors.FAINT, top = 2)
+            ev.visibility = View.GONE
+            ui.text(c, "ⓘ The numbers", 12f, GymColors.DIM, top = 6).setOnClickListener { ev.visibility = if (ev.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+        }
         val key = "${s.kind}_${b.today}"
         val sel = (selected[key] ?: 0).coerceIn(0, s.options.size - 1)
         if (s.options.size > 1) for ((i, o) in s.options.withIndex()) {
@@ -369,7 +380,11 @@ object GymCards {
         val applyBtn = ui.button(btnRow, "Apply in intervals.icu", primary = true) { confirmApply(ui, b, s, s.options[sel], onChange) }
         val keep = ui.button(btnRow, "Keep plan") {
             a.getSharedPreferences("training_widget", Context.MODE_PRIVATE).edit().putBoolean("gym_dismiss_${s.kind}_${b.today}", true).apply()
-            if (s.kind.startsWith("light|")) GymStore.dismiss(a, s.kind)
+            if (s.kind.startsWith("light|")) {
+                GymStore.dismiss(a, s.kind)
+                // remembered for that whole week, so the card does not come back with a shifted window
+                runCatching { LocalDate.parse(s.kind.split("|")[1]) }.getOrNull()?.let { GymStore.dismiss(a, GymDeload.weekKey(it)) }
+            }
             onChange()
         }
         applyBtn.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f).apply { topMargin = ui.dp(8); marginEnd = ui.dp(6) }
