@@ -360,3 +360,4 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - Nothing ever puts a load on a copy (gym link fixes, planned-load copy, renames); a copy found with a load is set back to 0 (logged).
 - Dec 2–5 copies were recreated this way by hand on 6 Dec (i218888879, i218888884, i218888889, i218888894).
 - Built 6 Dec with lap anchoring, gym naming from Hevy and load-preserving renames.
+- Built 6 Dec: what-if feedback on 1.225 and the lighter-week card rethink.
