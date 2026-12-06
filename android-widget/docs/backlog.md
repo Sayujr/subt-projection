@@ -357,3 +357,4 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - So the app keeps a copy for each Strava gym session: same start time, Hevy's name and ratings, **load 0**, paired with the planned session so it shows as done.
 - Nothing ever puts a load on a copy (gym link fixes, planned-load copy, renames); a copy found with a load is set back to 0 (logged).
 - Dec 2–5 copies were recreated this way by hand on 6 Dec (i218888879, i218888884, i218888889, i218888894).
+- Built 6 Dec with lap anchoring, gym naming from Hevy and load-preserving renames.
