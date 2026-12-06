@@ -116,6 +116,12 @@ object WeekOutlook {
         return Result(State.LOST, why, null, projForm)
     }
 
+    /** "Week at risk" is sent only while the Week card itself would say at risk (never On track, Recovery or Lost-without-a-fix noise). */
+    fun shouldNotify(res: Result?): Boolean = res != null && res.state == State.AT_RISK
+
+    /** The streak is not in danger this week: the card says On track or Recovery. */
+    fun streakSafe(res: Result?): Boolean = res != null && (res.state == State.ON_TRACK || res.state == State.RECOVERY)
+
     private fun dayName(d: LocalDate) = if (d == LocalDate.now()) "today" else d.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
 
     /** A week in the recovery window after a race can't break the streak: no "at risk" / "won't pass", just "Recovery week · streak safe". */
@@ -125,7 +131,7 @@ object WeekOutlook {
         else res
 
     /** Builds the inputs from the snapshot and judges this week. Null when there's nothing to judge (taper weeks, no data). */
-    fun compute(ctx: Context, st: Streaks.Summary): Result? {
+    fun compute(ctx: Context, st: Streaks.Summary, loadOverride: Map<LocalDate, Double>? = null): Result? {
         val s = Prefs.snapshot(ctx) ?: return null
         val tw = st.thisWeek ?: return null
         if (tw.kind.contains("taper") && !tw.kind.startsWith("Recovery")) return null
@@ -144,7 +150,7 @@ object WeekOutlook {
             val items = s.week.filter { it.date == d.toString() && it.status != WorkoutStatus.DONE }
             val long = items.any { it.type.contains("Run", true) && it.seconds >= 75 * 60 }
             val race = items.any { it.status == WorkoutStatus.RACE }
-            Left(d, items.sumOf { it.load }.toDouble(), long || race, race = race)
+            Left(d, loadOverride?.get(d) ?: items.sumOf { it.load }.toDouble(), long || race, race = race)
         }.toList()
         val weekDone = s.week.filter { it.status == WorkoutStatus.DONE }.sumOf { it.load }
         val weekPlanned = s.week.sumOf { if (it.status == WorkoutStatus.DONE) maxOf(it.plannedLoad, it.load) else it.load }

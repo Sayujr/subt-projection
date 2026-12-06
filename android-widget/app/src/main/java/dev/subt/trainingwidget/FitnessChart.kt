@@ -22,7 +22,7 @@ object FitnessChart {
 
     private fun ld(s: String): LocalDate? = runCatching { LocalDate.parse(s) }.getOrNull()
 
-    fun render(s: Snapshot, band: FitnessPlan.Band, w: Int, h: Int, density: Float): Bitmap {
+    fun render(s: Snapshot, band: FitnessPlan.Band, w: Int, h: Int, density: Float, alt: List<Pair<LocalDate, Double>>? = null): Bitmap {
         val bmp = Bitmap.createBitmap(w.coerceAtLeast(40), h.coerceAtLeast(40), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val d = density
@@ -33,7 +33,8 @@ object FitnessChart {
 
         val hist = s.days.mapNotNull { day -> ld(day.date)?.takeIf { it >= band.start && it <= today }?.let { it to day.ctl } }
         val proj = s.proj.mapNotNull { day -> ld(day.date)?.takeIf { it > today && it <= band.end }?.let { it to day.ctl } }
-        val all = hist.map { it.second } + proj.map { it.second } + band.lo + band.hi
+        val altPts = alt?.filter { it.first >= band.start && it.first <= band.end }.orEmpty()
+        val all = hist.map { it.second } + proj.map { it.second } + altPts.map { it.second } + band.lo + band.hi
         var lo = all.min(); var hi = all.max()
         if (hi - lo < 6) { val m = (hi + lo) / 2; lo = m - 3; hi = m + 3 }
         val pad = (hi - lo) * 0.08; lo -= pad; hi += pad
@@ -84,6 +85,12 @@ object FitnessChart {
         hist.lastOrNull()?.let { (date, v) -> pp.moveTo(x(date), y(v)) }
         proj.forEachIndexed { i, (date, v) -> if (i == 0 && hist.isEmpty()) pp.moveTo(x(date), y(v)) else pp.lineTo(x(date), y(v)) }
         c.drawPath(pp, stroke(FormColors.FITNESS).apply { pathEffect = DashPathEffect(floatArrayOf(5f * d, 4f * d), 0f) })
+        if (altPts.isNotEmpty()) {
+            val ap = Path()
+            hist.lastOrNull()?.let { (date, v) -> ap.moveTo(x(date), y(v)) }
+            altPts.forEachIndexed { i, (date, v) -> if (i == 0 && hist.isEmpty()) ap.moveTo(x(date), y(v)) else ap.lineTo(x(date), y(v)) }
+            c.drawPath(ap, stroke(AMBER).apply { pathEffect = DashPathEffect(floatArrayOf(5f * d, 4f * d), 0f) })
+        }
         hist.lastOrNull()?.let { (date, v) ->
             c.drawCircle(x(date), y(v), 3.6f * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF222733.toInt() })
             c.drawCircle(x(date), y(v), 2.5f * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = FormColors.FITNESS })

@@ -86,6 +86,9 @@ data class RunMetric(
     }
 }
 
+/** A day with two planned runs; [load] is the second run's planned load (what a "without doubles" plan drops). */
+data class PlannedDouble(val date: String, val load: Double)
+
 data class Snapshot(
     val fetchedAt: Long,
     /** Local date (yyyy-MM-dd) the data belongs to. */
@@ -112,6 +115,10 @@ data class Snapshot(
     val ahead: List<Workout> = emptyList(),
     /** Date (yyyy-MM-dd) of the last planned event in intervals.icu, or null when unknown (older cached data). */
     val planEnd: String? = null,
+    /** Planned doubles (two planned runs on one day) over the whole plan: the date and the load of the second run. */
+    val doubles: List<PlannedDouble> = emptyList(),
+    /** Planned doubles in the last 8 weeks: how many were done with both runs, and how many were planned. */
+    val doubleHistory: Pair<Int, Int>? = null,
 ) {
     fun toJson(): String = JSONObject().apply {
         put("fetchedAt", fetchedAt)
@@ -129,6 +136,8 @@ data class Snapshot(
         put("ahead", workoutsJson(ahead))
         put("lastWeekLoad", lastWeekLoad)
         putOpt("planEnd", planEnd)
+        if (doubles.isNotEmpty()) put("dbl", JSONArray().apply { doubles.forEach { put(JSONObject().put("d", it.date).put("l", it.load)) } })
+        doubleHistory?.let { put("dh", JSONArray().put(it.first).put(it.second)) }
         putOpt("weight", weight)
         putOpt("runFtp", runFtp)
         putOpt("curveCp", curveCp)
@@ -201,6 +210,8 @@ data class Snapshot(
                 ahead = parseWorkouts(o.optJSONArray("ahead")),
                 lastWeekLoad = o.optInt("lastWeekLoad"),
                 planEnd = o.optString("planEnd").takeIf { it.isNotBlank() },
+                doubles = o.optJSONArray("dbl")?.let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { x -> PlannedDouble(x.getString("d"), x.optDouble("l", 0.0)) } } } ?: emptyList(),
+                doubleHistory = o.optJSONArray("dh")?.let { a -> if (a.length() == 2) a.getInt(0) to a.getInt(1) else null },
                 proj = if (pj == null) emptyList() else (0 until pj.length()).map {
                     val x = pj.getJSONObject(it)
                     Day(x.getString("d"), x.getDouble("c"), x.getDouble("a"))

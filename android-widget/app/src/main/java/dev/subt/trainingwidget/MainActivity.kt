@@ -52,6 +52,8 @@ class MainActivity : Activity() {
 
     private var tab = Tab.HOME
     private var layoutRetries = 0
+    /** Today's Fitness chart card: 0 = the chart itself, 1… = the what-if pages (swipe left). */
+    private var whatIfPage = 0
     /** When each background load last failed: no automatic retry for 5 minutes (stops offline retry loops). */
     private val failedAt = mutableMapOf<String, Long>()
     private val ZC_SUBT = 0xFFFFC53D.toInt()
@@ -927,7 +929,7 @@ class MainActivity : Activity() {
      * Fitness, Fatigue and Form and a crosshair marks it. Releasing returns to today.
      */
     @android.annotation.SuppressLint("ClickableViewAccessibility")
-    private fun enableScrub(root: View) {
+    private fun enableScrub(root: View, swipe: android.view.GestureDetector? = null) {
         val iv = root.findViewById<android.widget.ImageView>(R.id.trend_chart) ?: return
         val period = Prefs.period(this, WidgetRenderer.APP_ID)
         val snap = Prefs.snapshot(this) ?: return
@@ -942,6 +944,7 @@ class MainActivity : Activity() {
         val chartDays = days + future.filter { it.date > days.last().date }
         var lastI = -1
         iv.setOnTouchListener { v, e ->
+            swipe?.onTouchEvent(e)   // a fast horizontal fling moves to the what-if pages
             val labels = v.height / d >= 110
             if (v.width <= 0 || v.height <= 0) return@setOnTouchListener false
             when (e.actionMasked) {
@@ -1011,9 +1014,17 @@ class MainActivity : Activity() {
                         "gym" -> runCatching { GymCards.today(this, col) { drawContent() } }
                         "today" -> {
                             val chartH = (hDp * 0.6).roundToInt().coerceAtLeast(300)   // leave room so the next card peeks in
+                            // What-if pages (Settings → What-if pages): page 0 is the chart below, exactly as it is
+                            val wi = WhatIfUi(this) { p -> whatIfPage = p; content.post { drawContent() } }
+                            val wiPages = runCatching { WhatIfUi.available(this) }.getOrDefault(emptyList())
+                            if (whatIfPage > wiPages.size) whatIfPage = 0
+                            if (whatIfPage > 0) {
+                                wi.build(col, wiPages[whatIfPage - 1], whatIfPage, wiPages.size, wDp)
+                            } else {
                             applyInto(col, WidgetRenderer.buildFull(this, WidgetRenderer.APP_ID, wDp, chartH, inApp = true), dp(chartH))
                             col.getChildAt(col.childCount - 1)?.let { card ->
-                                enableScrub(card)
+                                enableScrub(card, if (wiPages.isNotEmpty()) wi.swipeDetector(0, wiPages.size) else null)
+                                if (wiPages.isNotEmpty()) wi.dots(col, 0, wiPages.size)
                                 // Today's done workouts open their detail screen
                                 val rows = card.findViewById<ViewGroup>(R.id.workouts)
                                 val todays = Prefs.snapshot(this)?.workouts.orEmpty()
@@ -1023,6 +1034,7 @@ class MainActivity : Activity() {
                                 }
                                 // Long-press the chart card, or tap Coach › under it
                                 CoachSheet.attachBelow(this, col, card) { Coach.load(this) }
+                            }
                             }
                             col.addView(View(this), LinearLayout.LayoutParams(1, dp(10)))
                         }

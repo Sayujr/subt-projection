@@ -1,0 +1,339 @@
+package dev.subt.trainingwidget
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.Typeface
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.util.TypedValue
+import android.view.GestureDetector
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** Settings → What-if pages (saved in the app's preferences). */
+object WhatIfPrefs {
+    private fun sp(ctx: Context) = ctx.getSharedPreferences("training_widget", Context.MODE_PRIVATE)
+    val MISS_OPTIONS = listOf(2, 3, 5, 7)
+    val HORIZONS = listOf("2 weeks", "Next TT / race", "A race", "6 weeks")
+    private val DEFAULT_ON = setOf(WhatIf.Kind.AS_PLANNED, WhatIf.Kind.SKIP_TODAY, WhatIf.Kind.MISS_DAYS, WhatIf.Kind.SKIP_DOUBLE)
+
+    fun on(ctx: Context, k: WhatIf.Kind): Boolean = sp(ctx).getBoolean("whatif_on_${k.key}", k in DEFAULT_ON)
+    fun setOn(ctx: Context, k: WhatIf.Kind, v: Boolean) = sp(ctx).edit().putBoolean("whatif_on_${k.key}", v).apply()
+    fun missDays(ctx: Context): Int = sp(ctx).getInt("whatif_miss_days", 3).takeIf { it in MISS_OPTIONS } ?: 3
+    fun setMissDays(ctx: Context, n: Int) = sp(ctx).edit().putInt("whatif_miss_days", n).apply()
+    fun horizon(ctx: Context): Int = sp(ctx).getInt("whatif_horizon", 1).coerceIn(0, HORIZONS.size - 1)
+    fun setHorizon(ctx: Context, i: Int) = sp(ctx).edit().putInt("whatif_horizon", i).apply()
+
+    /** Which blocks each page shows. */
+    val NUMBERS = linkedMapOf("boxes" to "The 2×2 boxes", "short" to "Short term card", "long" to "Long term card", "fix" to "Cheapest fix line")
+    fun show(ctx: Context, key: String): Boolean = sp(ctx).getBoolean("whatif_show_$key", true)
+    fun setShow(ctx: Context, key: String, v: Boolean) = sp(ctx).edit().putBoolean("whatif_show_$key", v).apply()
+}
+
+/** The swipe pages behind the Today Fitness / Fatigue / Form chart. Page 0 is the chart as it is; these are pages 1…n. */
+class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
+    private val d = a.resources.displayMetrics.density
+    private fun dp(v: Int) = (v * d).roundToInt()
+    private val TEXT = 0xFFF2F4F8.toInt()
+    private val DIM = 0xFF9AA3B2.toInt()
+    private val FAINT = 0xFF6B7386.toInt()
+    private val GOOD = 0xFF3DD68C.toInt()
+    private val WARN = 0xFFFFC53D.toInt()
+    private val BAD = 0xFFFF7A7A.toInt()
+    private val BLUE = 0xFF4EA1FF.toInt()
+    private val loc = Locale.getDefault()
+    private val dm = DateTimeFormatter.ofPattern("d MMM", loc)
+
+    companion object {
+        /** The pages that can be shown right now, in order: enabled in Settings and with something to project. */
+        fun available(ctx: Context): List<WhatIf.Kind> {
+            val snap = Prefs.snapshot(ctx) ?: return emptyList()
+            val inp = input(ctx, snap) ?: return emptyList()
+            return WhatIf.Kind.entries.filter { WhatIfPrefs.on(ctx, it) && runCatching { WhatIf.scenario(it, inp) }.getOrNull() != null }
+        }
+
+        private fun input(ctx: Context, snap: Snapshot): WhatIf.Input? {
+            val today = LocalDate.now()
+            if (snap.today != today.toString()) return null
+            val easy = snap.week.filter { it.status == WorkoutStatus.DONE && it.type.contains("Run", true) && it.name.contains("easy", true) && it.seconds > 0 }
+            val perMin = easy.takeIf { it.isNotEmpty() }?.let { e -> e.sumOf { it.load }.toDouble() / (e.sumOf { it.seconds } / 60.0) } ?: 0.75
+            return WhatIf.Input(snap, today, LocalTime.now().hour >= 20, WhatIfPrefs.missDays(ctx), perMin)
+        }
+    }
+
+    // ---------------------------------------------------------------- paging
+
+    /** Fast horizontal flings change the page; slow drags and taps are left alone (the chart scrub keeps working). */
+    fun swipeDetector(current: Int, count: Int): GestureDetector =
+        GestureDetector(a, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+                if (abs(vx) < 900 * d || abs(vx) < 2 * abs(vy)) return false
+                val next = if (vx < 0) current + 1 else current - 1
+                if (next in 0..count) { onPage(next); return true }
+                return false
+            }
+        })
+
+    fun dots(parent: LinearLayout, current: Int, count: Int) {
+        val sb = SpannableStringBuilder()
+        for (i in 0..count) {
+            val s = sb.length; sb.append("●")
+            sb.setSpan(ForegroundColorSpan(if (i == current) BLUE else 0xFF3A4150.toInt()), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (i < count) sb.append("  ")
+        }
+        parent.addView(TextView(a).apply { text = sb; textSize = 9f; gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(6)) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
+    // ---------------------------------------------------------------- small views
+
+    private fun tv(parent: ViewGroup, t: CharSequence, sp: Float = 14f, color: Int = TEXT, bold: Boolean = false, top: Int = 0): TextView {
+        val v = TextView(a).apply {
+            text = t; setTextSize(TypedValue.COMPLEX_UNIT_SP, sp); setTextColor(color)
+            if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setPadding(0, dp(top), 0, 0)
+        }
+        parent.addView(v); return v
+    }
+
+    private fun card(parent: LinearLayout): LinearLayout {
+        val c = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setBackgroundResource(R.drawable.tile_bg); setPadding(dp(14), dp(12), dp(14), dp(12)) }
+        parent.addView(c, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        return c
+    }
+
+    private fun spans(vararg parts: Triple<String, Int, Float>): CharSequence {
+        val sb = SpannableStringBuilder()
+        for ((t, c, size) in parts) {
+            val s = sb.length; sb.append(t)
+            sb.setSpan(ForegroundColorSpan(c), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (size != 1f) sb.setSpan(RelativeSizeSpan(size), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        return sb
+    }
+    private fun big(t: String, c: Int = TEXT) = Triple(t, c, 1f)
+    private fun small(t: String, c: Int = DIM) = Triple(t, c, 0.72f)
+
+    private fun kv(parent: LinearLayout, k: String, v: CharSequence) {
+        val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(5), 0, dp(5)) }
+        r.addView(TextView(a).apply { text = k; setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setTextColor(DIM) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        r.addView(TextView(a).apply { text = v; setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setTextColor(TEXT); gravity = Gravity.END })
+        parent.addView(r)
+    }
+
+    private fun box(label: String, value: CharSequence): LinearLayout = LinearLayout(a).apply {
+        orientation = LinearLayout.VERTICAL; setBackgroundResource(R.drawable.chip_off); setPadding(dp(10), dp(8), dp(10), dp(8))
+        addView(TextView(a).apply { text = value; setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f); setTextColor(TEXT) })
+        addView(TextView(a).apply { text = label; setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f); setTextColor(DIM) })
+    }
+
+    private fun boxGrid(parent: LinearLayout, boxes: List<View>) {
+        for (pair in boxes.chunked(2)) {
+            val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+            pair.forEachIndexed { i, b ->
+                r.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (i == 0) marginEnd = dp(6); topMargin = dp(6) })
+            }
+            if (pair.size == 1) r.addView(View(a), LinearLayout.LayoutParams(0, 1, 1f))
+            parent.addView(r)
+        }
+    }
+
+    // ---------------------------------------------------------------- the page
+
+    private fun delta(v: Double, goodWhenUp: Boolean = true, digits: Boolean = true): Triple<String, Int, Float> {
+        val t = WhatIf.signed1(v)
+        val c = when { abs(v) < 0.05 -> DIM; (v > 0) == goodWhenUp -> GOOD; else -> BAD }
+        return small(" $t", c)
+    }
+
+    /** Adds the what-if page for [kind] (cards for the chart, short term and long term) to [parent]. */
+    fun build(parent: LinearLayout, kind: WhatIf.Kind, current: Int, count: Int, wDp: Int) {
+        val ctx = a
+        val snap = Prefs.snapshot(ctx)
+        val inp = snap?.let { input(ctx, it) }
+        val sc = inp?.let { WhatIf.scenario(kind, it) }
+        if (snap == null || inp == null || sc == null) { onPage(0); return }
+        val today = inp.today
+        val baseLoads = WhatIf.baseLoads(snap, today)
+        val until = WhatIf.planEnd(snap, today)
+        val base = WhatIf.simulate(snap, today, baseLoads, until); val alt = WhatIf.simulate(snap, today, sc.loads, until)
+        if (base == null || alt == null) { onPage(0); return }
+        val cp = WhatIf.checkpoints(snap, today)
+        val band = FitnessPlan.band(snap)
+        val taperDate = (band?.taperStart ?: cp.taper ?: band?.end ?: today.plusDays(42)).let { if (it.isAfter(base.last)) base.last else it }
+        val taperWhere = if (cp.taper != null || band?.taperStart != null) "the taper" else "the end of the plan"
+        val raceName = band?.race?.name ?: cp.raceName.ifBlank { "the plan" }
+        val asPlanned = kind == WhatIf.Kind.AS_PLANNED
+        val after = sc.afterDay.let { if (it.isAfter(base.last)) base.last else it }
+
+        // Streak: this week with and without the change, via the same WeekOutlook rules as the Week card
+        val st = runCatching { Streaks.compute(ctx) }.getOrNull()
+        val outBase = st?.let { runCatching { WeekOutlook.compute(ctx, it) }.getOrNull() }
+        val outAlt = st?.let { runCatching { WeekOutlook.compute(ctx, it, sc.loads) }.getOrNull() }
+        val rules = WeekOutlook.Rules(st?.thisWeek?.floor ?: 0.0, Prefs.fatigueMin(ctx) / 100.0, Prefs.planTolerance(ctx))
+
+        val root = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        val sd = swipeDetector(current, count)
+        root.setOnTouchListener { _, e -> sd.onTouchEvent(e); true }
+        parent.addView(root, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        // ---- chart card
+        val c1 = card(root)
+        tv(c1, if (asPlanned) "AS PLANNED · TO ${raceName.uppercase(loc)}" else "WHAT IF", 11f, DIM)
+        tv(c1, sc.title, 21f, TEXT, true, 2)
+        tv(c1, sc.subtitle + if (asPlanned) "" else " · dashed = what if, faint = plan", 12.5f, DIM)
+
+        val hz = when (WhatIfPrefs.horizon(ctx)) {
+            0 -> today.plusDays(14)
+            1 -> (cp.tt ?: today.plusDays(21)).coerceAtLeast(today.plusDays(14)).coerceAtMost(today.plusDays(56))
+            2 -> cp.race ?: today.plusDays(42)
+            else -> today.plusDays(42)
+        }.let { if (asPlanned) maxOf(it, today.plusDays(28)) else it }.let { if (it.isAfter(base.last)) base.last else it }
+        val histDays = snap.days.takeLast(42)
+
+        // numbers: the day after the miss, with deltas vs the plan
+        run {
+            val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
+            val ctlA = alt.ctlOn(after) ?: 0.0; val ctlB = base.ctlOn(after) ?: 0.0
+            val atlA = alt.atlOn(after) ?: 0.0; val atlB = base.atlOn(after) ?: 0.0
+            val fA = ctlA - atlA; val fB = ctlB - atlB
+            fun col(label: String, v: CharSequence) {
+                val l = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+                l.addView(TextView(a).apply { text = label; textSize = 10.5f; setTextColor(FormColors.FITNESS.takeIf { label.startsWith("FIT") } ?: DIM); letterSpacing = 0.06f })
+                l.addView(TextView(a).apply { text = v; textSize = 24f; setTextColor(TEXT) })
+                r.addView(l, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            }
+            val dayTxt = if (after == today.plusDays(1)) "TOMORROW" else after.format(dm).uppercase(loc)
+            col("FITNESS · $dayTxt", spans(big(WhatIf.f1(ctlA)), delta(ctlA - ctlB)))
+            col("FATIGUE", spans(big(WhatIf.f1(atlA)), delta(atlA - atlB, goodWhenUp = false)))
+            col("FORM", spans(big(WhatIf.signedInt(fA), FormZone.of(fA).color), delta(fA - fB)))
+            c1.addView(r)
+        }
+        val chartBmp = WhatIfCharts.top(histDays, base, alt, sc.skipped.map { it.date }, hz, dp(wDp - 28).coerceAtLeast(200), dp(210), d, fadePlan = !asPlanned,
+            altColor = if (asPlanned) WhatIfCharts.GREEN else WhatIfCharts.ALT)
+        c1.addView(ImageView(a).apply { setImageBitmap(chartBmp); scaleType = ImageView.ScaleType.FIT_XY },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(210)).apply { topMargin = dp(8) })
+        if (asPlanned) tv(c1, spans(Triple("┅ with doubles   ", FormColors.FITNESS, 1f), Triple("┅ without doubles (2nd runs dropped)", WhatIfCharts.GREEN, 1f)), 11.5f, DIM, top = 4)
+
+        if (WhatIfPrefs.show(ctx, "boxes")) {
+            // Fitness / Form on the next TT or race (morning of), else in two weeks
+            val ttDay = cp.tt ?: today.plusDays(14)
+            val ttLabel = if (cp.tt != null) "on ${cp.ttLabel} ${cp.tt.format(dm)}" else "in 2 weeks"
+            val mornA = WhatIf.morning(alt, ttDay) { s, dt -> s.ctlOn(dt) }; val mornB = WhatIf.morning(base, ttDay) { s, dt -> s.ctlOn(dt) }
+            val formA = WhatIf.morning(alt, ttDay) { s, dt -> s.formOn(dt) }; val formB = WhatIf.morning(base, ttDay) { s, dt -> s.formOn(dt) }
+            fun pair(label: String, a1: Double?, b1: Double?, form: Boolean): View {
+                if (a1 == null || b1 == null) return box(label, spans(big("–")))
+                val fmt = { v: Double -> if (form) WhatIf.signedInt(v) else WhatIf.f1(v) }
+                return if (asPlanned) box(label, spans(big(fmt(b1)), small(" / ${fmt(a1)}")))
+                else box(label, spans(big(fmt(a1)), delta(a1 - b1)))
+            }
+            val taperA = alt.ctlOn(taperDate); val taperB = base.ctlOn(taperDate)
+            val streakBox = if (asPlanned) {
+                val wb = WhatIf.weeksPassing(base, baseLoads, baseLoads, today, rules)
+                val wa = WhatIf.weeksPassing(alt, sc.loads, baseLoads, today, rules)
+                box("weeks passing the streak", spans(big("${wb.first}/${wb.second}"), small(" / ${wa.first}/${wa.second}")))
+            } else box("this week's streak", streakSpan(outAlt, short = true))
+            boxGrid(c1, listOf(
+                pair("Fitness $ttLabel", mornA, mornB, false), pair("Form that day", formA, formB, true),
+                pair("Fitness at $taperWhere", taperA, taperB, false), streakBox,
+            ))
+            if (asPlanned && taperA != null && taperB != null)
+                tv(c1, WhatIf.doublesLine(taperB - taperA, taperWhere, snap.doubleHistory), 13f, TEXT, top = 8)
+        }
+        dots(c1, current, count)
+
+        // ---- short term
+        if (WhatIfPrefs.show(ctx, "short")) {
+            val c2 = card(root)
+            tv(c2, "SHORT TERM", 11f, DIM)
+            val dayWord = if (after == today.plusDays(1)) "tomorrow" else after.format(dm)
+            fun row(k: String, v: Double?, b: Double?, up: Boolean = true) {
+                kv(c2, k, if (v == null || b == null) "–" else spans(big(WhatIf.f1(v)), delta(v - b, up)))
+            }
+            row("Fitness $dayWord", alt.ctlOn(after), base.ctlOn(after))
+            row("Fatigue $dayWord", alt.atlOn(after), base.atlOn(after), up = false)
+            val sun = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY)); val sun2 = sun.plusDays(7)
+            fun formPair(dt: LocalDate): CharSequence {
+                val v = alt.formOn(dt); val b = base.formOn(dt)
+                if (v == null || b == null) return spans(big("–"))
+                return spans(big(WhatIf.signedInt(v)), small(" (${WhatIf.signedInt(v - b)})", if (abs(v - b) < 0.5) DIM else WARN))
+            }
+            kv(c2, "Form Sunday · next Sunday", SpannableStringBuilder(formPair(sun)).append("  ·  ").append(formPair(sun2)))
+            val ra = WhatIf.ratio(alt, today.plusDays(1)); val rb = WhatIf.ratio(base, today.plusDays(1))
+            if (ra != null && rb != null) kv(c2, "Fatigue ÷ Fitness", spans(big(String.format(Locale.US, "%.2f", ra)), small("  plan ${String.format(Locale.US, "%.2f", rb)}")))
+            kv(c2, "This week's streak", streakSpan(outAlt, short = false))
+        }
+
+        // ---- long term
+        if (WhatIfPrefs.show(ctx, "long")) {
+            val c3 = card(root)
+            tv(c3, "LONG TERM · TO ${raceName.uppercase(loc)}", 11f, DIM)
+            if (band != null) {
+                val bmp = FitnessChart.render(snap, band, dp(wDp - 28).coerceAtLeast(200), dp(130), d, alt = alt.dates.indices.filter { alt.dates[it].isAfter(today) }.map { alt.dates[it] to alt.ctl[it] })
+                c3.addView(ImageView(a).apply { setImageBitmap(bmp); scaleType = ImageView.ScaleType.FIT_XY }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(130)).apply { topMargin = dp(6) })
+                tv(c3, spans(Triple("━ Fitness  ", FormColors.FITNESS, 1f), Triple("┅ what if  ", WhatIfCharts.ALT, 1f), Triple("▒ target band", GOOD, 1f)), 11.5f, DIM, top = 4)
+            }
+            fun dd(n: Int): Double? { val dt = today.plusDays(n.toLong()); val x = alt.ctlOn(dt); val y = base.ctlOn(dt); return if (x != null && y != null) x - y else null }
+            val d2 = dd(14); val d4 = dd(28)
+            kv(c3, "Fitness in 2 / 4 weeks", spans(Triple(d2?.let { WhatIf.signed1(it) } ?: "–", if ((d2 ?: 0.0) < -0.05) BAD else DIM, 1f),
+                Triple("  /  ", DIM, 1f), Triple(d4?.let { WhatIf.signed1(it) } ?: "–", if ((d4 ?: 0.0) < -0.05) BAD else DIM, 1f)))
+            val ta = alt.ctlOn(taperDate); val tb = base.ctlOn(taperDate)
+            if (ta != null && tb != null) kv(c3, "Fitness at ${if (taperWhere == "the taper") "taper" else "plan end"} (${taperDate.format(dm)})", spans(big(WhatIf.f1(ta)), delta(ta - tb)))
+            kv(c3, "Gap under 0.3 Fitness again", when (val g = WhatIf.gap(base, alt, after)) {
+                is WhatIf.Gap.None -> "no gap"
+                is WhatIf.Gap.Closes -> "${g.date.format(dm)} (${g.days} days)"
+                is WhatIf.Gap.NotInPlan -> "not before the plan ends"
+            })
+            val rA = WhatIf.buildRate(alt, today); val rB = WhatIf.buildRate(base, today)
+            if (rA != null && rB != null) kv(c3, "Build rate this month", spans(big(WhatIf.signed1(rA)), small("  plan ${WhatIf.signed1(rB)}")))
+            if (WhatIfPrefs.show(ctx, "fix")) fixLine(c3, snap, inp, kind, sc, baseLoads, taperDate, until, outAlt)
+        } else if (WhatIfPrefs.show(ctx, "fix")) {
+            val c3 = card(root)
+            fixLine(c3, snap, inp, kind, sc, baseLoads, taperDate, until, outAlt)
+        }
+    }
+
+    private fun streakSpan(r: WeekOutlook.Result?, short: Boolean): CharSequence = when (r?.state) {
+        null -> spans(big("–", DIM))
+        WeekOutlook.State.ON_TRACK -> spans(big(if (short) "✓" else "✓ still passes", GOOD))
+        WeekOutlook.State.RECOVERY -> spans(big(if (short) "✓" else "✓ recovery week", GOOD))
+        WeekOutlook.State.AT_RISK -> spans(big(if (short) "⚠ at risk" else "⚠ ${r?.why ?: "at risk"}", WARN))
+        WeekOutlook.State.LOST -> spans(big(if (short) "✕ fails" else "✕ ${r?.why ?: "fails"}", BAD))
+    }
+
+    /** The cheapest way out: move it to a rest day when that costs nothing, else the Week card's smallest fix. */
+    private fun fixLine(parent: LinearLayout, snap: Snapshot, inp: WhatIf.Input, kind: WhatIf.Kind, sc: WhatIf.Scenario, baseLoads: Map<LocalDate, Double>,
+                        checkDate: LocalDate, until: LocalDate, outAlt: WeekOutlook.Result?) {
+        val day = { dt: LocalDate -> dt.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, loc) + " " + dt.dayOfMonth }
+        val line: String? = when {
+            kind == WhatIf.Kind.AS_PLANNED -> null
+            kind == WhatIf.Kind.ADD_EASY -> null
+            kind == WhatIf.Kind.MISS_DAYS && outAlt?.state == WeekOutlook.State.AT_RISK && outAlt.fix != null -> "Smallest save: ${outAlt.fix.text}"
+            else -> {
+                val mv = WhatIf.bestMove(snap, inp.today, baseLoads, sc, checkDate, until)
+                val streakOk = outAlt?.state.let { it == WeekOutlook.State.ON_TRACK || it == WeekOutlook.State.RECOVERY }
+                when {
+                    mv == null -> if (outAlt?.fix != null && outAlt.state == WeekOutlook.State.AT_RISK) "Smallest save: ${outAlt.fix.text}" else "No free rest day to move it to"
+                    mv.cost < WhatIf.SAME -> "↻ Move it to ${day(mv.date)} instead: same Fitness by ${checkDate.format(dm)}" + if (streakOk) ", streak ✓" else ""
+                    else -> "↻ Moving it to ${day(mv.date)} still costs ${WhatIf.signed1(-mv.cost)} Fitness by ${checkDate.format(dm)}"
+                }
+            }
+        }
+        if (line != null) tv(parent, line, 13f, GOOD, top = 8).apply { setBackgroundResource(R.drawable.chip_off); setPadding(dp(10), dp(8), dp(10), dp(8)) }
+    }
+}

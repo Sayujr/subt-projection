@@ -312,9 +312,9 @@ Replaces the weight-vs-range bars on the gym detail page (built 4 Dec).
 4. Muscle groups: count all sets. Stacked bar: work sets solid, iso holds lighter, warm-ups faint; total vs aim. Add Biceps / Triceps rows (all exercises mapped). Month scrollable (‹ Nov ›).
 5. Never step down: a lighter top set never becomes "the new target" (Back Extension 295 vs 305 → target stays 305).
 6. Lighter-week card: lifting signals only from lifts with a session in the last 28 days. A compound not done for 21+ days → push heavy instead ("Squat last done N weeks ago: go for a heavy double"), never a deload from stale sessions.
-7. Notifications must agree with the Week card: "Week at risk" re-checks WeekOutlook at send time and never fires when the card says On track; the Friday "N load short of plan" says whether the streak is still safe.
+7. (built 6 Dec) Notifications must agree with the Week card: "Week at risk" re-checks WeekOutlook at send time and never fires when the card says On track; the Friday "N load short of plan" says whether the streak is still safe ("· streak still safe").
 
-## Idea 5 Dec — "what if I miss it" swipe pages on the Fitness chart (mockup docs/mockups/whatif.png; not agreed, not built)
+## Idea 5 Dec — "what if I miss it" swipe pages on the Fitness chart (mockup docs/mockups/whatif.png, whatif2.png; built 6 Dec: WhatIf.kt / WhatIfUi.kt / WhatIfCharts.kt, Settings → What-if pages; swipe left on the Today chart)
 Swipe pages: As planned → Skip today's run → Miss next N days → Skip the double's 2nd run → Skip long run → Compare (Fitness lost vs plan per day). Each page: dashed what-if vs solid plan, Fitness and Form on TT/race day, this week's streak, days to get back on the plan line, and the cheapest "move it instead" fix. Settings: which pages, N, horizon (2 wk / next TT-race / A race / 6 wk), which numbers. Projection only, never writes.
 
 ## Queued 6 Dec — compounds re-plan dynamically (not built)

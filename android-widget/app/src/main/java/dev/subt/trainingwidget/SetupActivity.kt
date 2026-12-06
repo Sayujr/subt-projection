@@ -245,6 +245,7 @@ class SetupActivity : Activity() {
         section("targets", "Training targets", "Easy & E-Steady runs: ${RunTargetsStore.mode(this).label}", false, runTargetViews())
         section("rw", "Run windows", rwSub(), intent?.getStringExtra(EXTRA_OPEN) == "rw", runWindowViews())
         section("gym", "Gym", gymSub(), intent?.getStringExtra(EXTRA_OPEN) == "gym", gymViews())
+        section("whatif", "What-if pages", "Swipe the Today chart: skip a run, miss days, doubles", false, whatIfViews())
         section("home", "Home screen", "Order of the cards on Today", false, homeOrderViews())
         section("wid", "Widgets", if (widgetMode) "This widget's graphs and period" else "Long-press a widget to change it", widgetMode, groups["wid"]!!)
         section("coach", "Coach", "Tone of the read-out you take to the Claude app", false, coachViews())
@@ -257,6 +258,50 @@ class SetupActivity : Activity() {
         section("update", "App updates", if (upd != null) "⚠ ${upd.name} ready to install (you have ${Updater.currentName(this)})" else "Version ${Updater.currentName(this)}",
             upd != null || intent?.getStringExtra(EXTRA_OPEN) == "update", updateViews())
         tail.forEach { root.addView(it) }
+    }
+
+    /** Settings → What-if pages: which pages swipe in behind the Today chart, N for "miss N days", the horizon and which blocks show. */
+    private fun whatIfViews(): List<View> {
+        val d = resources.displayMetrics.density
+        val out = ArrayList<View>()
+        val box = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        for (k in WhatIf.Kind.entries) row2(box, k.label, when (k) {
+            WhatIf.Kind.AS_PLANNED -> "Plan with doubles against without (2nd runs dropped)"
+            WhatIf.Kind.SKIP_TODAY -> "Drop the next open run and see what it costs"
+            WhatIf.Kind.MISS_DAYS -> "Drop every session for the next N days"
+            WhatIf.Kind.SKIP_DOUBLE -> "Only shown when a double is in the next 7 days"
+            WhatIf.Kind.SKIP_LONG -> "This week's long run"
+            WhatIf.Kind.SKIP_SUBT -> "The next SubT session"
+            WhatIf.Kind.ADD_EASY -> "What an extra easy half hour adds"
+        }, WhatIfPrefs.on(this, k)) { WhatIfPrefs.setOn(this, k, it) }
+        out += box
+        fun chips(title: String, items: List<String>, selected: () -> Int, pick: (Int) -> Unit): View {
+            val col = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+            col.addView(TextView(this).apply { text = title; setTextColor(0xFFF2F4F8.toInt()); textSize = 14f; setPadding(0, (12 * d).toInt(), 0, 0) })
+            val row = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL; setPadding(0, (6 * d).toInt(), 0, 0) }
+            fun draw() {
+                row.removeAllViews()
+                items.forEachIndexed { i, label ->
+                    val on = selected() == i
+                    row.addView(TextView(this).apply {
+                        text = label; textSize = 13.5f; setTextColor(if (on) 0xFFF2F4F8.toInt() else 0xFF9AA3B2.toInt())
+                        setBackgroundResource(if (on) R.drawable.chip_on else R.drawable.chip_off)
+                        gravity = android.view.Gravity.CENTER; setPadding((12 * d).toInt(), (8 * d).toInt(), (12 * d).toInt(), (8 * d).toInt())
+                        setOnClickListener { pick(i); draw() }
+                    }, android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = (6 * d).toInt() })
+                }
+            }
+            draw(); col.addView(android.widget.HorizontalScrollView(this).apply { addView(row); isHorizontalScrollBarEnabled = false })
+            return col
+        }
+        out += chips("Days to miss", WhatIfPrefs.MISS_OPTIONS.map { "$it days" }, { WhatIfPrefs.MISS_OPTIONS.indexOf(WhatIfPrefs.missDays(this)) }) { WhatIfPrefs.setMissDays(this, WhatIfPrefs.MISS_OPTIONS[it]) }
+        out += chips("Chart horizon", WhatIfPrefs.HORIZONS, { WhatIfPrefs.horizon(this) }) { WhatIfPrefs.setHorizon(this, it) }
+        val nums = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        nums.addView(TextView(this).apply { text = "Numbers to show"; setTextColor(0xFFF2F4F8.toInt()); textSize = 14f; setPadding(0, (12 * d).toInt(), 0, 0) })
+        for ((key, label) in WhatIfPrefs.NUMBERS) row2(nums, label, "On every what-if page", WhatIfPrefs.show(this, key)) { WhatIfPrefs.setShow(this, key, it) }
+        out += nums
+        out += note("Projection only: nothing here writes to intervals.icu. Swipe left on the Today chart; the dots under it show the pages.")
+        return out
     }
 
     /** Settings → Home screen: the Today cards with ↑ / ↓ to reorder, saved at once. */
@@ -805,7 +850,7 @@ class SetupActivity : Activity() {
         }
         gymChips()
         out += gymRow
-        out += head("Muscle group aims (work sets per week)")
+        out += head("Muscle group aims (sets per week)")
         for (g in GymOverload.Group.entries) {
             val row = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(0, (8 * d).toInt(), 0, 0) }
             val value = TextView(this).apply { setTextColor(0xFFF2F4F8.toInt()); textSize = 16f; gravity = android.view.Gravity.CENTER; minWidth = (56 * d).toInt() }
@@ -821,7 +866,7 @@ class SetupActivity : Activity() {
             show()
             out += row
         }
-        out += note("The gym page's Muscle groups card compares each group's work sets per week (last month) with these aims. Defaults: quads 14, hamstrings 12, glutes 8, calves 8, back 10, chest 8, shoulders 6, core 6.")
+        out += note("The gym page's Muscle groups card compares each group's sets per week (work sets, iso holds and warm-ups all count) for a month with these aims. Defaults: quads 14, hamstrings 12, glutes 8, calves 8, back 10, chest 8, shoulders 6, core 6, biceps 8, triceps 8.")
         out += head("One-time setup")
         out += smallButton("Set up Hevy routines") { GymSetup.hevy(GymUi(this)) { gymSay(it) } }
         out += note("Shows what it will create first: a Hevy folder \"Current\" with Isometric · Potrock, Isometric · Fox and four Compound routines. Your logged workouts and your own routines are never changed.")

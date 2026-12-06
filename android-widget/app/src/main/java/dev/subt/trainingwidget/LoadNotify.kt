@@ -93,8 +93,10 @@ object LoadNotify {
                 } ?: sun
                 val label = day.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)
                 val action = if (Prefs.credentials(ctx) != null) addAction(ctx, day, minutes, label) else null
+                // Agree with the Week card: say when the streak is still safe despite the gap
+                val safe = WeekOutlook.streakSafe(runCatching { Streaks.compute(ctx)?.let { WeekOutlook.compute(ctx, it) } }.getOrNull())
                 Notifier.once(ctx, "load_gap", Gym.weekStart(todayD).toString()) {
-                    Notifier.post(ctx, Notifier.DAILY, 71, "Week is $gap load short of plan", "An easy $minutes min on $label would close it. Tap Add to put it in intervals.icu (Undo is on the swap page).", "WEEK", action)
+                    Notifier.post(ctx, Notifier.DAILY, 71, "Week is $gap load short of plan" + if (safe) " · streak still safe" else "", "An easy $minutes min on $label would close it. Tap Add to put it in intervals.icu (Undo is on the swap page).", "WEEK", action)
                 }
             }
         }
@@ -113,7 +115,8 @@ object LoadNotify {
         if (N.isOn(ctx, ol) && todayD.dayOfWeek.value in 2..6 && N.inWindow(now, N.time(ctx, ol), 4)) {
             val st = Streaks.compute(ctx)
             val res = st?.let { WeekOutlook.compute(ctx, it) }
-            if (res != null && res.state == WeekOutlook.State.AT_RISK) {
+            // Re-checked right now, the same call the Week card makes: never fires when the card says On track / Recovery
+            if (WeekOutlook.shouldNotify(res) && res != null) {
                 val fix = res.fix?.text
                 Notifier.once(ctx, "load_outlook", Gym.weekStart(todayD).toString() + "|" + (fix ?: "")) {
                     Notifier.post(ctx, Notifier.DAILY, 73, "Week at risk" + (res.why?.let { ": $it" } ?: ""), fix ?: "Open the week to see options.", "STREAKS")

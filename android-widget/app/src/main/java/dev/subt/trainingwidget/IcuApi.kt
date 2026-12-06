@@ -155,7 +155,20 @@ class IcuApi(private val creds: Credentials) {
             .map { Day(it.key, it.value.first, it.value.second) }
         val weight = wellness.objects().sortedBy { it.optString("id") }.mapNotNull { it.optNum("weight")?.takeIf { w -> w > 25 } }.lastOrNull()
         val curveCp = runCatching { fetchCurveCp(ath) }.getOrNull()
-        return Snapshot(System.currentTimeMillis(), todayStr, days, todays, week, lastWeekLoad, races, proj, runs, weight ?: athleteWeight, runFtp, curveCp, ahead, planEnd?.toString())
+        // Doubles: two planned runs on a day (the later, or lighter, one is the second). Last 8 weeks give "you did N of M".
+        val isRun = { e: JSONObject -> e.optString("category") == "WORKOUT" && e.optString("type").contains("Run", ignoreCase = true) }
+        val doubles = events.filter(isRun).filter { date(it) >= todayStr }.groupBy { date(it) }
+            .filter { it.value.size >= 2 }
+            .map { (d, l) -> PlannedDouble(d, l.sortedBy { it.optString("start_date_local") }.drop(1).sumOf { it.optNum("icu_training_load") ?: 0.0 }) }
+            .sortedBy { it.date }
+        val doubleHistory = runCatching {
+            val pastEvents = getArray("/athlete/$ath/events", mapOf("oldest" to today.minusDays(56).toString(), "newest" to todayStr))
+                .objects().filter(isRun)
+            val pairedAll = activities.mapNotNull { it.optNum("paired_event_id")?.toLong() }.toSet()
+            val pastDays = pastEvents.filter { date(it) < todayStr }.groupBy { date(it) }.filter { it.value.size >= 2 }
+            pastDays.size.let { planned -> pastDays.count { (_, l) -> l.all { it.optLong("id") in pairedAll } } to planned }
+        }.getOrNull()
+        return Snapshot(System.currentTimeMillis(), todayStr, days, todays, week, lastWeekLoad, races, proj, runs, weight ?: athleteWeight, runFtp, curveCp, ahead, planEnd?.toString(), doubles, doubleHistory)
     }
 
     /** One activity from the full-history listing: just what the load fill needs. [load] null = missing. */
