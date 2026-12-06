@@ -69,7 +69,7 @@ object GymLink {
                 val ev = planned.firstOrNull { it.date == d.toString() && it.eventId != null && it.status != WorkoutStatus.DONE }
                 out += Fix(
                     activityId = garmin.activityId!!, date = d,
-                    name = if (isPlaceholder(garmin)) (ev?.name?.let { Gym.liftOfEventName(it) }?.eventName ?: Gym.ISO_NAME) else null,
+                    name = if (isPlaceholder(garmin)) ((hevyLift(h) ?: ev?.name?.let { Gym.liftOfEventName(it) })?.eventName ?: Gym.ISO_NAME) else null,
                     description = if (!garmin.hasDescription) h?.let { describe(it) } else null,
                     pairEventId = if (garmin.eventId == null) ev?.eventId else null,
                     deleteIds = dupes.map { it.activityId!! },
@@ -83,7 +83,8 @@ object GymLink {
                     ?.takeIf { minutesApart(it, h, zone) <= 90 } else null
             act ?: continue
             val ev = planned.firstOrNull { it.date == d.toString() && it.eventId != null && it.status != WorkoutStatus.DONE }
-            val lift = ev?.name?.let { Gym.liftOfEventName(it) }   // compound only on the plan's compound days
+            // named after what Hevy logged (a squat session is a compound whatever the plan said), else the plan's lift
+            val lift = hevyLift(h) ?: ev?.name?.let { Gym.liftOfEventName(it) }
             val compound = lift != null
             out += Fix(
                 activityId = act.activityId!!, date = d,
@@ -96,6 +97,24 @@ object GymLink {
             )
         }
         return out.filter { !it.empty }
+    }
+
+    /** The compound lift Hevy actually logged (work sets of squat / deadlift / press / bench), else null: what the session is named after. */
+    fun hevyLift(h: HevyWorkout?): Gym.Lift? = h?.exercises
+        ?.mapNotNull { e -> Gym.liftOfExercise(e.title)?.let { l -> l to e.logs.count { !it.warmup } } }
+        ?.filter { it.second > 0 }?.maxByOrNull { it.second }?.first
+
+    /**
+     * Activities named "Gym · Isometric" (by the app, from the plan) on days whose Hevy session has compound work sets: renamed to the lift,
+     * with the compound load when they still carry the isometric load.
+     */
+    fun renames(acts: List<Workout>, hevy: List<HevyWorkout>, zone: ZoneId = ZoneId.systemDefault()): List<Fix> {
+        val hevyByDay = hevy.filter { it.start != null }.groupBy { it.date(zone)!! }
+        return acts.filter { it.activityId != null && !isStravaId(it.activityId) && it.status == WorkoutStatus.DONE && Gym.isIsoEventName(it.name) }.mapNotNull { a ->
+            val d = runCatching { LocalDate.parse(a.date) }.getOrNull() ?: return@mapNotNull null
+            val lift = hevyByDay[d]?.mapNotNull { hevyLift(it) }?.firstOrNull() ?: return@mapNotNull null
+            Fix(a.activityId!!, d, name = lift.eventName, load = if (a.load == ISO_LOAD) COMPOUND_LOAD else null)
+        }
     }
 
     private fun dur(h: HevyWorkout): Int? = if (h.start != null && h.end != null) Duration.between(h.start, h.end).seconds.toInt().takeIf { it > 0 } else null
@@ -174,7 +193,7 @@ object GymLink {
             val strava = dayActs.filter { isStravaId(it.activityId) && gymish(it) }
             if (strava.isEmpty()) continue
             val ev = planned.firstOrNull { it.date == d.toString() && it.eventId != null && it.status != WorkoutStatus.DONE }
-            val lift = ev?.name?.let { Gym.liftOfEventName(it) }
+            val lift = hevyLift(h) ?: ev?.name?.let { Gym.liftOfEventName(it) }
             val start = h.start!!.atZone(zone).toLocalDateTime().withNano(0).toString()
             out += Manual(d, lift?.eventName ?: Gym.ISO_NAME, start, dur(h) ?: 45 * 60, if (lift != null) COMPOUND_LOAD else ISO_LOAD,
                 describe(h), ev?.eventId, strava.map { it.activityId!! })

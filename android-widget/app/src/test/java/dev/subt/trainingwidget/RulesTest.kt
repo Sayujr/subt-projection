@@ -3973,9 +3973,19 @@ class RulesTest {
         val plan = Workout("GYM #1", "WeightTraining", 1200, 5, 0.0, WorkoutStatus.PLANNED, date = d, eventId = 136501241L)
         assertTrue(GymLink.isStravaId("21159756823")); assertFalse(GymLink.isStravaId("i215874417")); assertFalse(GymLink.isStravaId(null))
         val m = GymLink.planManual(listOf(strava), listOf(plan), listOf(hevyDay()), emptySet(), zone).single()
-        assertEquals("Gym · Isometric", m.name)
+        // Hevy logged bench work sets: named after the lift whatever the plan said, compound load
+        assertEquals("Gym · Compound · Bench", m.name)
         assertEquals("2026-11-28T17:39:29", m.startLocal)
-        assertEquals(41 * 60, m.seconds); assertEquals(5, m.load)
+        assertEquals(41 * 60, m.seconds); assertEquals(10, m.load)
+        // an isometric-only Hevy session keeps the isometric name and load
+        val iso = HevyWorkout("h2", "Isos", hevyDay().start, hevyDay().end, listOf(HevyExercise("Leg Extension (Machine)", "t9", listOf(HevySet("normal", 79.4, 8, null, null)))))
+        val mi = GymLink.planManual(listOf(strava), listOf(plan), listOf(iso), emptySet(), zone).single()
+        assertEquals("Gym · Isometric", mi.name); assertEquals(5, mi.load)
+        // an activity the app named Isometric on a squat day is renamed with the compound load
+        val misnamed = Workout("Gym · Isometric", "WeightTraining", 2100, 5, 0.0, WorkoutStatus.DONE, date = d, activityId = "i999")
+        val r = GymLink.renames(listOf(misnamed), listOf(hevyDay()), zone).single()
+        assertEquals("Gym · Compound · Bench", r.name); assertEquals(10, r.load)
+        assertTrue(GymLink.renames(listOf(misnamed), listOf(iso), zone).isEmpty())
         assertEquals(136501241L, m.pairEventId)
         assertEquals(listOf("21159756823"), m.stravaIds)
         assertTrue(m.description.contains("Bench Press (Barbell): 135 lb ×3/5"))

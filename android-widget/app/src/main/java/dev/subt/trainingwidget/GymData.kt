@@ -630,6 +630,12 @@ object GymSync {
             })
         }
         removeManualDuplicates(ctx, allActs)
+        // sessions named Isometric that Hevy shows were compounds: renamed (logged, undoable)
+        for (f in GymLink.renames(acts, hevyIn)) {
+            DebugLog.decision(ctx, "gym link: ${f.date} Hevy logged ${f.name} → renaming ${f.activityId}")
+            runCatching { FixWrite.activity(ctx, api, f.activityId, f.date.toString(), FixLog.Why.GYM_FIX, f.name!!, f.body(false)) }
+                .onFailure { DebugLog.error("gym link: renaming ${f.activityId} failed", it) }
+        }
         createManualFromStrava(ctx, api, allActs, planned, hevyIn)
         for (f in fixes) {
             DebugLog.decision(ctx, "gym link: activity ${f.activityId} on ${f.date} ← ${listOfNotNull(f.name?.let { "name '$it'" }, f.type?.let { "type $it" }, f.seconds?.let { "${it / 60} min" }, f.load?.let { "load $it" }, f.description?.let { "description" }, f.pairEventId?.let { "pair event $it" }, f.deleteIds.takeIf { it.isNotEmpty() }?.let { "delete ${it.size} placeholder" }).joinToString(", ")}")
