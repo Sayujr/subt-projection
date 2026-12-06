@@ -3976,6 +3976,27 @@ class RulesTest {
         assertEquals(1, GymLink.planManual(listOf(strava, run), listOf(plan), listOf(hevyDay()), emptySet(), zone).size)
     }
 
+    @Test fun realGymSessionStopsAndRemovesTheAppsCopy() {
+        val zone = java.time.ZoneId.of("America/New_York")
+        val d = "2026-11-28"
+        val plan = Workout("GYM #1", "WeightTraining", 1200, 5, 0.0, WorkoutStatus.PLANNED, date = d, eventId = 136501241L)
+        // Hevy's session arrived with duration and heart-rate load (Strava or intervals.icu id): no copy is added
+        val realStrava = Workout("Compounds. Squat", "WeightTraining", 1800, 8, 0.0, WorkoutStatus.DONE, date = d, activityId = "21159756823")
+        assertTrue(GymLink.planManual(listOf(realStrava), listOf(plan), listOf(hevyDay()), emptySet(), zone).isEmpty())
+        // within 3 hours of the workout's end nothing is added yet (the real one may still be on its way)
+        val stub = Workout("Intervals.icu Activity", "", 0, 0, 0.0, WorkoutStatus.DONE, date = d, activityId = "21159756824")
+        assertTrue(GymLink.planManual(listOf(stub), listOf(plan), listOf(hevyDay()), emptySet(), zone, java.time.Instant.parse("2026-11-29T01:00:00Z")).isEmpty())
+        assertEquals(1, GymLink.planManual(listOf(stub), listOf(plan), listOf(hevyDay()), emptySet(), zone, java.time.Instant.parse("2026-11-29T03:00:00Z")).size)
+        // the app's earlier copy is removed once the real one is there; its own activity doesn't count as real
+        val manual = Workout("Gym · Isometric", "WeightTraining", 1200, 5, 0.0, WorkoutStatus.DONE, date = d, activityId = "i777")
+        assertEquals(listOf("i777"), GymLink.duplicateManuals(listOf(realStrava, manual), mapOf("i777" to d)))
+        assertTrue(GymLink.duplicateManuals(listOf(stub, manual), mapOf("i777" to d)).isEmpty())
+        val hevySync = Workout("Compounds. Squat", "WeightTraining", 1800, 16, 0.0, WorkoutStatus.DONE, date = d, activityId = "i888")
+        assertEquals(listOf("i777"), GymLink.duplicateManuals(listOf(hevySync, manual), mapOf("i777" to d)))
+        // the real Strava session is never hidden
+        assertTrue(realStrava in GymLink.hideStravaStubs(listOf(realStrava, manual)))
+    }
+
     @Test fun stravaStubIsHiddenOnceTheManualActivityExists() {
         val d = "2026-11-28"
         val strava = Workout("Intervals.icu Activity", "", 0, 0, 0.0, WorkoutStatus.DONE, date = d, activityId = "21159756823")

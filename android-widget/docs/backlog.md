@@ -325,3 +325,6 @@ Bug seen: last compound weeks ago, today is a SubT day, yet gym = Isometric beca
 - intervals.icu: app shows the new plan at once; calendar renames (today's iso → Compound · Squat, Tue 8 → Isometric) only on Apply (Undo available), per the write rules.
 - Gym-today notification and Today card use the re-planned session ("Compound · Squat today, last squat 5 wk ago").
 - 6 Dec update (mockup docs/mockups/whatif2.png): page 1 = today's chart unchanged; page 2 As planned shows plan with doubles vs without doubles (2nd runs dropped) + "you did X of last N planned doubles"; every page keeps the 2×2 boxes (Fitness on TT, Form on TT day, streak, Fitness at taper) plus Short term and Long term cards.
+
+## Ready 6 Dec — gym duplicates (code committed, not built)
+The app added "Gym · Isometric" copies next to the real session from Hevy (with HR load). Now: never adds a copy when a real gym activity (duration + load, any source) is there, waits 3 h after the workout before adding one, and removes its own earlier copies on days with a real session (logged in Changes).

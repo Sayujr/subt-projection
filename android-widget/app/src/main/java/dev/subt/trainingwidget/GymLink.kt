@@ -131,6 +131,19 @@ object GymLink {
 
     private fun gymish(w: Workout) = weights(w) || (untyped(w) && isPlaceholder(w))
 
+    /** A Strava gym activity with real data (duration and a load, i.e. Hevy's session with heart rate): the actual workout, kept as it is. */
+    fun realStrava(w: Workout) = isStravaId(w.activityId) && gymish(w) && w.seconds > 0 && w.load > 0
+
+    /**
+     * App-made manual gym activities ([made]: activity id → date) that duplicate a real Strava gym activity the same day: the ids to remove.
+     */
+    fun duplicateManuals(acts: List<Workout>, made: Map<String, String>): List<String> {
+        // any gym activity the app didn't make, with real data (duration and a load): Hevy's own sync with heart rate, Garmin, or Strava
+        val realDays = acts.filter { it.status == WorkoutStatus.DONE && it.activityId != null && it.activityId !in made.keys &&
+            (weights(it) || GymPlan.isGym(it) || realStrava(it)) && it.seconds > 0 && it.load > 0 }.map { it.date }.toSet()
+        return made.filter { (_, d) -> d in realDays }.keys.toList()
+    }
+
     /** An intervals.icu activity (editable) that already is the day's gym session. */
     private fun editableGym(w: Workout) = w.activityId != null && !isStravaId(w.activityId) && (weights(w) || GymPlan.isGym(w))
 
@@ -145,14 +158,19 @@ object GymLink {
      * Hevy's start and duration, the agreed load (5 isometric / 10 compound), the ratings description and the plan event to pair with.
      * Days in [doneDays] (yyyy-MM-dd) and days that already have an editable gym activity get nothing.
      */
-    fun planManual(acts: List<Workout>, planned: List<Workout>, hevy: List<HevyWorkout>, doneDays: Set<String>, zone: ZoneId = ZoneId.systemDefault()): List<Manual> {
+    fun planManual(acts: List<Workout>, planned: List<Workout>, hevy: List<HevyWorkout>, doneDays: Set<String>, zone: ZoneId = ZoneId.systemDefault(),
+                   now: java.time.Instant = java.time.Instant.now()): List<Manual> {
         val out = ArrayList<Manual>()
         val hevyByDay = hevy.filter { it.start != null }.groupBy { it.date(zone)!! }
         for ((d, hs) in hevyByDay.toSortedMap()) {
             if (d.toString() in doneDays) continue
             val h = hs.maxByOrNull { dur(it) ?: 0 } ?: continue
+            // give the real session time to arrive (Hevy's sync with heart rate): never add a copy within 3 hours of the workout's end
+            if ((h.end ?: h.start)!!.plusSeconds(3 * 3600).isAfter(now)) continue
             val dayActs = acts.filter { it.date == d.toString() && it.activityId != null && it.status == WorkoutStatus.DONE }
             if (dayActs.any { editableGym(it) }) continue
+            // the actual workout already arrived with good data (duration, heart-rate load): nothing to add
+            if (dayActs.any { realStrava(it) }) continue
             val strava = dayActs.filter { isStravaId(it.activityId) && gymish(it) }
             if (strava.isEmpty()) continue
             val ev = planned.firstOrNull { it.date == d.toString() && it.eventId != null && it.status != WorkoutStatus.DONE }
@@ -168,7 +186,7 @@ object GymLink {
     fun hideStravaStubs(list: List<Workout>): List<Workout> {
         val days = list.filter { it.status == WorkoutStatus.DONE && editableGym(it) }.map { it.date }.toSet()
         if (days.isEmpty()) return list
-        return list.filterNot { it.status == WorkoutStatus.DONE && isStravaId(it.activityId) && it.date in days && gymish(it) }
+        return list.filterNot { it.status == WorkoutStatus.DONE && isStravaId(it.activityId) && it.date in days && gymish(it) && !realStrava(it) }
     }
 
     fun hideStravaStubs(s: Snapshot): Snapshot = s.copy(workouts = hideStravaStubs(s.workouts), week = hideStravaStubs(s.week))

@@ -623,6 +623,7 @@ object GymSync {
                 else -> "activities there are already handled or not gym (${acts.filter { it.date == d }.joinToString { "${it.activityId} '${it.name}'" }})"
             })
         }
+        removeManualDuplicates(ctx, allActs)
         createManualFromStrava(ctx, api, allActs, planned, hevyIn)
         for (f in fixes) {
             DebugLog.decision(ctx, "gym link: activity ${f.activityId} on ${f.date} ← ${listOfNotNull(f.name?.let { "name '$it'" }, f.type?.let { "type $it" }, f.seconds?.let { "${it / 60} min" }, f.load?.let { "load $it" }, f.description?.let { "description" }, f.pairEventId?.let { "pair event $it" }, f.deleteIds.takeIf { it.isNotEmpty() }?.let { "delete ${it.size} placeholder" }).joinToString(", ")}")
@@ -644,6 +645,21 @@ object GymSync {
         }
         if (backfill) GymStore.setFlag(ctx, "gym_link_backfilled_v2")
         if (n > 0) runCatching { GymStore.saveItems(ctx, IcuApi(creds).fetchRange(today.minusDays(GymPlan.PAST_DAYS), today.plusDays(GymPlan.AHEAD_DAYS))) }
+    }
+
+    /**
+     * Manual gym activities the app created on days where the real session (from Hevy via Strava, with duration and heart-rate load)
+     * is in intervals.icu: removed, so only the real one counts. Only the app's own activities are touched; logged as undone in the change history.
+     */
+    private fun removeManualDuplicates(ctx: Context, acts: List<Workout>) {
+        val recs = FixLog.all(ctx).filter { it.why == FixLog.Why.MANUAL_GYM && it.kind == FixLog.Kind.ACTIVITY_CREATED && !it.undone }
+        if (recs.isEmpty()) return
+        val dupes = GymLink.duplicateManuals(acts, recs.associate { it.target to it.date }).toSet()
+        for (r in recs.filter { it.target in dupes }) {
+            DebugLog.decision(ctx, "gym manual: ${r.date} has the real Strava session → removing the app's copy ${r.target}")
+            runCatching { FixLog.undo(ctx, r) }.onFailure { DebugLog.error("gym manual: removing ${r.target} failed", it) }
+                .onSuccess { FixLog.note(ctx, FixLog.Why.MANUAL_GYM, "Removed the app's gym copy: the real session from Hevy (with heart rate) is there", r.date) }
+        }
     }
 
     /**
