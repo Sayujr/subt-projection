@@ -13,6 +13,7 @@ h2{margin:2px 0 0;font-size:19px}.sub{color:#9aa3b2;font-size:12.5px}
 .row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #2a3040;font-size:13.5px}.row:last-child{border:0}
 .row span:first-child{color:#c9d0dc}.row b{font-weight:500}
 .bad{color:#ff7a7a}.ok{color:#3dd68c}.warn{color:#ffc53d}.dim{color:#9aa3b2}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}.t{background:#171b24;border-radius:10px;padding:7px 9px}.t .v{font-size:17px;font-weight:600}.t .v small{font-size:12px;font-weight:500}.t .c{font-size:11px;color:#9aa3b2}
 .fix{margin-top:8px;background:#18261f;border:1px solid #2b5a40;border-radius:10px;padding:7px 10px;font-size:12.5px}
 .leg{font-size:11px;color:#6b7386;margin-top:2px}
 </style></head><body>
@@ -34,6 +35,7 @@ function run(L){let c=C0,a=A0;return L.map((l,i)=>{c+=(l-c)*KC;a+=(l-a)*KA;retur
 const PL=planLoads(),P=run(PL);
 const sc=(f)=>{const L=PL.slice();f(L);return run(L)};
 const S1=sc(L=>L[0]=0), S3=sc(L=>{L[0]=0;L[1]=0;L[2]=0}), SD=sc(L=>L[5]-=40);
+const ND=sc(L=>{for(let i=0;i<RACE-14;i++)if(D(i).getDay()==4)L[i]-=40});
 // ---------- drawing
 const W=362;
 function homeChart(o){ // o: {fwd, scen, scenCol}
@@ -62,6 +64,7 @@ function homeChart(o){ // o: {fwd, scen, scenCol}
  g+=line(hp,2,'#b07cff')+line(hp,1,'#4ea1ff',0,2.4)+line(hp,3,'#c9d0dc',0,1.6);
  const pf=P.filter(p=>p[0]<=to),op=o.scen?0.35:1;
  g+=line(pf,2,'#b07cff',1,2,op)+line(pf,1,'#4ea1ff',1,2.4,op)+line(pf,3,'#c9d0dc',1,1.6,op);
+ if(o.nd){const nf=o.nd.filter(p=>p[0]<=to);g+=line(nf,1,'#3dd68c',1,2.4)+line(nf,3,'#3dd68c',1,1.6);const e=nf[nf.length-1],pe=pf[pf.length-1];g+=`<text x="${x1}" y="${Y(e[1])+14}" fill="#3dd68c" font-size="11" text-anchor="end">${f1(e[1]-pe[1])}</text>`}
  if(o.scen){const sf=o.scen.filter(p=>p[0]<=to);
   g+=`<polygon fill="#ff7a7a" opacity=".22" points="${pf.map(p=>X(p[0])+','+Y(p[1])).join(' ')} ${sf.slice().reverse().map(p=>X(p[0])+','+Y(p[1])).join(' ')}"/>`;
   g+=line(sf,2,'#d8b4ff',1,2.4)+line(sf,1,'#ffc53d',1,2.8)+line(sf,3,'#ffc53d',1,2);
@@ -111,6 +114,15 @@ function terms(s,streak,fix,k){k=k||1;const sun=1,race=RACE;const pS=P[sun],sS=s
  <div class="row"><span>Gap under 0.3 Fitness again</span><b>${b===0?'no gap':b?fmtD(D(b))+' ('+b+' days)':'not before the race'}</b></div>
  <div class="row"><span>Build rate this month</span><b>${f1(s[28][1]-hist[hist.length-28][1])} <span class="dim">plan ${f1(P[28][1]-hist[hist.length-28][1])}</span></b></div>
  ${fix?`<div class="fix">${fix}</div>`:''}</div>`}
+const TT=14;
+function tiles(S,streak,wks){const t=S[TT],pt=P[TT],r=S[RACE-14],pr=P[RACE-14];const d=(a,b)=>S===P?'':` <small class="${a-b<0?'bad':'ok'}">${f1(a-b)}</small>`;
+ return `<div class="tiles"><div class="t"><div class="v">${t[1].toFixed(1)}${d(t[1],pt[1])}</div><div class="c">Fitness on TT/CPT Dec 19</div></div><div class="t"><div class="v">${f1(form(t))}${S===P?'':` <small class="warn">${f1(form(t)-form(pt))}</small>`}</div><div class="c">Form on TT day</div></div>
+ <div class="t"><div class="v">${streak}</div><div class="c">this week's streak</div></div><div class="t"><div class="v">${r[1].toFixed(1)}${d(r[1],pr[1])}</div><div class="c">Fitness at marathon taper</div></div></div>`}
+function tiles2(){const a=P,b=ND,row=(lab,fa,fb)=>`<div class="t"><div class="v">${fa} <small style="color:#3dd68c">/ ${fb}</small></div><div class="c">${lab}</div></div>`;
+ return `<div class="leg" style="margin-top:6px"><span style="color:#4ea1ff">┅ with doubles</span> &nbsp; <span style="color:#3dd68c">┅ without doubles (Thu 2nd run dropped)</span></div><div class="tiles">
+ ${row('Fitness on TT Dec 19',a[TT][1].toFixed(1),b[TT][1].toFixed(1))}${row('Form on TT day',f1(form(a[TT])),f1(form(b[TT])))}
+ ${row('Fitness at marathon taper',a[RACE-14][1].toFixed(1),b[RACE-14][1].toFixed(1))}${row('weeks passing the streak','12/12','11/12')}</div>
+ <div class="fix" style="background:#1b2230;border-color:#2f3646">Doubles add <b>${f1(a[RACE-14][1]-b[RACE-14][1])}</b> Fitness by the taper. You've done 3 of your last 8 planned doubles.</div>`}
 function dots(n){return `<div class="dots">${[0,1,2,3,4].map(i=>`<i class="${i==n?'on':''}"></i>`).join('')}</div>`}
 const R=document.getElementById('root');
 function phone(tag,html){R.insertAdjacentHTML('beforeend',`<div class="ph"><div class="tag">${tag}</div>${html}</div>`)}
@@ -120,15 +132,15 @@ phone('1 · AS IT IS NOW (unchanged, swipe ←)',`<div class="card"><div class="
 <div class="in">${header('',null)}${homeChart({fwd:14})}</div>${dots(0)}</div>
 <div class="dim" style="font-size:12px;margin:0 6px">The chart, numbers and chips stay exactly as today. The dots are the only addition; swiping the chart moves to the what-if pages.</div>`);
 // 1: as planned
-phone('2 · AS PLANNED (baseline for the what-ifs)',`<div class="card"><div class="hd"><span class="lab">As planned · to Spring Marathon</span><span class="dim">ⓘ</span></div>
-<div class="in">${header('',null)}${homeChart({fwd:28})}</div>${dots(1)}</div>${terms(P,'<span class="ok">✓ passes</span>')}`);
+phone('2 · AS PLANNED · WITH vs WITHOUT DOUBLES',`<div class="card"><div class="hd"><span class="lab">As planned · to Spring Marathon</span><span class="dim">ⓘ</span></div>
+<div class="in">${header('',null)}${homeChart({fwd:28,nd:ND})}</div>${tiles2()}${dots(1)}</div>${terms(P,'<span class="ok">✓ passes</span>')}`);
 // 2: skip today
 phone('3 · SKIP TODAY\'S RUN',`<div class="card"><div class="hd"><span class="lab">What if · skip today</span><span class="dim">ⓘ</span></div><h2>Skip 60m E-Steady</h2><div class="sub">−50 load · <span style="color:#ffc53d">yellow dashed</span> = what if, faint = plan</div>
-<div class="in">${header('',S1)}${homeChart({fwd:28,scen:S1,skip:[0]})}</div>${dots(2)}</div>${terms(S1,'<span class="ok">✓ still passes</span>','↻ <b>Move it to Mon 7</b> instead: same Fitness by 13 Dec, streak ✓')}`);
+<div class="in">${header('',S1)}${homeChart({fwd:28,scen:S1,skip:[0]})}</div>${tiles(S1,'<span class="ok">✓</span>')}${dots(2)}</div>${terms(S1,'<span class="ok">✓ still passes</span>','↻ <b>Move it to Mon 7</b> instead: same Fitness by 13 Dec, streak ✓')}`);
 // 3: miss 3 days
 phone('4 · MISS THE NEXT 3 DAYS',`<div class="card"><div class="hd"><span class="lab">What if · Sat 5 – Mon 7</span><span class="dim">ⓘ</span></div><h2>Miss 3 days</h2><div class="sub">E-Steady + Long run · −137 load</div>
-<div class="in">${header('',S3)}${homeChart({fwd:28,scen:S3,skip:[0,1,2]})}</div>${dots(3)}</div>${terms(S3,'<span class="bad">✗ too fresh (Form +8 avg)</span>','Smallest save: <b>long run Tue</b>, SubT to Wed → streak ✓')}`);
+<div class="in">${header('',S3)}${homeChart({fwd:28,scen:S3,skip:[0,1,2]})}</div>${tiles(S3,'<span class="bad">✗ too fresh</span>')}${dots(3)}</div>${terms(S3,'<span class="bad">✗ too fresh (Form +8 avg)</span>','Smallest save: <b>long run Tue</b>, SubT to Wed → streak ✓')}`);
 // 4: skip double
 phone('5 · SKIP THE DOUBLE\'S 2ND RUN',`<div class="card"><div class="hd"><span class="lab">What if · Thu 10 PM</span><span class="dim">ⓘ</span></div><h2>Skip Thursday's 2nd run</h2><div class="sub">−40 load · AM SubT stays</div>
-<div class="in">${header('',SD,6)}${homeChart({fwd:28,scen:SD,skip:[5]})}</div>${dots(4)}</div>${terms(SD,'<span class="ok">✓ still passes</span>',null,6)}`);
+<div class="in">${header('',SD,6)}${homeChart({fwd:28,scen:SD,skip:[5]})}</div>${tiles(SD,'<span class="ok">✓</span>')}${dots(4)}</div>${terms(SD,'<span class="ok">✓ still passes</span>',null,6)}`);
 </script></body></html>

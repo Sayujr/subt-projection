@@ -324,3 +324,4 @@ Bug seen: last compound weeks ago, today is a SubT day, yet gym = Isometric beca
 - The compound follows its hard run: run missed or moved to tomorrow → compound moves with it; run done → compound stays.
 - intervals.icu: app shows the new plan at once; calendar renames (today's iso → Compound · Squat, Tue 8 → Isometric) only on Apply (Undo available), per the write rules.
 - Gym-today notification and Today card use the re-planned session ("Compound · Squat today, last squat 5 wk ago").
+- 6 Dec update (mockup docs/mockups/whatif2.png): page 1 = today's chart unchanged; page 2 As planned shows plan with doubles vs without doubles (2nd runs dropped) + "you did X of last N planned doubles"; every page keeps the 2×2 boxes (Fitness on TT, Form on TT day, streak, Fitness at taper) plus Short term and Long term cards.
