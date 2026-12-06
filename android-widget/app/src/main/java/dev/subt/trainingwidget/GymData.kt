@@ -631,7 +631,8 @@ object GymSync {
         }
         removeManualDuplicates(ctx, allActs)
         // sessions named Isometric that Hevy shows were compounds: renamed (logged, undoable)
-        for (f in GymLink.renames(acts, hevyIn)) {
+        val appMade = FixLog.all(ctx).filter { it.why == FixLog.Why.MANUAL_GYM && it.kind == FixLog.Kind.ACTIVITY_CREATED && !it.undone }.map { it.target }.toSet()
+        for (f in GymLink.renames(acts, hevyIn, appMade)) {
             DebugLog.decision(ctx, "gym link: ${f.date} Hevy logged ${f.name} → renaming ${f.activityId}")
             runCatching { FixWrite.activity(ctx, api, f.activityId, f.date.toString(), FixLog.Why.GYM_FIX, f.name!!, f.body(false)) }
                 .onFailure { DebugLog.error("gym link: renaming ${f.activityId} failed", it) }

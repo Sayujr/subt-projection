@@ -3983,9 +3983,11 @@ class RulesTest {
         assertEquals("Gym · Isometric", mi.name); assertEquals(5, mi.load)
         // an activity the app named Isometric on a squat day is renamed with the compound load
         val misnamed = Workout("Gym · Isometric", "WeightTraining", 2100, 5, 0.0, WorkoutStatus.DONE, date = d, activityId = "i999")
-        val r = GymLink.renames(listOf(misnamed), listOf(hevyDay()), zone).single()
-        assertEquals("Gym · Compound · Bench", r.name); assertEquals(10, r.load)
-        assertTrue(GymLink.renames(listOf(misnamed), listOf(iso), zone).isEmpty())
+        // the load stays intervals.icu's (heart-rate load from Hevy); only the app's own manual activity gets the compound load
+        val r = GymLink.renames(listOf(misnamed), listOf(hevyDay()), zone = zone).single()
+        assertEquals("Gym · Compound · Bench", r.name); assertNull(r.load)
+        assertEquals(10, GymLink.renames(listOf(misnamed), listOf(hevyDay()), setOf("i999"), zone).single().load)
+        assertTrue(GymLink.renames(listOf(misnamed), listOf(iso), zone = zone).isEmpty())
         assertEquals(136501241L, m.pairEventId)
         assertEquals(listOf("21159756823"), m.stravaIds)
         assertTrue(m.description.contains("Bench Press (Barbell): 135 lb ×3/5"))

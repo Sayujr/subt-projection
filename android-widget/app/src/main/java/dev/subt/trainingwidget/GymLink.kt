@@ -105,15 +105,16 @@ object GymLink {
         ?.filter { it.second > 0 }?.maxByOrNull { it.second }?.first
 
     /**
-     * Activities named "Gym · Isometric" (by the app, from the plan) on days whose Hevy session has compound work sets: renamed to the lift,
-     * with the compound load when they still carry the isometric load.
+     * Activities named "Gym · Isometric" (by the app, from the plan) on days whose Hevy session has compound work sets: renamed to the lift.
+     * The load stays intervals.icu's own (heart-rate load when Hevy sent heart rate); only the app's own manual activities ([appMade]),
+     * which have no heart rate, get the compound load instead of the isometric one.
      */
-    fun renames(acts: List<Workout>, hevy: List<HevyWorkout>, zone: ZoneId = ZoneId.systemDefault()): List<Fix> {
+    fun renames(acts: List<Workout>, hevy: List<HevyWorkout>, appMade: Set<String> = emptySet(), zone: ZoneId = ZoneId.systemDefault()): List<Fix> {
         val hevyByDay = hevy.filter { it.start != null }.groupBy { it.date(zone)!! }
         return acts.filter { it.activityId != null && !isStravaId(it.activityId) && it.status == WorkoutStatus.DONE && Gym.isIsoEventName(it.name) }.mapNotNull { a ->
             val d = runCatching { LocalDate.parse(a.date) }.getOrNull() ?: return@mapNotNull null
             val lift = hevyByDay[d]?.mapNotNull { hevyLift(it) }?.firstOrNull() ?: return@mapNotNull null
-            Fix(a.activityId!!, d, name = lift.eventName, load = if (a.load == ISO_LOAD) COMPOUND_LOAD else null)
+            Fix(a.activityId!!, d, name = lift.eventName, load = if (a.activityId in appMade && a.load == ISO_LOAD) COMPOUND_LOAD else null)
         }
     }
 

@@ -342,7 +342,7 @@ The app added "Gym · Isometric" copies next to the real session from Hevy (with
 Steps page counted the 8:29 warm-up lap as Work 1 (loose length match). Now reps are found first as laps of their exact planned length (±3 % / 10 s); laps before = warm-up (split laps fine), between = recovery (a long 3:03 rest is still the recovery), after = cool-down. A rep cut short falls back to the old matching.
 
 ## Ready 6 Dec — gym sessions named from Hevy (code committed, not built)
-Done list said "Gym · Isometric" for today's squat session (name came from the plan event). Now the name and load come from what Hevy logged: compound work sets (squat/deadlift/press/bench) → "Gym · Compound · Squat", load 10; iso-only → Isometric, 5. Activities already named Isometric on a Hevy compound day are renamed (logged, undoable).
+Done list said "Gym · Isometric" for today's squat session (name came from the plan event). Now the name and load come from what Hevy logged: compound work sets (squat/deadlift/press/bench) → "Gym · Compound · Squat", iso-only → Isometric. Load always stays intervals.icu's own (HR load from Hevy); 5/10 only on the app's manual copies (no HR) and on sessions with no load. Misnamed ones renamed (logged, undoable).
 
 ## Queued 6 Dec — lighter-week card makes sense or stays away (not built)
 Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-week average — but (a) Dec 16–18 already has no compounds (3 days before the TT on Dec 19), so "compounds 2×3 at 80 %" can't happen there; (b) this week's load says nothing about Dec 16–18; (c) 4-week average dragged down by the post-race weeks; (d) wall of text.
