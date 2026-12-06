@@ -316,3 +316,11 @@ Replaces the weight-vs-range bars on the gym detail page (built 4 Dec).
 
 ## Idea 5 Dec — "what if I miss it" swipe pages on the Fitness chart (mockup docs/mockups/whatif.png; not agreed, not built)
 Swipe pages: As planned → Skip today's run → Miss next N days → Skip the double's 2nd run → Skip long run → Compare (Fitness lost vs plan per day). Each page: dashed what-if vs solid plan, Fitness and Form on TT/race day, this week's streak, days to get back on the plan line, and the cheapest "move it instead" fix. Settings: which pages, N, horizon (2 wk / next TT-race / A race / 6 wk), which numbers. Projection only, never writes.
+
+## Queued 6 Dec — compounds re-plan dynamically (not built)
+Bug seen: last compound weeks ago, today is a SubT day, yet gym = Isometric because the converted "Gym · Compound · Squat" event on Tue 8 is treated as fixed and blocks every day within 7 days of it. Also planCompounds never sees past compounds (fixed is filtered to >= today), so spacing is only judged against future events.
+- Future compound events are no longer fixed: re-planned every day from the last *done* compound (Hevy) plus the run calendar.
+- Overdue (no compound for 9+ days): the first eligible hard-run day (SubT/TT/Long, race rules allowed) becomes compound, today included. The later one turns iso (or moves) so 7-day spacing holds.
+- The compound follows its hard run: run missed or moved to tomorrow → compound moves with it; run done → compound stays.
+- intervals.icu: app shows the new plan at once; calendar renames (today's iso → Compound · Squat, Tue 8 → Isometric) only on Apply (Undo available), per the write rules.
+- Gym-today notification and Today card use the re-planned session ("Compound · Squat today, last squat 5 wk ago").
