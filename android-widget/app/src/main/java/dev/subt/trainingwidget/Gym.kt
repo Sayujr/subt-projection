@@ -140,7 +140,8 @@ object Gym {
      * and never closer than 7. [fixed] are compound sessions that already exist (kept as they are); [history] counts earlier
      * compound sessions per lift so the 6-month mix carries on. Returns date → lift.
      */
-    fun planCompounds(days: List<DayIn>, fixed: Map<LocalDate, Lift>, history: Map<Lift, Int>, from: LocalDate, to: LocalDate): Map<LocalDate, Lift> {
+    fun planCompounds(days: List<DayIn>, fixed: Map<LocalDate, Lift>, history: Map<Lift, Int>, from: LocalDate, to: LocalDate,
+                      prefer: Map<LocalDate, Lift> = emptyMap(), blocked: Set<LocalDate> = emptySet()): Map<LocalDate, Lift> {
         val byDate = days.associateBy { it.date }
         val counts = HashMap<Lift, Int>()
         for ((l, n) in history) counts[l] = n
