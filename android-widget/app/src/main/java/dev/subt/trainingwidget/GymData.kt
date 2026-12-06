@@ -628,7 +628,8 @@ object GymSync {
         var n = 0
         val hevyIn = hevy.filter { h -> h.date()?.let { !it.isBefore(from) } == true }
         DebugLog.decision(ctx, "gym link: ${hevyIn.size} Hevy workouts since $from, ${acts.size} editable + ${allActs.size - acts.size} Strava activities, ${planned.size} planned gym events")
-        val fixes = GymLink.plan(acts, planned, hevyIn, done)
+        val copies = GymLink.copies(allActs)
+        val fixes = GymLink.plan(acts, planned, hevyIn, done, copies = copies)
         if (fixes.isEmpty()) for (h in hevyIn.filter { it.date()?.let { d -> !d.isBefore(today.minusDays(3)) } == true }) {
             val d = h.date()?.toString()
             DebugLog.decision(ctx, "gym link: no fix for Hevy '${h.title}' on $d: " + when {
@@ -637,7 +638,7 @@ object GymSync {
                 else -> "activities there are already handled or not gym (${acts.filter { it.date == d }.joinToString { "${it.activityId} '${it.name}'" }})"
             })
         }
-        removeManualDuplicates(ctx, allActs)
+        zeroCopies(ctx, api, allActs, copies)
         // sessions named Isometric that Hevy shows were compounds: renamed (logged, undoable)
         val appMade = FixLog.all(ctx).filter { it.why == FixLog.Why.MANUAL_GYM && it.kind == FixLog.Kind.ACTIVITY_CREATED && !it.undone }.map { it.target }.toSet()
         for (f in GymLink.renames(acts, hevyIn, appMade)) {
@@ -645,7 +646,8 @@ object GymSync {
             runCatching { FixWrite.activity(ctx, api, f.activityId, f.date.toString(), FixLog.Why.GYM_FIX, f.name!!, f.body(false)) }
                 .onFailure { DebugLog.error("gym link: renaming ${f.activityId} failed", it) }
         }
-        // no more manual copies: Hevy's own session reaches intervals.icu through Strava with heart rate (createManualFromStrava retired)
+        // a Hevy day with only the Strava session: a load-0 copy, paired with the plan so it shows as done
+        createManualFromStrava(ctx, api, allActs, planned, hevyIn)
         for (f in fixes) {
             DebugLog.decision(ctx, "gym link: activity ${f.activityId} on ${f.date} ← ${listOfNotNull(f.name?.let { "name '$it'" }, f.type?.let { "type $it" }, f.seconds?.let { "${it / 60} min" }, f.load?.let { "load $it" }, f.description?.let { "description" }, f.pairEventId?.let { "pair event $it" }, f.deleteIds.takeIf { it.isNotEmpty() }?.let { "delete ${it.size} placeholder" }).joinToString(", ")}")
             val why = if (f.name == null && f.type == null && f.seconds == null && f.load == null && f.description == null && f.pairEventId != null) FixLog.Why.PAIRING else FixLog.Why.GYM_FIX
@@ -669,17 +671,14 @@ object GymSync {
     }
 
     /**
-     * Manual gym activities the app created on days where the real session (from Hevy via Strava, with duration and heart-rate load)
-     * is in intervals.icu: removed, so only the real one counts. Only the app's own activities are touched; logged as undone in the change history.
+     * The app's copies of Strava gym sessions ([GymLink.copies]) keep load 0: the Strava session carries intervals.icu's heart-rate load,
+     * so any load on a copy would count the session twice. Logged in the change history.
      */
-    private fun removeManualDuplicates(ctx: Context, acts: List<Workout>) {
-        val recs = FixLog.all(ctx).filter { it.why == FixLog.Why.MANUAL_GYM && it.kind == FixLog.Kind.ACTIVITY_CREATED && !it.undone }
-        if (recs.isEmpty()) return
-        val dupes = GymLink.duplicateManuals(acts, recs.associate { it.target to it.date }).toSet()
-        for (r in recs.filter { it.target in dupes }) {
-            DebugLog.decision(ctx, "gym manual: ${r.date} has the real Strava session → removing the app's copy ${r.target}")
-            runCatching { FixLog.undo(ctx, r) }.onFailure { DebugLog.error("gym manual: removing ${r.target} failed", it) }
-                .onSuccess { FixLog.note(ctx, FixLog.Why.MANUAL_GYM, "Removed the app's gym copy: the real session from Hevy (with heart rate) is there", r.date) }
+    private fun zeroCopies(ctx: Context, api: GymIcu, acts: List<Workout>, copies: Set<String>) {
+        for (w in acts.filter { it.activityId in copies && it.load != GymLink.COPY_LOAD }) {
+            DebugLog.decision(ctx, "gym copy: ${w.date} ${w.activityId} has load ${w.load} next to the Strava session → load ${GymLink.COPY_LOAD}")
+            runCatching { FixWrite.activity(ctx, api, w.activityId!!, w.date, FixLog.Why.MANUAL_GYM, w.name, org.json.JSONObject().put("icu_training_load", GymLink.COPY_LOAD)) }
+                .onFailure { DebugLog.error("gym copy: zeroing ${w.activityId} failed", it) }
         }
     }
 
@@ -695,7 +694,9 @@ object GymSync {
             val id = runCatching { api.createManualActivity(m) }.onFailure { DebugLog.error("gym manual: creating the activity for ${m.date} failed", it) }.getOrNull() ?: continue
             GymStore.addCopied(ctx, "M:" + m.date)
             var paired = false
-            if (m.pairEventId != null) paired = runCatching { api.putActivity(id, org.json.JSONObject().put("paired_event_id", m.pairEventId)) }
+            if (m.pairEventId != null) paired = runCatching { api.putActivity(id, org.json.JSONObject().put("paired_event_id", m.pairEventId)
+                // pairing can take the plan's name; the name (from Hevy) and load 0 are written with it
+                .put("name", m.name).put("icu_training_load", m.load)) }
                 .onFailure { DebugLog.error("gym manual: pairing $id with event ${m.pairEventId} failed", it) }.isSuccess
             val after = org.json.JSONObject().put("name", m.name).put("type", "WeightTraining").put("moving_time", m.seconds).put("icu_training_load", m.load)
             if (paired) after.put("paired_event_id", m.pairEventId)
@@ -712,9 +713,11 @@ object GymSync {
     private fun copyPlannedLoad(ctx: Context, creds: Credentials, items: List<Workout>): List<Workout> {
         val api = GymIcu(creds)
         val done = GymStore.copied(ctx)
+        // the app's copies of Strava sessions keep load 0 (the Strava one has the heart-rate load)
+        val copies = GymLink.copies(items)
         return items.map { w ->
             val id = w.activityId
-            if (id != null && GymPlan.isGym(w) && w.status == WorkoutStatus.DONE && w.load <= 0 && w.plannedLoad > 0 && id !in done) {
+            if (id != null && id !in copies && GymPlan.isGym(w) && w.status == WorkoutStatus.DONE && w.load <= 0 && w.plannedLoad > 0 && id !in done) {
                 try {
                     FixWrite.activity(ctx, api, id, w.date, FixLog.Why.PLANNED_LOAD, w.name, org.json.JSONObject().put("icu_training_load", w.plannedLoad))
                     GymStore.addCopied(ctx, id)

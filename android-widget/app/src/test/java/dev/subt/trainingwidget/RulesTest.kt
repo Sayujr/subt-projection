@@ -3973,27 +3973,26 @@ class RulesTest {
         val plan = Workout("GYM #1", "WeightTraining", 1200, 5, 0.0, WorkoutStatus.PLANNED, date = d, eventId = 136501241L)
         assertTrue(GymLink.isStravaId("21159756823")); assertFalse(GymLink.isStravaId("i215874417")); assertFalse(GymLink.isStravaId(null))
         val m = GymLink.planManual(listOf(strava), listOf(plan), listOf(hevyDay()), emptySet(), zone).single()
-        // Hevy logged bench work sets: named after the lift whatever the plan said, compound load
+        // Hevy logged bench work sets: named after the lift whatever the plan said; load 0 (the Strava session has the heart-rate load)
         assertEquals("Gym · Compound · Bench", m.name)
         assertEquals("2026-11-28T17:39:29", m.startLocal)
-        assertEquals(41 * 60, m.seconds); assertEquals(10, m.load)
-        // an isometric-only Hevy session keeps the isometric name and load
+        assertEquals(41 * 60, m.seconds); assertEquals(0, m.load)
+        // an isometric-only Hevy session keeps the isometric name, load 0 too
         val iso = HevyWorkout("h2", "Isos", hevyDay().start, hevyDay().end, listOf(HevyExercise("Leg Extension (Machine)", "t9", listOf(HevySet("normal", 79.4, 8, null, null)))))
         val mi = GymLink.planManual(listOf(strava), listOf(plan), listOf(iso), emptySet(), zone).single()
-        assertEquals("Gym · Isometric", mi.name); assertEquals(5, mi.load)
-        // an activity the app named Isometric on a squat day is renamed with the compound load
+        assertEquals("Gym · Isometric", mi.name); assertEquals(0, mi.load)
+        // an activity the app named Isometric on a squat day is renamed; its load is never changed
         val misnamed = Workout("Gym · Isometric", "WeightTraining", 2100, 5, 0.0, WorkoutStatus.DONE, date = d, activityId = "i999")
-        // the load stays intervals.icu's (heart-rate load from Hevy); only the app's own manual activity gets the compound load
         val r = GymLink.renames(listOf(misnamed), listOf(hevyDay()), zone = zone).single()
         assertEquals("Gym · Compound · Bench", r.name); assertNull(r.load)
-        assertEquals(10, GymLink.renames(listOf(misnamed), listOf(hevyDay()), setOf("i999"), zone).single().load)
+        assertNull(GymLink.renames(listOf(misnamed), listOf(hevyDay()), setOf("i999"), zone).single().load)
         assertTrue(GymLink.renames(listOf(misnamed), listOf(iso), zone = zone).isEmpty())
         assertEquals(136501241L, m.pairEventId)
         assertEquals(listOf("21159756823"), m.stravaIds)
         assertTrue(m.description.contains("Bench Press (Barbell): 135 lb ×3/5"))
-        // compound plan day: its name and load 10
+        // compound plan day: its name, load 0
         val c = GymLink.planManual(listOf(strava), listOf(plan.copy(name = "Gym · Compound · Bench")), listOf(hevyDay()), emptySet(), zone).single()
-        assertEquals("Gym · Compound · Bench", c.name); assertEquals(10, c.load)
+        assertEquals("Gym · Compound · Bench", c.name); assertEquals(0, c.load)
         // not when an editable gym activity exists that day, nor when already done, nor without a Hevy workout
         val editable = Workout("Strength", "WeightTraining", 2400, 20, 0.0, WorkoutStatus.DONE, date = d, activityId = "i555")
         assertTrue(GymLink.planManual(listOf(strava, editable), listOf(plan), listOf(hevyDay()), emptySet(), zone).isEmpty())
@@ -4004,30 +4003,32 @@ class RulesTest {
         assertEquals(1, GymLink.planManual(listOf(strava, run), listOf(plan), listOf(hevyDay()), emptySet(), zone).size)
     }
 
-    @Test fun realGymSessionStopsAndRemovesTheAppsCopy() {
+    @Test fun stravaGymSessionGetsALoadZeroCopyThatIsNeverLoaded() {
         val zone = java.time.ZoneId.of("America/New_York")
         val d = "2026-11-28"
         val plan = Workout("GYM #1", "WeightTraining", 1200, 5, 0.0, WorkoutStatus.PLANNED, date = d, eventId = 136501241L)
-        // Hevy's session arrived with duration and heart-rate load (Strava or intervals.icu id): no copy is added
-        val realStrava = Workout("Compounds. Squat", "WeightTraining", 1800, 8, 0.0, WorkoutStatus.DONE, date = d, activityId = "21159756823")
-        assertTrue(GymLink.planManual(listOf(realStrava), listOf(plan), listOf(hevyDay()), emptySet(), zone).isEmpty())
-        // within 3 hours of the workout's end nothing is added yet (the real one may still be on its way)
-        val stub = Workout("Intervals.icu Activity", "", 0, 0, 0.0, WorkoutStatus.DONE, date = d, activityId = "21159756824")
+        // the Strava session (Hevy's, with heart-rate load in intervals.icu; the API shows it empty) gets a load-0 copy for the plan
+        val stub = Workout("Intervals.icu Activity", "", 0, 0, 0.0, WorkoutStatus.DONE, date = d, activityId = "21159756824", startLocal = "2026-11-28T17:39:29")
+        val m = GymLink.planManual(listOf(stub), listOf(plan), listOf(hevyDay()), emptySet(), zone, java.time.Instant.parse("2026-11-29T03:00:00Z")).single()
+        assertEquals(0, m.load); assertEquals(136501241L, m.pairEventId)
+        // even when the Strava session shows data
+        val realStrava = Workout("Compounds. Squat", "WeightTraining", 1800, 8, 0.0, WorkoutStatus.DONE, date = d, activityId = "21159756823", startLocal = "2026-11-28T17:39:29")
+        assertEquals(1, GymLink.planManual(listOf(realStrava), listOf(plan), listOf(hevyDay()), emptySet(), zone).size)
+        // within 3 hours of the workout's end nothing is added yet
         assertTrue(GymLink.planManual(listOf(stub), listOf(plan), listOf(hevyDay()), emptySet(), zone, java.time.Instant.parse("2026-11-29T01:00:00Z")).isEmpty())
-        assertEquals(1, GymLink.planManual(listOf(stub), listOf(plan), listOf(hevyDay()), emptySet(), zone, java.time.Instant.parse("2026-11-29T03:00:00Z")).size)
-        // the app's earlier copy is removed once the real one is there; its own activity doesn't count as real
-        val manual = Workout("Gym · Isometric", "WeightTraining", 1200, 5, 0.0, WorkoutStatus.DONE, date = d, activityId = "i777")
-        assertEquals(listOf("i777"), GymLink.duplicateManuals(listOf(realStrava, manual), mapOf("i777" to d)))
-        // a Strava gym stub is Hevy's real session (intervals.icu has its heart-rate load; the API just shows it empty): the copy goes too
-        assertEquals(listOf("i777"), GymLink.duplicateManuals(listOf(stub, manual), mapOf("i777" to d)))
-        assertTrue(GymLink.duplicateManuals(listOf(manual), mapOf("i777" to d)).isEmpty())
-        // and the stub shows with Hevy's name and duration
+        // the copy: same start second as the Strava session; a watch's own gym activity (other start) is not a copy
+        val copy = Workout("Gym · Isometric", "WeightTraining", 1200, 5, 0.0, WorkoutStatus.DONE, date = d, activityId = "i777", startLocal = "2026-11-28T17:39:29", eventId = 136501241L)
+        val garmin = Workout("Strength", "WeightTraining", 2400, 20, 0.0, WorkoutStatus.DONE, date = d, activityId = "i888", startLocal = "2026-11-28T17:35:02")
+        assertEquals(setOf("i777"), GymLink.copies(listOf(stub, copy, garmin)))
+        assertTrue(GymLink.copies(listOf(copy, garmin)).isEmpty())
+        // and nothing gives a copy a load
+        val zero = copy.copy(load = 0, eventId = null)
+        assertTrue(GymLink.plan(listOf(zero), listOf(plan), listOf(hevyDay()), emptySet(), zone, copies = setOf("i777")).isEmpty())
+        assertTrue(GymLink.plan(listOf(zero), listOf(plan), listOf(hevyDay()), emptySet(), zone).any { it.load != null })
+        // the stub shows with Hevy's name and duration, and the real Strava session is never hidden
         val shown = GymLink.fillStravaFromHevy(listOf(stub), listOf(hevyDay()), zone).single()
         assertEquals("Gym · Compound · Bench", shown.name); assertEquals(41 * 60, shown.seconds)
-        val hevySync = Workout("Compounds. Squat", "WeightTraining", 1800, 16, 0.0, WorkoutStatus.DONE, date = d, activityId = "i888")
-        assertEquals(listOf("i777"), GymLink.duplicateManuals(listOf(hevySync, manual), mapOf("i777" to d)))
-        // the real Strava session is never hidden
-        assertTrue(realStrava in GymLink.hideStravaStubs(listOf(realStrava, manual)))
+        assertTrue(realStrava in GymLink.hideStravaStubs(listOf(realStrava, copy)))
     }
 
     @Test fun stravaStubIsHiddenOnceTheManualActivityExists() {

@@ -351,3 +351,9 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - Plain three lines: Why (one reason, plain: "your running load is up 50 % this week") · When · What changes (per day). Numbers/evidence behind ⓘ.
 - "Keep plan" remembered for that week.
 - 6 Dec, after checking Strava: every Hevy session reaches intervals.icu through Strava with heart rate (Dec 2–5 all did: relative effort 2/3/1/5; Dec 5 shows load 8 in intervals.icu). The API shows those as empty stubs, so the app's copies (load 5 each) were double counting. Now: no more copies; every app-made copy on a day with a Strava gym activity is removed; the Strava session shows in the app with Hevy's name and duration (its load isn't readable through the API but counts in Fitness).
+
+## Ready 6 Dec — gym copies kept with load 0 (replaces "remove the app's copies")
+- Hevy's session reaches intervals.icu through Strava with the heart-rate load, but Strava activities can't be paired with the plan through the API.
+- So the app keeps a copy for each Strava gym session: same start time, Hevy's name and ratings, **load 0**, paired with the planned session so it shows as done.
+- Nothing ever puts a load on a copy (gym link fixes, planned-load copy, renames); a copy found with a load is set back to 0 (logged).
+- Dec 2–5 copies were recreated this way by hand on 6 Dec (i218888879, i218888884, i218888889, i218888894).

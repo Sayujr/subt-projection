@@ -17,6 +17,8 @@ import kotlin.math.roundToInt
 object GymLink {
     const val ISO_LOAD = 5
     const val COMPOUND_LOAD = 10
+    /** The app's copy of a Strava gym session only ticks off the planned session: the load is on the Strava one (heart rate). */
+    const val COPY_LOAD = 0
 
     /** What to write onto one activity (null fields stay as they are). */
     data class Fix(
@@ -53,10 +55,12 @@ object GymLink {
      * [acts]: completed activities (activityId set). [planned]: planned gym events (eventId set). [hevy]: Hevy workouts.
      * Activities already handled ([done] ids) are skipped.
      */
-    fun plan(acts: List<Workout>, planned: List<Workout>, hevy: List<HevyWorkout>, done: Set<String>, zone: ZoneId = ZoneId.systemDefault()): List<Fix> {
+    fun plan(acts: List<Workout>, planned: List<Workout>, hevy: List<HevyWorkout>, done: Set<String>, zone: ZoneId = ZoneId.systemDefault(),
+             copies: Set<String> = emptySet()): List<Fix> {
         val out = ArrayList<Fix>()
         val hevyByDay = hevy.filter { it.start != null }.groupBy { it.date(zone)!! }
-        val actsByDay = acts.filter { it.activityId != null && it.activityId !in done }.groupBy { runCatching { LocalDate.parse(it.date) }.getOrNull() }
+        // the app's copies of Strava sessions are never given a load (or anything else) here
+        val actsByDay = acts.filter { it.activityId != null && it.activityId !in done && it.activityId !in copies }.groupBy { runCatching { LocalDate.parse(it.date) }.getOrNull() }
         val days = (hevyByDay.keys + actsByDay.keys.filterNotNull()).toSortedSet()
         for (d in days) {
             val dayActs = actsByDay[d].orEmpty()
@@ -106,15 +110,14 @@ object GymLink {
 
     /**
      * Activities named "Gym · Isometric" (by the app, from the plan) on days whose Hevy session has compound work sets: renamed to the lift.
-     * The load stays intervals.icu's own (heart-rate load when Hevy sent heart rate); only the app's own manual activities ([appMade]),
-     * which have no heart rate, get the compound load instead of the isometric one.
+     * The load is never changed: intervals.icu's own heart-rate load, or 0 on the app's copies. ([appMade] is no longer used.)
      */
     fun renames(acts: List<Workout>, hevy: List<HevyWorkout>, appMade: Set<String> = emptySet(), zone: ZoneId = ZoneId.systemDefault()): List<Fix> {
         val hevyByDay = hevy.filter { it.start != null }.groupBy { it.date(zone)!! }
         return acts.filter { it.activityId != null && !isStravaId(it.activityId) && it.status == WorkoutStatus.DONE && Gym.isIsoEventName(it.name) }.mapNotNull { a ->
             val d = runCatching { LocalDate.parse(a.date) }.getOrNull() ?: return@mapNotNull null
             val lift = hevyByDay[d]?.mapNotNull { hevyLift(it) }?.firstOrNull() ?: return@mapNotNull null
-            Fix(a.activityId!!, d, name = lift.eventName, load = if (a.activityId in appMade && a.load == ISO_LOAD) COMPOUND_LOAD else null)
+            Fix(a.activityId!!, d, name = lift.eventName)
         }
     }
 
@@ -155,15 +158,15 @@ object GymLink {
     fun realStrava(w: Workout) = isStravaId(w.activityId) && gymish(w) && w.seconds > 0 && w.load > 0
 
     /**
-     * App-made manual gym activities ([made]: activity id → date) that duplicate a real Strava gym activity the same day: the ids to remove.
+     * The app's copies of Strava gym sessions in [all]: an editable gym activity that starts at the same second as a Strava gym activity
+     * (the copy takes Hevy's start time, as Strava does). The Strava one is the real session with intervals.icu's heart-rate load; the copy
+     * only ticks off the planned session, so its load stays [COPY_LOAD].
      */
-    fun duplicateManuals(acts: List<Workout>, made: Map<String, String>): List<String> {
-        // any gym activity the app didn't make, with real data (duration and a load): Hevy's own sync with heart rate, Garmin, or Strava
-        // Hevy sends every session to Strava with heart rate, and intervals.icu imports it with its own heart-rate load; the API shows it
-        // only as an empty stub, but it is the real session. So: a Strava gym activity, or any other gym activity with data, that the app didn't make.
-        val realDays = acts.filter { it.status == WorkoutStatus.DONE && it.activityId != null && it.activityId !in made.keys &&
-            ((isStravaId(it.activityId) && gymish(it)) || ((weights(it) || GymPlan.isGym(it)) && it.seconds > 0 && it.load > 0)) }.map { it.date }.toSet()
-        return made.filter { (_, d) -> d in realDays }.keys.toList()
+    fun copies(all: List<Workout>): Set<String> {
+        val stravaStarts = all.filter { it.status == WorkoutStatus.DONE && isStravaId(it.activityId) && gymish(it) }.mapNotNull { it.startLocal?.take(19) }.toSet()
+        if (stravaStarts.isEmpty()) return emptySet()
+        return all.filter { it.status == WorkoutStatus.DONE && it.activityId != null && !isStravaId(it.activityId) && (weights(it) || GymPlan.isGym(it)) &&
+            it.startLocal?.take(19) in stravaStarts }.mapNotNull { it.activityId }.toSet()
     }
 
     /** An intervals.icu activity (editable) that already is the day's gym session. */
@@ -177,7 +180,8 @@ object GymLink {
 
     /**
      * Hevy days where the only gym activity is a Strava placeholder (read-only through the API): the manual activity to create, with
-     * Hevy's start and duration, the agreed load (5 isometric / 10 compound), the ratings description and the plan event to pair with.
+     * Hevy's start and duration, load 0 (the Strava session carries the heart-rate load), the ratings description and the plan event to
+     * pair with, so the planned session shows as done.
      * Days in [doneDays] (yyyy-MM-dd) and days that already have an editable gym activity get nothing.
      */
     fun planManual(acts: List<Workout>, planned: List<Workout>, hevy: List<HevyWorkout>, doneDays: Set<String>, zone: ZoneId = ZoneId.systemDefault(),
@@ -191,14 +195,12 @@ object GymLink {
             if ((h.end ?: h.start)!!.plusSeconds(3 * 3600).isAfter(now)) continue
             val dayActs = acts.filter { it.date == d.toString() && it.activityId != null && it.status == WorkoutStatus.DONE }
             if (dayActs.any { editableGym(it) }) continue
-            // the actual workout already arrived with good data (duration, heart-rate load): nothing to add
-            if (dayActs.any { realStrava(it) }) continue
             val strava = dayActs.filter { isStravaId(it.activityId) && gymish(it) }
             if (strava.isEmpty()) continue
             val ev = planned.firstOrNull { it.date == d.toString() && it.eventId != null && it.status != WorkoutStatus.DONE }
             val lift = hevyLift(h) ?: ev?.name?.let { Gym.liftOfEventName(it) }
             val start = h.start!!.atZone(zone).toLocalDateTime().withNano(0).toString()
-            out += Manual(d, lift?.eventName ?: Gym.ISO_NAME, start, dur(h) ?: 45 * 60, if (lift != null) COMPOUND_LOAD else ISO_LOAD,
+            out += Manual(d, lift?.eventName ?: Gym.ISO_NAME, start, dur(h) ?: 45 * 60, COPY_LOAD,
                 describe(h), ev?.eventId, strava.map { it.activityId!! })
         }
         return out
