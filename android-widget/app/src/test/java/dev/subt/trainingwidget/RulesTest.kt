@@ -3517,10 +3517,10 @@ class RulesTest {
         assertEquals(1, fixes.size)
         val f = fixes[0]
         assertEquals("21159756823", f.activityId)
-        assertEquals("Gym · Isometric", f.name)                 // GYM #1 is not a compound day, so isometric and load 5
+        assertEquals("Gym · Compound · Bench", f.name)          // Hevy logged bench work sets: named after the lift whatever the plan said, load 10
         assertEquals("WeightTraining", f.type)
         assertEquals(41 * 60, f.seconds)
-        assertEquals(5, f.load)
+        assertEquals(10, f.load)
         assertEquals(136501241L, f.pairEventId)
         assertTrue(f.description!!.contains("Bench Press (Barbell): 135 lb ×3/5"))
         assertTrue(f.description!!.contains("1 hold"))

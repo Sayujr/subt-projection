@@ -394,7 +394,8 @@ object WorkoutDetail {
             if (share) {
                 val extra = maxOf(0, laps.size - between.size)
                 for ((i, l) in laps.withIndex()) {
-                    val k = if (laps.size <= between.size) (if (preferLast) between.size - laps.size + i else i)
+                    // fewer laps than steps after the last rep (a recovery then the cool-down): the last lap is the cool-down
+                    val k = if (laps.size <= between.size) (if (preferLast) between.size - laps.size + i else if (i == laps.lastIndex) between.lastIndex else i)
                         else if (preferLast) maxOf(0, i - extra) else minOf(i, between.lastIndex)
                     out[l] = plan[between[k]]
                 }
