@@ -4018,7 +4018,12 @@ class RulesTest {
         // the app's earlier copy is removed once the real one is there; its own activity doesn't count as real
         val manual = Workout("Gym · Isometric", "WeightTraining", 1200, 5, 0.0, WorkoutStatus.DONE, date = d, activityId = "i777")
         assertEquals(listOf("i777"), GymLink.duplicateManuals(listOf(realStrava, manual), mapOf("i777" to d)))
-        assertTrue(GymLink.duplicateManuals(listOf(stub, manual), mapOf("i777" to d)).isEmpty())
+        // a Strava gym stub is Hevy's real session (intervals.icu has its heart-rate load; the API just shows it empty): the copy goes too
+        assertEquals(listOf("i777"), GymLink.duplicateManuals(listOf(stub, manual), mapOf("i777" to d)))
+        assertTrue(GymLink.duplicateManuals(listOf(manual), mapOf("i777" to d)).isEmpty())
+        // and the stub shows with Hevy's name and duration
+        val shown = GymLink.fillStravaFromHevy(listOf(stub), listOf(hevyDay()), zone).single()
+        assertEquals("Gym · Compound · Bench", shown.name); assertEquals(41 * 60, shown.seconds)
         val hevySync = Workout("Compounds. Squat", "WeightTraining", 1800, 16, 0.0, WorkoutStatus.DONE, date = d, activityId = "i888")
         assertEquals(listOf("i777"), GymLink.duplicateManuals(listOf(hevySync, manual), mapOf("i777" to d)))
         // the real Strava session is never hidden

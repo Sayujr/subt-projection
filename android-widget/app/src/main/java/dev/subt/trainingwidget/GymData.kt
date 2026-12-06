@@ -45,10 +45,18 @@ object GymStore {
     fun itemsAt(ctx: Context): Long = itemsRaw(ctx)?.optLong("at") ?: 0L
     fun items(ctx: Context): List<Workout> {
         val a = itemsRaw(ctx)?.optJSONArray("items") ?: return emptyList()
-        return GymLink.hideStravaStubs((0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { x ->
+        return GymLink.fillStravaFromHevy(GymLink.hideStravaStubs((0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { x ->
             Workout(x.optString("n"), x.optString("t"), x.optInt("s"), x.optInt("l"), x.optDouble("m", 0.0), runCatching { WorkoutStatus.valueOf(x.optString("st")) }.getOrDefault(WorkoutStatus.PLANNED),
                 x.optString("d"), x.optInt("pl"), null, x.optString("id").ifBlank { null }, x.optLong("ei", 0L).takeIf { it > 0 }, x.optString("sl").ifBlank { null }, x.optBoolean("hd", false))
-        })
+        }), hevyCached(ctx))
+    }
+
+    @Volatile private var hevyMemo: Pair<Long, List<HevyWorkout>>? = null
+    /** The cached Hevy workouts, parsed once per download. */
+    fun hevyCached(ctx: Context): List<HevyWorkout> {
+        val at = file(ctx, "gym_hevy.json").lastModified()
+        hevyMemo?.let { if (it.first == at) return it.second }
+        return runCatching { hevyWorkouts(ctx) }.getOrDefault(emptyList()).also { hevyMemo = at to it }
     }
 
     // ---- muscle groups (Hevy template primary muscle, cached a week) and the weekly aims
@@ -637,7 +645,7 @@ object GymSync {
             runCatching { FixWrite.activity(ctx, api, f.activityId, f.date.toString(), FixLog.Why.GYM_FIX, f.name!!, f.body(false)) }
                 .onFailure { DebugLog.error("gym link: renaming ${f.activityId} failed", it) }
         }
-        createManualFromStrava(ctx, api, allActs, planned, hevyIn)
+        // no more manual copies: Hevy's own session reaches intervals.icu through Strava with heart rate (createManualFromStrava retired)
         for (f in fixes) {
             DebugLog.decision(ctx, "gym link: activity ${f.activityId} on ${f.date} ← ${listOfNotNull(f.name?.let { "name '$it'" }, f.type?.let { "type $it" }, f.seconds?.let { "${it / 60} min" }, f.load?.let { "load $it" }, f.description?.let { "description" }, f.pairEventId?.let { "pair event $it" }, f.deleteIds.takeIf { it.isNotEmpty() }?.let { "delete ${it.size} placeholder" }).joinToString(", ")}")
             val why = if (f.name == null && f.type == null && f.seconds == null && f.load == null && f.description == null && f.pairEventId != null) FixLog.Why.PAIRING else FixLog.Why.GYM_FIX

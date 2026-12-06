@@ -31,7 +31,8 @@ object Prefs {
 
     // ---- cached data
 
-    fun snapshot(ctx: Context): Snapshot? = sp(ctx).getString("snapshot", null)?.let { j -> Snapshot.fromJson(j)?.let { GymLink.hideStravaStubs(it) } }
+    fun snapshot(ctx: Context): Snapshot? = sp(ctx).getString("snapshot", null)?.let { j -> Snapshot.fromJson(j)?.let { GymLink.hideStravaStubs(it) }?.let { sn ->
+        val h = GymStore.hevyCached(ctx); sn.copy(workouts = GymLink.fillStravaFromHevy(sn.workouts, h), week = GymLink.fillStravaFromHevy(sn.week, h)) } }
 
     fun saveSnapshot(ctx: Context, s: Snapshot, historyDays: Int) =
         sp(ctx).edit().putString("snapshot", s.toJson()).putInt("history_fetched", historyDays).remove("error").apply()

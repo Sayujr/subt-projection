@@ -159,8 +159,10 @@ object GymLink {
      */
     fun duplicateManuals(acts: List<Workout>, made: Map<String, String>): List<String> {
         // any gym activity the app didn't make, with real data (duration and a load): Hevy's own sync with heart rate, Garmin, or Strava
+        // Hevy sends every session to Strava with heart rate, and intervals.icu imports it with its own heart-rate load; the API shows it
+        // only as an empty stub, but it is the real session. So: a Strava gym activity, or any other gym activity with data, that the app didn't make.
         val realDays = acts.filter { it.status == WorkoutStatus.DONE && it.activityId != null && it.activityId !in made.keys &&
-            (weights(it) || GymPlan.isGym(it) || realStrava(it)) && it.seconds > 0 && it.load > 0 }.map { it.date }.toSet()
+            ((isStravaId(it.activityId) && gymish(it)) || ((weights(it) || GymPlan.isGym(it)) && it.seconds > 0 && it.load > 0)) }.map { it.date }.toSet()
         return made.filter { (_, d) -> d in realDays }.keys.toList()
     }
 
@@ -207,6 +209,20 @@ object GymLink {
         val days = list.filter { it.status == WorkoutStatus.DONE && editableGym(it) }.map { it.date }.toSet()
         if (days.isEmpty()) return list
         return list.filterNot { it.status == WorkoutStatus.DONE && isStravaId(it.activityId) && it.date in days && gymish(it) && !realStrava(it) }
+    }
+
+    /**
+     * A Strava gym stub (the real Hevy session, which the API shows empty) gets its name and duration from that day's Hevy workout, so the
+     * lists read "Gym · Compound · Squat · 31m" instead of "Intervals.icu Activity · 0m". Its load isn't readable through the API (it counts in
+     * Fitness all the same) and stays 0.
+     */
+    fun fillStravaFromHevy(list: List<Workout>, hevy: List<HevyWorkout>, zone: ZoneId = ZoneId.systemDefault()): List<Workout> {
+        if (hevy.isEmpty()) return list
+        val byDay = hevy.filter { it.start != null }.groupBy { it.date(zone)!!.toString() }
+        return list.map { w ->
+            val h = if (w.status == WorkoutStatus.DONE && isStravaId(w.activityId) && gymish(w)) byDay[w.date]?.maxByOrNull { dur(it) ?: 0 } else null
+            if (h == null) w else w.copy(name = hevyLift(h)?.eventName ?: Gym.ISO_NAME, type = "WeightTraining", seconds = if (w.seconds > 0) w.seconds else dur(h) ?: 0)
+        }
     }
 
     fun hideStravaStubs(s: Snapshot): Snapshot = s.copy(workouts = hideStravaStubs(s.workouts), week = hideStravaStubs(s.week))
