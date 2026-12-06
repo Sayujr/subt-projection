@@ -78,7 +78,7 @@ class SessionChartView(ctx: Context, private val stats: List<GymOverload.Session
 
     private fun shown(): List<GymOverload.SessionStat> { val w = GymOverload.window(stats, range, end); return if (w.isEmpty()) emptyList() else stats.slice(w) }
 
-    fun setRange(r: GymOverload.Range) { range = r; invalidate(); onChange?.invoke() }
+    fun pickRange(r: GymOverload.Range) { range = r; invalidate(); onChange?.invoke() }
 
     /** "Nov 7 – Dec 4 · 8 sessions". */
     fun caption(): String {
@@ -379,7 +379,7 @@ class GymOverloadUi(private val ui: GymUi, private val a: Activity, private val 
             val chips = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(10), 0, 0) }
             fun chipsFill() {
                 chips.removeAllViews()
-                for (r in GymOverload.Range.entries) chips.addView(ui.chip(r.label, r == OverloadState.range) { OverloadState.range = r; chart.setRange(r); chipsFill() },
+                for (r in GymOverload.Range.entries) chips.addView(ui.chip(r.label, r == OverloadState.range) { OverloadState.range = r; chart.pickRange(r); chipsFill() },
                     LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = ui.dp(6) })
             }
             chipsFill()
