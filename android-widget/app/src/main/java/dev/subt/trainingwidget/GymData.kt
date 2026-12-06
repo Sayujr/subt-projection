@@ -388,17 +388,23 @@ object GymPlan {
             days += Gym.DayIn(d, kind, items.any { it.date == ds && isGym(it) })
             d = d.plusDays(1)
         }
-        // existing compound sessions (named by an earlier conversion) stay; Hevy compounds of the last 60 days set the spacing and the rotation
+        // Compounds are re-planned every day from the last DONE one (Hevy, or a finished calendar event) plus the run calendar. Planned
+        // compound events in the calendar are not fixed: they only suggest the lift for a day the planner picks anyway.
         val fixed = LinkedHashMap<LocalDate, Gym.Lift>()
-        for (w in items) if (isGym(w)) Gym.liftOfEventName(w.name)?.let { l -> runCatching { LocalDate.parse(w.date) }.getOrNull()?.let { fixed[it] = l } }
+        val prefer = HashMap<LocalDate, Gym.Lift>()
+        for (w in items) if (isGym(w)) Gym.liftOfEventName(w.name)?.let { l ->
+            runCatching { LocalDate.parse(w.date) }.getOrNull()?.let { d -> if (w.status == WorkoutStatus.DONE) fixed[d] = l else if (!d.isBefore(today)) prefer[d] = l }
+        }
         val history = HashMap<Gym.Lift, Int>()
         for (w in hevy) {
             val l = w.lift ?: continue
             val wd = w.date(ZONE) ?: continue
             val ago = ChronoUnit.DAYS.between(wd, today)
-            if (ago in 1..60) { if (wd !in fixed) fixed[wd] = l } else if (ago in 61..180) history[l] = (history[l] ?: 0) + 1
+            if (ago in 0..60) { if (wd !in fixed) fixed[wd] = l } else if (ago in 61..180) history[l] = (history[l] ?: 0) + 1
         }
-        val planned = Gym.planSessions(days, fixed.filterKeys { !it.isBefore(from) }, history, today, to)
+        val blocked = HashSet<LocalDate>()
+        if (hevy.any { it.lift == null && it.date(ZONE) == today }) blocked += today
+        val planned = Gym.planSessions(days, fixed.filterKeys { !it.isAfter(today) }, history, today, to, prefer, blocked)
         val sessions = LinkedHashMap<LocalDate, Gym.Session>()
         val lightWk = GymStore.lightWeek(ctx)
         for (dd in days) {

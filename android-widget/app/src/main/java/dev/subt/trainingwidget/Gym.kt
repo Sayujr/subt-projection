@@ -154,16 +154,16 @@ object Gym {
                 out[d] = f; counts[f] = (counts[f] ?: 0) + 1; last = d
             } else {
                 val since = last?.let { ChronoUnit.DAYS.between(it, d).toInt() } ?: 99
-                val elig = byDate[d]?.run?.hard == true && compoundAllowed(d, byDate)
+                val elig = byDate[d]?.run?.hard == true && compoundAllowed(d, byDate) && d !in blocked
                 val nearFixed = fixed.keys.any { it != d && abs(ChronoUnit.DAYS.between(it, d)) < MIN_GAP }
                 if (elig && since >= MIN_GAP && !nearFixed) {
                     // wait for a day nearer the ideal gap when one is still to come (up to 11 days after the last one)
                     val later = last != null && since < IDEAL_GAP && (1..(11 - since)).any { k ->
                         val dd = d.plusDays(k.toLong())
-                        byDate[dd]?.run?.hard == true && compoundAllowed(dd, byDate) && !dd.isAfter(to) && fixed.keys.none { fx -> abs(ChronoUnit.DAYS.between(fx, dd)) < MIN_GAP }
+                        byDate[dd]?.run?.hard == true && compoundAllowed(dd, byDate) && dd !in blocked && !dd.isAfter(to) && fixed.keys.none { fx -> abs(ChronoUnit.DAYS.between(fx, dd)) < MIN_GAP }
                     }
                     if (!later) {
-                        val l = nextLift(counts)
+                        val l = prefer[d] ?: nextLift(counts)
                         out[d] = l; counts[l] = (counts[l] ?: 0) + 1; last = d
                     }
                 }
@@ -174,9 +174,10 @@ object Gym {
     }
 
     /** Every day from [from] to [to] as a session: compound (with its technique / RPE-cap flags), isometric where a gym event exists, else none. */
-    fun planSessions(days: List<DayIn>, fixed: Map<LocalDate, Lift>, history: Map<Lift, Int>, from: LocalDate, to: LocalDate): Map<LocalDate, Session> {
+    fun planSessions(days: List<DayIn>, fixed: Map<LocalDate, Lift>, history: Map<Lift, Int>, from: LocalDate, to: LocalDate,
+                     prefer: Map<LocalDate, Lift> = emptyMap(), blocked: Set<LocalDate> = emptySet()): Map<LocalDate, Session> {
         val byDate = days.associateBy { it.date }
-        val comp = planCompounds(days, fixed, history, from, to)
+        val comp = planCompounds(days, fixed, history, from, to, prefer, blocked)
         val out = LinkedHashMap<LocalDate, Session>()
         var d = from
         while (!d.isAfter(to)) {

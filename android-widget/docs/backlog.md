@@ -305,7 +305,7 @@ Replaces the weight-vs-range bars on the gym detail page (built 4 Dec).
   arms are not counted. Aims in Settings → Gym (defaults 14/12/8/8/10/8/6/6). Green from 75% of the aim, amber from 50%, red under half; lagging = lowest group under 75%, fix = sets per session to reach 75% of the aim.
 - HR fix: `GymHr.watchCandidates` accepts only done strength / gym-type activities with a known start that cover at least 50% of the Hevy window; walks, runs and anything without a start time are never used.
 
-## Queued 5 Dec — gym page feedback on 1.222 (not built)
+## Queued 5 Dec — gym page feedback on 1.222 (items 1-6 built, unverified; 7 not)
 1. Today chart: not fixed to 8 sessions. Range chips like the Fitness chart (8 sessions · 4 wk · 3 mo · 6 mo · 1 yr · All) and swipe back in time. Dates as "Nov 7"/"Dec 4" (month shown at month changes), not bare day numbers.
 2. Trends bars: weekly and monthly scroll back (swipe), window chips, and a trend line on top (4-week rolling average on weekly, 3-month on monthly) plus a dashed overall-average line.
 3. Verbose footnotes out (whisker legend, "December so far … tap a chip", muscle explainer) → behind ⓘ only. Keep the per-exercise verdict lines (user likes those).
@@ -317,7 +317,7 @@ Replaces the weight-vs-range bars on the gym detail page (built 4 Dec).
 ## Idea 5 Dec — "what if I miss it" swipe pages on the Fitness chart (mockup docs/mockups/whatif.png, whatif2.png; built 6 Dec: WhatIf.kt / WhatIfUi.kt / WhatIfCharts.kt, Settings → What-if pages; swipe left on the Today chart)
 Swipe pages: As planned → Skip today's run → Miss next N days → Skip the double's 2nd run → Skip long run → Compare (Fitness lost vs plan per day). Each page: dashed what-if vs solid plan, Fitness and Form on TT/race day, this week's streak, days to get back on the plan line, and the cheapest "move it instead" fix. Settings: which pages, N, horizon (2 wk / next TT-race / A race / 6 wk), which numbers. Projection only, never writes.
 
-## Queued 6 Dec — compounds re-plan dynamically (not built)
+## Queued 6 Dec — compounds re-plan dynamically (built, unverified)
 Bug seen: last compound weeks ago, today is a SubT day, yet gym = Isometric because the converted "Gym · Compound · Squat" event on Tue 8 is treated as fixed and blocks every day within 7 days of it. Also planCompounds never sees past compounds (fixed is filtered to >= today), so spacing is only judged against future events.
 - Future compound events are no longer fixed: re-planned every day from the last *done* compound (Hevy) plus the run calendar.
 - Overdue (no compound for 9+ days): the first eligible hard-run day (SubT/TT/Long, race rules allowed) becomes compound, today included. The later one turns iso (or moves) so 7-day spacing holds.

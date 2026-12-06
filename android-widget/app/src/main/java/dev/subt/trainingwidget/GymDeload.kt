@@ -33,8 +33,25 @@ object GymDeload {
         val ttDates: List<LocalDate>,
     )
 
-    class Outcome(val kind: Kind, val signals: List<String>, val from: LocalDate?, val to: LocalDate?, val timing: String)
-    enum class Kind { LIGHT, TOP_SET, NONE }
+    class Outcome(val kind: Kind, val signals: List<String>, val from: LocalDate?, val to: LocalDate?, val timing: String, val push: List<Stale> = emptyList())
+    enum class Kind { LIGHT, TOP_SET, PUSH, NONE }
+
+    /** Only lifts with a session in the last 28 days count as lifting signals. */
+    const val SIGNAL_DAYS = 28L
+    /** A compound not done for this many days gets a push line instead of a signal. */
+    const val STALE_DAYS = 21L
+
+    class Stale(val lift: Gym.Lift, val last: LocalDate, val days: Long) {
+        val weeks: Int get() = (days / 7).toInt()
+        val text: String get() = "${lift.label} last done $weeks weeks ago: go for a heavy double"
+    }
+
+    /** Compounds last done [STALE_DAYS] or more days ago (never one that was never logged). Their old sessions are no signal; they get a push line. */
+    fun stale(sessions: List<LiftSession>, today: LocalDate): List<Stale> = Gym.Lift.entries.mapNotNull { l ->
+        val last = sessions.filter { it.lift == l && !it.date.isAfter(today) }.maxOfOrNull { it.date } ?: return@mapNotNull null
+        val d = ChronoUnit.DAYS.between(last, today)
+        if (d >= STALE_DAYS) Stale(l, last, d) else null
+    }
 
     private fun md(d: LocalDate) = "${d.month.name.take(3).lowercase(Locale.US).replaceFirstChar { it.uppercase() }} ${d.dayOfMonth}"
 
@@ -134,10 +151,12 @@ object GymDeload {
     // ---------------------------------------------------------------- the decision
 
     fun evaluate(i: Input): Outcome {
-        val flat = flatE1rm(i.sessions)
-        val harder = harderSameLoad(i.sessions).filter { ChronoUnit.DAYS.between(it.date, i.today) in 0..28 }
+        val push = stale(i.sessions, i.today)
+        val recent = i.sessions.filter { ChronoUnit.DAYS.between(it.date, i.today) in 0..SIGNAL_DAYS }
+        val flat = flatE1rm(recent)
+        val harder = harderSameLoad(recent).filter { ChronoUnit.DAYS.between(it.date, i.today) in 0..28 }
         val twoHarder = harder.size >= 2 && Math.abs(ChronoUnit.DAYS.between(harder.minOf { it.date }, harder.maxOf { it.date })) <= 14
-        val missed = missedTwice(i.sessions)
+        val missed = missedTwice(recent)
         val lifting = ArrayList<String>()
         lifting += flat
         if (twoHarder && missed.isNotEmpty()) { lifting += harder.map { it.text }; lifting += missed }
@@ -145,8 +164,9 @@ object GymDeload {
         val signals = lifting + running
         if (signals.isNotEmpty()) {
             val w = timing(i.today, i.races, i.ttDates)
-            return Outcome(Kind.LIGHT, signals, w.from, w.to, w.why)
+            return Outcome(Kind.LIGHT, signals, w.from, w.to, w.why, push)
         }
+        if (push.isNotEmpty()) return Outcome(Kind.PUSH, push.map { it.text }, null, null, "", push)
         val form = i.days.filter { it.date <= i.today.toString() }.maxByOrNull { it.date }?.form
         val near = (i.races.map { it.first } + i.ttDates).any { val n = ChronoUnit.DAYS.between(i.today, it); n in -2..10 }
         if (form != null && form > 5.0 && !near)

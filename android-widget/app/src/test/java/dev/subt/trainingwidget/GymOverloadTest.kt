@@ -125,14 +125,15 @@ class GymOverloadTest {
             "Crunch (Machine)" to GymOverload.Group.CORE, "Ab Machine" to GymOverload.Group.CORE, "Pallof Press" to GymOverload.Group.CORE,
         )
         for ((t, g) in cases) assertEquals(t, g, GymOverload.groupOf(t))
-        assertNull(GymOverload.groupOf("Bicep Curl (Dumbbell)")); assertNull(GymOverload.groupOf("Triceps Extension (Cable)"))
+        assertEquals(GymOverload.Group.BICEPS, GymOverload.groupOf("Bicep Curl (Dumbbell)")); assertEquals(GymOverload.Group.TRICEPS, GymOverload.groupOf("Triceps Extension (Cable)"))
+        assertNull(GymOverload.groupOf("Wrist Curl (Dumbbell)"))
     }
 
     @Test fun hevyPrimaryMuscleWinsAndUnknownFallsBackToTheTable() {
         assertEquals(GymOverload.Group.CHEST, GymOverload.groupOf("Mystery Machine", "chest"))
         assertEquals(GymOverload.Group.GLUTES, GymOverload.groupOf("Deadlift (Barbell)", "glutes"))
         assertEquals(GymOverload.Group.QUADS, GymOverload.groupOf("Leg Extension (Machine)", "other"))
-        assertNull(GymOverload.groupOf("Mystery Curl", "biceps"))
+        assertEquals(GymOverload.Group.BICEPS, GymOverload.groupOf("Mystery Curl", "biceps")); assertNull(GymOverload.groupOf("Mystery Curl", "forearms"))
         assertEquals(GymOverload.Group.BACK, GymOverload.groupOf("X", "upper_back"))
     }
 
@@ -143,7 +144,7 @@ class GymOverloadTest {
         // 13 sessions in November, one mystery chest exercise (mapped through Hevy's template muscle), 13 work sets
         val all = (0 until 13).map { i ->
             HevyWorkout("w$i", "W", LocalDate.of(2026, 11, 1 + i * 2).atTime(12, 0).atZone(utc).toInstant(), null,
-                listOf(HevyExercise("Mystery Machine", "tx", listOf(hs(40.0, 10, null, "warmup"), hs(80.0, 10)))))
+                listOf(HevyExercise("Mystery Machine", "tx", listOf(hs(80.0, 10)))))
         }
         val t = GymOverload.tally(all, p.from, p.to, mapOf("tx" to "chest"), utc)
         assertEquals(13, t.sets[GymOverload.Group.CHEST]); assertEquals(13, t.sessions)

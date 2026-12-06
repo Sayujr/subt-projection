@@ -135,7 +135,12 @@ object GymRules {
         val allWork = splits.flatMap { it.work }.map { it.weightLb }
         val step = Gym.learnIncrement(allWork)
         val hold = splits.lastOrNull { it.holds.isNotEmpty() }?.holds?.maxOf { it.weightLb }?.let { half(it) }
-        val lastIdx = splits.indexOfLast { it.work.isNotEmpty() }
+        var lastIdx = splits.indexOfLast { it.work.isNotEmpty() }
+        // Never step down: a lighter latest session does not become the base, the session before it (the previous best) stays.
+        if (lastIdx >= 0) {
+            val prevIdx = (0 until lastIdx).lastOrNull { splits[it].work.isNotEmpty() }
+            if (prevIdx != null && splits[lastIdx].work.maxOf { it.weightLb } < splits[prevIdx].work.maxOf { it.weightLb } - 0.5) lastIdx = prevIdx
+        }
         if (lastIdx < 0) return if (hold != null) ExTarget(hold, hold, false, "holds only", step, 1) else null
         val work = splits[lastIdx].work
         val p = nextTarget(kind, work, step) ?: return null

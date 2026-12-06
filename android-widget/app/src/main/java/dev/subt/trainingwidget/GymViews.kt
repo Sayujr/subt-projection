@@ -280,8 +280,36 @@ object GymCards {
         val out = ArrayList<Gym.Suggestion>()
         Gym.fatigueSuggestion(b.days, b.sessions, b.today, reason)?.let { out += it }
         Gym.missedSuggestion(b.days, b.sessions, b.today, GymPlan.doneDates(b))?.let { out += it }
+        runCatching { replanSuggestion(b) }.onFailure { DebugLog.error("gym replan", it) }.getOrNull()?.let { out += it }
         runCatching { lightSuggestion(ctx, b) }.onFailure { DebugLog.error("gym lighter week", it) }.getOrNull()?.let { out += it }
         return out.filter { !dismissed.getBoolean("gym_dismiss_${it.kind}_${b.today}", false) && !dismissed.getBoolean("gym_dismiss_${it.kind}", false) && it.options.isNotEmpty() }
+    }
+
+    /**
+     * Compounds are re-planned every day from the last done compound (see [GymPlan.build]); when the calendar's planned gym events no longer match
+     * the next three weeks of that plan, this offers the renames. Nothing is written until Apply; Undo puts the names back.
+     */
+    fun replanSuggestion(b: GymPlan.Built): Gym.Suggestion? {
+        if (!b.converted) return null
+        val horizon = b.today.plusDays(21)
+        val want = b.sessions.filterKeys { !it.isBefore(b.today) && !it.isAfter(horizon) }
+        val changes = GymFlow.diff(b, want)
+        // only compound-related changes: a day that becomes or stops being a compound
+        val dates = changes.mapNotNull { c ->
+            when (c) {
+                is GymFlow.Change.Rename -> c.date.takeIf { Gym.liftOfEventName(c.oldName) != null || Gym.liftOfEventName(c.newName) != null }
+                is GymFlow.Change.Create -> null
+            }
+        }.distinct().sorted()
+        if (dates.isEmpty()) return null
+        val edits = dates.mapNotNull { d -> want[d]?.let { Gym.Edit(d, it) } }
+        val first = edits.first()
+        val last = b.hevy.mapNotNull { w -> w.lift?.let { l -> w.date(java.time.ZoneId.systemDefault())?.let { it to l } } }.maxByOrNull { it.first }
+        val why = if (last == null) "No compound logged in Hevy yet." else
+            "Last compound: ${last.second.label.lowercase()} ${ChronoUnit.DAYS.between(last.first, b.today)} days ago. Compounds are re-planned daily from the last one you did; the compound follows its hard run."
+        val title = if (first.session.kind == Gym.Kind.COMPOUND) "${Gym.dayLabel(first.date)} becomes ${first.session.lift!!.label.lowercase()}?" else "Gym plan changed: ${Gym.dayLabel(first.date)} back to isometric?"
+        return Gym.Suggestion("replan|${first.date}|${edits.size}", title, why,
+            listOf(Gym.Option(edits.joinToString("; ") { "${Gym.dayLabel(it.date)} ${if (it.session.kind == Gym.Kind.COMPOUND) "→ ${it.session.lift!!.label}" else "→ Isometric"}" }, edits)))
     }
 
     private fun md(d: LocalDate) = "${d.month.name.take(3).lowercase().replaceFirstChar { it.uppercase() }} ${d.dayOfMonth}"
@@ -309,6 +337,14 @@ object GymCards {
                 val lift = Gym.nextLift(b.sessions.values.filter { it.kind == Gym.Kind.COMPOUND }.groupingBy { it.lift!! }.eachCount())
                 return Gym.Suggestion("topset", "Fresh legs: a ${lift.label.lowercase()} top-set day?", o.signals.first() + ". A compound day with a top double after the work sets fits now.",
                     listOf(Gym.Option("${Gym.dayLabel(target)} becomes ${lift.label.lowercase()} (3 work sets, then a top double)", listOf(Gym.Edit(target, Gym.compoundSession(target, lift, b.byDate))))))
+            }
+            GymDeload.Kind.PUSH -> {
+                // A compound not done for 3+ weeks: push, never a lighter week from stale sessions
+                val st = o.push.maxByOrNull { it.days } ?: return null
+                val target = Gym.nextHardDay(b.days, b.sessions, b.today.plusDays(1)) ?: return null
+                if (ChronoUnit.DAYS.between(b.today, target) > 7) return null
+                return Gym.Suggestion("push|${st.lift.name}", st.text + "?", "No ${st.lift.label.lowercase()} session in the last ${st.days} days, so older sessions say nothing about fatigue. A compound day with a top double after the work sets fits.",
+                    listOf(Gym.Option("${Gym.dayLabel(target)} becomes ${st.lift.label.lowercase()} (3 work sets, then a top double)", listOf(Gym.Edit(target, Gym.compoundSession(target, st.lift, b.byDate))))))
             }
             GymDeload.Kind.NONE -> return null
         }
