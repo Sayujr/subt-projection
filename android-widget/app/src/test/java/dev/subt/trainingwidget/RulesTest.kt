@@ -3759,6 +3759,22 @@ class RulesTest {
         assertSame(plan[2], m2[2]); assertSame(plan[3], m2[3])
     }
 
+    // ---- Work steps found by their exact length (warm-up split into laps, long recovery)
+    @Test fun workStepsAnchorOnExactLength() {
+        fun p(kind: WorkoutDetail.Kind, sec: Int) = WorkoutDetail.Plan(kind, sec, 0.0, 300.0, 320.0, 0, 1)
+        val W = WorkoutDetail.Kind.WORK; val R = WorkoutDetail.Kind.RECOVERY
+        val plan = listOf(p(WorkoutDetail.Kind.WARMUP, 900), p(W, 600), p(R, 60), p(W, 600), p(R, 60), p(W, 600), p(R, 60), p(W, 600), p(WorkoutDetail.Kind.COOLDOWN, 900))
+        // 10'x4 SubT, 5 Dec: warm-up in two laps (8:29 + 6:31), reps 10:00 / 9:59 / 10:01 / 10:00, a 3:03 recovery, cool-down in two laps
+        val laps = listOf(509.0, 391.0, 600.0, 62.0, 599.0, 183.0, 601.0, 60.0, 600.0, 500.0, 420.0).map { it to 0.0 }
+        val m = WorkoutDetail.align(plan, laps)
+        assertEquals(WorkoutDetail.Kind.WARMUP, m[0]!!.kind); assertEquals(WorkoutDetail.Kind.WARMUP, m[1]!!.kind)
+        assertEquals(listOf(2, 4, 6, 8), m.indices.filter { m[it]?.kind == W })
+        assertEquals(R, m[5]!!.kind)   // the long 3:03 recovery is still the recovery
+        assertEquals(WorkoutDetail.Kind.COOLDOWN, m[9]!!.kind); assertEquals(WorkoutDetail.Kind.COOLDOWN, m[10]!!.kind)
+        // a rep cut short: no anchoring, the general matching is used
+        assertNull(WorkoutDetail.anchorWork(plan, listOf(900.0, 600.0, 60.0, 420.0, 60.0, 600.0, 60.0, 600.0, 900.0).map { it to 0.0 }))
+    }
+
     // ---- Debug log
     @Test fun debugLogRedactsKeysAndHeaders() {
         val r = DebugLog.redact("GET /x Authorization: Basic QVBJX0tFWTpzZWNyZXQxMjM0NTY=\nOcp-Apim-Subscription-Key: abcdef0123456789 api-key=ABC-123-XYZ-999 https://h/p?apikey=zzz999&x=1")

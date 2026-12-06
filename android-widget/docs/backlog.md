@@ -337,3 +337,6 @@ The app added "Gym · Isometric" copies next to the real session from Hevy (with
 5. Scrub readout: the date gets its own line/slot (above the numbers), never squeezed next to Fitness or truncated ("60 Tue 8 Dec · pl…"); nothing overlaps.
 6. Same text sizes as page 1 on every page (what-if numbers were bigger). Consistent design.
 7. Every chart scrubbable (what-if pages and the long-term mini chart too).
+
+## Ready 6 Dec — work steps anchored on exact length (code committed, not built)
+Steps page counted the 8:29 warm-up lap as Work 1 (loose length match). Now reps are found first as laps of their exact planned length (±3 % / 10 s); laps before = warm-up (split laps fine), between = recovery (a long 3:03 rest is still the recovery), after = cool-down. A rep cut short falls back to the old matching.

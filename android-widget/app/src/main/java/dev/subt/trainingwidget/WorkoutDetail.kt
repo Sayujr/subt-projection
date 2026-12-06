@@ -327,6 +327,7 @@ object WorkoutDetail {
     fun align(plan: List<Plan>, lengths: List<Pair<Double, Double>>): List<Plan?> {
         if (plan.isEmpty()) return lengths.map { null }
         if (plan.size == lengths.size && plan.indices.all { fits(plan[it], lengths[it].first, lengths[it].second) }) return plan
+        anchorWork(plan, lengths)?.let { return it }
         val n = lengths.size
         val idx = IntArray(n) { -1 }
         var p = 0
@@ -354,6 +355,67 @@ object WorkoutDetail {
             i = b + 1
         }
         return idx.map { if (it >= 0) plan[it] else null }
+    }
+
+    /** A lap the exact length of a work step (the watch ends work laps on the plan's time or distance): within 3 % or 10 s / 20 m. */
+    private fun exact(p: Plan, seconds: Double, distance: Double): Boolean = when {
+        p.seconds > 0 -> abs(seconds - p.seconds) <= maxOf(10.0, p.seconds * 0.03)
+        p.distance > 0 -> abs(distance - p.distance) <= maxOf(20.0, p.distance * 0.03)
+        else -> false
+    }
+
+    /**
+     * Work steps are what the watch times exactly; warm-up, recoveries and cool-down vary (laps split, cut short, run long). So the work
+     * steps are found first, in order, as laps of their exact planned length; laps before the first one belong to the warm-up, laps
+     * between two work steps to the planned step(s) between them (the recovery), laps after the last one to the cool-down.
+     * Null when not every planned work step has its exact lap (a rep cut short): the general [align] is used then.
+     */
+    fun anchorWork(plan: List<Plan>, lengths: List<Pair<Double, Double>>): List<Plan?>? {
+        val workIdx = plan.indices.filter { plan[it].kind == Kind.WORK || plan[it].kind == Kind.TEST }
+        if (workIdx.isEmpty()) return null
+        // every work step has a planned length, and those lengths stand out from the other steps' (else nothing to anchor on)
+        if (workIdx.any { plan[it].seconds <= 0 && plan[it].distance <= 0 }) return null
+        val lapOf = IntArray(workIdx.size) { -1 }
+        var from = 0
+        for ((w, pi) in workIdx.withIndex()) {
+            val k = (from until lengths.size).firstOrNull { exact(plan[pi], lengths[it].first, lengths[it].second) } ?: return null
+            lapOf[w] = k; from = k + 1
+        }
+        val out = arrayOfNulls<Plan>(lengths.size)
+        for ((w, pi) in workIdx.withIndex()) out[lapOf[w]] = plan[pi]
+        // Warm-up and cool-down: every lap there belongs to them (a split warm-up is still warm-up); with several steps (warm-up + strides)
+        // one lap each in order, the extra laps going to the step nearest the work. Between two reps: each planned step takes the lap
+        // closest to its length, in order; an extra lap (a stop, a 30 s pause) stays unmatched.
+        fun fill(lapLo: Int, lapHi: Int, planLo: Int, planHi: Int, share: Boolean, preferLast: Boolean) {
+            if (lapLo > lapHi) return
+            val between = (planLo..planHi).filter { it in plan.indices && plan[it].kind != Kind.WORK && plan[it].kind != Kind.TEST }
+            if (between.isEmpty()) return
+            val laps = (lapLo..lapHi).toList()
+            if (share) {
+                val extra = maxOf(0, laps.size - between.size)
+                for ((i, l) in laps.withIndex()) {
+                    val k = if (laps.size <= between.size) (if (preferLast) between.size - laps.size + i else i)
+                        else if (preferLast) maxOf(0, i - extra) else minOf(i, between.lastIndex)
+                    out[l] = plan[between[k]]
+                }
+                return
+            }
+            // as many laps as planned steps: they are those steps, however long the rest turned out
+            if (laps.size == between.size) { for ((i, l) in laps.withIndex()) out[l] = plan[between[i]]; return }
+            var j = 0
+            for ((n, pi) in between.withIndex()) {
+                val left = laps.size - j
+                if (left <= 0) break
+                val room = left - (between.size - n - 1)
+                val cand = (j until j + maxOf(1, room)).filter { it < laps.size && fitsLoose(plan[pi], lengths[laps[it]].first, lengths[laps[it]].second) }
+                val pick = cand.minByOrNull { abs(lengths[laps[it]].first - plan[pi].seconds) } ?: continue
+                out[laps[pick]] = plan[pi]; j = pick + 1
+            }
+        }
+        fill(0, lapOf[0] - 1, 0, workIdx[0] - 1, share = true, preferLast = true)
+        for (w in 1 until workIdx.size) fill(lapOf[w - 1] + 1, lapOf[w] - 1, workIdx[w - 1] + 1, workIdx[w] - 1, share = false, preferLast = false)
+        fill(lapOf.last() + 1, lengths.size - 1, workIdx.last() + 1, plan.size - 1, share = true, preferLast = false)
+        return out.toList()
     }
 
     /** Kind of an interval when the workout has no planned targets: steps under 60 % of CP are recoveries, not work. */
