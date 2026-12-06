@@ -328,3 +328,12 @@ Bug seen: last compound weeks ago, today is a SubT day, yet gym = Isometric beca
 
 ## Ready 6 Dec — gym duplicates (code committed, not built)
 The app added "Gym · Isometric" copies next to the real session from Hevy (with HR load). Now: never adds a copy when a real gym activity (duration + load, any source) is there, waits 3 h after the workout before adding one, and removes its own earlier copies on days with a real session (logged in Changes).
+
+## Queued 6 Dec — feedback on 1.225 what-if pages (not built)
+1. Swiping is hard: add small page buttons/chips above the chart card (Now · Plan · Skip today · Miss 3 · Double …); swipe stays as an extra.
+2. What-if pages: future-focused. Show ~1 week of past, the rest ahead. Fitness only on the what-if chart, y zoomed to the Fitness range (granularity), plan faint vs what-if dashed + gap shaded. Consequence first and plain (e.g. "−5.3 Fitness by Wed · back on plan in N days · streak at risk").
+3. Subtitle short: "3 runs + 2 gym · −237 load" instead of every session name (no cut-off names). Doubles page: numbers at the day after the double, not "tomorrow" (±0.0 is meaningless).
+4. Page 1 (the existing chart, otherwise unchanged): thin dotted "Min" Fitness line = plan without doubles' 2nd runs and with one easy run missed every week. Scrub readout shows Min after Form.
+5. Scrub readout: the date gets its own line/slot (above the numbers), never squeezed next to Fitness or truncated ("60 Tue 8 Dec · pl…"); nothing overlaps.
+6. Same text sizes as page 1 on every page (what-if numbers were bigger). Consistent design.
+7. Every chart scrubbable (what-if pages and the long-term mini chart too).
