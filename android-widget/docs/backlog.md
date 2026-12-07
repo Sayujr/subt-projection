@@ -361,3 +361,9 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - Dec 2–5 copies were recreated this way by hand on 6 Dec (i218888879, i218888884, i218888889, i218888894).
 - Built 6 Dec with lap anchoring, gym naming from Hevy and load-preserving renames.
 - Built 6 Dec: what-if feedback on 1.225 and the lighter-week card rethink.
+
+## Ready 7 Dec — the plan line is intervals.icu's own
+- Future Fitness / Fatigue come from intervals.icu (wellness for future dates: what its fitness chart draws), not the app's sum of planned loads.
+- intervals.icu counts ~2.5 less load on some days (gym) and feeds Fatigue its own load; the app was up to ~1 Fitness and ~3 Fatigue higher by January.
+- What-if pages play changes against that line (Fatigue uses intervals.icu's Fatigue load). The app only continues the line past the last day intervals.icu returns.
+- Next: exact messaging on the what-if pages (dated "Fitness X, planned Y" lines) — waiting on the user's answers.

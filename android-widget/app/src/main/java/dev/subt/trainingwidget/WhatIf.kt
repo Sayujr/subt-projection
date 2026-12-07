@@ -81,15 +81,36 @@ object WhatIf {
         return out
     }
 
+    /**
+     * intervals.icu feeds Fatigue a slightly different load than Fitness (its per-sport weighting). Per future date: the Fatigue load
+     * minus the Fitness load, both backed out of the plan line, so playing the plan's own loads forward gives intervals.icu's line.
+     */
+    fun atlAdjust(s: Snapshot, today: LocalDate): Map<LocalDate, Double> {
+        val start = s.days.filter { it.date <= today.toString() }.maxByOrNull { it.date } ?: return emptyMap()
+        val rest = s.week.filter { it.date == today.toString() && it.status == WorkoutStatus.PLANNED }.sumOf { it.load }.toDouble()
+        var pc = start.ctl + rest * KC; var pa = start.atl + rest * KA
+        val out = HashMap<LocalDate, Double>()
+        for (p in s.proj.sortedBy { it.date }) {
+            val d = ld(p.date) ?: continue
+            if (!d.isAfter(today)) continue
+            val lc = (pc + (p.ctl - pc) / KC).coerceAtLeast(0.0)
+            val la = (pa + (p.atl - pa) / KA).coerceAtLeast(0.0)
+            out[d] = la - lc
+            pc = p.ctl; pa = p.atl
+        }
+        return out
+    }
+
     /** Plays [loads] forward from the last known day; the first date is today. */
     fun simulate(s: Snapshot, today: LocalDate, loads: Map<LocalDate, Double>, until: LocalDate): Series? {
         val start = s.days.filter { it.date <= today.toString() }.maxByOrNull { it.date } ?: return null
+        val adj = atlAdjust(s, today)
         var c = start.ctl; var a = start.atl
         val dates = ArrayList<LocalDate>(); val cs = ArrayList<Double>(); val atl = ArrayList<Double>()
         var d = today
         while (!d.isAfter(until)) {
             val l = loads[d] ?: 0.0
-            if (d == today) { c += l * KC; a += l * KA } else { c += (l - c) * KC; a += (l - a) * KA }
+            if (d == today) { c += l * KC; a += l * KA } else { c += (l - c) * KC; a += ((l + (adj[d] ?: 0.0)).coerceAtLeast(0.0) - a) * KA }
             dates += d; cs += c; atl += a
             d = d.plusDays(1)
         }

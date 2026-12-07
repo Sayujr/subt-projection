@@ -133,7 +133,23 @@ class IcuApi(private val creds: Credentials) {
             .filter { it.optString("category") == "WORKOUT" && it.optLong("id") !in doneEventIds && date(it) >= todayStr }
             .groupBy { date(it) }
             .mapValues { (_, list) -> list.sumOf { it.optNum("icu_training_load") ?: 0.0 } }
-        val projections = project(days.lastOrNull(), today, plannedByDay, projectTo)
+        // The plan line is intervals.icu's own: its Fitness / Fatigue for every future day (what its fitness chart draws, with its own
+        // per-sport load weighting and separate Fitness / Fatigue loads). Only past the last day it returns does the app continue it.
+        val icuAhead: Map<String, Pair<Double, Double>> = runCatching {
+            getArray("/athlete/$ath/wellness", mapOf("oldest" to today.plusDays(1).toString(), "newest" to projectTo.toString()))
+                .objects().mapNotNull { o ->
+                    val c = o.optNum("ctl") ?: return@mapNotNull null
+                    val a = o.optNum("atl") ?: return@mapNotNull null
+                    o.optString("id").takeIf { it.length == 10 }?.let { it to (c to a) }
+                }.toMap()
+        }.getOrDefault(emptyMap())
+        val own = project(days.lastOrNull(), today, plannedByDay, projectTo)
+        val projections: Map<String, Pair<Double, Double>> = if (icuAhead.isEmpty()) own else {
+            val lastIcu = icuAhead.keys.maxOrNull()!!
+            val (lc, la) = icuAhead.getValue(lastIcu)
+            val tail = project(Day(lastIcu, lc, la), LocalDate.parse(lastIcu), plannedByDay - lastIcu, projectTo)
+            own.filterKeys { it <= todayStr } + icuAhead + tail.filterKeys { it > lastIcu }
+        }
 
         val races = raceEvents.map { e ->
             val d = date(e)

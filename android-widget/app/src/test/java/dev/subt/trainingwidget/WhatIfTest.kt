@@ -60,6 +60,21 @@ class WhatIfTest {
         assertEquals(50.0, b[today.plusDays(30)]!!, 0.2)
     }
 
+    @Test fun planLineIsIntervalsIcusOwnEvenWithItsSeparateFatigueLoad() {
+        // intervals.icu feeds Fatigue a little less load than Fitness (e.g. gym 2.5 lower): its line is followed exactly
+        val k7 = 1 - exp(-1.0 / 7)
+        val base = snap(plan(0 to 40.0), emptyList())
+        var c = base.proj.first().ctl; var a = base.proj.first().atl
+        val proj = base.proj.mapIndexed { i, d ->
+            if (i == 0) d else { c += (60.0 - c) * kc; a += (56.0 - a) * k7; Day(d.date, c, a) }
+        }
+        val s = base.copy(proj = proj)
+        val sr = WhatIf.simulate(s, today, WhatIf.baseLoads(s, today), today.plusDays(40))!!
+        val p = proj.first { it.date == today.plusDays(40).toString() }
+        assertEquals(p.ctl, sr.ctlOn(today.plusDays(40))!!, 0.1)
+        assertEquals(p.atl, sr.atlOn(today.plusDays(40))!!, 0.1)
+    }
+
     @Test fun simulationMatchesTheSnapshotProjection() {
         val s = snap(plan(0 to 40.0, 1 to 90.0), emptyList())
         val sr = WhatIf.simulate(s, today, WhatIf.baseLoads(s, today), today.plusDays(40))!!
