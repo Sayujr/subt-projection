@@ -379,3 +379,9 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 ## Queued 7 Dec — "This week" chart always shows some history (not built)
 - Today the "This week" period shows last Sunday → today + plan through next Sunday (since f567a1a). On a Monday that is one day of history and 13 of plan: the history the user relies on disappears early in the week.
 - Fix: history = at least the last 7 days (or since last Sunday, whichever is longer); plan through next Sunday as now. Same graphic, colours, readout and Min line; only the start date moves. Same rule on the home-screen widget.
+
+## Queued 7 Dec — Form is fetched, never calculated (not built)
+- intervals.icu supplies Form: `GET /athlete/0/athlete-summary?start=D&end=D` → `form` (and `fitness`, `fatigue`, `rampRate`) as of day D. Checked: Sun 6 Dec form −0.612 (= its fitness 57.068 − fatigue 57.680), Thu 3 Dec +5.80; today returns nothing until intervals.icu has the day.
+- Use that `form` everywhere a past/actual Form is shown or judged (Today's call = yesterday's, streak weeks = Sunday's / each day's, readouts, coach). No app subtraction for actual days.
+- The % is not in the API: intervals.icu's web page converts on screen (week #49 shows −2% = (57 − 58)/57 from the whole numbers). The app shows the % the same way from the fetched values, verified against the web page on a second day before relying on it.
+- Future days (plan line, what-if) have no Form in the API: those come from intervals.icu's projected fitness/fatigue (already fetched) and are the only place the app combines them.
