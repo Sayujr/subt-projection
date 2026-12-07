@@ -375,3 +375,7 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - Shown on the card as yesterday's Form, e.g. "Form −2% (Sun)". On 7 Dec the card said +4% (today with nothing done yet); yesterday ended at −1.1% exact, and intervals.icu shows −2% for that week (it works from the whole-number Fitness 57 and Fatigue 58: −1/57 = −1.75% → −2%). Match intervals.icu's figure: Form % from the whole-number Fitness and Fatigue, as intervals.icu displays it (check on a second day).
 - Extra warning only: if today's planned sessions would take end-of-today Form into a risky zone (High risk, or the user's own limits), add one flag line, e.g. "Today's plan takes Form to −32% (High risk)". The recommendation itself still comes from yesterday.
 - The Fitness chart and its readout below stay on the current day.
+
+## Queued 7 Dec — "This week" chart always shows some history (not built)
+- Today the "This week" period shows last Sunday → today + plan through next Sunday (since f567a1a). On a Monday that is one day of history and 13 of plan: the history the user relies on disappears early in the week.
+- Fix: history = at least the last 7 days (or since last Sunday, whichever is longer); plan through next Sunday as now. Same graphic, colours, readout and Min line; only the start date moves. Same rule on the home-screen widget.
