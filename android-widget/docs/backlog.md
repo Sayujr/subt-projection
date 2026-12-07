@@ -401,8 +401,10 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - Week 1 after the race (7-day A-race recovery window): unchanged — a fail doesn't count and doesn't break the streak.
 - Week 2 (days 8–14 after an A race): judged, and a pass counts, but with relaxed limits:
   - (user: "not that relaxed — I want to be building fitness after a race, but I'm also fresh, so account for that")
-  - average Form up to +15% instead of +5%; lower limit unchanged (−10%)
-  - average Fatigue ÷ Fitness at least 85% instead of 95%
+  - calibrated on 30 Nov – 6 Dec (after Philadelphia HM) as the borderline pass — the user's exemplar of "just enough":
+  - average Form at most +12% (that week +11%); lower limit unchanged (−10%)
+  - average Fatigue ÷ Fitness at least 87% (that week 88%)
+  - a pass within 2 points of any limit is labelled "Pass, borderline" with the margins, e.g. "Form +11% (limit +12%) · Fatigue 88% (limit 87%)"
   - NEW, building: Fitness must rise over the week (Sunday's Fitness above the previous Sunday's)
   - exit Fitness floor and exit Form in the Grey zone unchanged: by Sunday back in normal training
 - Labelled "2nd week after <race> (relaxed)" with the relaxed limits in the reasons.
