@@ -400,10 +400,12 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 ## Queued 7 Dec — second week after an A race: relaxed criteria, not a skip (not built)
 - Week 1 after the race (7-day A-race recovery window): unchanged — a fail doesn't count and doesn't break the streak.
 - Week 2 (days 8–14 after an A race): judged, and a pass counts, but with relaxed limits:
-  - average Form up to +25% (top of intervals.icu's Fresh zone) instead of +5%; lower limit unchanged (−10%)
-  - average Fatigue ÷ Fitness at least 80% instead of the usual minimum (95%)
-  - exit Fitness floor and exit Form in the Grey zone unchanged: by Sunday the athlete must be back in normal training
+  - (user: "not that relaxed — I want to be building fitness after a race, but I'm also fresh, so account for that")
+  - average Form up to +15% instead of +5%; lower limit unchanged (−10%)
+  - average Fatigue ÷ Fitness at least 85% instead of 95%
+  - NEW, building: Fitness must rise over the week (Sunday's Fitness above the previous Sunday's)
+  - exit Fitness floor and exit Form in the Grey zone unchanged: by Sunday back in normal training
 - Labelled "2nd week after <race> (relaxed)" with the relaxed limits in the reasons.
-- Check: 30 Nov – 6 Dec after Philadelphia HM: avg Form +11%, Fatigue 88% of Fitness, exit −1% → passes; streak 12 Oct → 6 Dec = 7.
+- Check: 30 Nov – 6 Dec after Philadelphia HM: avg Form +11%, Fatigue 88% of Fitness, Fitness 56.6 → 57.1, exit −1% → passes; streak 12 Oct → 6 Dec = 7.
 - Reason wording everywhere: the value and the zone, e.g. "Average Form +11% (Grey zone is −10% to +5%)", not "11% outside Grey".
 - All past weeks re-judged with this rule.
