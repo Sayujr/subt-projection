@@ -117,7 +117,7 @@ class IcuConventionsTest {
     }
 
     @Test fun fitnessPlanWeekFormUsesTheUnit() {
-        val c = 50.0 * Math.pow(41.0 / 42, 7); val a = 50.0 * Math.pow(6.0 / 7, 7)   // seven rest days
+        val c = 50.0 * Math.pow(41.0 / 42, 7.0); val a = 50.0 * Math.pow(6.0 / 7, 7.0)   // seven rest days
         assertEquals(c - a, FitnessPlan.formAfterWeek(50.0, 50.0, 0.0), 1e-9)
         FormCalc.percent = true
         assertEquals((c - a) / c * 100, FitnessPlan.formAfterWeek(50.0, 50.0, 0.0), 1e-9)
