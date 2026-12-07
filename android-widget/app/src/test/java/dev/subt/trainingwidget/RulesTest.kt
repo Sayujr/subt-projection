@@ -374,7 +374,7 @@ class RulesTest {
     }
 
     @Test fun todaysPlanIntoHighRiskIsOnlyAFlag() {
-        val big = listOf(Workout("Huge day", "Run", 7200, 600, 0.0, WorkoutStatus.PLANNED))
+        val big = listOf(Workout("3x10' SubT", "Run", 7200, 600, 0.0, WorkoutStatus.PLANNED))
         val v = Verdict.compute(snapWith(50.5, -2.0, big))!!
         assertEquals("the recommendation still comes from yesterday", Verdict.Call.PUSH, v.call)
         assertTrue(v.reasons.toString(), v.reasons.any { it.second.startsWith("Today's plan takes Form to") && it.second.endsWith("(High risk)") })
@@ -3965,7 +3965,8 @@ class RulesTest {
         fun series() = (150 downTo 0).map {
             val d = t.minusDays(it.toLong())
             val fresh = !d.isBefore(badMonday) && d.isBefore(badMonday.plusDays(7))
-            Day(d.toString(), 50.0, if (fresh) 30.0 else 52.0)
+            // Fitness builds from the week after (the 2nd week after an A race must rise)
+            Day(d.toString(), if (!d.isBefore(badMonday.plusDays(7))) 51.0 else 50.0, if (fresh) 30.0 else 52.0)
         }
         seedSeries(series(), listOf(Race(raceDay.toString(), "Marathon", "Run", "RACE_A")))
         val s = Streaks.compute(ctx)!!
