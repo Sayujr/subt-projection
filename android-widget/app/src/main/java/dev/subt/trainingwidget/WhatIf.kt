@@ -2,7 +2,6 @@ package dev.subt.trainingwidget
 
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import kotlin.math.exp
 import kotlin.math.roundToInt
@@ -204,16 +203,27 @@ object WhatIf {
         return (if (parts.isEmpty()) "" else parts.joinToString(" + ") + " · ") + signedInt(delta) + " load"
     }
 
-    /** "today", "tomorrow", a weekday inside the next week, else "12 Dec". */
-    fun dayWord(d: LocalDate, today: LocalDate): String = when {
-        d == today -> "today"
-        d == today.plusDays(1) -> "tomorrow"
-        d.isAfter(today) && d.isBefore(today.plusDays(7)) -> d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)
-        else -> "${d.dayOfMonth} ${d.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)}"
+    /** "Sat 19 Dec": the plain date used on every what-if page. */
+    fun dateLabel(d: LocalDate): String =
+        d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH) + " " + d.dayOfMonth + " " +
+            d.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)
+
+    /**
+     * First day after [from] when the Fitness gap (plan − what-if) is at most half of the gap on [from] itself, else null.
+     * A load dent in a 42-day average never fully closes; it roughly halves every 29 days.
+     */
+    fun halfGone(base: Series, alt: Series, from: LocalDate): LocalDate? {
+        val i0 = base.index(from)
+        if (i0 < 0 || i0 >= alt.size) return null
+        val g0 = kotlin.math.abs(base.ctl[i0] - alt.ctl[i0])
+        for (i in i0 + 1 until minOf(base.size, alt.size)) {
+            if (kotlin.math.abs(base.ctl[i] - alt.ctl[i]) <= g0 / 2) return base.dates[i]
+        }
+        return null
     }
 
     /**
-     * The one plain line under a what-if's title: "−5.3 Fitness by Wed · back on plan in 21 days · streak at risk".
+     * The one plain line under a what-if's title: "−0.7 Fitness by Tue 8 Dec · half of it gone by Sat 2 Jan · streak at risk".
      * Fitness is read the day after the change ([Scenario.afterDay]); [streak] is this week's state with the change.
      */
     fun consequence(sc: Scenario, base: Series, alt: Series, today: LocalDate, streak: WeekOutlook.State?): String {
@@ -222,11 +232,12 @@ object WhatIf {
         val parts = ArrayList<String>()
         if (kotlin.math.abs(diff) < SAME) parts += "Fitness barely changes"
         else {
-            parts += "${signed1(diff)} Fitness by ${dayWord(at, today)}"
-            when (val g = gap(base, alt, sc.afterDay)) {
-                is Gap.Closes -> parts += "back on plan in ${g.days} day${if (g.days == 1) "" else "s"}"
-                is Gap.NotInPlan -> parts += "not back on plan before the plan ends"
-                is Gap.None -> Unit
+            parts += "${signed1(diff)} Fitness by ${dateLabel(at)}"
+            val half = halfGone(base, alt, at)
+            if (half != null) parts += "half of it gone by ${dateLabel(half)}"
+            else {
+                val lastDiff = (alt.ctlOn(base.last) ?: 0.0) - (base.ctlOn(base.last) ?: 0.0)
+                parts += "still ${signed1(lastDiff)} on ${dateLabel(base.last)}"
             }
         }
         when (streak) {
@@ -289,19 +300,6 @@ object WhatIf {
 
     /** Value the morning of [d]: the end of the day before. */
     fun morning(sr: Series, d: LocalDate, pick: (Series, LocalDate) -> Double?): Double? = pick(sr, d.minusDays(1))
-
-    /** First date from [from] on when the Fitness gap (plan − what-if) is under [tol]; null when it never opens or closes by the end. */
-    sealed class Gap { object None : Gap(); data class Closes(val date: LocalDate, val days: Int) : Gap(); object NotInPlan : Gap() }
-    fun gap(base: Series, alt: Series, from: LocalDate, tol: Double = 0.3): Gap {
-        var opened = false
-        for (i in 0 until minOf(base.size, alt.size)) {
-            if (base.dates[i].isBefore(from)) continue
-            val g = base.ctl[i] - alt.ctl[i]
-            if (g >= tol) opened = true
-            else if (opened) return Gap.Closes(base.dates[i], ChronoUnit.DAYS.between(from, base.dates[i]).toInt())
-        }
-        return if (opened) Gap.NotInPlan else Gap.None
-    }
 
     /** Fatigue ÷ Fitness averaged over the [days] days from [from]. */
     fun ratio(sr: Series, from: LocalDate, days: Int = 7): Double? {

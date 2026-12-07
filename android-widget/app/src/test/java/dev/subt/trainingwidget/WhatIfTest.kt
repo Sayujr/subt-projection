@@ -80,10 +80,9 @@ class WhatIfTest {
         // day of the run: Fitness is lower by load × (1/42)
         assertEquals(50 * kc, base.ctlOn(today.plusDays(1))!! - alt.ctlOn(today.plusDays(1))!!, 0.1)
         assertTrue(alt.atlOn(today.plusDays(2))!! < base.atlOn(today.plusDays(2))!!)
-        // the Fitness gap fades over weeks and closes under 0.3 eventually
-        val g = WhatIf.gap(base, alt, sc.afterDay)
-        assertTrue(g is WhatIf.Gap.Closes)
-        assertTrue((g as WhatIf.Gap.Closes).days in 20..60)
+        // the Fitness gap halves in about a month (τ 42 → half-life ≈ 29 days)
+        val half = WhatIf.halfGone(base, alt, sc.afterDay)!!
+        assertTrue(java.time.temporal.ChronoUnit.DAYS.between(sc.afterDay, half) in 20..40)
     }
 
     @Test fun lateEveningSkipsTodayAndTakesTheNextDaysRun() {
@@ -227,7 +226,8 @@ class WhatIfTest {
         val base = WhatIf.simulate(s, today, WhatIf.baseLoads(s, today), today.plusDays(80))!!
         val alt = WhatIf.simulate(s, today, sc.loads, today.plusDays(80))!!
         val t = WhatIf.consequence(sc, base, alt, today, WeekOutlook.State.AT_RISK)
-        assertTrue(t, t.startsWith("\u2212") && t.contains(" Fitness by Wed") && t.contains("back on plan in ") && t.endsWith("streak at risk"))
+        assertTrue(t, t.startsWith("\u2212") && t.contains(" Fitness by Wed 9 Dec") && t.contains(" · half of it gone by ") && t.endsWith("streak at risk"))
+        assertTrue(t, !t.contains("back on plan"))
         assertTrue(!WhatIf.consequence(sc, base, alt, today, WeekOutlook.State.ON_TRACK).contains("streak"))
         val tiny = snap(plan(0 to 0.0, 1 to 1.0), listOf(run("Easy", 1, today.plusDays(1))))
         val sc2 = WhatIf.scenario(WhatIf.Kind.SKIP_TODAY, WhatIf.Input(tiny, today))!!
@@ -236,11 +236,35 @@ class WhatIfTest {
         assertEquals("Fitness barely changes", WhatIf.consequence(sc2, b2, a2, today, null))
     }
 
-    @Test fun dayWords() {
-        assertEquals("today", WhatIf.dayWord(today, today))
-        assertEquals("tomorrow", WhatIf.dayWord(today.plusDays(1), today))
-        assertEquals("Thu", WhatIf.dayWord(today.plusDays(3), today))
-        assertEquals("17 Dec", WhatIf.dayWord(today.plusDays(10), today))
+    @Test fun datesAreWrittenOutInFull() {
+        assertEquals("Mon 7 Dec", WhatIf.dateLabel(today))
+        assertEquals("Tue 8 Dec", WhatIf.dateLabel(today.plusDays(1)))
+        assertEquals("Sat 2 Jan", WhatIf.dateLabel(LocalDate.of(2027, 1, 2)))
+    }
+
+    @Test fun halfGoneIsTheFirstDayTheGapHasHalved() {
+        val dates = (0..4).map { today.plusDays(it.toLong()) }
+        val base = WhatIf.Series(dates, listOf(50.0, 50.0, 50.0, 50.0, 50.0), List(5) { 0.0 })
+        val alt = WhatIf.Series(dates, listOf(50.0, 49.0, 49.4, 49.6, 49.9), List(5) { 0.0 })
+        // gap on day 1 is 1.0; first day at or under 0.5 is day 3
+        assertEquals(dates[3], WhatIf.halfGone(base, alt, dates[1]))
+        val slow = WhatIf.Series(dates, listOf(50.0, 49.0, 49.1, 49.2, 49.3), List(5) { 0.0 })
+        assertNull(WhatIf.halfGone(base, slow, dates[1]))
+        // a positive change mirrors it
+        val up = WhatIf.Series(dates, listOf(50.0, 51.0, 50.8, 50.5, 50.4), List(5) { 0.0 })
+        assertEquals(dates[3], WhatIf.halfGone(base, up, dates[1]))
+    }
+
+    @Test fun consequenceNamesTheHalfDateOrWhatIsStillLeft() {
+        val dates = (0..4).map { today.plusDays(it.toLong()) }
+        val base = WhatIf.Series(dates, List(5) { 50.0 }, List(5) { 0.0 })
+        val sc = WhatIf.Scenario(WhatIf.Kind.SKIP_TODAY, "t", "s", emptyMap(), emptyList(), emptyMap(), dates[1])
+        val closing = WhatIf.Series(dates, listOf(50.0, 49.3, 49.6, 49.7, 49.8), List(5) { 0.0 })
+        assertEquals("\u22120.7 Fitness by Tue 8 Dec \u00b7 half of it gone by Thu 10 Dec", WhatIf.consequence(sc, base, closing, today, null))
+        val slow = WhatIf.Series(dates, listOf(50.0, 49.3, 49.3, 49.3, 49.3), List(5) { 0.0 })
+        assertEquals("\u22120.7 Fitness by Tue 8 Dec \u00b7 still \u22120.7 on Fri 11 Dec", WhatIf.consequence(sc, base, slow, today, null))
+        val up = WhatIf.Series(dates, listOf(50.0, 50.9, 50.6, 50.4, 50.3), List(5) { 0.0 })
+        assertEquals("+0.9 Fitness by Tue 8 Dec \u00b7 half of it gone by Thu 10 Dec", WhatIf.consequence(sc, base, up, today, null))
     }
 
     @Test fun doublesPageReadsTheDayAfterTheDouble() {

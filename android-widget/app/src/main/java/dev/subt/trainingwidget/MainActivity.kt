@@ -1027,7 +1027,7 @@ class MainActivity : Activity() {
                             val wi = WhatIfUi(this) { p -> whatIfPage = p; content.post { drawContent() } }
                             val wiPages = runCatching { WhatIfUi.available(this) }.getOrDefault(emptyList())
                             if (whatIfPage > wiPages.size) whatIfPage = 0
-                            // Small page buttons above the card (swiping stays as an extra)
+                            // Round ‹ › buttons above the card (swiping and the dots stay)
                             if (wiPages.isNotEmpty()) wi.chips(col, whatIfPage, wiPages)
                             if (whatIfPage > 0) {
                                 wi.build(col, wiPages[whatIfPage - 1], whatIfPage, wiPages.size, wDp)

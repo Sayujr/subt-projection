@@ -14,7 +14,6 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -67,7 +66,7 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
     private val TITLE_SP = 13f     // card title
     private val BODY_SP = 13f      // body text, rows
     private val META_SP = 12f      // secondary lines
-    private val dm = DateTimeFormatter.ofPattern("d MMM", loc)
+    private fun dl(d: LocalDate) = WhatIf.dateLabel(d)
 
     companion object {
         /** The pages that can be shown right now, in order: enabled in Settings and with something to project. */
@@ -112,23 +111,27 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
 
     // ---------------------------------------------------------------- page buttons
 
-    /** Small buttons above the card: Now, then one per page. Tapping one opens that page (swiping stays as an extra). */
+    /** The row above the card: round ‹ › buttons (the Week screen's style) with the current page's short name between them. */
     fun chips(parent: LinearLayout, current: Int, kinds: List<WhatIf.Kind>) {
-        val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
-        fun chip(label: String, idx: Int) {
-            val on = idx == current
+        val total = kinds.size + 1
+        val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        fun arrow(glyph: String, target: Int) {
+            val ok = target in 0 until total
             row.addView(TextView(a).apply {
-                text = label; setTextSize(TypedValue.COMPLEX_UNIT_SP, META_SP)
-                setTextColor(if (on) TEXT else DIM)
-                setBackgroundResource(if (on) R.drawable.chip_on else R.drawable.chip_off)
-                setPadding(dp(10), dp(5), dp(10), dp(5)); setSingleLine(true)
-                setOnClickListener { onPage(idx) }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+                text = glyph; setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                setTextColor(if (ok) DIM else FAINT); gravity = Gravity.CENTER
+                setBackgroundResource(R.drawable.chip_off); setSingleLine(true)
+                if (ok) setOnClickListener { onPage(target) }
+            }, LinearLayout.LayoutParams(dp(32), dp(32)))
         }
-        chip("Now", 0)
-        kinds.forEachIndexed { i, k -> chip(if (k == WhatIf.Kind.MISS_DAYS) "Miss ${WhatIfPrefs.missDays(a)}" else k.chip, i + 1) }
-        val sv = HorizontalScrollView(a).apply { isHorizontalScrollBarEnabled = false; addView(row) }
-        parent.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        val name = if (current == 0) "Now" else kinds.getOrNull(current - 1)?.let { k -> if (k == WhatIf.Kind.MISS_DAYS) "Miss ${WhatIfPrefs.missDays(a)}" else k.chip } ?: ""
+        arrow("‹", current - 1)
+        row.addView(TextView(a).apply {
+            text = "$name · ${current + 1} of $total"; setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(DIM); gravity = Gravity.CENTER; setSingleLine(true)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        arrow("›", current + 1)
+        parent.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
     }
 
     // ---------------------------------------------------------------- small views
@@ -214,7 +217,7 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
         val cp = WhatIf.checkpoints(snap, today)
         val band = FitnessPlan.band(snap)
         val taperDate = (band?.taperStart ?: cp.taper ?: band?.end ?: today.plusDays(42)).let { if (it.isAfter(base.last)) base.last else it }
-        val taperWhere = if (cp.taper != null || band?.taperStart != null) "the taper" else "the end of the plan"
+        val taperIsTaper = cp.taper != null || band?.taperStart != null
         val raceName = band?.race?.name ?: cp.raceName.ifBlank { "the plan" }
         val asPlanned = kind == WhatIf.Kind.AS_PLANNED
         val after = sc.afterDay.let { if (it.isAfter(base.last)) base.last else it }
@@ -235,7 +238,7 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
         tv(c1, sc.title, TITLE_SP, TEXT, true, 2)
         tv(c1, sc.subtitle, META_SP, DIM)
         val taperA = alt.ctlOn(taperDate); val taperB = base.ctlOn(taperDate)
-        val consequence = if (asPlanned && taperA != null && taperB != null) WhatIf.doublesLine(taperB - taperA, taperWhere, snap.doubleHistory)
+        val consequence = if (asPlanned && taperA != null && taperB != null) WhatIf.doublesLine(taperB - taperA, dl(taperDate), snap.doubleHistory)
             else WhatIf.consequence(sc, base, alt, today, outAlt?.state)
         tv(c1, consequence, BODY_SP, TEXT, top = 6)
 
@@ -310,7 +313,7 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
         if (WhatIfPrefs.show(ctx, "boxes")) {
             // Fitness / Form on the next TT or race (morning of), else in two weeks
             val ttDay = cp.tt ?: today.plusDays(14)
-            val ttLabel = if (cp.tt != null) "on ${cp.ttLabel} ${cp.tt.format(dm)}" else "in 2 weeks"
+            val ttLabel = if (cp.tt != null) "on ${dl(cp.tt)} (${cp.ttLabel})" else "on ${dl(ttDay)}"
             val mornA = WhatIf.morning(alt, ttDay) { s, dt -> s.ctlOn(dt) }; val mornB = WhatIf.morning(base, ttDay) { s, dt -> s.ctlOn(dt) }
             val formA = WhatIf.morning(alt, ttDay) { s, dt -> s.formOn(dt) }; val formB = WhatIf.morning(base, ttDay) { s, dt -> s.formOn(dt) }
             fun pair(label: String, a1: Double?, b1: Double?, form: Boolean): View {
@@ -325,8 +328,8 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
                 box("weeks passing the streak", spans(big("${wb.first}/${wb.second}"), small(" / ${wa.first}/${wa.second}")))
             } else box("this week's streak", streakSpan(outAlt, short = true))
             boxGrid(c1, listOf(
-                pair("Fitness $ttLabel", mornA, mornB, false), pair("Form that day", formA, formB, true),
-                pair("Fitness at $taperWhere", taperA, taperB, false), streakBox,
+                pair("Fitness $ttLabel", mornA, mornB, false), pair("Form on ${dl(ttDay)}", formA, formB, true),
+                pair("Fitness on ${dl(taperDate)}", taperA, taperB, false), streakBox,
             ))
         }
         dots(c1, current, count)
@@ -335,7 +338,7 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
         if (WhatIfPrefs.show(ctx, "short")) {
             val c2 = card(root)
             label(c2, "SHORT TERM")
-            val dayWord = if (after == today.plusDays(1)) "tomorrow" else after.format(dm)
+            val dayWord = "on ${dl(after)}"
             fun row(k: String, v: Double?, b: Double?, up: Boolean = true) {
                 kv(c2, k, if (v == null || b == null) "–" else spans(big(WhatIf.f1(v)), delta(v - b, up)))
             }
@@ -347,7 +350,7 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
                 if (v == null || b == null) return spans(big("–"))
                 return spans(big(WhatIf.signedInt(v)), small(" (${WhatIf.signedInt(v - b)})", if (abs(v - b) < 0.5) DIM else WARN))
             }
-            kv(c2, "Form Sunday · next Sunday", SpannableStringBuilder(formPair(sun)).append("  ·  ").append(formPair(sun2)))
+            kv(c2, "Form on ${dl(sun)} · ${dl(sun2)}", SpannableStringBuilder(formPair(sun)).append("  ·  ").append(formPair(sun2)))
             val ra = WhatIf.ratio(alt, today.plusDays(1)); val rb = WhatIf.ratio(base, today.plusDays(1))
             if (ra != null && rb != null) kv(c2, "Fatigue ÷ Fitness", spans(big(String.format(Locale.US, "%.2f", ra)), small("  plan ${String.format(Locale.US, "%.2f", rb)}")))
             kv(c2, "This week's streak", streakSpan(outAlt, short = false))
@@ -367,15 +370,11 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
             }
             fun dd(n: Int): Double? { val dt = today.plusDays(n.toLong()); val x = alt.ctlOn(dt); val y = base.ctlOn(dt); return if (x != null && y != null) x - y else null }
             val d2 = dd(14); val d4 = dd(28)
-            kv(c3, "Fitness in 2 / 4 weeks", spans(Triple(d2?.let { WhatIf.signed1(it) } ?: "–", if ((d2 ?: 0.0) < -0.05) BAD else DIM, 1f),
+            kv(c3, "Fitness on ${dl(today.plusDays(14))} / ${dl(today.plusDays(28))}", spans(Triple(d2?.let { WhatIf.signed1(it) } ?: "–", if ((d2 ?: 0.0) < -0.05) BAD else DIM, 1f),
                 Triple("  /  ", DIM, 1f), Triple(d4?.let { WhatIf.signed1(it) } ?: "–", if ((d4 ?: 0.0) < -0.05) BAD else DIM, 1f)))
             val ta = alt.ctlOn(taperDate); val tb = base.ctlOn(taperDate)
-            if (ta != null && tb != null) kv(c3, "Fitness at ${if (taperWhere == "the taper") "taper" else "plan end"} (${taperDate.format(dm)})", spans(big(WhatIf.f1(ta)), delta(ta - tb)))
-            kv(c3, "Gap under 0.3 Fitness again", when (val g = WhatIf.gap(base, alt, after)) {
-                is WhatIf.Gap.None -> "no gap"
-                is WhatIf.Gap.Closes -> "${g.date.format(dm)} (${g.days} days)"
-                is WhatIf.Gap.NotInPlan -> "not before the plan ends"
-            })
+            if (ta != null && tb != null) kv(c3, "Fitness on ${dl(taperDate)}" + if (taperIsTaper) " (taper)" else "", spans(big(WhatIf.f1(ta)), delta(ta - tb)))
+            kv(c3, "Half of the Fitness gap gone", WhatIf.halfGone(base, alt, after)?.let { dl(it) } ?: "not before ${dl(base.last)}")
             val rA = WhatIf.buildRate(alt, today); val rB = WhatIf.buildRate(base, today)
             if (rA != null && rB != null) kv(c3, "Build rate this month", spans(big(WhatIf.signed1(rA)), small("  plan ${WhatIf.signed1(rB)}")))
             if (WhatIfPrefs.show(ctx, "fix")) fixLine(c3, snap, inp, kind, sc, baseLoads, taperDate, until, outAlt)
@@ -406,8 +405,8 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
                 val streakOk = outAlt?.state.let { it == WeekOutlook.State.ON_TRACK || it == WeekOutlook.State.RECOVERY }
                 when {
                     mv == null -> if (outAlt?.fix != null && outAlt.state == WeekOutlook.State.AT_RISK) "Smallest save: ${outAlt.fix.text}" else "No free rest day to move it to"
-                    mv.cost < WhatIf.SAME -> "↻ Move it to ${day(mv.date)} instead: same Fitness by ${checkDate.format(dm)}" + if (streakOk) ", streak ✓" else ""
-                    else -> "↻ Moving it to ${day(mv.date)} still costs ${WhatIf.signed1(-mv.cost)} Fitness by ${checkDate.format(dm)}"
+                    mv.cost < WhatIf.SAME -> "↻ Move it to ${day(mv.date)} instead: same Fitness by ${dl(checkDate)}" + if (streakOk) ", streak ✓" else ""
+                    else -> "↻ Moving it to ${day(mv.date)} still costs ${WhatIf.signed1(-mv.cost)} Fitness by ${dl(checkDate)}"
                 }
             }
         }
