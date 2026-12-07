@@ -14,6 +14,16 @@ object FormCalc {
     fun of(ctl: Double, atl: Double, pct: Boolean = percent): Double =
         if (pct) (if (ctl > 0) (ctl - atl) / ctl * 100.0 else 0.0) else ctl - atl
 
+    /**
+     * Form for a day intervals.icu has finished, from its own athlete-summary values: points mode shows its `form` as fetched; percent mode
+     * is what its web page shows, computed from the whole-number Fitness and Fatigue ((57 - 58) / 57 = -2 %), not from the decimals.
+     */
+    fun shown(fitness: Double, fatigue: Double, formPoints: Double, pct: Boolean = percent): Double {
+        if (!pct) return formPoints
+        val f = Math.round(fitness).toDouble(); val a = Math.round(fatigue).toDouble()
+        return if (f > 0) (f - a) / f * 100.0 else 0.0
+    }
+
     /** The Fatigue that gives [form] (in the current unit) for a Fitness of [ctl]. */
     fun atlFor(ctl: Double, form: Double, pct: Boolean = percent): Double = if (pct) ctl * (1 - form / 100.0) else ctl - form
 
@@ -44,8 +54,13 @@ data class Day(
     val rampRate: Double? = null,
     /** Run eFTP from wellness sportInfo (W), the number intervals.icu shows for "today". */
     val runEftp: Double? = null,
+    /** intervals.icu's end-of-day Fitness, Fatigue and Form (points) for a finished day, from its athlete-summary; null when not fetched. */
+    val icuFit: Double? = null,
+    val icuFat: Double? = null,
+    val icuForm: Double? = null,
 ) {
-    val form: Double get() = FormCalc.of(ctl, atl)
+    /** Fetched Form when intervals.icu has supplied it for the day, else from the wellness Fitness / Fatigue. */
+    val form: Double get() = if (icuFit != null && icuFat != null && icuForm != null) FormCalc.shown(icuFit, icuFat, icuForm) else FormCalc.of(ctl, atl)
 }
 
 enum class WorkoutStatus { PLANNED, RACE, DONE }

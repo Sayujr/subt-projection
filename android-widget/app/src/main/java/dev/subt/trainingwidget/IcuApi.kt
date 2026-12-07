@@ -22,7 +22,11 @@ data class Credentials(val athleteId: String, val apiKey: String)
 /** Minimal intervals.icu REST client (https://intervals.icu/api/v1). */
 class IcuApi(private val creds: Credentials) {
 
-    fun fetchSnapshot(today: LocalDate = LocalDate.now(), historyDays: Long = 42): Snapshot {
+    fun fetchSnapshot(
+        today: LocalDate = LocalDate.now(), historyDays: Long = 42,
+        /** Finished days whose intervals.icu Form is already cached (date -> Fitness, Fatigue, Form): not fetched again. */
+        knownForms: Map<String, Triple<Double, Double, Double>> = emptyMap(),
+    ): Snapshot {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
         val todayStr = today.toString()
         val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -34,7 +38,7 @@ class IcuApi(private val creds: Credentials) {
             "/athlete/$ath/wellness",
             mapOf("oldest" to today.minusDays(historyDays - 1).toString(), "newest" to todayStr),
         )
-        val days = wellness.objects().mapNotNull { o ->
+        val rawDays = wellness.objects().mapNotNull { o ->
             val ctl = o.optNum("ctl") ?: return@mapNotNull null
             val atl = o.optNum("atl") ?: return@mapNotNull null
             Day(
@@ -47,6 +51,13 @@ class IcuApi(private val creds: Credentials) {
                 runEftp = runEftpOf(o),
             )
         }.sortedBy { it.date }
+        // Form of finished days is intervals.icu's own (athlete-summary), never subtracted here: the last 3 days again (it can still move),
+        // plus up to 45 not yet cached, newest first, so a long history fills in over a few refreshes
+        val pastDates = rawDays.map { it.date }.filter { it < todayStr }.sortedDescending()
+        val wantForms = (pastDates.take(3) + pastDates.filter { it !in knownForms }.take(45)).distinct()
+        val fetchedForms = if (wantForms.isEmpty()) emptyMap() else runCatching { fetchDayForms(wantForms.map { LocalDate.parse(it) }) }.getOrDefault(emptyMap())
+        val forms = knownForms + fetchedForms
+        val days = rawDays.map { d -> forms[d.date]?.takeIf { d.date < todayStr }?.let { d.copy(icuFit = it.first, icuFat = it.second, icuForm = it.third) } ?: d }
 
         // ---- Upcoming races (next year)
         val raceArray = try {
@@ -276,6 +287,23 @@ class IcuApi(private val creds: Credentials) {
         try {
             val futures = days.map { d -> pool.submit<Pair<String, LoadTotals.Tot>?> {
                 runCatching { summaryRows(d, d).firstOrNull()?.let { d.toString() to totalOf(it) } }.getOrNull()
+            } }
+            return futures.mapNotNull { it.get() }.toMap()
+        } finally { pool.shutdown() }
+    }
+
+    /** intervals.icu's end-of-day Fitness, Fatigue and Form (points) for each day in [days] (athlete-summary, one call per day). Days without them are left out. */
+    fun fetchDayForms(days: List<LocalDate>): Map<String, Triple<Double, Double, Double>> {
+        if (days.isEmpty()) return emptyMap()
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+        try {
+            val futures = days.map { d -> pool.submit<Pair<String, Triple<Double, Double, Double>>?> {
+                runCatching {
+                    summaryRows(d, d).firstOrNull()?.let { o ->
+                        val fit = o.optNum("fitness"); val fat = o.optNum("fatigue"); val form = o.optNum("form")
+                        if (fit != null && fat != null && form != null) d.toString() to Triple(fit, fat, form) else null
+                    }
+                }.getOrNull()
             } }
             return futures.mapNotNull { it.get() }.toMap()
         } finally { pool.shutdown() }

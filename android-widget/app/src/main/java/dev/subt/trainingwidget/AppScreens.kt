@@ -1878,7 +1878,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             head.addView(TextView(a).apply { text = "${w.monday.format(dm)} – ${w.monday.plusDays(6).format(dm)}"; setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f) },
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             head.addView(TextView(a).apply {
-                text = when { !w.complete -> "in progress"; w.passed == true -> "✓ passed"; w.passed == false -> "missed"; else -> "not judged" }
+                text = when { !w.complete -> "in progress"; w.passed == true -> if (w.borderline) "✓ Pass, borderline" else "✓ passed"; w.passed == false -> "missed"; else -> "not judged" }
                 setTextColor(when { !w.complete -> DIM; w.passed == true -> GOOD; w.passed == false -> BAD; else -> FAINT }); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             })
             wc.addView(head)
@@ -1892,7 +1892,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
                 if (w.planned != null && w.actual != null && w.planned > 0) "load ${w.actual}/${w.planned} planned (${(w.actual * 100 / w.planned)}%)" else null,
             )
             text(wc, facts.joinToString(" · "), 11.5f, FAINT, top = 2)
-            if (w.reasons.isNotEmpty() && w.passed == false) text(wc, w.reasons.joinToString(" · "), 11.5f, WARN, top = 1)
+            if (w.reasons.isNotEmpty() && (w.passed == false || w.relaxed)) text(wc, w.reasons.joinToString(" · "), 11.5f, if (w.passed == false || w.borderline) WARN else FAINT, top = 1)
         }
         // Months (collapsed)
         val mc = collapsible(col, "Months")
@@ -1921,6 +1921,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             "• average Fatigue is at least $fat% of average Fitness\n" +
             "• you exit the week (Sunday) with Fitness within $band% of your reference peak and Form in the Grey zone (unless Sunday is a TT or race)", 13.5f, DIM, top = 2)
         text(rules, "• or it was run on plan: actual load within ±$tol% of planned, average Form no deeper than −30${FormCalc.unit} and exit Fitness above the floor. That lets deliberate build weeks count", 13.5f, DIM, top = 2)
+        text(rules, "• the 2nd week after an A race (days 8 to 14) is judged on relaxed limits: average Form −10${FormCalc.unit} to +${Streaks.RELAXED_FORM_MAX.toInt()}${FormCalc.unit}, average Fatigue at least ${(Streaks.RELAXED_FATIGUE_MIN * 100).roundToInt()}% of Fitness, and Fitness rising on the Sunday before. Exit rules stay. A pass within ${Streaks.BORDERLINE_MARGIN.toInt()} points of a limit is \"Pass, borderline\". The 1st week after still doesn't count and doesn't break the streak", 13.5f, DIM, top = 2)
         text(rules, spans("Month passes when:" to TEXT), 14f, bold = true, top = 12)
         text(rules, "• average Form is −12${FormCalc.unit} to +5${FormCalc.unit}, or down to −30${FormCalc.unit} if the month's load was on plan (a build month)\n• exit Fitness is at least 97% of entry (90% in a race month)\n• no more than one week failed", 13.5f, DIM, top = 2)
         text(rules, spans("Day streak (relaxed) passes when:" to TEXT), 14f, bold = true, top = 12)
@@ -1967,8 +1968,8 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         val r4 = rate(done.takeLast(4)); val r12 = rate(done.takeLast(12)); val rPrev = rate(done.dropLast(12).takeLast(12))
         bullet(c, if ((r12 ?: 0) >= 75) GOOD else WARN, "Passed ${r4 ?: 0}% of the last 4 weeks and ${r12 ?: 0}% of the last 12" + (rPrev?.let { " (vs $it% the 12 before)" } ?: "") + ".")
         val fails = done.filter { it.passed == false }
-        val common = fails.flatMap { it.reasons }.map { r -> when {
-            r.startsWith("Average Form") -> if ((r.filter { ch -> ch.isDigit() || ch == '-' }.toIntOrNull() ?: 0) < -10) "weeks too hard (avg Form below −10${FormCalc.unit})" else "weeks too easy (avg Form above +5${FormCalc.unit})"
+        val common = fails.flatMap { w -> w.reasons.map { r -> w to r } }.map { (w, r) -> when {
+            r.startsWith("Average Form") -> if ((w.avgForm ?: 0.0) < -10.0) "weeks too hard (avg Form below −10${FormCalc.unit})" else "weeks too easy (avg Form above +5${FormCalc.unit})"
             r.startsWith("Exited with Form") -> "ending the week outside Grey"
             r.startsWith("Average Fatigue") -> "too little load (Fatigue low vs Fitness)"
             r.startsWith("Exited with Fitness") -> "Fitness slipping under the floor"

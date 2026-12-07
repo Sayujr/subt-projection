@@ -32,10 +32,42 @@ object Prefs {
     // ---- cached data
 
     fun snapshot(ctx: Context): Snapshot? = sp(ctx).getString("snapshot", null)?.let { j -> Snapshot.fromJson(j)?.let { GymLink.hideStravaStubs(it) }?.let { sn ->
-        val h = GymStore.hevyCached(ctx); sn.copy(workouts = GymLink.fillStravaFromHevy(sn.workouts, h), week = GymLink.fillStravaFromHevy(sn.week, h)) } }
+        val h = GymStore.hevyCached(ctx); sn.copy(workouts = GymLink.fillStravaFromHevy(sn.workouts, h), week = GymLink.fillStravaFromHevy(sn.week, h), days = withForms(ctx, sn.days)) } }
 
-    fun saveSnapshot(ctx: Context, s: Snapshot, historyDays: Int) =
+    fun saveSnapshot(ctx: Context, s: Snapshot, historyDays: Int) {
+        // Finished days' Form as intervals.icu supplied it is kept apart from the snapshot, so it is fetched once per day
+        val got = s.days.filter { it.icuFit != null && it.icuFat != null && it.icuForm != null && it.date < s.today }
+        if (got.isNotEmpty()) saveFormCache(ctx, formCache(ctx) + got.associate { it.date to Triple(it.icuFit!!, it.icuFat!!, it.icuForm!!) })
         sp(ctx).edit().putString("snapshot", s.toJson()).putInt("history_fetched", historyDays).remove("error").apply()
+    }
+
+    // ---- intervals.icu's own end-of-day Fitness / Fatigue / Form (points) per finished day
+    @Volatile private var formRaw: String? = null
+    @Volatile private var formMap: Map<String, Triple<Double, Double, Double>> = emptyMap()
+
+    fun formCache(ctx: Context): Map<String, Triple<Double, Double, Double>> {
+        val raw = sp(ctx).getString("form_cache", null) ?: return emptyMap()
+        if (raw == formRaw) return formMap
+        val m = runCatching {
+            val o = org.json.JSONObject(raw)
+            o.keys().asSequence().associateWith { k -> o.getJSONArray(k).let { a -> Triple(a.getDouble(0), a.getDouble(1), a.getDouble(2)) } }
+        }.getOrDefault(emptyMap())
+        formRaw = raw; formMap = m
+        return m
+    }
+
+    fun saveFormCache(ctx: Context, m: Map<String, Triple<Double, Double, Double>>) {
+        val o = org.json.JSONObject()
+        m.forEach { (k, v) -> o.put(k, org.json.JSONArray().put(v.first).put(v.second).put(v.third)) }
+        sp(ctx).edit().putString("form_cache", o.toString()).apply()
+    }
+
+    /** [days] with intervals.icu's fetched Form attached where the cache has it. */
+    fun withForms(ctx: Context, days: List<Day>): List<Day> {
+        val c = formCache(ctx)
+        if (c.isEmpty()) return days
+        return days.map { d -> c[d.date]?.let { d.copy(icuFit = it.first, icuFat = it.second, icuForm = it.third) } ?: d }
+    }
 
     /** How many days of history the cached snapshot was fetched with. */
     fun historyFetched(ctx: Context): Int = sp(ctx).getInt("history_fetched", 0)
@@ -118,7 +150,7 @@ object Prefs {
     fun longHistory(ctx: Context): Pair<Long, List<Day>>? = sp(ctx).getString("long_history", null)?.let {
         runCatching {
             val o = org.json.JSONObject(it); val a = o.getJSONArray("d")
-            o.getLong("t") to (0 until a.length()).map { i -> val x = a.getJSONArray(i); Day(x.getString(0), x.getDouble(1), x.getDouble(2)) }
+            o.getLong("t") to withForms(ctx, (0 until a.length()).map { i -> val x = a.getJSONArray(i); Day(x.getString(0), x.getDouble(1), x.getDouble(2)) })
         }.getOrNull()
     }
     fun saveLongHistory(ctx: Context, days: List<Day>) {

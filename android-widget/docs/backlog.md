@@ -370,23 +370,23 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - Built 7 Dec: intervals.icu plan line, dated what-if lines, arrows, Min, Time/Distance charts.
 - Built 7 Dec: intervals.icu values and conventions everywhere (Form %, daily/weekly totals, ramp, eFTP, gym loads, streaks re-judged).
 
-## Queued 7 Dec — Today's call works from yesterday's Form (not built)
+## Queued 7 Dec — Today's call works from yesterday's Form (built in 1.233)
 - The whole Today's call card (headline, reasons, "Why this call?", coach text) uses the PREVIOUS day's end-of-day Form, Fitness and Fatigue from intervals.icu: today's own Form only exists once today's workout is done.
 - Shown on the card as yesterday's Form, e.g. "Form −2% (Sun)". On 7 Dec the card said +4% (today with nothing done yet); yesterday ended at −1.1% exact, and intervals.icu shows −2% for that week (it works from the whole-number Fitness 57 and Fatigue 58: −1/57 = −1.75% → −2%). Match intervals.icu's figure: Form % from the whole-number Fitness and Fatigue, as intervals.icu displays it (check on a second day).
 - Extra warning only: if today's planned sessions would take end-of-today Form into a risky zone (High risk, or the user's own limits), add one flag line, e.g. "Today's plan takes Form to −32% (High risk)". The recommendation itself still comes from yesterday.
 - The Fitness chart and its readout below stay on the current day.
 
-## Queued 7 Dec — "This week" chart always shows some history (not built)
+## Queued 7 Dec — "This week" chart always shows some history (built in 1.233)
 - Today the "This week" period shows last Sunday → today + plan through next Sunday (since f567a1a). On a Monday that is one day of history and 13 of plan: the history the user relies on disappears early in the week.
 - Fix: history = at least the last 7 days (or since last Sunday, whichever is longer); plan through next Sunday as now. Same graphic, colours, readout and Min line; only the start date moves. Same rule on the home-screen widget.
 
-## Queued 7 Dec — Form is fetched, never calculated (not built)
+## Queued 7 Dec — Form is fetched, never calculated (built in 1.233)
 - intervals.icu supplies Form: `GET /athlete/0/athlete-summary?start=D&end=D` → `form` (and `fitness`, `fatigue`, `rampRate`) as of day D. Checked: Sun 6 Dec form −0.612 (= its fitness 57.068 − fatigue 57.680), Thu 3 Dec +5.80; today returns nothing until intervals.icu has the day.
 - Use that `form` everywhere a past/actual Form is shown or judged (Today's call = yesterday's, streak weeks = Sunday's / each day's, readouts, coach). No app subtraction for actual days.
 - The % is not in the API: intervals.icu's web page converts on screen (week #49 shows −2% = (57 − 58)/57 from the whole numbers). The app shows the % the same way from the fetched values, verified against the web page on a second day before relying on it.
 - Future days (plan line, what-if) have no Form in the API: those come from intervals.icu's projected fitness/fatigue (already fetched) and are the only place the app combines them.
 
-## Queued 7 Dec — what-if scrub shows both lines and the difference (not built)
+## Queued 7 Dec — what-if scrub shows both lines and the difference (built in 1.233)
 - Today the scrub readout shows only the what-if value with a bare delta ("Fitness 55.9 −2.7"): the plan value is missing and nothing says which is which.
 - New readout for the scrubbed date, a small table, labels in the line colours (yellow what if, blue plan):
       Sat 19 Dec          What if   Plan   Difference
@@ -397,7 +397,7 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - The two dots on the chart at the scrubbed date stay (yellow on what if, blue on plan). Lifting the finger returns to the day after the change.
 - Same text sizes as page 1's readout.
 
-## Queued 7 Dec — second week after an A race: relaxed criteria, not a skip (not built)
+## Queued 7 Dec — second week after an A race: relaxed criteria, not a skip (built in 1.233)
 - Week 1 after the race (7-day A-race recovery window): unchanged — a fail doesn't count and doesn't break the streak.
 - Week 2 (days 8–14 after an A race): judged, and a pass counts, but with relaxed limits:
   - (user: "not that relaxed — I want to be building fitness after a race, but I'm also fresh, so account for that")
@@ -412,7 +412,7 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - Reason wording everywhere: the value and the zone, e.g. "Average Form +11% (Grey zone is −10% to +5%)", not "11% outside Grey".
 - All past weeks re-judged with this rule.
 
-## Queued 7 Dec: notifications follow the same rules
+## Queued 7 Dec: notifications follow the same rules (built in 1.233)
 
 - **Hold / today's call notification:** use yesterday's end-of-day Form from intervals (the same rule as the Today's call card), shown the way intervals shows it (Sun 6 Dec: −2%, not today's +4%). Same for widgets.
 - **Fitness trend notification:** the 28-day change must apply the race rules used by streaks. When the window covers an A/B/C race's taper or recovery, don't call it "slipping": say the window includes the race (e.g. "Fitness −3.8 since 9 Nov, through the Philadelphia Half taper and recovery: expected") or measure from the end of recovery. Numbers stay intervals' own (wellness ctl).

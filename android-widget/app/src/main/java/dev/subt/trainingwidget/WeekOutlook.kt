@@ -23,7 +23,16 @@ object WeekOutlook {
     data class Fix(val text: String, val addDate: LocalDate? = null, val addMinutes: Int = 0, val adds: List<Add> = emptyList())
     data class Result(val state: State, val why: String?, val fix: Fix?, val projForm: Double?)
 
-    data class Rules(val floor: Double, val fatMin: Double, val tolPct: Int)
+    /** [formHi] / [mustExceedCtl]: the 2nd week after an A race (Form up to +12, Fitness above last Sunday's), else Grey's +5 and no rise needed. */
+    data class Rules(val floor: Double, val fatMin: Double, val tolPct: Int, val formHi: Double = 5.0, val mustExceedCtl: Double? = null)
+
+    /** The rules this week is judged on, the relaxed ones when it is the 2nd week after an A race (the same as [Streaks]). */
+    fun rulesFor(ctx: Context, tw: Streaks.WeekResult?, s: Snapshot): Rules {
+        val tol = Prefs.planTolerance(ctx)
+        val floor = tw?.floor ?: 0.0
+        if (tw == null || !tw.relaxed) return Rules(floor, Prefs.fatigueMin(ctx) / 100.0, tol)
+        return Rules(floor, Streaks.RELAXED_FATIGUE_MIN, tol, Streaks.RELAXED_FORM_MAX, s.days.firstOrNull { it.date == tw.monday.minusDays(1).toString() }?.ctl)
+    }
 
     const val WALK_PER_MIN = 0.3
     const val HIKE_PER_MIN = 0.5
@@ -64,7 +73,8 @@ object WeekOutlook {
             val onPlan = weekPlanned >= 50 && Charts.planMark(load, weekPlanned, rules.tolPct) == 0 && avgForm >= -30
             if (onPlan) return null
             if (exitForm !in -10.0..5.0) return "Form would end at ${exitForm.toInt()}${FormCalc.unit}" + if (exitForm > 5) ": too fresh" else ": too tired"
-            if (days.size >= 3 && avgForm !in -10.0..5.0) return "Form would average ${avgForm.toInt()}${FormCalc.unit}" + if (avgForm > 5) ": too fresh" else ": too tired"
+            if (days.size >= 3 && avgForm !in -10.0..rules.formHi) return "Form would average ${avgForm.toInt()}${FormCalc.unit}" + if (avgForm > rules.formHi) ": too fresh" else ": too tired"
+            if (rules.mustExceedCtl != null && exit.first <= rules.mustExceedCtl) return "Fitness would end at ${exit.first.toInt()}, not above last Sunday's ${rules.mustExceedCtl.toInt()}"
             if (days.size >= 3 && ratio < rules.fatMin) return "Fatigue would average ${(ratio * 100).toInt()}% of Fitness: too little load"
             return null
         }
@@ -159,7 +169,7 @@ object WeekOutlook {
         val easy = s.week.filter { it.status == WorkoutStatus.DONE && it.type.contains("Run", true) && it.name.contains("easy", true) && it.seconds > 0 }
         val perMin = easy.takeIf { it.isNotEmpty() }?.let { e -> e.sumOf { it.load }.toDouble() / (e.sumOf { it.seconds } / 60.0) } ?: 0.75
         val res = judge(done, start.ctl, start.atl, left, weekPlanned, weekDone,
-            Rules(floor, Prefs.fatigueMin(ctx) / 100.0, Prefs.planTolerance(ctx)), perMin, WhatIf.atlAdjust(s, today))
+            rulesFor(ctx, tw, s).copy(floor = floor), perMin, WhatIf.atlAdjust(s, today))
         return applyRecovery(res, tw.recoveryAfter)
     }
 }

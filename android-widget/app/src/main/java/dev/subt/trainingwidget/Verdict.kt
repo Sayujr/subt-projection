@@ -42,6 +42,37 @@ object Verdict {
         return s.week.any { it.date == y && it.status == WorkoutStatus.DONE && isQuality(it.name) }
     }
 
+    /**
+     * The day Today's call is judged on: yesterday's end-of-day Fitness, Fatigue and Form from intervals.icu. Today's own Form only
+     * exists once today's workout is done, so the card never reads it. Null when there is no earlier day.
+     */
+    fun basis(s: Snapshot): Day? = s.days.lastOrNull { it.date < s.today }
+
+    /** The day the call reads: yesterday's load balance (Fitness / Fatigue / Form) with today's recovery readings (resting HR, HRV, sleep). */
+    fun callDay(s: Snapshot, rhrToday: Double? = null, hrvToday: Double? = null): Day {
+        val last = s.days.last()
+        val y = basis(s) ?: last
+        return last.copy(rhr = rhrToday ?: last.rhr, hrv = hrvToday ?: last.hrv, ctl = y.ctl, atl = y.atl, icuFit = y.icuFit, icuFat = y.icuFat, icuForm = y.icuForm)
+    }
+
+    /** Short weekday of the day the call is based on ("Sun"), or "" when unknown. */
+    fun basisDay(s: Snapshot): String = (basis(s) ?: s.days.lastOrNull())?.let { b ->
+        runCatching { LocalDate.parse(b.date).dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH) }.getOrNull()
+    } ?: ""
+
+    /**
+     * Form at the end of today if the sessions still planned are done: today's Fitness / Fatigue so far plus the planned load. Only a warning
+     * input, never the call. Null when nothing is left to do today or today has no wellness row yet.
+     */
+    fun endOfTodayForm(s: Snapshot): Double? {
+        val t = s.days.lastOrNull()?.takeIf { it.date == s.today } ?: return null
+        val rest = s.workouts.filter { it.status != WorkoutStatus.DONE }.sumOf { it.load.toDouble() }
+        if (rest <= 0.0) return null
+        val ctl = t.ctl + rest * (1 - Math.exp(-1.0 / 42))
+        val atl = t.atl + rest * (1 - Math.exp(-1.0 / 7))
+        return FormCalc.of(ctl, atl)
+    }
+
     data class Result(val call: Call, val reasons: List<Pair<Int, String>>, val headline: String)
 
     private const val GOOD = 0xFF3DD68C.toInt()
@@ -50,8 +81,9 @@ object Verdict {
 
     fun compute(s: Snapshot?, rhrToday: Double? = null, hrvToday: Double? = null): Result? {
         if (s == null || s.days.isEmpty()) return null
-        // Your entered RHR / HRV (Settings) are treated as today's readings
-        val d = s.days.last().let { it.copy(rhr = rhrToday ?: it.rhr, hrv = hrvToday ?: it.hrv) }
+        // Your entered RHR / HRV (Settings) are treated as today's readings; Form, Fitness and Fatigue are yesterday's end of day
+        val d = callDay(s, rhrToday, hrvToday)
+        val dow = basisDay(s).let { if (it.isEmpty()) "" else " ($it)" }
         val reasons = mutableListOf<Pair<Int, String>>()
         var score = 0
 
@@ -61,10 +93,10 @@ object Verdict {
         val fz = FormZone.of(form)
         val fs = FormCalc.fmt(form)
         when (fz) {
-            FormZone.HIGH_RISK -> { score -= 2; reasons += BAD to "Form $fs: ${fz.label.lowercase()}, deep fatigue" }
-            FormZone.OPTIMAL -> reasons += GOOD to "Form $fs: ${fz.label} zone"
-            FormZone.GREY -> reasons += GOOD to "Form $fs: in balance (${fz.label.lowercase()})"
-            FormZone.FRESH, FormZone.TRANSITION -> reasons += GOOD to "Form $fs: ${fz.label.lowercase()}"
+            FormZone.HIGH_RISK -> { score -= 2; reasons += BAD to "Form $fs$dow: ${fz.label.lowercase()}, deep fatigue" }
+            FormZone.OPTIMAL -> reasons += GOOD to "Form $fs$dow: ${fz.label} zone"
+            FormZone.GREY -> reasons += GOOD to "Form $fs$dow: in balance (${fz.label.lowercase()})"
+            FormZone.FRESH, FormZone.TRANSITION -> reasons += GOOD to "Form $fs$dow: ${fz.label.lowercase()}"
         }
         val ratio = if (d.ctl > 0) d.atl / d.ctl else 1.0
         if (ratio > 1.4) { score -= 1; reasons += WARN to "Fatigue is ${(ratio * 100).roundToInt()}% of Fitness (spike)" }
@@ -115,6 +147,11 @@ object Verdict {
         }
         DebugLog.decision("verdict: $call (score $score, plan $plan, form ${form.roundToInt()}, fatigue ${(ratio * 100).roundToInt()}%, days to race ${if (daysTo == Long.MAX_VALUE) "none" else daysTo}) ← " + reasons.joinToString("; ") { it.second })
         if (call == Call.BUILD && plan == Plan.EASY && hardYesterday(s)) reasons.add(0, GOOD to "Yesterday's hard session absorbed")
+        // One extra flag, never part of the call: today's planned sessions would take Form into the High risk zone by tonight
+        endOfTodayForm(s)?.let { ef ->
+            val z = FormZone.of(ef)
+            if (z == FormZone.HIGH_RISK) reasons += BAD to "Today's plan takes Form to ${FormCalc.fmt(ef)} (${z.label})"
+        }
         val headline = when (call) {
             Call.PUSH -> "Good day for quality work"
             Call.BUILD -> if (plan == Plan.LONG) "Recovering well: good day for the long run" else "Recovering well: easy day, build the volume"
@@ -133,10 +170,10 @@ object Verdict {
     /** The facts behind today's call, as (label, value) rows for "Why this call?". */
     fun explain(s: Snapshot?, rhrToday: Double? = null, hrvToday: Double? = null, loads: Map<String, Int>? = null): List<Pair<String, String>> {
         if (s == null || s.days.isEmpty()) return emptyList()
-        val d = s.days.last().let { it.copy(rhr = rhrToday ?: it.rhr, hrv = hrvToday ?: it.hrv) }
+        val d = callDay(s, rhrToday, hrvToday)
         val out = mutableListOf<Pair<String, String>>()
         val f = d.form
-        out += "Form" to "${FormCalc.fmt(f)}  (${FormZone.of(f).label}; Fitness ${d.ctl.roundToInt()} − Fatigue ${d.atl.roundToInt()})"
+        out += "Form" + basisDay(s).let { if (it.isEmpty()) "" else " ($it)" } to "${FormCalc.fmt(f)}  (${FormZone.of(f).label}; Fitness ${d.ctl.roundToInt()} − Fatigue ${d.atl.roundToInt()})"
         if (d.ctl > 0) out += "Fatigue vs Fitness" to "${(d.atl / d.ctl * 100).roundToInt()}%  (spike above 140%)"
         fun normal(vals: List<Double>): Pair<Double, Double>? {
             val base = vals.dropLast(1).takeLast(42)

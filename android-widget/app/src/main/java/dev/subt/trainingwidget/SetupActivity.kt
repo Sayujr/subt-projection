@@ -149,7 +149,7 @@ class SetupActivity : Activity() {
             save.isEnabled = false
             status.text = "Checking with intervals.icu…"
             Thread {
-                val result = runCatching { IcuApi(creds).fetchSnapshot(historyDays = history.toLong()) }
+                val result = runCatching { IcuApi(creds).fetchSnapshot(historyDays = history.toLong(), knownForms = Prefs.formCache(this)) }
                 runOnUiThread {
                     save.isEnabled = true
                     result.onSuccess { snap ->

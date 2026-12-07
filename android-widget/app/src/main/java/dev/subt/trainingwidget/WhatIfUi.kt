@@ -225,7 +225,7 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
         // Streak: this week with and without the change, via the same WeekOutlook rules as the Week card
         val st = runCatching { Streaks.compute(ctx) }.getOrNull()
         val outAlt = st?.let { runCatching { WeekOutlook.compute(ctx, it, sc.loads) }.getOrNull() }
-        val rules = WeekOutlook.Rules(st?.thisWeek?.floor ?: 0.0, Prefs.fatigueMin(ctx) / 100.0, Prefs.planTolerance(ctx))
+        val rules = WeekOutlook.rulesFor(ctx, st?.thisWeek, snap)
 
         val root = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         val sd = swipeDetector(current, count)
@@ -265,9 +265,39 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
         }
         val ctlTv = col("FITNESS", FormColors.FITNESS); val atlTv = col("FATIGUE", FormColors.FATIGUE); val frmTv = col("FORM", DIM)
         c1.addView(numRow)
+        // Scrubbed or future date: a small table, What if / Plan / Difference, labels in the line colours
+        val altLabelColor = if (asPlanned) WhatIfCharts.GREEN else WhatIfCharts.ALT
+        val table = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(2), 0, 0); visibility = View.GONE }
+        fun cell(row: LinearLayout, first: Boolean, color: Int, label: Boolean = false): TextView {
+            val t = TextView(a).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (label) META_SP else BODY_SP); setTextColor(color); setSingleLine(true)
+                if (!first) gravity = Gravity.END
+            }
+            row.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, if (first) 1.25f else 1f))
+            return t
+        }
+        fun trow(top: Int = 3): LinearLayout = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(top), 0, 0) }.also { table.addView(it) }
+        val hRow = trow(0)
+        val hDate = cell(hRow, true, DIM, label = true)
+        cell(hRow, false, altLabelColor, label = true).text = "What if"
+        cell(hRow, false, FormColors.FITNESS, label = true).text = "Plan"
+        cell(hRow, false, DIM, label = true).text = "Difference"
+        class TRow(val a1: TextView, val b1: TextView, val d1: TextView)
+        fun valueRow(name: String, nameColor: Int): TRow {
+            val r = trow()
+            cell(r, true, nameColor).text = name
+            return TRow(cell(r, false, TEXT), cell(r, false, TEXT), cell(r, false, TEXT))
+        }
+        val fitRow = valueRow("Fitness", FormColors.FITNESS); val fatRow = valueRow("Fatigue", FormColors.FATIGUE); val frmRow = valueRow("Form", DIM)
+        c1.addView(table)
+        fun fill(r: TRow, va: String, vb: String, diff: Triple<String, Int, Float>, colorA: Int = TEXT, colorB: Int = TEXT) {
+            r.a1.text = va; r.a1.setTextColor(colorA); r.b1.text = vb; r.b1.setTextColor(colorB)
+            r.d1.text = diff.first.trim(); r.d1.setTextColor(diff.second)
+        }
         fun readout(dt: LocalDate, scrubbing: Boolean) {
             val h = histDays.firstOrNull { it.date == dt.toString() }
             if (dt.isBefore(today) && h != null) {
+                table.visibility = View.GONE; numRow.visibility = View.VISIBLE; dateTv.visibility = View.VISIBLE
                 dateTv.text = dt.format(dateFmt)
                 ctlTv.text = spans(big(WhatIf.f1(h.ctl))); atlTv.text = spans(big(WhatIf.f1(h.atl)))
                 frmTv.text = spans(big(FormCalc.fmt(h.form), FormZone.of(h.form).color))
@@ -276,10 +306,14 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
             val ctlA = alt.ctlOn(dt) ?: return; val ctlB = base.ctlOn(dt) ?: return
             val atlA = alt.atlOn(dt) ?: return; val atlB = base.atlOn(dt) ?: return
             val fA = FormCalc.of(ctlA, atlA); val fB = FormCalc.of(ctlB, atlB)
-            dateTv.text = dt.format(dateFmt) + if (scrubbing) " · vs plan" else " · the day after"
-            ctlTv.text = spans(big(WhatIf.f1(ctlA)), delta(ctlA - ctlB))
-            atlTv.text = spans(big(WhatIf.f1(atlA)), delta(atlA - atlB, goodWhenUp = false))
-            frmTv.text = spans(big(FormCalc.fmt(fA), FormZone.of(fA).color), delta(fA - fB))
+            numRow.visibility = View.GONE; dateTv.visibility = View.GONE; table.visibility = View.VISIBLE
+            hDate.text = dt.format(dateFmt) + if (scrubbing) "" else " · the day after"
+            fill(fitRow, WhatIf.f1(ctlA), WhatIf.f1(ctlB), delta(ctlA - ctlB))
+            fill(fatRow, WhatIf.f1(atlA), WhatIf.f1(atlB), delta(atlA - atlB, goodWhenUp = false))
+            // Form difference in Form's own unit, from the two figures as shown ("−6%" vs "−8%" is +2%)
+            val fDiff = Math.round(fA) - Math.round(fB)
+            fill(frmRow, FormCalc.fmt(fA), FormCalc.fmt(fB), small(FormCalc.fmt(fDiff.toDouble()), if (fDiff > 0) GOOD else if (fDiff < 0) BAD else DIM),
+                FormZone.of(fA).color, FormZone.of(fB).color)
         }
         readout(after, false)
 

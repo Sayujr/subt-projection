@@ -5,6 +5,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
+import kotlin.math.roundToInt
 
 /**
  * Load-balance streaks, judged on weekly (Mon–Sun) and monthly averages plus how you exit them.
@@ -24,6 +25,10 @@ import java.time.temporal.TemporalAdjusters
  * Taper and race days (and weeks that are mostly taper / race) always count as passed: they keep the
  * streak going and add to it. A Fitness dip below the race floor (0.88 × reference) is noted, not counted.
  *
+ * 2nd week after an A race (days 8 to 14; week 1 stays "doesn't count, doesn't break"): judged, with relaxed limits: average Form
+ * −10…+12, average Fatigue ≥ 87 % of Fitness, Fitness rising (Sunday above the Sunday before); exit rules unchanged. A pass within 2 points
+ * of a limit is "Pass, borderline".
+ *
  * Month passes when: average Form −12…+5, exit Fitness ≥ 97 % of entry (90 % with a race), ≤ 1 failed week.
  */
 object Streaks {
@@ -37,6 +42,10 @@ object Streaks {
         val planned: Int? = null, val actual: Int? = null,
         /** Name of the race whose recovery window this week overlaps (null when none). A failing recovery week is passed = null. */
         val recoveryAfter: String? = null,
+        /** The week is judged on the relaxed limits of the 2nd week after an A race. */
+        val relaxed: Boolean = false,
+        /** Passed, but within 2 points of a limit ("Pass, borderline"). */
+        val borderline: Boolean = false,
     ) {
         val adherence: Double? get() = if (planned != null && actual != null && planned > 0) actual.toDouble() / planned else null
     }
@@ -78,10 +87,22 @@ object Streaks {
     /** Days after a race in which the body is still recovering: A race 7, B 5, C 3. */
     fun recoveryDays(category: String): Int = when (category) { "RACE_A" -> 7; "RACE_B" -> 5; else -> 3 }
 
+    /** Days before a race that count as its taper: A 14, B 10, C 5. */
+    fun taperDays(category: String): Long = when (category) { "RACE_A" -> 14L; "RACE_B" -> 10L; "RACE_C" -> 5L; else -> 0L }
+
     /** The race whose recovery window (the days after it) overlaps [from]..[to], most recent first; null when none. */
     fun recoveryRace(races: List<RaceRef>, from: LocalDate, to: LocalDate): RaceRef? =
         races.filter { r -> !r.date.isAfter(to) && !r.date.plusDays(recoveryDays(r.category).toLong()).isBefore(from) && r.date.isBefore(to) }
             .maxByOrNull { it.date }
+    /** The A race whose 2nd week after (days 8 to 14) overlaps [from]..[to], most recent first; null when none. */
+    fun secondWeekRace(races: List<RaceRef>, from: LocalDate, to: LocalDate): RaceRef? =
+        races.filter { r -> r.category == "RACE_A" && !r.date.plusDays(14).isBefore(from) && !r.date.plusDays(8).isAfter(to) }.maxByOrNull { it.date }
+
+    // 2nd week after an A race: fresh but building, so a little more Form is fine, Fatigue may be lower, and Fitness must rise
+    const val RELAXED_FORM_MAX = 12.0
+    const val RELAXED_FATIGUE_MIN = 0.87
+    const val BORDERLINE_MARGIN = 2.0
+
     /** Names that mark a TT / race / CP test: "race", "TT", "time trial", "parkrun", "CP" / "CPT" (but not "race pace"). */
     val TT = Regex("(\\bTT\\b|time ?trial|parkrun|\\bCPT?\\b|\\brace\\b(?!\\s*-?\\s*pace))", RegexOption.IGNORE_CASE)
     fun isTtName(name: String) = TT.containsMatchIn(name)
@@ -148,7 +169,7 @@ object Streaks {
                     val f3 = (idx[d.toString()]!!).let { i -> (maxOf(0, i - 2)..i).map { series[it].form } }.average()
                     val dailyOk = floorOk && f3 in -15.0..8.0
                     if (!floorOk) notes += "Fitness below floor"
-                    if (floorOk && !dailyOk) notes += "3-day Form ${f3.toInt()}${FormCalc.unit} outside −15…+8"
+                    if (floorOk && !dailyOk) notes += "3-day Form ${FormCalc.fmt(f3)} (limit −15${FormCalc.unit} to +8${FormCalc.unit})"
                     if (!fatOk) notes += "Fatigue low"
                     if (!formOk) notes += "Form outside Grey"
                     when { !dailyOk -> Status.RED; fatOk && formOk -> Status.GREEN; else -> Status.AMBER }
@@ -207,14 +228,45 @@ object Streaks {
             // Exit Form must be in Grey too, unless the week ends in a TT mini-taper / race window
             val exitNormal = exit.status == Status.GREEN || exit.status == Status.AMBER || exit.status == Status.RED
             val exitFormOk = !exitNormal || exitDay.form in -10.0..5.0
-            if (!exitFloorOk) reasons += "Exited with Fitness ${exitDay.ctl.toInt()} below floor ${floor.toInt()}"
-            if (!exitFormOk) reasons += "Exited with Form ${exitDay.form.toInt()}${FormCalc.unit} outside Grey"
+            val u = FormCalc.unit
+            val rec = recoveryRace(races, mon, mon.plusDays(6))
+            val second = if (rec == null) secondWeekRace(races, mon, mon.plusDays(6)) else null
+            val relaxed = second != null
+            val formHi = if (relaxed) RELAXED_FORM_MAX else 5.0
+            val ratioMin = if (relaxed) RELAXED_FATIGUE_MIN else fatMin
+            if (!exitFloorOk) reasons += "Exited with Fitness ${exitDay.ctl.toInt()} (floor ${floor.toInt()})"
+            if (!exitFormOk) reasons += "Exited with Form ${FormCalc.fmt(exitDay.form)} (Grey zone is −10$u to +5$u)"
             var passed = exitFloorOk && exitFormOk
+            var borderline = false
             if (normal.size >= 3) {
-                if (avgForm != null && avgForm !in -10.0..5.0) { passed = false; reasons += "Average Form ${avgForm.toInt()}${FormCalc.unit} outside Grey zone" }
-                if (ratio != null && ratio < fatMin) { passed = false; reasons += "Average Fatigue ${(ratio * 100).toInt()}% of Fitness" }
+                if (avgForm != null && avgForm !in -10.0..formHi) {
+                    passed = false
+                    reasons += if (relaxed) "Average Form ${FormCalc.fmt(avgForm)} (limit −10$u to +${formHi.toInt()}$u in the 2nd week)"
+                        else "Average Form ${FormCalc.fmt(avgForm)} (Grey zone is −10$u to +5$u)"
+                }
+                if (ratio != null && ratio < ratioMin) {
+                    passed = false
+                    reasons += "Average Fatigue ${(ratio * 100).toInt()}% of Fitness (needs at least ${(ratioMin * 100).roundToInt()}%)"
+                }
             }
-            var kind = if (ds.any { it.status == Status.MINI }) "TT mini-taper week" else "build week"
+            if (relaxed) {
+                // Building after the race: Sunday's Fitness must be above the Sunday before
+                val prev = byDate[mon.minusDays(1).toString()]?.ctl
+                if (prev != null && exitDay.ctl <= prev) {
+                    passed = false
+                    reasons += "Fitness must rise in the 2nd week: ${String.format(java.util.Locale.US, "%.1f", exitDay.ctl)} vs ${String.format(java.util.Locale.US, "%.1f", prev)} the Sunday before"
+                }
+                if (passed && normal.size >= 3) {
+                    val parts = listOfNotNull(
+                        avgForm?.takeIf { it >= formHi - BORDERLINE_MARGIN }?.let { "Form ${FormCalc.fmt(it)} (limit ${FormCalc.fmt(formHi)})" },
+                        avgForm?.takeIf { it <= -10.0 + BORDERLINE_MARGIN }?.let { "Form ${FormCalc.fmt(it)} (limit ${FormCalc.fmt(-10.0)})" },
+                        ratio?.takeIf { it * 100 <= ratioMin * 100 + BORDERLINE_MARGIN }?.let { "Fatigue ${(it * 100).roundToInt()}% (limit ${(ratioMin * 100).roundToInt()}%)" },
+                    )
+                    if (parts.isNotEmpty()) { borderline = true; reasons += parts.joinToString(" · ") }
+                }
+                reasons.add(0, "Relaxed limits: Form −10$u to +${formHi.toInt()}$u, Fatigue at least ${(ratioMin * 100).roundToInt()}% of Fitness, Fitness rising")
+            }
+            var kind = if (relaxed) "2nd week after ${second!!.name.take(30)} (relaxed)" else if (ds.any { it.status == Status.MINI }) "TT mini-taper week" else "build week"
             // Plan adherence: a week run as planned counts, even if Form was deliberately below Grey (a build block)
             val (pl, ac) = loads(mon, minOf(mon.plusDays(6), today))
             if (!passed && tol > 0 && pl != null && ac != null && pl >= 50 && Charts.planMark(ac, pl, tolPct) == 0 &&
@@ -224,13 +276,13 @@ object Streaks {
                 reasons.add(0, "Passed on plan: load ${ac} vs ${pl} planned")
             }
             // A week inside the recovery window after a race that fails doesn't count and doesn't break the streak
-            val rec = recoveryRace(races, mon, mon.plusDays(6))
             if (rec != null && !passed) {
                 val label = "Recovery week after ${rec.name.take(30)}"
                 return@map WeekResult(mon, ds, null, green, complete, avgForm, ratio, exitDay.ctl, exitDay.form, floor, label,
                     listOf("$label: doesn't count, doesn't break the streak") + reasons, pl, ac, rec.name)
             }
-            WeekResult(mon, ds, passed, green, complete, avgForm, ratio, exitDay.ctl, exitDay.form, floor, kind, reasons, pl, ac, rec?.name)
+            WeekResult(mon, ds, passed, green, complete, avgForm, ratio, exitDay.ctl, exitDay.form, floor, kind, reasons, pl, ac, rec?.name,
+                relaxed = relaxed && kind.startsWith("2nd week"), borderline = borderline && passed && kind.startsWith("2nd week"))
         }
         val done = weeks.filter { it.complete }
         fun streak(list: List<Boolean?>): Int { var n = 0; for (p in list.reversed()) { if (p == null) continue; if (p) n++ else break }; return n }
@@ -272,7 +324,7 @@ object Streaks {
             listOfNotNull(
                 if (m.failedWeeks > 1) "${m.failedWeeks} weeks failed" else null,
                 if (m.entryCtl != null && m.exitCtl != null && m.exitCtl < m.entryCtl * (if (m.hadRace) 0.9 else 0.97)) "Fitness fell ${((1 - m.exitCtl / m.entryCtl) * 100).toInt()}%" else null,
-                m.avgForm?.takeIf { it !in -12.0..5.0 }?.let { "avg Form ${it.toInt()}${FormCalc.unit}" },
+                m.avgForm?.takeIf { it !in -12.0..5.0 }?.let { "avg Form ${FormCalc.fmt(it)} (limit −12${FormCalc.unit} to +5${FormCalc.unit})" },
             ).joinToString(" · ").ifBlank { "missed" }
         })
         return Summary(dayResults, weeks, months, streak(done.map { it.passed }), streak(months.map { it.passed }), best,

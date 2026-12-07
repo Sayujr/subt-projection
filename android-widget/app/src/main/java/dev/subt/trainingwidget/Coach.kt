@@ -71,12 +71,12 @@ object Coach {
         val rhrToday = Prefs.rhrOverride(ctx); val hrvToday = Prefs.hrvOverride(ctx)
         val v = Verdict.compute(s, rhrToday, hrvToday) ?: return null
         val facts = Verdict.explain(s, rhrToday, hrvToday, Prefs.loadIndex(ctx)?.first)
-        val d = s.days.last()
+        val d = Verdict.callDay(s, rhrToday, hrvToday)   // yesterday's end-of-day Form, Fitness, Fatigue; today's recovery readings
         val lines = mutableListOf<Line>()
         val callLevel = when (v.call) { Verdict.Call.PUSH, Verdict.Call.BUILD, Verdict.Call.RECOVER -> Level.GOOD; Verdict.Call.HOLD -> Level.WATCH; Verdict.Call.BACK_OFF -> Level.ACT; Verdict.Call.TAPER -> Level.INFO }
         lines += Line(callLevel, if (v.call == Verdict.Call.TAPER) v.headline else "Today's call is ${v.call.label}: ${v.headline}")
         val z = FormZone.of(d.form)
-        lines += Line(formLevel(z), "Form ${FormCalc.fmt(d.form)} (${z.label}): Fitness ${d.ctl.roundToInt()}, Fatigue ${d.atl.roundToInt()}")
+        lines += Line(formLevel(z), "Form ${FormCalc.fmt(d.form)} (${Verdict.basisDay(s).let { if (it.isEmpty()) "" else "$it, " }}${z.label}): Fitness ${d.ctl.roundToInt()}, Fatigue ${d.atl.roundToInt()}")
         // Resting HR against your normal, same baseline as the call itself
         val rhrAll = s.days.mapNotNull { it.rhr }
         val rhrNow = rhrToday ?: d.rhr

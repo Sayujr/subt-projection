@@ -317,14 +317,16 @@ object WidgetRenderer {
     }
 
     /**
-     * History and planned future for a chart period. THIS_WEEK = Monday so far (plus last Sunday as the
-     * starting point) and the plan through next Sunday; other periods = the last N days + 2 weeks of plan.
+     * History and planned future for a chart period. THIS_WEEK = at least the last 7 days (or since last Sunday, whichever is
+     * longer) and the plan through next Sunday; other periods = the last N days + 2 weeks of plan.
      */
     fun chartSeries(snap: Snapshot, period: Int, fresh: Boolean): Pair<List<Day>, List<Day>> {
         val all = snap.days
         if (period == Periods.THIS_WEEK) {
             val monday = LocalDate.now().with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
-            val hist = all.filter { it.date >= monday.minusDays(1).toString() }.ifEmpty { all.takeLast(2) }
+            // Early in the week (Mon–Tue) last Sunday is under 7 days back: never less than 7 days of history
+            val startDay = minOf(monday.minusDays(1), LocalDate.now().minusDays(7))
+            val hist = all.filter { it.date >= startDay.toString() }.ifEmpty { all.takeLast(8) }
             val until = monday.plusDays(13).toString()
             val fut = if (fresh) snap.proj.filter { it.date > (hist.lastOrNull()?.date ?: "") && it.date <= until } else emptyList()
             return hist to fut

@@ -38,9 +38,30 @@ object LoadRules {
     /** Minutes of easy running that cover [gap] at [perMin] load per minute, in 5s, 20 to 60. */
     fun easyMinutes(gap: Int, perMin: Double): Int = (ceil(gap / perMin.coerceAtLeast(0.2) / 5.0).toInt() * 5).coerceIn(20, 60)
 
-    /** The healthy build is +2 to +4 Fitness per 28 days. */
-    fun trend(delta: Double): String {
-        val d = String.format(java.util.Locale.US, "%+.1f", delta)
+    /**
+     * The most recent A / B / C race whose taper or recovery (the same windows the streaks use) falls inside [from]..[to]; null when none.
+     * [taper] / [recovery] say which of the two the window covers.
+     */
+    class RaceWindow(val race: Streaks.RaceRef, val taper: Boolean, val recovery: Boolean)
+
+    fun raceWindow(races: List<Streaks.RaceRef>, from: LocalDate, to: LocalDate): RaceWindow? =
+        races.filter { it.category.startsWith("RACE") }.sortedByDescending { it.date }.firstNotNullOfOrNull { r ->
+            val taper = Streaks.taperDays(r.category)
+            val recov = Streaks.recoveryDays(r.category).toLong()
+            val taperOverlap = taper > 0 && !r.date.minusDays(taper).isAfter(to) && !r.date.minusDays(1).isBefore(from)
+            val recoveryOverlap = !r.date.isAfter(to) && !r.date.plusDays(recov).isBefore(from)
+            if (taperOverlap || recoveryOverlap) RaceWindow(r, taperOverlap, recoveryOverlap) else null
+        }
+
+    /** The healthy build is +2 to +4 Fitness per 28 days. A window with a race's taper or recovery says so instead of judging the change. */
+    fun trend(delta: Double, since: LocalDate? = null, window: RaceWindow? = null): String {
+        val d = String.format(java.util.Locale.US, "%+.1f", delta).replace("-", "−")
+        if (window != null) {
+            val part = when { window.taper && window.recovery -> "taper and recovery"; window.taper -> "taper"; else -> "recovery" }
+            val from = since?.let { " since " + it.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH)) } ?: " in 28 days"
+            val verdict = if (delta < 0) "expected" else "no cause for concern"
+            return "Fitness $d$from, through the ${window.race.name.take(30)} $part: $verdict"
+        }
         return when {
             delta < 0 -> "Fitness $d in 28 days: it is slipping. A little more easy volume, steadily, turns it round."
             delta < 2.0 -> "Fitness $d in 28 days: below the +2…+4 build range. Room for a little more easy volume."
@@ -107,7 +128,14 @@ object LoadNotify {
             val byDate = s.days.associateBy { it.date }
             val a = byDate[today] ?: s.days.lastOrNull()
             val b = byDate[todayD.minusDays(28).toString()]
-            if (a != null && b != null) Notifier.once(ctx, "load_trend", today) { Notifier.post(ctx, Notifier.DAILY, 72, "Fitness trend", LoadRules.trend(a.ctl - b.ctl), "WEEK") }
+            if (a != null && b != null) {
+                // The same race rules as the streaks: a window with a race's taper or recovery is not "slipping"
+                val since = todayD.minusDays(28)
+                val races = (Prefs.raceHistory(ctx)?.second.orEmpty().mapNotNull { r -> runCatching { Streaks.RaceRef(LocalDate.parse(r.date), r.category, r.name) }.getOrNull() } +
+                    s.races.mapNotNull { r -> runCatching { Streaks.RaceRef(LocalDate.parse(r.date), r.category, r.name) }.getOrNull() }).distinctBy { it.date }
+                val window = LoadRules.raceWindow(races, since, todayD)
+                Notifier.once(ctx, "load_trend", today) { Notifier.post(ctx, Notifier.DAILY, 72, "Fitness trend", LoadRules.trend(a.ctl - b.ctl, since, window), "WEEK") }
+            }
         }
 
         // Tuesday to Saturday evening: the week is at risk of failing the load rules

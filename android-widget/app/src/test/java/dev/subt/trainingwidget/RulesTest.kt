@@ -323,8 +323,10 @@ class RulesTest {
     // ---- Verdict
     private fun snapWith(rhrToday: Double, formToday: Double, today: List<Workout> = listOf(Workout("3x10' SubT", "Run", 4200, 65, 0.0, WorkoutStatus.PLANNED)), week: List<Workout> = emptyList()): Snapshot {
         val t = LocalDate.now()
-        val days = (40 downTo 1).map { Day(t.minusDays(it.toLong()).toString(), 55.0, 57.0, rhr = 50.0 + (it % 3) * 0.5) } +
-            Day(t.toString(), 55.0, 55.0 - formToday, rhr = rhrToday)
+        // Today's call reads yesterday's end of day: yesterday carries [formToday], today's own row (nothing done yet) shows +4
+        val days = (40 downTo 2).map { Day(t.minusDays(it.toLong()).toString(), 55.0, 57.0, rhr = 50.0 + (it % 3) * 0.5) } +
+            Day(t.minusDays(1).toString(), 55.0, 55.0 - formToday, rhr = 50.0) +
+            Day(t.toString(), 55.0, 51.0, rhr = rhrToday)
         return Snapshot(System.currentTimeMillis(), t.toString(), days, today, week = week)
     }
 
@@ -349,6 +351,87 @@ class RulesTest {
         assertEquals(Verdict.Call.BACK_OFF, Verdict.compute(snapWith(58.0, -32.0))!!.call)     // spike + High risk zone (Form below -30)
         // Your entered RHR wins over intervals.icu
         assertEquals(Verdict.Call.PUSH, Verdict.compute(snapWith(58.0, -2.0), rhrToday = 50.5)!!.call)
+    }
+
+    @Test fun todaysCallUsesYesterdaysFetchedForm() {
+        val t = LocalDate.now()
+        val y = t.minusDays(1)
+        FormCalc.percent = true
+        try {
+            val days = (40 downTo 2).map { Day(t.minusDays(it.toLong()).toString(), 57.0, 58.0, rhr = 50.0) } +
+                Day(y.toString(), 57.068, 57.680, rhr = 50.0, icuFit = 57.068, icuFat = 57.680, icuForm = -0.612) +
+                Day(t.toString(), 57.5, 55.0, rhr = 50.0)
+            Prefs.saveSnapshot(ctx, Snapshot(System.currentTimeMillis(), t.toString(), days, emptyList(), formPercent = true), days.size)
+            val back = Prefs.snapshot(ctx)!!
+            assertEquals("the fetched Form comes back with the snapshot", -0.612, back.days.first { it.date == y.toString() }.icuForm!!, 1e-9)
+            val dow = y.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)
+            val v = Verdict.compute(back)!!
+            // (57 - 58) / 57 = -1.75 % shown as -2 %, with the weekday of the day it is read from, not today's +4 %
+            assertTrue(v.reasons.toString(), v.reasons.any { it.second.startsWith("Form −2% ($dow)") })
+            assertTrue(Verdict.explain(back).any { it.first == "Form ($dow)" && it.second.startsWith("−2%") })
+            assertEquals("points mode shows intervals.icu's own figure", -0.612, FormCalc.shown(57.068, 57.680, -0.612, pct = false), 1e-9)
+        } finally { FormCalc.percent = false }
+    }
+
+    @Test fun todaysPlanIntoHighRiskIsOnlyAFlag() {
+        val big = listOf(Workout("Huge day", "Run", 7200, 600, 0.0, WorkoutStatus.PLANNED))
+        val v = Verdict.compute(snapWith(50.5, -2.0, big))!!
+        assertEquals("the recommendation still comes from yesterday", Verdict.Call.PUSH, v.call)
+        assertTrue(v.reasons.toString(), v.reasons.any { it.second.startsWith("Today's plan takes Form to") && it.second.endsWith("(High risk)") })
+        assertTrue(Verdict.compute(snapWith(50.5, -2.0))!!.reasons.none { it.second.startsWith("Today's plan") })
+    }
+
+    @Test fun thisWeekChartKeepsAWeekOfHistory() {
+        val t = LocalDate.now()
+        val days = (30 downTo 0).map { Day(t.minusDays(it.toLong()).toString(), 50.0, 52.0) }
+        val snap = Snapshot(1L, t.toString(), days, emptyList())
+        val hist = WidgetRenderer.chartSeries(snap, Periods.THIS_WEEK, fresh = false).first
+        val lastSunday = t.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY)).minusDays(1)
+        assertTrue("at least 7 days back: ${hist.first().date}", hist.first().date <= t.minusDays(7).toString())
+        assertTrue("and never later than last Sunday", hist.first().date <= lastSunday.toString())
+        assertEquals(t.toString(), hist.last().date)
+    }
+
+    // ---- 2nd week after an A race: relaxed limits, judged, with a borderline pass
+    private fun relaxedWeek(formPct: Double, rise: Boolean, withRace: Boolean = true): Streaks.WeekResult {
+        val t = LocalDate.now()
+        val monday = t.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY)).minusWeeks(3)
+        val race = Race(monday.minusDays(8).toString(), "Philadelphia Half", "Run", "RACE_A")   // the Sunday before the 1st week after
+        val days = (150 downTo 0).map {
+            val d = t.minusDays(it.toLong())
+            val k = java.time.temporal.ChronoUnit.DAYS.between(monday, d).toInt()
+            when {
+                k in 0..5 -> { val c = 50.0 + (if (rise) 0.3 * (k + 1) else 0.0); Day(d.toString(), c, c * (1 - formPct / 100)) }
+                k == 6 -> { val c = 50.0 + (if (rise) 1.8 else 0.0); Day(d.toString(), c, c * 1.01) }   // exit Form -1 %
+                else -> Day(d.toString(), 50.0, 52.0)
+            }
+        }
+        Prefs.saveSnapshot(ctx, Snapshot(System.currentTimeMillis(), t.toString(), days, emptyList(), races = if (withRace) listOf(race) else emptyList(), formPercent = true), days.size)
+        try { return Streaks.compute(ctx)!!.weeks.first { it.monday == monday } } finally { FormCalc.percent = false }
+    }
+
+    @Test fun secondWeekAfterAnARaceIsJudgedOnRelaxedLimits() {
+        val w = relaxedWeek(12.0, rise = true)
+        assertEquals(w.reasons.toString(), true, w.passed)
+        assertTrue(w.kind, w.kind == "2nd week after Philadelphia Half (relaxed)" && w.relaxed)
+        assertTrue("within 2 points of the +12 % limit is a borderline pass", w.borderline)
+        assertTrue(w.reasons.toString(), w.reasons.any { it.startsWith("Form +10% (limit +12%)") })
+        assertTrue(w.reasons.first().startsWith("Relaxed limits"))
+        // Comfortably inside the limits: a pass, not borderline. +7 % average Form would fail the normal Grey-zone rule
+        val easy = relaxedWeek(7.0, rise = true)
+        assertEquals(true, easy.passed); assertFalse(easy.borderline)
+        val normal = relaxedWeek(7.0, rise = true, withRace = false)
+        assertEquals("without the race the +5 % limit applies", false, normal.passed)
+        assertTrue(normal.reasons.toString(), normal.reasons.any { it.startsWith("Average Form +6%") && it.contains("Grey zone is −10% to +5%") })
+    }
+
+    @Test fun secondWeekMustBuildFitnessAndStaysWithinTheLimit() {
+        val flat = relaxedWeek(7.0, rise = false)
+        assertEquals(false, flat.passed)
+        assertTrue(flat.reasons.toString(), flat.reasons.any { it.startsWith("Fitness must rise") })
+        val fresh = relaxedWeek(16.0, rise = true)
+        assertEquals(false, fresh.passed)
+        assertTrue(fresh.reasons.toString(), fresh.reasons.any { it.startsWith("Average Form") && it.contains("limit −10% to +12%") })
     }
 
     // ---- Streaks: steady balanced training passes every week; a week gone fresh fails
@@ -4281,6 +4364,21 @@ class RulesTest {
         assertTrue(LoadRules.trend(0.4).contains("below"))
         assertTrue(LoadRules.trend(-1.0).contains("slipping"))
         assertTrue(LoadRules.trend(6.0).contains("faster than +4"))
+    }
+
+    @Test fun trendNamesARaceTaperAndRecoveryInsteadOfSlipping() {
+        val race = Streaks.RaceRef(LocalDate.of(2026, 11, 22), "RACE_A", "Philadelphia Half")
+        val since = LocalDate.of(2026, 11, 9)
+        val w = LoadRules.raceWindow(listOf(race), since, LocalDate.of(2026, 12, 7))!!
+        assertTrue(w.taper && w.recovery)
+        assertEquals("Fitness −3.8 since 9 Nov, through the Philadelphia Half taper and recovery: expected", LoadRules.trend(-3.8, since, w))
+        // only the recovery in the window
+        val rec = LoadRules.raceWindow(listOf(race), LocalDate.of(2026, 11, 25), LocalDate.of(2026, 12, 23))!!
+        assertTrue(!rec.taper && rec.recovery)
+        assertTrue(LoadRules.trend(-2.0, LocalDate.of(2026, 11, 25), rec).contains("through the Philadelphia Half recovery: expected"))
+        // a race well outside the window changes nothing
+        assertNull(LoadRules.raceWindow(listOf(race), LocalDate.of(2027, 1, 10), LocalDate.of(2027, 2, 7)))
+        assertTrue(LoadRules.trend(-1.0, since, null).contains("slipping"))
     }
     @Test fun hourListWindowLabels() {
         val d = RW_WINTER
