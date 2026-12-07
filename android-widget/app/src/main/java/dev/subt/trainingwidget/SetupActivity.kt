@@ -161,7 +161,7 @@ class SetupActivity : Activity() {
                         val last = snap.days.lastOrNull()
                         status.text = if (last != null) {
                             "Connected ✓  Fitness ${last.ctl.roundToInt()} · Fatigue ${last.atl.roundToInt()} · " +
-                                "Form ${last.form.roundToInt()}  ·  ${snap.workouts.size} workout(s) today"
+                                "Form ${FormCalc.fmt(last.form)}  ·  ${snap.workouts.size} workout(s) today"
                         } else "Connected ✓"
                         setResult(RESULT_OK, resultIntent())
                         status.postDelayed({ finish() }, 900)

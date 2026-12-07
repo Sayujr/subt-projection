@@ -52,7 +52,7 @@ object WhatIfCharts {
         val vals = histDays.flatMap { listOf(it.second.ctl, it.second.atl) } + fut.flatMap { listOf(base.ctl[it], base.atl[it]) } +
             altIdx.flatMap { listOf(alt!!.ctl[it], alt.atl[it]) }
         var lo = vals.min(); var hi = vals.max(); val pad = (hi - lo) * 0.06 + 0.5; lo -= pad; hi += pad
-        val forms = histDays.map { it.second.form } + fut.map { base.ctl[it] - base.atl[it] } + altIdx.map { alt!!.ctl[it] - alt.atl[it] }
+        val forms = histDays.map { it.second.form } + fut.map { FormCalc.of(base.ctl[it], base.atl[it]) } + altIdx.map { FormCalc.of(alt!!.ctl[it], alt.atl[it]) }
         var flo = min(forms.min(), -12.0); var fhi = max(forms.max(), 7.0); val fp = (fhi - flo) * 0.05; flo -= fp; fhi += fp
         fun yF(v: Double) = (fit.bottom - (v - lo) / (hi - lo) * (fit.bottom - fit.top)).toFloat()
         fun yM(v: Double) = (frm.bottom - (v - flo) / (fhi - flo) * (frm.bottom - frm.top)).toFloat()
@@ -63,7 +63,7 @@ object WhatIfCharts {
         for (k in 0..3) { val v = lo + (hi - lo) * (k + 0.5) / 4; c.drawLine(left, yF(v), right, yF(v), grid); c.drawText(Math.round(v).toString(), 0f, yF(v) + 3.5f * d, text) }
         // Form: grey zone band −10..+5
         c.drawRect(left, yM(5.0), right, yM(-10.0), Paint().apply { color = 0x1AFFFFFF })
-        for (v in listOf(-10, 0, 5)) c.drawText(if (v > 0) "+$v" else "$v", 0f, yM(v.toDouble()) + 3.5f * d, text)
+        for (v in listOf(-10, 0, 5)) c.drawText((if (v > 0) "+$v" else "$v") + FormCalc.unit, 0f, yM(v.toDouble()) + 3.5f * d, text)
 
         fun stroke(col: Int, wd: Float, dash: Boolean) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE; strokeWidth = wd * d; color = col; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
@@ -97,12 +97,12 @@ object WhatIfCharts {
         val ctlH = histPts { it.ctl }; val atlH = histPts { it.atl }; val frH = histPts { it.form }
         c.drawPath(path(join(atlH, planPts { base.atl[it] }), yFn), stroke(fade(FormColors.FATIGUE, planA), 1.4f, true))
         c.drawPath(path(join(ctlH, planPts { base.ctl[it] }), yFn), stroke(fade(FormColors.FITNESS, planA), 2f, true))
-        c.drawPath(path(join(frH, planPts { base.ctl[it] - base.atl[it] }), yMn), stroke(fade(0xFFF2F4F8.toInt(), planA), 1.4f, true))
+        c.drawPath(path(join(frH, planPts { FormCalc.of(base.ctl[it], base.atl[it]) }), yMn), stroke(fade(0xFFF2F4F8.toInt(), planA), 1.4f, true))
         if (alt != null) {
             fun altPts(pick: (Int) -> Double) = altIdx.map { alt.dates[it] to pick(it) }
             c.drawPath(path(join(atlH, altPts { alt.atl[it] }), yFn), stroke(fade(altColor, 0xAA), 1.3f, true))
             c.drawPath(path(join(ctlH, altPts { alt.ctl[it] }), yFn), stroke(altColor, 2.2f, true))
-            c.drawPath(path(join(frH, altPts { alt.ctl[it] - alt.atl[it] }), yMn), stroke(fade(altColor, 0xCC), 1.5f, true))
+            c.drawPath(path(join(frH, altPts { FormCalc.of(alt.ctl[it], alt.atl[it]) }), yMn), stroke(fade(altColor, 0xCC), 1.5f, true))
         }
         // ✕ on the skipped days
         val xp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = RED; textSize = 11f * d; isFakeBoldText = true; textAlign = Paint.Align.CENTER }

@@ -3,7 +3,34 @@ package dev.subt.trainingwidget
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** One day of intervals.icu wellness data. Form (TSB) = Fitness (CTL) - Fatigue (ATL). */
+/**
+ * Form the way intervals.icu shows it. The athlete setting `icu_form_as_percent` decides the unit: on, Form is
+ * (Fitness - Fatigue) / Fitness x 100 and the zone limits are percentages; off, it is Fitness - Fatigue in points.
+ * The same zone numbers (-30 / -10 / +5 / +25) apply in either unit. [percent] follows the cached snapshot's setting.
+ */
+object FormCalc {
+    @Volatile var percent: Boolean = false
+
+    fun of(ctl: Double, atl: Double, pct: Boolean = percent): Double =
+        if (pct) (if (ctl > 0) (ctl - atl) / ctl * 100.0 else 0.0) else ctl - atl
+
+    /** The Fatigue that gives [form] (in the current unit) for a Fitness of [ctl]. */
+    fun atlFor(ctl: Double, form: Double, pct: Boolean = percent): Double = if (pct) ctl * (1 - form / 100.0) else ctl - form
+
+    val unit: String get() = if (percent) "%" else ""
+
+    /** "+5%", "−7%", "0%" (percent) or "+5", "−7", "0" (points). */
+    fun fmt(v: Double, pct: Boolean = percent): String {
+        val r = Math.round(v).toInt()
+        val n = if (r > 0) "+$r" else if (r < 0) "−${-r}" else "0"
+        return if (pct) "$n%" else n
+    }
+
+    /** Whole number with a unit, no sign for positive values ("12%" or "12"), as the Today readout shows it. */
+    fun plain(v: Double, pct: Boolean = percent): String = Math.round(v).toInt().toString().replace("-", "−") + if (pct) "%" else ""
+}
+
+/** One day of intervals.icu wellness data. Form is intervals.icu's: percent or points per the athlete setting ([FormCalc]). */
 data class Day(
     val date: String,
     val ctl: Double,
@@ -13,8 +40,12 @@ data class Day(
     val sleepSecs: Double? = null,
     /** Training load done that day (intervals.icu wellness ctlLoad). */
     val load: Double? = null,
+    /** intervals.icu's own ramp rate (Fitness change per week) from wellness `rampRate`. */
+    val rampRate: Double? = null,
+    /** Run eFTP from wellness sportInfo (W), the number intervals.icu shows for "today". */
+    val runEftp: Double? = null,
 ) {
-    val form: Double get() = ctl - atl
+    val form: Double get() = FormCalc.of(ctl, atl)
 }
 
 enum class WorkoutStatus { PLANNED, RACE, DONE }
@@ -59,7 +90,7 @@ data class Race(
     /** intervals.icu calendar event id (to change its priority). */
     val eventId: Long? = null,
 ) {
-    val projForm: Double? get() = if (projCtl != null && projAtl != null) projCtl - projAtl else null
+    val projForm: Double? get() = if (projCtl != null && projAtl != null) FormCalc.of(projCtl, projAtl) else null
 }
 
 /** Per-run aerobic metrics from intervals.icu (each may be missing). */
@@ -123,6 +154,10 @@ data class Snapshot(
     val doubles: List<PlannedDouble> = emptyList(),
     /** Planned doubles in the last 8 weeks: how many were done with both runs, and how many were planned. */
     val doubleHistory: Pair<Int, Int>? = null,
+    /** The athlete setting `icu_form_as_percent`: Form is shown (and zoned) as a percentage of Fitness. */
+    val formPercent: Boolean = false,
+    /** intervals.icu's weekly Load (its week row), by Monday date, for the last weeks. */
+    val weekLoads: Map<String, Int> = emptyMap(),
 ) {
     fun toJson(): String = JSONObject().apply {
         put("fetchedAt", fetchedAt)
@@ -132,6 +167,7 @@ data class Snapshot(
                 put(
                     JSONObject().put("d", it.date).put("c", it.ctl).put("a", it.atl)
                         .putOpt("h", it.hrv).putOpt("r", it.rhr).putOpt("s", it.sleepSecs).putOpt("l", it.load)
+                        .putOpt("rr", it.rampRate).putOpt("ef", it.runEftp)
                 )
             }
         })
@@ -140,6 +176,8 @@ data class Snapshot(
         put("ahead", workoutsJson(ahead))
         put("lastWeekLoad", lastWeekLoad)
         putOpt("planEnd", planEnd)
+        put("fp", formPercent)
+        if (weekLoads.isNotEmpty()) put("wl", JSONObject().apply { weekLoads.forEach { (k, v) -> put(k, v) } })
         if (doubles.isNotEmpty()) put("dbl", JSONArray().apply { doubles.forEach { put(JSONObject().put("d", it.date).put("l", it.load)) } })
         doubleHistory?.let { put("dh", JSONArray().put(it.first).put(it.second)) }
         putOpt("weight", weight)
@@ -195,7 +233,9 @@ data class Snapshot(
         private fun JSONObject.optNullableDouble(k: String): Double? =
             if (has(k) && !isNull(k)) optDouble(k).takeUnless { it.isNaN() } else null
 
-        fun fromJson(s: String): Snapshot? = try {
+        fun fromJson(s: String): Snapshot? = parse(s)?.also { FormCalc.percent = it.formPercent }
+
+        private fun parse(s: String): Snapshot? = try {
             val o = JSONObject(s)
             val d = o.getJSONArray("days")
             val r = o.optJSONArray("races")
@@ -209,7 +249,7 @@ data class Snapshot(
                     Day(
                         x.getString("d"), x.getDouble("c"), x.getDouble("a"),
                         x.optNullableDouble("h"), x.optNullableDouble("r"), x.optNullableDouble("s"),
-                        x.optNullableDouble("l"),
+                        x.optNullableDouble("l"), x.optNullableDouble("rr"), x.optNullableDouble("ef"),
                     )
                 },
                 workouts = parseWorkouts(o.getJSONArray("workouts")),
@@ -217,6 +257,8 @@ data class Snapshot(
                 ahead = parseWorkouts(o.optJSONArray("ahead")),
                 lastWeekLoad = o.optInt("lastWeekLoad"),
                 planEnd = o.optString("planEnd").takeIf { it.isNotBlank() },
+                formPercent = o.optBoolean("fp", false),
+                weekLoads = o.optJSONObject("wl")?.let { w -> w.keys().asSequence().associateWith { k -> w.optInt(k) } } ?: emptyMap(),
                 doubles = o.optJSONArray("dbl")?.let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { x -> PlannedDouble(x.getString("d"), x.optDouble("l", 0.0)) } } } ?: emptyList(),
                 doubleHistory = o.optJSONArray("dh")?.let { a -> if (a.length() == 2) a.getInt(0) to a.getInt(1) else null },
                 proj = if (pj == null) emptyList() else (0 until pj.length()).map {
@@ -419,7 +461,7 @@ data class SubtData(
     }
 }
 
-/** intervals.icu form zones (absolute Form values). */
+/** intervals.icu form zones. The limits are the same numbers in percent or points mode ([FormCalc]). */
 enum class FormZone(val label: String, val lower: Double, val upper: Double, val color: Int) {
     HIGH_RISK("High risk", Double.NEGATIVE_INFINITY, -30.0, 0xFFFF5C5C.toInt()),
     OPTIMAL("Optimal", -30.0, -10.0, 0xFF3DD68C.toInt()),

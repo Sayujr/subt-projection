@@ -24,7 +24,9 @@ object PowerModel {
         val s = Prefs.snapshot(ctx) ?: return null
         val kg = Prefs.weightOverride(ctx) ?: s.weight
         val withCp = s.runs.filter { it.cp != null }
-        val eftp = withCp.lastOrNull()?.cp
+        // eFTP is intervals.icu's own Run eFTP for the day (wellness sportInfo), the number it shows; per-run values only without wellness
+        val eftpDays = s.days.filter { it.runEftp != null }
+        val eftp = eftpDays.lastOrNull()?.runEftp ?: withCp.lastOrNull()?.cp
         // Your set FTP is CP; eFTP is the estimate beside it; the 3/12-min curve only if neither exists
         val (cp, src) = when {
             Prefs.cpOverride(ctx) != null -> Prefs.cpOverride(ctx)!! to "the CP you entered in Settings"
@@ -34,8 +36,10 @@ object PowerModel {
             else -> return null
         }
         val today = LocalDate.now()
-        fun cpAround(daysAgo: Long) = withCp.lastOrNull { it.date <= today.minusDays(daysAgo).toString() }?.cp
-        val pts = withCp.mapNotNull { r -> runCatching { LocalDate.parse(r.date).toEpochDay().toDouble() }.getOrNull()?.let { it to r.cp!! } }
+        fun cpAround(daysAgo: Long) = eftpDays.lastOrNull { it.date <= today.minusDays(daysAgo).toString() }?.runEftp
+            ?: withCp.lastOrNull { it.date <= today.minusDays(daysAgo).toString() }?.cp
+        val pts = if (eftpDays.size >= 5) eftpDays.mapNotNull { d -> runCatching { LocalDate.parse(d.date).toEpochDay().toDouble() }.getOrNull()?.let { it to d.runEftp!! } }
+            else withCp.mapNotNull { r -> runCatching { LocalDate.parse(r.date).toEpochDay().toDouble() }.getOrNull()?.let { it to r.cp!! } }
         val slope = if (pts.size >= 5) {
             val mx = pts.map { it.first }.average(); val my = pts.map { it.second }.average()
             val den = pts.sumOf { (it.first - mx).pow(2) }

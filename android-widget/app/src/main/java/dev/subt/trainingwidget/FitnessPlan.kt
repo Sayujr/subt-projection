@@ -122,11 +122,11 @@ object FitnessPlan {
         return daily * 7
     }
 
-    /** Sunday's Form after 7 days of the same daily load [daily] (CTL over 42 days, ATL over 7). */
+    /** Sunday's Form (in intervals.icu's unit, [FormCalc]) after 7 days of the same daily load [daily] (CTL over 42 days, ATL over 7). */
     fun formAfterWeek(ctl0: Double, atl0: Double, daily: Double): Double {
         var c = ctl0; var a = atl0
         repeat(7) { c += (daily - c) / CTL_DAYS; a += (daily - a) / 7.0 }
-        return c - a
+        return FormCalc.of(c, a)
     }
 
     /** Daily load whose week ends at Form [target] (Form falls as load rises), by bisection. */
@@ -195,7 +195,8 @@ object FitnessPlan {
     fun call(s: Snapshot): Call? {
         if (s.days.isEmpty()) return null
         val rate = ctlChange(s.days, WINDOW_DAYS) ?: return null
-        val rate7 = ctlChange(s.days, 7) ?: return null
+        // intervals.icu's own ramp rate (wellness rampRate = Fitness change over the last 7 days); the 28-day change has no intervals field
+        val rate7 = s.days.last().rampRate ?: ctlChange(s.days, 7) ?: return null
         val today = todayOf(s)
         val d = s.days.last()
         val ratio = if (d.ctl > 0) d.atl / d.ctl else 1.0
@@ -203,8 +204,8 @@ object FitnessPlan {
         val status = if (taper != null) classify(rate7, true) else classify(rate)
         val st = shortTerm(s)
         val form = "form ${formPhrase(d.form)}"
-        val proj = if (st?.formSunday != null) " Projected form: Sunday ${signed(st.formSunday)}" +
-            (st.formNext?.let { ", next week ${signed(it)}" } ?: "") + "." else ""
+        val proj = if (st?.formSunday != null) " Projected form: Sunday ${FormCalc.fmt(st.formSunday)}" +
+            (st.formNext?.let { ", next week ${FormCalc.fmt(it)}" } ?: "") + "." else ""
         val left = taper?.let { daysTo(it, today) }
         val head = "${status.label}: "
         val outlook = if (taper == null) planOutlook(s) else null
@@ -253,7 +254,9 @@ object FitnessPlan {
         val sun = mon.plusDays(6)
         val inWeek = s.week.filter { w -> dateOf(w)?.let { it >= mon && it <= sun } ?: true }
         val dayLoads = s.days.filter { d -> dayOf(d)?.let { it >= mon && it <= today } ?: false }.mapNotNull { it.load }
-        val done = if (dayLoads.isNotEmpty()) dayLoads.sum().roundToInt() else inWeek.filter { it.status == WorkoutStatus.DONE }.sumOf { it.load }
+        // Done load = intervals.icu's own: the week's done sessions are brought up to its daily totals ([LoadTotals]); wellness ctlLoad only as a fallback
+        val itemsDone = inWeek.filter { it.status == WorkoutStatus.DONE }.sumOf { it.load }
+        val done = if (itemsDone > 0 || dayLoads.isEmpty()) itemsDone else dayLoads.sum().roundToInt()
         val planned = inWeek.filter { it.status != WorkoutStatus.DONE }.sumOf { plannedLoad(it) }
         val base = s.days.firstOrNull { it.date == mon.minusDays(1).toString() }
         val needs = base?.let { neededWeekly(it.ctl, it.atl) }
@@ -560,11 +563,11 @@ object FitnessPlan {
         val data = buildString {
             appendLine("Date: ${todayOf(s)}")
             appendLine("Verdict: ${c.status.label}. ${c.sentence}")
-            appendLine("Fitness ${d.ctl.roundToInt()}, Fatigue ${d.atl.roundToInt()}, Form ${signed(d.form)}; Fitness change ${signed(c.rate)} over 28 days, ${f1(c.rate7)} over 7 days")
-            appendLine("Targets: Fitness +${MONTH_LO.roundToInt()} to +${MONTH_HI.roundToInt()} over 28 days is on track, up to +${TOO_FAST.roundToInt()} building fast, above that too fast; Form in the grey zone (${FormZone.GREY.lower.roundToInt()} to +${FormZone.GREY.upper.roundToInt()})")
+            appendLine("Fitness ${d.ctl.roundToInt()}, Fatigue ${d.atl.roundToInt()}, Form ${FormCalc.fmt(d.form)}; Fitness change ${signed(c.rate)} over 28 days, ${f1(c.rate7)} over 7 days")
+            appendLine("Targets: Fitness +${MONTH_LO.roundToInt()} to +${MONTH_HI.roundToInt()} over 28 days is on track, up to +${TOO_FAST.roundToInt()} building fast, above that too fast; Form in the grey zone (${FormZone.GREY.lower.roundToInt()}${FormCalc.unit} to +${FormZone.GREY.upper.roundToInt()}${FormCalc.unit})")
             if (st != null) {
                 appendLine("Load this week: ${st.done} done, ${st.planned} planned still to do, ${st.needed ?: "unknown"} needed for +${f1(WEEK_TARGET)} Fitness a week with Form in the grey zone")
-                st.formSunday?.let { appendLine("Form projected for Sunday: ${signed(it)}" + (st.formNext?.let { n -> ", next Sunday ${signed(n)}" } ?: "")) }
+                st.formSunday?.let { appendLine("Form projected for Sunday: ${FormCalc.fmt(it)}" + (st.formNext?.let { n -> ", next Sunday ${FormCalc.fmt(n)}" } ?: "")) }
                 if (st.nextCtl != null && st.nextAtl != null) appendLine("Next week from the plan: Fitness ${if (st.nextCtl >= 0) "+" else ""}${f1(st.nextCtl)}, Fatigue ${if (st.nextAtl >= 0) "+" else ""}${f1(st.nextAtl)}")
             }
             race?.let { appendLine("Target race: ${it.name} (${it.category}) on ${it.date}" + (it.projCtl?.let { p -> ", projected Fitness ${p.roundToInt()}" } ?: "")) }

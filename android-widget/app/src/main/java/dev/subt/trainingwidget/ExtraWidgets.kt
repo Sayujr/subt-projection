@@ -237,7 +237,7 @@ object ExtraWidgets {
                     " · " to R0.DIM,
                     "Fat ${next.projAtl?.roundToInt() ?: "–"}" to FormColors.FATIGUE,
                     " · " to R0.DIM,
-                    (if (narrow) "Form ${signed(pf.roundToInt())}" else "Form ${signed(pf.roundToInt())} ${z.label}") to z.color,
+                    (if (narrow) "Form ${FormCalc.fmt(pf)}" else "Form ${FormCalc.fmt(pf)} ${z.label}") to z.color,
                 )
             )
         } else if (n > 84) {
@@ -255,7 +255,6 @@ object ExtraWidgets {
         return v
     }
 
-    private fun signed(v: Int) = if (v > 0) "+$v" else "$v"
 
     // ---------------------------------------------------------------- Recovery
 

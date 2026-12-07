@@ -206,7 +206,7 @@ object Notifier {
         // New CP high
         if (on("eftp")) PowerModel.now(ctx)?.let { p ->
             val e = p.eftp ?: return@let
-            val prevMax = s.runs.dropLast(1).mapNotNull { it.cp }.maxOrNull()
+            val prevMax = (s.days.dropLast(1).mapNotNull { it.runEftp }.takeIf { it.isNotEmpty() } ?: s.runs.dropLast(1).mapNotNull { it.cp }).maxOrNull()
             if (prevMax != null && e >= prevMax + 2) once(ctx, "cp", e.roundToInt().toString()) {
                 post(ctx, ALERTS, 3, "New eFTP high: ${e.roundToInt()} W", "Up from ${prevMax.roundToInt()} W (your set FTP is ${p.cp.roundToInt()} W)", "POWER")
             }

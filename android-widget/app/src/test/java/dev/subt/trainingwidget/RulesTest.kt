@@ -346,7 +346,7 @@ class RulesTest {
     @Test fun verdictCalls() {
         assertEquals(Verdict.Call.PUSH, Verdict.compute(snapWith(50.5, -2.0))!!.call)
         assertEquals(Verdict.Call.HOLD, Verdict.compute(snapWith(58.0, -2.0))!!.call)          // RHR spike
-        assertEquals(Verdict.Call.BACK_OFF, Verdict.compute(snapWith(58.0, -28.0))!!.call)     // spike + deep fatigue
+        assertEquals(Verdict.Call.BACK_OFF, Verdict.compute(snapWith(58.0, -32.0))!!.call)     // spike + High risk zone (Form below -30)
         // Your entered RHR wins over intervals.icu
         assertEquals(Verdict.Call.PUSH, Verdict.compute(snapWith(58.0, -2.0), rhrToday = 50.5)!!.call)
     }
@@ -3517,18 +3517,18 @@ class RulesTest {
         assertEquals(1, fixes.size)
         val f = fixes[0]
         assertEquals("21159756823", f.activityId)
-        assertEquals("Gym · Compound · Bench", f.name)          // Hevy logged bench work sets: named after the lift whatever the plan said, load 10
+        assertEquals("Gym · Compound · Bench", f.name)          // Hevy logged bench work sets: named after the lift whatever the plan said; its load is the planned event's
         assertEquals("WeightTraining", f.type)
         assertEquals(41 * 60, f.seconds)
-        assertEquals(10, f.load)
+        assertEquals("the planned event's load, not an assumed 10", 5, f.load)
         assertEquals(136501241L, f.pairEventId)
         assertTrue(f.description!!.contains("Bench Press (Barbell): 135 lb ×3/5"))
         assertTrue(f.description!!.contains("1 hold"))
-        // Already handled → nothing; a compound plan day → load 10 and the compound name
+        // Already handled → nothing; a compound plan day → the plan's load and the compound name
         assertTrue(GymLink.plan(listOf(act), listOf(plan), listOf(h), setOf("21159756823"), zone).isEmpty())
         val cPlan = plan.copy(name = "Gym · Compound · Bench")
         val c = GymLink.plan(listOf(act), listOf(cPlan), listOf(h), emptySet(), zone).single()
-        assertEquals(10, c.load); assertEquals("Gym · Compound · Bench", c.name)
+        assertEquals(5, c.load); assertEquals("Gym · Compound · Bench", c.name)
         // A properly named activity with load keeps its name, load and description
         val named = act.copy(name = "Evening lift", type = "WeightTraining", seconds = 2400, load = 20)
         val n = GymLink.plan(listOf(named), listOf(plan), listOf(h), emptySet(), zone).single()

@@ -40,7 +40,7 @@ object WeekOutlook {
      * the plan-adherence pass, [easyLoadPerMin]: load of one easy minute.
      */
     fun judge(done: List<Day>, startCtl: Double, startAtl: Double, left: List<Left>, weekPlanned: Int, weekDone: Int,
-              rules: Rules, easyLoadPerMin: Double): Result? {
+              rules: Rules, easyLoadPerMin: Double, fatigueAdjust: Map<LocalDate, Double> = emptyMap()): Result? {
         if (left.isEmpty()) return null
         fun play(extra: Map<LocalDate, Double>, scale: Map<LocalDate, Double> = emptyMap()): Triple<List<Pair<Double, Double>>, Int, Pair<Double, Double>> {
             var c = startCtl; var a = startAtl
@@ -48,28 +48,29 @@ object WeekOutlook {
             var load = weekDone
             for (l in left) {
                 val ld = l.plannedLoad * (scale[l.date] ?: 1.0) + (extra[l.date] ?: 0.0)
-                c += (ld - c) * KC; a += (ld - a) * KA
+                // intervals.icu feeds Fatigue a slightly different load than Fitness: the plan line's own difference ([WhatIf.atlAdjust])
+                c += (ld - c) * KC; a += ((ld + (fatigueAdjust[l.date] ?: 0.0)).coerceAtLeast(0.0) - a) * KA
                 out += c to a
                 load += ld.toInt()
             }
             return Triple(out, load, c to a)
         }
         fun verdict(days: List<Pair<Double, Double>>, load: Int, exit: Pair<Double, Double>): String? {
-            val forms = days.map { it.first - it.second }
+            val forms = days.map { FormCalc.of(it.first, it.second) }
             val avgForm = forms.average()
             val ratio = days.map { it.second }.average() / days.map { it.first }.average().coerceAtLeast(1e-6)
-            val exitForm = exit.first - exit.second
+            val exitForm = FormCalc.of(exit.first, exit.second)
             if (exit.first < rules.floor) return "Fitness would end at ${exit.first.toInt()}, below ${rules.floor.toInt()}"
             val onPlan = weekPlanned >= 50 && Charts.planMark(load, weekPlanned, rules.tolPct) == 0 && avgForm >= -30
             if (onPlan) return null
-            if (exitForm !in -10.0..5.0) return "Form would end at ${exitForm.toInt()}" + if (exitForm > 5) ": too fresh" else ": too tired"
-            if (days.size >= 3 && avgForm !in -10.0..5.0) return "Form would average ${avgForm.toInt()}" + if (avgForm > 5) ": too fresh" else ": too tired"
+            if (exitForm !in -10.0..5.0) return "Form would end at ${exitForm.toInt()}${FormCalc.unit}" + if (exitForm > 5) ": too fresh" else ": too tired"
+            if (days.size >= 3 && avgForm !in -10.0..5.0) return "Form would average ${avgForm.toInt()}${FormCalc.unit}" + if (avgForm > 5) ": too fresh" else ": too tired"
             if (days.size >= 3 && ratio < rules.fatMin) return "Fatigue would average ${(ratio * 100).toInt()}% of Fitness: too little load"
             return null
         }
         val base = play(emptyMap())
         val why = verdict(base.first, base.second, base.third)
-        val projForm = base.third.first - base.third.second
+        val projForm = FormCalc.of(base.third.first, base.third.second)
         if (why == null) return Result(State.ON_TRACK, null, Fix("Do the rest of the week as planned"), projForm)
 
         val tooTired = why.contains("too tired")
@@ -79,8 +80,8 @@ object WeekOutlook {
             for (m in mins) for (l in left.filter { !it.noAdd }) {
                 val r = play(mapOf(l.date to m * easyLoadPerMin))
                 if (verdict(r.first, r.second, r.third) == null) {
-                    val f = r.third.first - r.third.second
-                    return Result(State.AT_RISK, why, Fix("Add $m min easy ${dayName(l.date)} → Form ${f.toInt()} ✓", l.date, m), projForm)
+                    val f = FormCalc.of(r.third.first, r.third.second)
+                    return Result(State.AT_RISK, why, Fix("Add $m min easy ${dayName(l.date)} → Form ${f.toInt()}${FormCalc.unit} ✓", l.date, m), projForm)
                 }
             }
             // Running can't fix it (the rest of the week is the long run or a race): a walk, then a hike, then both, on any
@@ -89,16 +90,16 @@ object WeekOutlook {
             for (hike in listOf(false, true)) for (m in WALK_MINUTES) for (l in days) {
                 val r = play(mapOf(l.date to m * rateOf(hike)))
                 if (verdict(r.first, r.second, r.third) == null) {
-                    val f = r.third.first - r.third.second
-                    return Result(State.AT_RISK, why, Fix("${if (hike) "Hike" else "Walk"} $m min ${dayName(l.date)} → Form ${f.toInt()} ✓", l.date, m, listOf(Add(l.date, m, hike))), projForm)
+                    val f = FormCalc.of(r.third.first, r.third.second)
+                    return Result(State.AT_RISK, why, Fix("${if (hike) "Hike" else "Walk"} $m min ${dayName(l.date)} → Form ${f.toInt()}${FormCalc.unit} ✓", l.date, m, listOf(Add(l.date, m, hike))), projForm)
                 }
             }
             for (mw in COMBO_MINUTES) for (mh in COMBO_MINUTES) for (a in days) for (b in days) {
                 if (a.date == b.date) continue
                 val r = play(mapOf(a.date to mw * WALK_PER_MIN, b.date to mh * HIKE_PER_MIN))
                 if (verdict(r.first, r.second, r.third) == null) {
-                    val f = r.third.first - r.third.second
-                    return Result(State.AT_RISK, why, Fix("Walk $mw min ${dayName(a.date)} + hike $mh min ${dayName(b.date)} → Form ${f.toInt()} ✓", a.date, mw,
+                    val f = FormCalc.of(r.third.first, r.third.second)
+                    return Result(State.AT_RISK, why, Fix("Walk $mw min ${dayName(a.date)} + hike $mh min ${dayName(b.date)} → Form ${f.toInt()}${FormCalc.unit} ✓", a.date, mw,
                         listOf(Add(a.date, mw, false), Add(b.date, mh, true))), projForm)
                 }
             }
@@ -107,9 +108,9 @@ object WeekOutlook {
             for (s in listOf(0.6, 0.0)) for (l in left.filter { it.plannedLoad > 0 && !it.noAdd }) {
                 val r = play(emptyMap(), mapOf(l.date to s))
                 if (verdict(r.first, r.second, r.third) == null) {
-                    val f = r.third.first - r.third.second
+                    val f = FormCalc.of(r.third.first, r.third.second)
                     val what = if (s == 0.0) "Rest ${dayName(l.date)}" else "Keep ${dayName(l.date)} easy"
-                    return Result(State.AT_RISK, why, Fix("$what → Form ${f.toInt()} ✓"), projForm)
+                    return Result(State.AT_RISK, why, Fix("$what → Form ${f.toInt()}${FormCalc.unit} ✓"), projForm)
                 }
             }
         }
@@ -158,7 +159,7 @@ object WeekOutlook {
         val easy = s.week.filter { it.status == WorkoutStatus.DONE && it.type.contains("Run", true) && it.name.contains("easy", true) && it.seconds > 0 }
         val perMin = easy.takeIf { it.isNotEmpty() }?.let { e -> e.sumOf { it.load }.toDouble() / (e.sumOf { it.seconds } / 60.0) } ?: 0.75
         val res = judge(done, start.ctl, start.atl, left, weekPlanned, weekDone,
-            Rules(floor, Prefs.fatigueMin(ctx) / 100.0, Prefs.planTolerance(ctx)), perMin)
+            Rules(floor, Prefs.fatigueMin(ctx) / 100.0, Prefs.planTolerance(ctx)), perMin, WhatIf.atlAdjust(s, today))
         return applyRecovery(res, tw.recoveryAfter)
     }
 }

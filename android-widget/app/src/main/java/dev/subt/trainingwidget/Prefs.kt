@@ -126,8 +126,12 @@ object Prefs {
         sp(ctx).edit().putString("long_history", org.json.JSONObject().put("t", System.currentTimeMillis()).put("d", a).toString()).apply()
     }
 
-    /** Daily actual and planned load (for plan-adherence streak rules). */
-    fun loadIndex(ctx: Context): Pair<Map<String, Int>, Map<String, Int>>? = sp(ctx).getString("load_index", null)?.let {
+    /**
+     * Actual load (intervals.icu's week Load on each Monday) and planned load per day, for the plan-adherence streak rules. The key carries a
+     * version: the old index (summed from activities, Strava sessions missing) is dropped and rebuilt, so every past week is judged again.
+     */
+    private const val LOAD_INDEX_KEY = "load_index_v2"
+    fun loadIndex(ctx: Context): Pair<Map<String, Int>, Map<String, Int>>? = sp(ctx).getString(LOAD_INDEX_KEY, null)?.let {
         runCatching {
             val o = org.json.JSONObject(it)
             fun m(k: String) = o.getJSONObject(k).let { j -> j.keys().asSequence().associateWith { key -> j.getInt(key) } }
@@ -135,7 +139,7 @@ object Prefs {
         }.getOrNull()
     }
     fun saveLoadIndex(ctx: Context, actual: Map<String, Int>, planned: Map<String, Int>) =
-        sp(ctx).edit().putString("load_index", org.json.JSONObject().put("a", org.json.JSONObject(actual as Map<*, *>)).put("p", org.json.JSONObject(planned as Map<*, *>)).toString()).apply()
+        sp(ctx).edit().remove("load_index").putString(LOAD_INDEX_KEY, org.json.JSONObject().put("a", org.json.JSONObject(actual as Map<*, *>)).put("p", org.json.JSONObject(planned as Map<*, *>)).toString()).apply()
     /** Plan-adherence tolerance in % (0 = off): a week on plan within this counts as passed. */
     fun planTolerance(ctx: Context): Int = sp(ctx).getInt("plan_tolerance", 15)
     fun setPlanTolerance(ctx: Context, v: Int) = sp(ctx).edit().putInt("plan_tolerance", v).apply()

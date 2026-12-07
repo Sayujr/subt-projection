@@ -146,7 +146,7 @@ class FitnessActivity : Activity() {
         val c = card()
         BandViews.heading(this, c, "VERDICT",
             "Fitness (CTL) should rise about 2 to 4 points a month. Over the last 28 days: +2 to +4 on track, +4 to +6 building fast, above +6 too fast, " +
-                "0 to +2 slightly behind, below 0 behind. Form should stay in the grey zone (−10 to +5): fresher than that with Fitness behind means room to add load, more tired means trim whatever Fitness is doing. " +
+                "0 to +2 slightly behind, below 0 behind. Form should stay in the grey zone (−10${FormCalc.unit} to +5${FormCalc.unit}): fresher than that with Fitness behind means room to add load, more tired means trim whatever Fitness is doing. " +
                 "In a taper (A race 14 days, B 10, C 5) Fitness is meant to ease, so the call is whether it eases as planned.")
         text(c, call.status.label, 26f, call.color, bold = true, top = 2).apply { letterSpacing = 0.02f }
         text(c, call.sentence, 14.5f, DIM, top = 2)
@@ -172,7 +172,7 @@ class FitnessActivity : Activity() {
             if (parts.sum() > 0) c.addView(BandViews.stripView(this, parts, listOf(GOOD, LINK, 0xFF3A4150.toInt()), resources.displayMetrics.widthPixels - dp(52)))
         }
         row(c, "Fatigue ÷ Fitness", String.format(Locale.US, "%.2f  %s", call.ratio, when { call.ratio > FitnessPlan.RATIO_RED -> "high"; call.ratio > FitnessPlan.RATIO_AMBER -> "elevated"; else -> "fine" }), FitnessPlan.ratioColor(call.ratio))
-        row(c, "Form (grey zone −10 to +5)", "${signed(st.form)} today" + (st.formSunday?.let { " · ${signed(it)} Sunday" } ?: "") + (st.formNext?.let { " · ${signed(it)} next week" } ?: ""),
+        row(c, "Form (grey zone −10${FormCalc.unit} to +5${FormCalc.unit})", "${FormCalc.fmt(st.form)} today" + (st.formSunday?.let { " · ${FormCalc.fmt(it)} Sunday" } ?: "") + (st.formNext?.let { " · ${FormCalc.fmt(it)} next week" } ?: ""),
             if (FitnessPlan.inGrey(st.form)) GOOD else 0xFFFFC53D.toInt())
         row(c, "Next week (plan)", if (st.nextCtl != null && st.nextAtl != null) "Fitness ${signed1(st.nextCtl)} · Fatigue ${signed1(st.nextAtl)}" else "not planned far enough")
     }

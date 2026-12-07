@@ -356,7 +356,7 @@ object WidgetRenderer {
         views.setTextViewText(R.id.atl_value, last.atl.roundToInt().toString())
         setDelta(views, R.id.atl_delta, last.atl - ref.atl, upColor = DIM, downColor = DIM, label = lbl)
         val zone = FormZone.of(last.form)
-        views.setTextViewText(R.id.form_value, last.form.roundToInt().toString())
+        views.setTextViewText(R.id.form_value, FormCalc.plain(last.form))
         views.setTextColor(R.id.form_value, zone.color)
         views.setTextViewText(R.id.form_zone, zone.label)
         views.setTextColor(R.id.form_zone, zone.color)

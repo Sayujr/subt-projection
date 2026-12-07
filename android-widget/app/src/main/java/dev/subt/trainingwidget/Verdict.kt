@@ -57,11 +57,14 @@ object Verdict {
 
         // Form & fatigue balance
         val form = d.form
-        when {
-            form < -25 -> { score -= 2; reasons += BAD to "Form ${form.roundToInt()}: deep fatigue" }
-            form < -15 -> { score -= 1; reasons += WARN to "Form ${form.roundToInt()}: carrying fatigue" }
-            form > 15 -> reasons += GOOD to "Form +${form.roundToInt()}: fresh"
-            else -> reasons += GOOD to "Form ${if (form > 0) "+" else ""}${form.roundToInt()}: in balance"
+        // intervals.icu's own Form zones (percent or points as it shows them): High risk < -30, Optimal -30..-10, Grey -10..+5, Fresh +5..+25, Transition > +25
+        val fz = FormZone.of(form)
+        val fs = FormCalc.fmt(form)
+        when (fz) {
+            FormZone.HIGH_RISK -> { score -= 2; reasons += BAD to "Form $fs: ${fz.label.lowercase()}, deep fatigue" }
+            FormZone.OPTIMAL -> reasons += GOOD to "Form $fs: ${fz.label} zone"
+            FormZone.GREY -> reasons += GOOD to "Form $fs: in balance (${fz.label.lowercase()})"
+            FormZone.FRESH, FormZone.TRANSITION -> reasons += GOOD to "Form $fs: ${fz.label.lowercase()}"
         }
         val ratio = if (d.ctl > 0) d.atl / d.ctl else 1.0
         if (ratio > 1.4) { score -= 1; reasons += WARN to "Fatigue is ${(ratio * 100).roundToInt()}% of Fitness (spike)" }
@@ -133,7 +136,7 @@ object Verdict {
         val d = s.days.last().let { it.copy(rhr = rhrToday ?: it.rhr, hrv = hrvToday ?: it.hrv) }
         val out = mutableListOf<Pair<String, String>>()
         val f = d.form
-        out += "Form" to "${if (f > 0) "+" else ""}${f.roundToInt()}  (${FormZone.of(f).label}; Fitness ${d.ctl.roundToInt()} − Fatigue ${d.atl.roundToInt()})"
+        out += "Form" to "${FormCalc.fmt(f)}  (${FormZone.of(f).label}; Fitness ${d.ctl.roundToInt()} − Fatigue ${d.atl.roundToInt()})"
         if (d.ctl > 0) out += "Fatigue vs Fitness" to "${(d.atl / d.ctl * 100).roundToInt()}%  (spike above 140%)"
         fun normal(vals: List<Double>): Pair<Double, Double>? {
             val base = vals.dropLast(1).takeLast(42)

@@ -76,7 +76,7 @@ object Coach {
         val callLevel = when (v.call) { Verdict.Call.PUSH, Verdict.Call.BUILD, Verdict.Call.RECOVER -> Level.GOOD; Verdict.Call.HOLD -> Level.WATCH; Verdict.Call.BACK_OFF -> Level.ACT; Verdict.Call.TAPER -> Level.INFO }
         lines += Line(callLevel, if (v.call == Verdict.Call.TAPER) v.headline else "Today's call is ${v.call.label}: ${v.headline}")
         val z = FormZone.of(d.form)
-        lines += Line(formLevel(z), "Form ${signed(d.form)} (${z.label}): Fitness ${d.ctl.roundToInt()}, Fatigue ${d.atl.roundToInt()}")
+        lines += Line(formLevel(z), "Form ${FormCalc.fmt(d.form)} (${z.label}): Fitness ${d.ctl.roundToInt()}, Fatigue ${d.atl.roundToInt()}")
         // Resting HR against your normal, same baseline as the call itself
         val rhrAll = s.days.mapNotNull { it.rhr }
         val rhrNow = rhrToday ?: d.rhr
@@ -127,18 +127,21 @@ object Coach {
             change < -2 -> Line(Level.WATCH, "Fitness falling: ${first.ctl.roundToInt()} to ${last.ctl.roundToInt()} (${signed(change)}) over $n days")
             else -> Line(Level.INFO, "Fitness holding at ${last.ctl.roundToInt()} over $n days (${signed(change)})")
         }
-        val ramp = if (win.size >= 8) last.ctl - win[win.size - 8].ctl else null
+        // intervals.icu's own ramp rate (Fitness change over 7 days); the plain difference only when wellness has none
+        val ramp = last.rampRate ?: if (win.size >= 8) last.ctl - win[win.size - 8].ctl else null
         if (ramp != null) when {
             ramp > 4 -> lines += Line(Level.ACT, "Ramping fast: Fitness ${signed(ramp)} in the last 7 days")
             ramp > 2 -> lines += Line(Level.GOOD, "Steady build: Fitness ${signed(ramp)} in the last 7 days")
         }
         val z = FormZone.of(last.form)
-        lines += Line(formLevel(z), "Form now ${signed(last.form)} (${z.label})")
-        val deep = win.takeLast(14).count { it.form < -20 }
+        lines += Line(formLevel(z), "Form now ${FormCalc.fmt(last.form)} (${z.label})")
+        // intervals.icu's High risk zone: Form below -30 (percent or points as it shows Form)
+        val hrLimit = FormZone.HIGH_RISK.upper.roundToInt()
+        val deep = win.takeLast(14).count { it.form < FormZone.HIGH_RISK.upper }
         lines += when {
-            deep >= 5 -> Line(Level.WATCH, "$deep of the last 14 days had Form below −20: a lot of time deeply fatigued")
-            deep > 0 -> Line(Level.INFO, "$deep of the last 14 days had Form below −20")
-            else -> Line(Level.GOOD, "No days in the last 14 with Form below −20")
+            deep >= 5 -> Line(Level.WATCH, "$deep of the last 14 days had Form in the High risk zone (below −${-hrLimit}${FormCalc.unit}): a lot of time deeply fatigued")
+            deep > 0 -> Line(Level.INFO, "$deep of the last 14 days had Form in the High risk zone (below −${-hrLimit}${FormCalc.unit})")
+            else -> Line(Level.GOOD, "No days in the last 14 with Form in the High risk zone (below −${-hrLimit}${FormCalc.unit})")
         }
         val peak = win.maxByOrNull { it.ctl }!!
         val below = peak.ctl - last.ctl
@@ -148,11 +151,11 @@ object Coach {
             appendLine("Period: ${first.date} to ${last.date} ($n days)")
             appendLine("Fitness: ${first.ctl.roundToInt()} at the start, ${last.ctl.roundToInt()} now (${signed(change)}); peak ${peak.ctl.roundToInt()} on ${peak.date}")
             appendLine("Fatigue now: ${last.atl.roundToInt()}")
-            appendLine("Form now: ${signed(last.form)} (${z.label})")
+            appendLine("Form now: ${FormCalc.fmt(last.form)} (${z.label})")
             if (ramp != null) appendLine("Fitness change over the last 7 days: ${signed(ramp)}")
-            appendLine("Days with Form below -20 in the last 14: $deep")
+            appendLine("Days with Form in the High risk zone (below −${-hrLimit}${FormCalc.unit}) in the last 14: $deep")
             val weekly = (0..5).mapNotNull { k -> win.getOrNull(win.size - 1 - 7 * k) }.reversed()
-            appendLine("Weekly snapshots (date: Fitness / Fatigue / Form): " + weekly.joinToString("; ") { "${it.date}: ${it.ctl.roundToInt()} / ${it.atl.roundToInt()} / ${signed(it.form)}" })
+            appendLine("Weekly snapshots (date: Fitness / Fatigue / Form): " + weekly.joinToString("; ") { "${it.date}: ${it.ctl.roundToInt()} / ${it.atl.roundToInt()} / ${FormCalc.fmt(it.form)}" })
         }.trim()
         return Readout("Training load", lines.take(5), data, questionsFor(Topic.LOAD))
     }
@@ -377,8 +380,9 @@ object Coach {
         val lines = mutableListOf<Line>()
         lines += Line(Level.INFO, "${race.name.take(30)}: ${if (daysTo == 0L) "today" else "$daysTo days to go"} (${rd.format(dm)}, $prio)")
         if (ctl != null && atl != null) {
-            val z = FormZone.of(ctl - atl)
-            lines += Line(Level.INFO, "Projected race morning: Fitness ${ctl.roundToInt()}, Fatigue ${atl.roundToInt()}, Form ${signed(ctl - atl)} (${z.label})")
+            val rf = FormCalc.of(ctl, atl)
+            val z = FormZone.of(rf)
+            lines += Line(Level.INFO, "Projected race morning: Fitness ${ctl.roundToInt()}, Fatigue ${atl.roundToInt()}, Form ${FormCalc.fmt(rf)} (${z.label})")
         } else lines += Line(Level.INFO, "No race-morning projection yet: it needs planned sessions up to the race in intervals.icu")
         if (tt != null) {
             if (atl != null) lines += when {
@@ -392,8 +396,8 @@ object Coach {
         val now = s.days.lastOrNull()
         val data = buildString {
             appendLine("Race: ${race.name} · ${race.date} · ${dist.label} · $prio · $daysTo days to go")
-            now?.let { appendLine("Now: Fitness ${it.ctl.roundToInt()}, Fatigue ${it.atl.roundToInt()}, Form ${signed(it.form)}") }
-            if (ctl != null && atl != null) appendLine("Projected race morning (from planned sessions): Fitness ${ctl.roundToInt()}, Fatigue ${atl.roundToInt()}, Form ${signed(ctl - atl)}")
+            now?.let { appendLine("Now: Fitness ${it.ctl.roundToInt()}, Fatigue ${it.atl.roundToInt()}, Form ${FormCalc.fmt(it.form)}") }
+            if (ctl != null && atl != null) appendLine("Projected race morning (from planned sessions): Fitness ${ctl.roundToInt()}, Fatigue ${atl.roundToInt()}, Form ${FormCalc.fmt(FormCalc.of(ctl, atl))}")
             if (tt != null) {
                 appendLine("Reference Fitness peak (2/3/4-month blend): ${tt.ref.roundToInt()}")
                 appendLine("Fatigue target range: ${tt.fatLo.roundToInt()}–${tt.fatHi.roundToInt()} (aim ${tt.fatTarget.roundToInt()})")
@@ -422,7 +426,7 @@ object Coach {
             val pbTxt = listOfNotNull(pbs.fiveK?.let { "5K ${SubtModel.time(it.seconds)}" }, pbs.tenK?.let { "10K ${SubtModel.time(it.seconds)}" }, pbs.half?.let { "half ${SubtModel.time(it.seconds)}" })
             if (pbTxt.isNotEmpty()) appendLine("- PBs: " + pbTxt.joinToString(", "))
             SubtModel.currentPace(ctx)?.let { appendLine("- Current SubT pace: ${paceStr(it)}") }
-            d?.let { appendLine("- Today: Fitness ${it.ctl.roundToInt()}, Fatigue ${it.atl.roundToInt()}, Form ${signed(it.form)}") }
+            d?.let { appendLine("- Today: Fitness ${it.ctl.roundToInt()}, Fatigue ${it.atl.roundToInt()}, Form ${FormCalc.fmt(it.form)}") }
             race?.let { appendLine("- Next race: ${it.name} on ${it.date} (${ChronoUnit.DAYS.between(LocalDate.now(), LocalDate.parse(it.date))} days)") }
         }.trim()
     }

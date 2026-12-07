@@ -402,7 +402,8 @@ class MainActivity : Activity() {
         val creds = Prefs.credentials(this) ?: return
         val cached = Prefs.longHistory(this)
         if (histLongLoading) return
-        if (!force && cached != null && System.currentTimeMillis() - cached.first < 24 * 3600_000L) return
+        // also rebuilt when the load index is missing (it is versioned: intervals.icu's own week Load replaced the old activity sums)
+        if (!force && cached != null && System.currentTimeMillis() - cached.first < 24 * 3600_000L && Prefs.loadIndex(this) != null) return
         if (!force && System.currentTimeMillis() - failedAt.getOrDefault("long", 0L) < 5 * 60_000L) return
         histLongLoading = true; histLongError = null
         Thread {
@@ -1053,7 +1054,7 @@ class MainActivity : Activity() {
                     minCol?.visibility = if (mv != null) View.VISIBLE else View.GONE
                     if (mv != null) minV?.text = mv.roundToInt().toString()
                     atlV?.text = day.atl.roundToInt().toString(); atlD?.text = ""
-                    formV?.text = (if (day.form > 0) "+" else "") + day.form.roundToInt(); formV?.setTextColor(z.color)
+                    formV?.text = FormCalc.fmt(day.form); formV?.setTextColor(z.color)
                     formZ?.text = z.label; formZ?.setTextColor(z.color)
                     true
                 } catch (t: Throwable) { true }

@@ -165,7 +165,6 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
     }
 
     private fun chartW() = dp(wDp - 28)
-    private fun signed(v: Int) = if (v > 0) "+$v" else "$v"
     private fun fmt1(v: Double) = String.format(loc, "%.1f", v)
     private fun hm(minutes: Double): String { val m = minutes.roundToInt(); return "${m / 60}h${"%02d".format(m % 60)}" }
     private fun date(s: String) = runCatching { LocalDate.parse(s) }.getOrNull()
@@ -270,7 +269,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             stats3(h, listOf(
                 Triple("Fitness", "${eveTop.ctl.roundToInt()}" to FormColors.FITNESS, nowDay?.let { "now ${it.ctl.roundToInt()}" } ?: ""),
                 Triple("Fatigue", "${eveTop.atl.roundToInt()}" to FormColors.FATIGUE, nowDay?.let { "now ${it.atl.roundToInt()}" } ?: ""),
-                Triple("Form", signed(eveTop.form.roundToInt()) to z.color, z.label),
+                Triple("Form", FormCalc.fmt(eveTop.form) to z.color, z.label),
             ))
         }
         CoachSheet.attach(a, h) { Coach.race(a, raceIndex) }
@@ -321,7 +320,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
                 spans(name to (if (highlight) TEXT else DIM), "\n$dl" to FAINT) to TEXT,
                 "${dd.ctl.roundToInt()}" to FormColors.FITNESS,
                 "${dd.atl.roundToInt()}" to (if (highlight && tt != null) fatColor(dd.atl, tt) else FormColors.FATIGUE),
-                signed(dd.form.roundToInt()) to z.color,
+                FormCalc.fmt(dd.form) to z.color,
                 "$pct%" to pctColor,
             ))
         }
@@ -351,7 +350,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
                     "Projected: " to DIM,
                     "Fatigue ${eveDay.atl.roundToInt()} (${Taper.pct(eveDay.atl / tt.ref)}) " to fc, fatVerdict(eveDay.atl, tt) to fc,
                     "   Fitness ${eveDay.ctl.roundToInt()} (${Taper.pct(eveDay.ctl / tt.ref)}) " to TEXT, (if (okFit) "✓" else "⚠ below floor") to (if (okFit) GOOD else BAD),
-                    "   → Form ${signed(eveDay.form.roundToInt())}" to FormZone.of(eveDay.form).color,
+                    "   → Form ${FormCalc.fmt(eveDay.form)}" to FormZone.of(eveDay.form).color,
                 ), 15f, top = 10)
             }
             // Show the working
@@ -361,7 +360,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
                 "Fatigue range = ${Taper.pct(tt.f - 0.04)}–${Taper.pct(tt.f + 0.03)} of reference, target at the low end (${Taper.pct(tt.f - 0.03)}). Centre ${Taper.pct(tt.f)}: ${race.category.removePrefix("RACE_")} race, ${dist.label.lowercase(loc)}, ${listOf("strict", "standard", "relaxed")[preset]} preset → ${Taper.pct(tt.baseF)}" +
                 (if (tt.personalF != null) ", blended 50/50 with your ${tt.personalN} improved race${if (tt.personalN > 1) "s" else ""} (${Taper.pct(tt.personalF)})" else ", not yet calibrated (load Past races)") +
                 "\nFitness floor = ${Taper.pct(tt.g)} of reference (by distance and priority)\n\n" +
-                "Form is Fitness minus Fatigue, so it follows from these two. Change the strictness with the chips above.")
+                (if (FormCalc.percent) "Form is (Fitness minus Fatigue) as a % of Fitness, as intervals.icu shows it, so it follows from these two." else "Form is Fitness minus Fatigue, so it follows from these two.") + " Change the strictness with the chips above.")
         }
 
         // Coach notes
@@ -397,9 +396,9 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
                 if (eve.ctl < tt.floor) bullet(c, BAD, "Fitness ${eve.ctl.roundToInt()} would be under your ${tt.floor.roundToInt()} floor (${Taper.pct(tt.g)} of the ${tt.ref.roundToInt()} reference peak). The taper is too deep, so keep some volume and drop Fatigue with shorter, easier sessions rather than rest days.")
                 else bullet(c, GOOD, "Fitness ${eve.ctl.roundToInt()} stays above the ${tt.floor.roundToInt()} floor. High Fitness is fine as long as Fatigue is managed.")
             }
-            val form = eve.form.roundToInt()
-            if (form < 0) bullet(c, WARN, "Form ${signed(form)}: you'd start the race carrying fatigue.")
-            else if (form > 25) bullet(c, DIM, "Form ${signed(form)} is very fresh, and some runners feel flat at this level. A short opener with a few race-pace minutes 1–2 days before helps.")
+            val form = eve.form
+            if (form < 0) bullet(c, WARN, "Form ${FormCalc.fmt(form)}: you'd start the race carrying fatigue.")
+            else if (form > FormZone.TRANSITION.lower) bullet(c, DIM, "Form ${FormCalc.fmt(form)} is in the Transition zone (very fresh), and some runners feel flat at this level. A short opener with a few race-pace minutes 1–2 days before helps.")
         }
         // Fatigue: how much it sheds into the race
         if (eve != null) {
@@ -418,7 +417,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         }
         // Phase advice
         val days = s.days
-        val ramp = if (days.size >= 8) days.last().ctl - days[days.size - 8].ctl else null
+        val ramp = days.lastOrNull()?.rampRate ?: if (days.size >= 8) days.last().ctl - days[days.size - 8].ctl else null
         when {
             daysTo <= 3 -> bullet(c, FormColors.FITNESS, "Final days: keep runs short and easy with a few strides. Sleep, carbs and hydration matter more than training now.")
             daysTo <= 10 -> bullet(c, FormColors.FITNESS, "Taper: cut volume by about 40–60% while keeping some race-pace work, so you stay sharp without adding fatigue.")
@@ -521,8 +520,8 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             stats3(c, listOf(
                 Triple("Time", t(r.seconds!!) to TEXT, pace?.let { "${Charts.paceText(it)} /km" } ?: ""),
                 Triple("Avg HR", (r.avgHr?.roundToInt()?.toString() ?: "–") to 0xFFFF7A90.toInt(), String.format(loc, "%.2f km", km)),
-                Triple("Race-morning Form", (if (r.eveCtl != null && r.eveAtl != null) signed((r.eveCtl - r.eveAtl).roundToInt()) else "–") to
-                    (if (r.eveCtl != null && r.eveAtl != null) FormZone.of(r.eveCtl - r.eveAtl).color else DIM), ""),
+                Triple("Race-morning Form", (if (r.eveCtl != null && r.eveAtl != null) FormCalc.fmt(FormCalc.of(r.eveCtl, r.eveAtl)) else "–") to
+                    (if (r.eveCtl != null && r.eveAtl != null) FormZone.of(FormCalc.of(r.eveCtl, r.eveAtl)).color else DIM), ""),
             ))
             val refP = Taper.reference(r.peak60, r.peak90, r.peak120)
             if (r.eveCtl != null && r.eveAtl != null && refP != null) {
@@ -1848,7 +1847,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         stats3(top, listOf(
             Triple("Week streak", "${st.weekStreak}" to GOOD, "best ${st.bestWeekStreak}"),
             Triple("Month streak", "${st.monthStreak}" to GOOD, "${st.months.count { it.passed == true }} passed"),
-            Triple("This week", (st.thisWeek?.let { w -> if (w.kind == "taper / race week") "Taper" else w.avgForm?.let { signed(it.roundToInt()) } } ?: "–") to
+            Triple("This week", (st.thisWeek?.let { w -> if (w.kind == "taper / race week") "Taper" else w.avgForm?.let { FormCalc.fmt(it) } } ?: "–") to
                 (st.thisWeek?.avgForm?.let { if (it in -10.0..5.0) GOOD else WARN } ?: 0xFF5EC8FF.toInt()), "avg Form so far"),
         ))
         st.thisWeek?.let { dayDots(top, it.days, LocalDate.now()) }
@@ -1886,10 +1885,10 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             dayDots(wc, w.days, LocalDate.now())
             val facts = listOfNotNull(
                 w.kind.takeIf { it != "build week" },
-                w.avgForm?.let { "avg Form ${signed(it.roundToInt())}" },
+                w.avgForm?.let { "avg Form ${FormCalc.fmt(it)}" },
                 w.avgRatio?.let { "Fatigue ${(it * 100).roundToInt()}% of Fitness" },
                 if (w.exitCtl != null && w.floor != null) "exit Fitness ${w.exitCtl.roundToInt()} (floor ${w.floor.roundToInt()})" else null,
-                w.exitForm?.let { "exit Form ${signed(it.roundToInt())}" },
+                w.exitForm?.let { "exit Form ${FormCalc.fmt(it)}" },
                 if (w.planned != null && w.actual != null && w.planned > 0) "load ${w.actual}/${w.planned} planned (${(w.actual * 100 / w.planned)}%)" else null,
             )
             text(wc, facts.joinToString(" · "), 11.5f, FAINT, top = 2)
@@ -1903,7 +1902,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
                 (when (m.passed) { true -> "✓ passed"; false -> "missed"; null -> "in progress" }) to (when (m.passed) { true -> GOOD; false -> BAD; null -> FAINT }),
             ), weights = listOf(1.4f, 1f))
             val parts = listOfNotNull(
-                m.avgForm?.let { "avg Form ${signed(it.roundToInt())}" },
+                m.avgForm?.let { "avg Form ${FormCalc.fmt(it)}" },
                 if (m.entryCtl != null && m.exitCtl != null) "Fitness ${m.entryCtl.roundToInt()} → ${m.exitCtl.roundToInt()} (${if (m.exitCtl >= m.entryCtl) "+" else "−"}${abs1((m.exitCtl / m.entryCtl - 1) * 100).roundToInt()}%)" else null,
                 "${m.failedWeeks} week${if (m.failedWeeks == 1) "" else "s"} failed",
                 if (m.hadRace) "race month" else null,
@@ -1918,14 +1917,14 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         // Rules & settings (collapsed)
         val rules = collapsible(col, "Rules")
         text(rules, spans("Week (Mon–Sun) passes when:" to TEXT), 14f, bold = true, top = 8)
-        text(rules, "• average Form across the week is in the Grey zone (−10 to +5)\n" +
+        text(rules, "• average Form across the week is in the Grey zone (−10${FormCalc.unit} to +5${FormCalc.unit})\n" +
             "• average Fatigue is at least $fat% of average Fitness\n" +
             "• you exit the week (Sunday) with Fitness within $band% of your reference peak and Form in the Grey zone (unless Sunday is a TT or race)", 13.5f, DIM, top = 2)
-        text(rules, "• or it was run on plan: actual load within ±$tol% of planned, average Form no deeper than −30 and exit Fitness above the floor. That lets deliberate build weeks count", 13.5f, DIM, top = 2)
+        text(rules, "• or it was run on plan: actual load within ±$tol% of planned, average Form no deeper than −30${FormCalc.unit} and exit Fitness above the floor. That lets deliberate build weeks count", 13.5f, DIM, top = 2)
         text(rules, spans("Month passes when:" to TEXT), 14f, bold = true, top = 12)
-        text(rules, "• average Form is −12 to +5, or down to −30 if the month's load was on plan (a build month)\n• exit Fitness is at least 97% of entry (90% in a race month)\n• no more than one week failed", 13.5f, DIM, top = 2)
+        text(rules, "• average Form is −12${FormCalc.unit} to +5${FormCalc.unit}, or down to −30${FormCalc.unit} if the month's load was on plan (a build month)\n• exit Fitness is at least 97% of entry (90% in a race month)\n• no more than one week failed", 13.5f, DIM, top = 2)
         text(rules, spans("Day streak (relaxed) passes when:" to TEXT), 14f, bold = true, top = 12)
-        text(rules, "• Fitness stays within $band% of your reference peak\n• the 3-day average Form is −15 to +8, so one rest or recovery day is fine\n• TT, taper and race days pass if the floor holds", 13.5f, DIM, top = 2)
+        text(rules, "• Fitness stays within $band% of your reference peak\n• the 3-day average Form is −15${FormCalc.unit} to +8${FormCalc.unit}, so one rest or recovery day is fine\n• TT, taper and race days pass if the floor holds", 13.5f, DIM, top = 2)
         text(rules, spans("Lighter rules:" to TEXT), 14f, bold = true, top = 12)
         text(rules, "• TT / race / CP-test days: any workout or activity whose name contains race, TT, time trial, parkrun, CP or CPT (\"race pace\" doesn't count). The 2 days before, the day itself and the day after are left out of the Form and Fatigue averages, but the Fitness floor still applies\n" +
             "• Race taper (A 14 · B 10 · C 5 days), race day and the 3 days after always count as passed", 13.5f, DIM, top = 2)
@@ -1969,7 +1968,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         bullet(c, if ((r12 ?: 0) >= 75) GOOD else WARN, "Passed ${r4 ?: 0}% of the last 4 weeks and ${r12 ?: 0}% of the last 12" + (rPrev?.let { " (vs $it% the 12 before)" } ?: "") + ".")
         val fails = done.filter { it.passed == false }
         val common = fails.flatMap { it.reasons }.map { r -> when {
-            r.startsWith("Average Form") -> if ((r.filter { ch -> ch.isDigit() || ch == '-' }.toIntOrNull() ?: 0) < -10) "weeks too hard (avg Form below −10)" else "weeks too easy (avg Form above +5)"
+            r.startsWith("Average Form") -> if ((r.filter { ch -> ch.isDigit() || ch == '-' }.toIntOrNull() ?: 0) < -10) "weeks too hard (avg Form below −10${FormCalc.unit})" else "weeks too easy (avg Form above +5${FormCalc.unit})"
             r.startsWith("Exited with Form") -> "ending the week outside Grey"
             r.startsWith("Average Fatigue") -> "too little load (Fatigue low vs Fitness)"
             r.startsWith("Exited with Fitness") -> "Fitness slipping under the floor"
@@ -1979,7 +1978,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         val forms = done.mapNotNull { it.avgForm }
         if (forms.size >= 4) {
             val recent = forms.takeLast(4).average()
-            bullet(c, DIM, "Average weekly Form over the last 4 weeks: ${signed(recent.roundToInt())}" +
+            bullet(c, DIM, "Average weekly Form over the last 4 weeks: ${FormCalc.fmt(recent)}" +
                 (if (recent > 5) ". You're drifting fresh, which can quietly cost Fitness." else if (recent < -10) ". You're digging deep, so watch recovery." else ", right in the Grey zone."))
         }
 
@@ -1999,11 +1998,11 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         val avgForm = all.map { it.form }.average()
         val exit = all.last()
         val ratio = all.map { it.atl }.average() / all.map { it.ctl }.average()
-        bullet(c, DIM, "Projected from your plan: avg Form ${signed(avgForm.roundToInt())}, Sunday Form ${signed(exit.form.roundToInt())}, Fatigue ${(ratio * 100).roundToInt()}% of Fitness.")
+        bullet(c, DIM, "Projected from your plan: avg Form ${FormCalc.fmt(avgForm)}, Sunday Form ${FormCalc.fmt(exit.form)}, Fatigue ${(ratio * 100).roundToInt()}% of Fitness.")
         val fatMin = Prefs.fatigueMin(a) / 100.0
         val actions = mutableListOf<Pair<Int, String>>()
-        if (exit.form > 5) actions += WARN to "Sunday Form +${exit.form.roundToInt()} would be above Grey. Keep the planned long run, or add some steady volume late in the week."
-        if (exit.form < -10) actions += WARN to "Sunday Form ${exit.form.roundToInt()} would be too deep. Make Saturday and Sunday easier."
+        if (exit.form > 5) actions += WARN to "Sunday Form ${FormCalc.fmt(exit.form)} would be above Grey. Keep the planned long run, or add some steady volume late in the week."
+        if (exit.form < -10) actions += WARN to "Sunday Form ${FormCalc.fmt(exit.form)} would be too deep. Make Saturday and Sunday easier."
         if (avgForm > 5) actions += WARN to "The week is trending too fresh. Don't skip the key sessions."
         if (avgForm < -10) actions += WARN to "The week is trending too hard. Swap one session for easy running."
         if (ratio < fatMin) actions += WARN to "Fatigue is only ${(ratio * 100).roundToInt()}% of Fitness, short of the ${(fatMin * 100).roundToInt()}% the week needs."

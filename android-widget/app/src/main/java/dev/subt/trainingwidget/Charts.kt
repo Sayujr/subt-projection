@@ -134,7 +134,7 @@ object Charts {
             for (t in listOf(-30.0, -10.0, 5.0, 25.0)) {
                 if (t <= f.lo || t >= f.hi) continue
                 c.drawLine(r.left, f.y(t), r.right, f.y(t), dotted)
-                c.drawText(if (t > 0) "+${t.toInt()}" else "${t.toInt()}", 0f, f.y(t) + 3.5f * density, text)
+                c.drawText((if (t > 0) "+${t.toInt()}" else "${t.toInt()}") + FormCalc.unit, 0f, f.y(t) + 3.5f * density, text)
             }
             c.drawText("0", 0f, f.y(0.0) + 3.5f * density, text)
             val name = labelPaint(density).apply { textSize = 8.5f * density }
@@ -437,7 +437,7 @@ object Charts {
             if (fd > 0) 0xFF3DD68C.toInt() else if (fd < 0) 0xFFFF7A7A.toInt() else LABEL)
         val avgForm = fHist.average(); val md = trend(fHist, 2.0)
         val fz = FormZone.of(avgForm)
-        tag(top.top + 38f * density, "avg Form", (if (avgForm > 0.5) "+" else "") + avgForm.roundToInt(), fz.color, md, fz.color)
+        tag(top.top + 38f * density, "avg Form", (if (avgForm > 0.5) "+" else "") + avgForm.roundToInt() + FormCalc.unit, fz.color, md, fz.color)
     }
 
     /** Which day a touch at [x] (in bitmap pixels) falls on, matching [combined]'s layout. */

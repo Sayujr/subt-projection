@@ -676,10 +676,21 @@ object GymSync {
      * so any load on a copy would count the session twice. Logged in the change history.
      */
     private fun zeroCopies(ctx: Context, api: GymIcu, acts: List<Workout>, copies: Set<String>) {
-        for (w in acts.filter { it.activityId in copies && it.load != GymLink.COPY_LOAD }) {
-            DebugLog.decision(ctx, "gym copy: ${w.date} ${w.activityId} has load ${w.load} next to the Strava session → load ${GymLink.COPY_LOAD}")
-            runCatching { FixWrite.activity(ctx, api, w.activityId!!, w.date, FixLog.Why.MANUAL_GYM, w.name, org.json.JSONObject().put("icu_training_load", GymLink.COPY_LOAD)) }
-                .onFailure { DebugLog.error("gym copy: zeroing ${w.activityId} failed", it) }
+        val today = LocalDate.now().toString()
+        for (w in acts.filter { it.activityId in copies }) {
+            val strava = GymLink.stravaGymLoad(acts, w.date)
+            val target = GymLink.copyLoadDecision(w.load, w.plannedLoad, strava, GymLink.stravaGymSynced(acts, w.date, today)) ?: continue
+            if (target > 0) {
+                // the one exception to "the copy stays at 0": the Strava session has no load (no heart rate), so the planned load goes on the copy
+                DebugLog.decision(ctx, "gym copy: ${w.date} ${w.activityId} has load ${w.load}, the Strava session has $strava (no heart rate) → planned load $target")
+                val ok = runCatching { FixWrite.activity(ctx, api, w.activityId!!, w.date, FixLog.Why.PLANNED_LOAD, w.name, org.json.JSONObject().put("icu_training_load", target)) }
+                    .onFailure { DebugLog.error("gym copy: planned load on ${w.activityId} failed", it) }.isSuccess
+                if (ok) GymStore.addCopied(ctx, w.activityId!!)   // recognised as put there by this rule (not undone by the zeroing above)
+            } else {
+                DebugLog.decision(ctx, "gym copy: ${w.date} ${w.activityId} has load ${w.load} next to the Strava session (load $strava) → load ${GymLink.COPY_LOAD}")
+                runCatching { FixWrite.activity(ctx, api, w.activityId!!, w.date, FixLog.Why.MANUAL_GYM, w.name, org.json.JSONObject().put("icu_training_load", GymLink.COPY_LOAD)) }
+                    .onFailure { DebugLog.error("gym copy: zeroing ${w.activityId} failed", it) }
+            }
         }
     }
 
@@ -718,7 +729,9 @@ object GymSync {
         val copies = GymLink.copies(items)
         return items.map { w ->
             val id = w.activityId
-            if (id != null && id !in copies && GymPlan.isGym(w) && w.status == WorkoutStatus.DONE && w.load <= 0 && w.plannedLoad > 0 && id !in done) {
+            // an editable (non-Strava) gym activity that intervals.icu has at load 0 (no heart rate) takes the planned load, once it has synced
+            if (id != null && id !in copies && GymPlan.isGym(w) && w.status == WorkoutStatus.DONE && w.load <= 0 && w.plannedLoad > 0 && id !in done &&
+                (w.date < LocalDate.now().toString() || w.seconds > 0)) {
                 try {
                     FixWrite.activity(ctx, api, id, w.date, FixLog.Why.PLANNED_LOAD, w.name, org.json.JSONObject().put("icu_training_load", w.plannedLoad))
                     GymStore.addCopied(ctx, id)

@@ -553,7 +553,7 @@ object Gym {
     /** Why the body looks tired today, or null: Form below -10, or HRV more than 10 % under its usual level. */
     fun fatigueReason(form: Double?, hrv: Double?, hrvBaseline: Double?): String? {
         val parts = ArrayList<String>()
-        if (form != null && form < -10.0) parts += "Form ${form.roundToInt()}"
+        if (form != null && form < -10.0) parts += "Form ${form.roundToInt()}${FormCalc.unit}"
         if (hrv != null && hrvBaseline != null && hrvBaseline > 0 && hrv < hrvBaseline * 0.9) parts += "HRV low"
         return if (parts.isEmpty()) null else parts.joinToString(", ")
     }

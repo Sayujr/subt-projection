@@ -100,7 +100,7 @@ object GymDeload {
         var start = end
         while (start - 1 >= 0 && d[start - 1].form < -10.0 && ChronoUnit.DAYS.between(LocalDate.parse(d[start - 1].date), LocalDate.parse(d[start].date)) == 1L) start--
         if (end - start + 1 < 2) return null
-        return "Form below −10 for ${end - start + 1} days (${d.subList(start, end + 1).joinToString(", ") { Math.round(it.form).toString().replace("-", "−") }}, ${md(LocalDate.parse(d[start].date))}–${md(LocalDate.parse(d[end].date))})"
+        return "Form below −10${FormCalc.unit} for ${end - start + 1} days (${d.subList(start, end + 1).joinToString(", ") { FormCalc.plain(it.form) }}, ${md(LocalDate.parse(d[start].date))}–${md(LocalDate.parse(d[end].date))})"
     }
 
     private fun mondayOf(d: LocalDate): LocalDate = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -217,7 +217,7 @@ object GymDeload {
         val form = i.days.filter { it.date <= i.today.toString() }.maxByOrNull { it.date }?.form
         val near = (i.races.map { it.first } + i.ttDates).any { val n = ChronoUnit.DAYS.between(i.today, it); n in -2..10 }
         if (form != null && form > 5.0 && !near)
-            return Outcome(Kind.TOP_SET, listOf("Form +${Math.round(form)}: fresh legs, no race or TT in the next 10 days"), null, null, "")
+            return Outcome(Kind.TOP_SET, listOf("Form ${FormCalc.fmt(form)}: fresh legs, no race or TT in the next 10 days"), null, null, "")
         return Outcome(Kind.NONE, emptyList(), null, null, "")
     }
 

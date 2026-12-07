@@ -10,13 +10,11 @@ import kotlin.math.roundToInt
 
 /**
  * Fixes gym sessions as they reach intervals.icu from Hevy ("Intervals.icu Activity", no type, 0 s, no load, not paired):
- * names them, sets type WeightTraining, Hevy's duration, the agreed load (5 isometric / 10 compound) when the load is zero,
+ * names them, sets type WeightTraining, Hevy's duration, the planned event's load when intervals.icu has the load at zero (no heart rate),
  * a description with the session's ratings, and pairs them with that day's planned gym event. One gym activity per day.
  * Pure planning here; [GymSync] does the writes.
  */
 object GymLink {
-    const val ISO_LOAD = 5
-    const val COMPOUND_LOAD = 10
     /** The app's copy of a Strava gym session only ticks off the planned session: the load is on the Strava one (heart rate). */
     const val COPY_LOAD = 0
 
@@ -89,13 +87,13 @@ object GymLink {
             val ev = planned.firstOrNull { it.date == d.toString() && it.eventId != null && it.status != WorkoutStatus.DONE }
             // named after what Hevy logged (a squat session is a compound whatever the plan said), else the plan's lift
             val lift = hevyLift(h) ?: ev?.name?.let { Gym.liftOfEventName(it) }
-            val compound = lift != null
             out += Fix(
                 activityId = act.activityId!!, date = d,
                 name = if (isPlaceholder(act)) (lift?.eventName ?: Gym.ISO_NAME) else null,
                 type = if (untyped(act)) "WeightTraining" else null,
                 seconds = if (act.seconds <= 0) h?.let { dur(it) } else null,
-                load = if (act.load <= 0) (if (compound) COMPOUND_LOAD else ISO_LOAD) else null,
+                // intervals.icu has the session at load 0 (no heart rate): the planned event's own load goes on it, never an app-assumed number
+                load = if (act.load <= 0) ev?.let { maxOf(it.plannedLoad, it.load) }?.takeIf { it > 0 } else null,
                 description = if (isPlaceholder(act) || untyped(act)) h?.let { describe(it) } else null,
                 pairEventId = if (act.eventId == null) ev?.eventId else null,
             )
@@ -167,6 +165,30 @@ object GymLink {
         if (stravaStarts.isEmpty()) return emptySet()
         return all.filter { it.status == WorkoutStatus.DONE && it.activityId != null && !isStravaId(it.activityId) && (weights(it) || GymPlan.isGym(it)) &&
             it.startLocal?.take(19) in stravaStarts }.mapNotNull { it.activityId }.toSet()
+    }
+
+    /**
+     * intervals.icu's load for the Strava gym sessions of [date]: what its daily total holds beyond the visible activities, put on the
+     * Strava stubs by [LoadTotals.reconcile] (the API shows those empty). 0 when the Hevy session reached it without heart rate.
+     */
+    fun stravaGymLoad(items: List<Workout>, date: String): Int =
+        items.filter { it.date == date && it.status == WorkoutStatus.DONE && isStravaId(it.activityId) && gymish(it) }.sumOf { it.load }
+
+    /** Whether the day's Strava gym session has arrived (time on it) or the day is over, so a missing load really means no heart rate. */
+    fun stravaGymSynced(items: List<Workout>, date: String, today: String): Boolean =
+        date < today || items.any { it.date == date && it.status == WorkoutStatus.DONE && isStravaId(it.activityId) && gymish(it) && it.seconds > 0 }
+
+    /**
+     * What load the app's copy of a Strava gym session should carry, or null to leave it. intervals.icu's load stands: when the Strava
+     * session has a load ([stravaLoad] ≥ 1, its heart-rate load) the copy must be [COPY_LOAD] or the session counts twice, so a load on it
+     * (an old one, or a planned load put there before the heart rate arrived) is taken off. Only when the Strava session has no load
+     * (the Hevy session came without heart rate, so intervals.icu has it at 0) does the copy take the planned event's load, once the
+     * session has synced ([synced]); a load already on the copy is then left alone, so a planned load put there earlier stays.
+     */
+    fun copyLoadDecision(copyLoad: Int, plannedLoad: Int, stravaLoad: Int, synced: Boolean): Int? = when {
+        stravaLoad >= 1 -> if (copyLoad != COPY_LOAD) COPY_LOAD else null
+        synced && copyLoad <= 0 && plannedLoad > 0 -> plannedLoad
+        else -> null
     }
 
     /** An intervals.icu activity (editable) that already is the day's gym session. */

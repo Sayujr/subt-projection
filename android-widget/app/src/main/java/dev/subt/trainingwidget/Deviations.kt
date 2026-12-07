@@ -14,7 +14,7 @@ object Deviations {
         }
         Prefs.cpOverride(ctx)?.let { cp ->
             s?.runFtp?.let { f -> if (abs(cp - f) >= 5) out += "CP ${cp.roundToInt()} W (yours) vs FTP ${f.roundToInt()} W in intervals.icu" }
-            s?.runs?.lastOrNull { it.cp != null }?.cp?.let { e -> if (abs(cp - e) >= 5) out += "CP ${cp.roundToInt()} W (yours) vs eFTP ${e.roundToInt()} W estimated by intervals.icu" }
+            (s?.days?.lastOrNull { it.runEftp != null }?.runEftp ?: s?.runs?.lastOrNull { it.cp != null }?.cp)?.let { e -> if (abs(cp - e) >= 5) out += "CP ${cp.roundToInt()} W (yours) vs eFTP ${e.roundToInt()} W estimated by intervals.icu" }
         }
         val todayDay = s?.days?.lastOrNull()?.takeIf { it.date == java.time.LocalDate.now().toString() }
         Prefs.rhrOverride(ctx)?.let { r ->

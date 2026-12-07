@@ -9,6 +9,9 @@ import java.time.temporal.TemporalAdjusters
 /**
  * Load-balance streaks, judged on weekly (Mon–Sun) and monthly averages plus how you exit them.
  *
+ * Form is intervals.icu's: a percentage of Fitness when the athlete setting icu_form_as_percent is on, else points ([FormCalc]); the
+ * limits below are the same numbers in either unit. Load is intervals.icu's own (its week rows), never summed from activities here.
+ *
  * Week passes when, over its normal days:
  *   • average Form is in the Grey zone (−10…+5)
  *   • average Fatigue ≥ fatMin × average Fitness
@@ -145,7 +148,7 @@ object Streaks {
                     val f3 = (idx[d.toString()]!!).let { i -> (maxOf(0, i - 2)..i).map { series[it].form } }.average()
                     val dailyOk = floorOk && f3 in -15.0..8.0
                     if (!floorOk) notes += "Fitness below floor"
-                    if (floorOk && !dailyOk) notes += "3-day Form ${f3.toInt()} outside −15…+8"
+                    if (floorOk && !dailyOk) notes += "3-day Form ${f3.toInt()}${FormCalc.unit} outside −15…+8"
                     if (!fatOk) notes += "Fatigue low"
                     if (!formOk) notes += "Form outside Grey"
                     when { !dailyOk -> Status.RED; fatOk && formOk -> Status.GREEN; else -> Status.AMBER }
@@ -161,6 +164,14 @@ object Streaks {
         val li = Prefs.loadIndex(ctx)
         val actualByDay = (li?.first.orEmpty()).toMutableMap()
         val plannedByDay = (li?.second.orEmpty()).toMutableMap()
+        // The cached index holds intervals.icu's week Load on each Monday; the snapshot's week rows are fresher for the recent weeks
+        for ((mon, v) in s.weekLoads) {
+            val m = runCatching { LocalDate.parse(mon) }.getOrNull() ?: continue
+            for (k in 0L..6L) actualByDay.remove(m.plusDays(k).toString())
+            actualByDay[mon] = v
+        }
+        val thisMonday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        if (s.week.isNotEmpty()) for (k in 0L..6L) actualByDay.remove(thisMonday.plusDays(k).toString())
         s.week.groupBy { it.date }.forEach { (dd, ws) ->
             actualByDay[dd] = ws.filter { it.status == WorkoutStatus.DONE }.sumOf { it.load }
             plannedByDay[dd] = ws.sumOf { if (it.status == WorkoutStatus.DONE) it.plannedLoad else it.load }
@@ -197,10 +208,10 @@ object Streaks {
             val exitNormal = exit.status == Status.GREEN || exit.status == Status.AMBER || exit.status == Status.RED
             val exitFormOk = !exitNormal || exitDay.form in -10.0..5.0
             if (!exitFloorOk) reasons += "Exited with Fitness ${exitDay.ctl.toInt()} below floor ${floor.toInt()}"
-            if (!exitFormOk) reasons += "Exited with Form ${exitDay.form.toInt()} outside Grey"
+            if (!exitFormOk) reasons += "Exited with Form ${exitDay.form.toInt()}${FormCalc.unit} outside Grey"
             var passed = exitFloorOk && exitFormOk
             if (normal.size >= 3) {
-                if (avgForm != null && avgForm !in -10.0..5.0) { passed = false; reasons += "Average Form ${avgForm.toInt()} outside Grey zone" }
+                if (avgForm != null && avgForm !in -10.0..5.0) { passed = false; reasons += "Average Form ${avgForm.toInt()}${FormCalc.unit} outside Grey zone" }
                 if (ratio != null && ratio < fatMin) { passed = false; reasons += "Average Fatigue ${(ratio * 100).toInt()}% of Fitness" }
             }
             var kind = if (ds.any { it.status == Status.MINI }) "TT mini-taper week" else "build week"
@@ -261,7 +272,7 @@ object Streaks {
             listOfNotNull(
                 if (m.failedWeeks > 1) "${m.failedWeeks} weeks failed" else null,
                 if (m.entryCtl != null && m.exitCtl != null && m.exitCtl < m.entryCtl * (if (m.hadRace) 0.9 else 0.97)) "Fitness fell ${((1 - m.exitCtl / m.entryCtl) * 100).toInt()}%" else null,
-                m.avgForm?.takeIf { it !in -12.0..5.0 }?.let { "avg Form ${it.toInt()}" },
+                m.avgForm?.takeIf { it !in -12.0..5.0 }?.let { "avg Form ${it.toInt()}${FormCalc.unit}" },
             ).joinToString(" · ").ifBlank { "missed" }
         })
         return Summary(dayResults, weeks, months, streak(done.map { it.passed }), streak(months.map { it.passed }), best,

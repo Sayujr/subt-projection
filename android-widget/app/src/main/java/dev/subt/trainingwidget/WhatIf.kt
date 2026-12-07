@@ -34,7 +34,7 @@ object WhatIf {
         fun index(d: LocalDate): Int = dates.indexOf(d)
         fun ctlOn(d: LocalDate): Double? = index(d).takeIf { it >= 0 }?.let { ctl[it] }
         fun atlOn(d: LocalDate): Double? = index(d).takeIf { it >= 0 }?.let { atl[it] }
-        fun formOn(d: LocalDate): Double? = index(d).takeIf { it >= 0 }?.let { ctl[it] - atl[it] }
+        fun formOn(d: LocalDate): Double? = index(d).takeIf { it >= 0 }?.let { FormCalc.of(ctl[it], atl[it]) }
         val last: LocalDate get() = dates.last()
     }
 
@@ -265,7 +265,7 @@ object WhatIf {
         else {
             var l1 = "${dateLabel(at)}: Fitness ${f1(fa)} instead of ${f1(fb)} (${signed1(diff)})"
             val ob = base.formOn(at); val oa = alt.formOn(at)
-            if (ob != null && oa != null && kotlin.math.abs(oa - ob) >= 1.0) l1 += " · Form ${signedInt(oa)} instead of ${signedInt(ob)}"
+            if (ob != null && oa != null && kotlin.math.abs(oa - ob) >= 1.0) l1 += " · Form ${FormCalc.fmt(oa)} instead of ${FormCalc.fmt(ob)}"
             lines += l1
             // second checkpoint: the next TT / race, else two weeks out (never past the plan, never the same day)
             val k = (key?.takeIf { it.isAfter(at) } ?: at.plusDays(14)).let { if (it.isAfter(base.last)) base.last else it }
@@ -393,7 +393,7 @@ object WhatIf {
         val idx = (0..6).map { sr.index(monday.plusDays(it.toLong())) }
         if (idx.any { it < 0 }) return null
         val c = idx.map { sr.ctl[it] }; val a = idx.map { sr.atl[it] }
-        val forms = c.indices.map { c[it] - a[it] }
+        val forms = c.indices.map { FormCalc.of(c[it], a[it]) }
         val exitForm = forms.last()
         if (c.last() < rules.floor) return false
         val avgForm = forms.average()

@@ -27,7 +27,9 @@ object YearsData {
     data class Year(val year: Int, val days: Int, val avgLoad: Double, val totalLoad: Int, val avgCtl: Double, val peakCtl: Double, val avgAtl: Double, val avgForm: Double, val endCtl: Double)
     data class Month(val month: String, val avgLoad: Double, val avgCtl: Double, val avgForm: Double)
     /** [updated]: the day a refresh from intervals.icu was cached; null for the bundled snapshot ([fetched] is its date). */
-    data class Data(val first: String, val years: List<Year>, val months: List<Month>, val updated: String? = null, val fetched: String? = null) {
+    data class Data(val first: String, val years: List<Year>, val months: List<Month>, val updated: String? = null, val fetched: String? = null,
+        /** Whether avgForm is intervals.icu's percentage form (the bundled snapshot is in points). */
+        val formPercent: Boolean = false) {
         fun monthsOf(y: Int) = months.filter { it.month.startsWith("$y-") }
     }
     /** One day of wellness: [load] is intervals.icu's daily training load (ctlLoad). */
@@ -39,25 +41,25 @@ object YearsData {
         return Data(o.optString("first"),
             (0 until ys.length()).map { ys.getJSONObject(it) }.map { Year(it.getInt("year"), it.optInt("days"), it.optDouble("avgLoad"), it.optInt("totalLoad"), it.optDouble("avgCtl"), it.optDouble("peakCtl"), it.optDouble("avgAtl"), it.optDouble("avgForm"), it.optDouble("endCtl")) },
             if (ms == null) emptyList() else (0 until ms.length()).map { ms.getJSONObject(it) }.map { Month(it.getString("month"), it.optDouble("avgLoad"), it.optDouble("avgCtl"), it.optDouble("avgForm")) },
-            o.optString("updated").ifBlank { null }, o.optString("fetched").ifBlank { null })
+            o.optString("updated").ifBlank { null }, o.optString("fetched").ifBlank { null }, o.optBoolean("formPercent", false))
     }
 
     private fun r1(v: Double) = Math.round(v * 10) / 10.0
 
     /** The same aggregates as years.json from daily rows: per year and per month (form = Fitness − Fatigue). */
-    fun aggregate(rows: List<Row>, first: String = rows.minByOrNull { it.id }?.id ?: ""): Data {
+    fun aggregate(rows: List<Row>, first: String = rows.minByOrNull { it.id }?.id ?: "", pct: Boolean = FormCalc.percent): Data {
         val sorted = rows.sortedBy { it.id }
         val years = sorted.groupBy { it.id.take(4) }.toSortedMap().map { (y, l) ->
             Year(y.toInt(), l.size, r1(l.sumOf { it.load } / l.size), l.sumOf { it.load }.roundToInt(), r1(l.sumOf { it.ctl } / l.size), r1(l.maxOf { it.ctl }),
-                r1(l.sumOf { it.atl } / l.size), r1(l.sumOf { it.ctl - it.atl } / l.size), r1(l.last().ctl))
+                r1(l.sumOf { it.atl } / l.size), r1(l.sumOf { FormCalc.of(it.ctl, it.atl, pct) } / l.size), r1(l.last().ctl))
         }
         val months = sorted.groupBy { it.id.take(7) }.toSortedMap().map { (m, l) ->
-            Month(m, r1(l.sumOf { it.load } / l.size), r1(l.sumOf { it.ctl } / l.size), r1(l.sumOf { it.ctl - it.atl } / l.size))
+            Month(m, r1(l.sumOf { it.load } / l.size), r1(l.sumOf { it.ctl } / l.size), r1(l.sumOf { FormCalc.of(it.ctl, it.atl, pct) } / l.size))
         }
-        return Data(first, years, months)
+        return Data(first, years, months, formPercent = pct)
     }
 
-    fun toJson(d: Data, updated: String): JSONObject = JSONObject().put("source", "intervals.icu wellness").put("updated", updated).put("first", d.first)
+    fun toJson(d: Data, updated: String): JSONObject = JSONObject().put("source", "intervals.icu wellness").put("updated", updated).put("first", d.first).put("formPercent", d.formPercent)
         .put("years", JSONArray().apply { d.years.forEach { put(JSONObject().put("year", it.year).put("days", it.days).put("avgLoad", it.avgLoad).put("totalLoad", it.totalLoad).put("avgCtl", it.avgCtl).put("peakCtl", it.peakCtl).put("avgAtl", it.avgAtl).put("avgForm", it.avgForm).put("endCtl", it.endCtl)) } })
         .put("months", JSONArray().apply { d.months.forEach { put(JSONObject().put("month", it.month).put("avgLoad", it.avgLoad).put("avgCtl", it.avgCtl).put("avgForm", it.avgForm)) } })
 
@@ -109,7 +111,7 @@ class YearsActivity : Activity() {
     }
 
     private fun n0(v: Double) = v.roundToInt().toString()
-    private fun signed(v: Double) = v.roundToInt().let { if (it > 0) "+$it" else if (it < 0) "−${-it}" else "0" }
+    private fun signed(v: Double, pct: Boolean) = FormCalc.fmt(v, pct)
 
     private fun refresh() {
         if (busy) return
@@ -124,6 +126,8 @@ class YearsActivity : Activity() {
     private fun render() {
         col.removeAllViews()
         val data = YearsData.load(this)
+        // the bundled / cached numbers were made in the other Form unit: read the wellness again
+        if (data != null && data.formPercent != FormCalc.percent && !busy && Prefs.credentials(this) != null) col.post { refresh() }
         ui.header(col, "Years", "Training load and fitness, year by year")
         if (data == null || data.years.isEmpty()) { ui.text(ui.card(col), "The years snapshot is missing from this build.", 14f, GymColors.WARN); return }
         val chart = ui.card(col)
@@ -141,7 +145,7 @@ class YearsActivity : Activity() {
             r.addView(TextView(this).apply { text = "${n0(y.avgCtl)} · pk ${n0(y.peakCtl)}"; textSize = 12f; setTextColor(GymColors.DIM); gravity = Gravity.END }, LinearLayout.LayoutParams(ui.dp(80), ViewGroup.LayoutParams.WRAP_CONTENT))
             r.addView(Dot(this, z.color), LinearLayout.LayoutParams(ui.dp(18), ui.dp(18)).apply { marginStart = ui.dp(6) })
             box.addView(r)
-            box.addView(TextView(this).apply { text = "avg load ${n0(y.avgLoad)}/day · total ${y.totalLoad} · form ${signed(y.avgForm)} · ${y.days} days"; textSize = 11.5f; setTextColor(GymColors.FAINT); setPadding(ui.dp(46), ui.dp(2), 0, 0) })
+            box.addView(TextView(this).apply { text = "avg load ${n0(y.avgLoad)}/day · total ${y.totalLoad} · form ${signed(y.avgForm, data.formPercent)} · ${y.days} days"; textSize = 11.5f; setTextColor(GymColors.FAINT); setPadding(ui.dp(46), ui.dp(2), 0, 0) })
             if (y.year in open) months(box, data, y.year)
             box.setOnClickListener { if (!open.add(y.year)) open.remove(y.year); render() }
             c.addView(box)
@@ -166,7 +170,7 @@ class YearsActivity : Activity() {
             cell.addView(TextView(this).apply { text = n0(m.avgCtl); textSize = 9.5f; setTextColor(GymColors.TEXT); gravity = Gravity.CENTER })
             cell.addView(TextView(this).apply { text = java.time.Month.of(m.month.substring(5, 7).toInt()).getDisplayName(java.time.format.TextStyle.NARROW, Locale.getDefault()); textSize = 9.5f; setTextColor(GymColors.DIM); gravity = Gravity.CENTER })
             cell.addView(TextView(this).apply { text = n0(m.avgLoad); textSize = 9.5f; setTextColor(GymColors.DIM); gravity = Gravity.CENTER })
-            cell.addView(TextView(this).apply { text = signed(m.avgForm); textSize = 9.5f; setTextColor(FormZone.of(m.avgForm).color); gravity = Gravity.CENTER })
+            cell.addView(TextView(this).apply { text = signed(m.avgForm, data.formPercent); textSize = 9.5f; setTextColor(FormZone.of(m.avgForm).color); gravity = Gravity.CENTER })
             row.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         parent.addView(row)

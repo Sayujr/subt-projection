@@ -270,16 +270,16 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
             if (dt.isBefore(today) && h != null) {
                 dateTv.text = dt.format(dateFmt)
                 ctlTv.text = spans(big(WhatIf.f1(h.ctl))); atlTv.text = spans(big(WhatIf.f1(h.atl)))
-                frmTv.text = spans(big(WhatIf.signedInt(h.form), FormZone.of(h.form).color))
+                frmTv.text = spans(big(FormCalc.fmt(h.form), FormZone.of(h.form).color))
                 return
             }
             val ctlA = alt.ctlOn(dt) ?: return; val ctlB = base.ctlOn(dt) ?: return
             val atlA = alt.atlOn(dt) ?: return; val atlB = base.atlOn(dt) ?: return
-            val fA = ctlA - atlA; val fB = ctlB - atlB
+            val fA = FormCalc.of(ctlA, atlA); val fB = FormCalc.of(ctlB, atlB)
             dateTv.text = dt.format(dateFmt) + if (scrubbing) " · vs plan" else " · the day after"
             ctlTv.text = spans(big(WhatIf.f1(ctlA)), delta(ctlA - ctlB))
             atlTv.text = spans(big(WhatIf.f1(atlA)), delta(atlA - atlB, goodWhenUp = false))
-            frmTv.text = spans(big(WhatIf.signedInt(fA), FormZone.of(fA).color), delta(fA - fB))
+            frmTv.text = spans(big(FormCalc.fmt(fA), FormZone.of(fA).color), delta(fA - fB))
         }
         readout(after, false)
 
@@ -319,7 +319,7 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
             val formA = WhatIf.morning(alt, ttDay) { s, dt -> s.formOn(dt) }; val formB = WhatIf.morning(base, ttDay) { s, dt -> s.formOn(dt) }
             fun pair(label: String, a1: Double?, b1: Double?, form: Boolean): View {
                 if (a1 == null || b1 == null) return box(label, spans(big("–")))
-                val fmt = { v: Double -> if (form) WhatIf.signedInt(v) else WhatIf.f1(v) }
+                val fmt = { v: Double -> if (form) FormCalc.fmt(v) else WhatIf.f1(v) }
                 return if (asPlanned) box(label, spans(big(fmt(b1)), small(" / ${fmt(a1)}")))
                 else box(label, spans(big(fmt(a1)), delta(a1 - b1)))
             }
@@ -349,7 +349,7 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
             fun formPair(dt: LocalDate): CharSequence {
                 val v = alt.formOn(dt); val b = base.formOn(dt)
                 if (v == null || b == null) return spans(big("–"))
-                return spans(big(WhatIf.signedInt(v)), small(" (${WhatIf.signedInt(v - b)})", if (abs(v - b) < 0.5) DIM else WARN))
+                return spans(big(FormCalc.fmt(v)), small(" (${FormCalc.fmt(v - b)})", if (abs(v - b) < 0.5) DIM else WARN))
             }
             kv(c2, "Form on ${dl(sun)} · ${dl(sun2)}", SpannableStringBuilder(formPair(sun)).append("  ·  ").append(formPair(sun2)))
             val ra = WhatIf.ratio(alt, today.plusDays(1)); val rb = WhatIf.ratio(base, today.plusDays(1))

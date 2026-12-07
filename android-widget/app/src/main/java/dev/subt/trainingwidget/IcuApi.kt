@@ -43,6 +43,8 @@ class IcuApi(private val creds: Credentials) {
                 rhr = o.optNum("restingHR")?.takeIf { it > 0 },
                 sleepSecs = o.optNum("sleepSecs")?.takeIf { it > 0 },
                 load = o.optNum("ctlLoad"),
+                rampRate = o.optNum("rampRate"),
+                runEftp = runEftpOf(o),
             )
         }.sortedBy { it.date }
 
@@ -114,14 +116,20 @@ class IcuApi(private val creds: Credentials) {
             )
         }
 
-        val lastWeekLoad = activities
+        // intervals.icu's own week rows (Load per Monday-Sunday week, what its calendar shows); Strava stubs carry no load in the activity list
+        val weekTotals = runCatching { fetchWeekTotals(monday.minusWeeks(11), sunday) }.getOrDefault(emptyMap())
+        val weekLoads = weekTotals.mapValues { it.value.load }
+        val lastWeekLoad = weekLoads[lastMonday.toString()] ?: activities
             .filter { date(it) >= lastMonday.toString() && date(it) < monday.toString() }
             .sumOf { (it.optNum("icu_training_load") ?: 0.0).toInt() }
 
         runFtp = fetchRunFtp(ath)
+        val formPercent = formAsPercent()
         val weekEvents = events.filter { date(it) in monday.toString()..sunday.toString() }
         val weekActivities = activities.filter { date(it) >= monday.toString() }
-        val week = merge(weekEvents, weekActivities)
+        // Done days carry intervals.icu's own daily Load and time (athlete-summary per day, which adds up to its week row)
+        val dayTotals = runCatching { fetchDayTotals(generateSequence(monday) { it.plusDays(1) }.takeWhile { !it.isAfter(today) }.toList()) }.getOrDefault(emptyMap())
+        val week = LoadTotals.reconcile(merge(weekEvents, weekActivities), dayTotals)
         val todays = week.filter { it.date == todayStr }
         // Planned sessions after this week, up to a week from today: lets run windows suggest swapping with a day next week
         val aheadEvents = events.filter { date(it) > sunday.toString() && date(it) <= today.plusDays(7).toString() }
@@ -184,7 +192,9 @@ class IcuApi(private val creds: Credentials) {
             val pastDays = pastEvents.filter { date(it) < todayStr }.groupBy { date(it) }.filter { it.value.size >= 2 }
             pastDays.size.let { planned -> pastDays.count { (_, l) -> l.all { it.optLong("id") in pairedAll } } to planned }
         }.getOrNull()
-        return Snapshot(System.currentTimeMillis(), todayStr, days, todays, week, lastWeekLoad, races, proj, runs, weight ?: athleteWeight, runFtp, curveCp, ahead, planEnd?.toString(), doubles, doubleHistory)
+        FormCalc.percent = formPercent
+        return Snapshot(System.currentTimeMillis(), todayStr, days, todays, week, lastWeekLoad, races, proj, runs, weight ?: athleteWeight, runFtp, curveCp, ahead, planEnd?.toString(), doubles, doubleHistory,
+            formPercent = formPercent, weekLoads = weekLoads)
     }
 
     /** One activity from the full-history listing: just what the load fill needs. [load] null = missing. */
@@ -226,8 +236,54 @@ class IcuApi(private val creds: Credentials) {
         val activities = if (start.isAfter(LocalDate.now())) emptyList() else getArray(
             "/athlete/$ath/activities", mapOf("oldest" to s, "newest" to end.plusDays(1).toString()),
         ).objects().filter { date(it) in s..e }.sortedBy { it.optString("start_date_local") }
-        return merge(events, activities)
+        val merged = merge(events, activities)
+        if (start.isAfter(LocalDate.now())) return merged
+        // done days: intervals.icu's own Load / time (a day each up to five weeks, else a week each)
+        val last = minOf(end, LocalDate.now())
+        val nDays = ChronoUnit.DAYS.between(start, last).toInt() + 1
+        val totals = runCatching {
+            if (nDays <= 35) fetchDayTotals(generateSequence(start) { it.plusDays(1) }.takeWhile { !it.isAfter(last) }.toList())
+            else fetchWeekTotals(start.with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY)), last).filterKeys { LocalDate.parse(it).plusDays(6) <= end || end >= LocalDate.now() }
+        }.getOrDefault(emptyMap())
+        return LoadTotals.reconcile(merged, totals, if (nDays <= 35) { d -> d } else { d -> LoadTotals.mondayOf(d) })
     }
+
+    // ---------------------------------------------------------------- intervals.icu athlete settings and summaries
+
+    private val athleteInfo: JSONObject? by lazy {
+        runCatching { JSONObject(getText("/athlete/${URLEncoder.encode(creds.athleteId, "UTF-8")}", emptyMap())) }.getOrNull()
+    }
+
+    /** The athlete setting `icu_form_as_percent`: intervals.icu shows Form as a percentage of Fitness. */
+    fun formAsPercent(): Boolean = athleteInfo?.optBoolean("icu_form_as_percent", false) ?: false
+
+    /** athlete-summary rows (one per Monday-Sunday week touched by [start]..[end]) for this athlete only. */
+    private fun summaryRows(start: LocalDate, end: LocalDate): List<JSONObject> {
+        val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        val rows = getArray("/athlete/$ath/athlete-summary", mapOf("start" to start.toString(), "end" to end.toString())).objects()
+        val own = athleteInfo?.optString("id")?.takeIf { it.isNotBlank() }
+        return if (own == null) rows else rows.filter { it.optString("athlete_id") == own }
+    }
+
+    private fun totalOf(o: JSONObject) = LoadTotals.Tot(
+        (o.optNum("training_load") ?: 0.0).roundToInt(), (o.optNum("moving_time") ?: o.optNum("time") ?: 0.0).roundToInt(),
+    )
+
+    /** intervals.icu's Load and moving time for each day in [days] (one athlete-summary call per day). Days that fail are left out. */
+    fun fetchDayTotals(days: List<LocalDate>): Map<String, LoadTotals.Tot> {
+        if (days.isEmpty()) return emptyMap()
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+        try {
+            val futures = days.map { d -> pool.submit<Pair<String, LoadTotals.Tot>?> {
+                runCatching { summaryRows(d, d).firstOrNull()?.let { d.toString() to totalOf(it) } }.getOrNull()
+            } }
+            return futures.mapNotNull { it.get() }.toMap()
+        } finally { pool.shutdown() }
+    }
+
+    /** intervals.icu's week rows (Load and time) by Monday date for the weeks touched by [start]..[end]. */
+    fun fetchWeekTotals(start: LocalDate, end: LocalDate): Map<String, LoadTotals.Tot> =
+        summaryRows(start, end).associate { it.optString("date").take(10) to totalOf(it) }.filterKeys { it.length == 10 }
 
     /**
      * SubT reps from runs in the last [daysBack] days, using the same lap filter as the projection
@@ -457,7 +513,10 @@ class IcuApi(private val creds: Credentials) {
     /** Dates of activities whose name marks a TT / race / CP test, from [oldest] to today (fetched a year at a time). */
     fun fetchTtDates(oldest: LocalDate, today: LocalDate = LocalDate.now()): List<String> = fetchActivityIndex(oldest, today).first
 
-    /** TT / race / CP-test dates plus actual load per day, from [oldest] to today (a year at a time). */
+    /**
+     * TT / race / CP-test dates plus the actual load, from [oldest] to today (a year at a time). The load is intervals.icu's own week
+     * Load (its week row, Strava sessions included), keyed by the week's Monday; [Streaks] sums it for a week or a month.
+     */
     fun fetchActivityIndex(oldest: LocalDate, today: LocalDate = LocalDate.now()): Pair<List<String>, Map<String, Int>> {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
         val tts = mutableListOf<String>()
@@ -465,12 +524,14 @@ class IcuApi(private val creds: Credentials) {
         var from = oldest
         while (!from.isAfter(today)) {
             val to = minOf(from.plusYears(1).minusDays(1), today)
+            val wk = runCatching { fetchWeekTotals(from, to) }.getOrNull()
+            wk?.forEach { (mon, t) -> loads[mon] = t.load }
             runCatching {
                 getArray("/athlete/$ath/activities", mapOf("oldest" to from.toString(), "newest" to to.plusDays(1).toString()))
                     .objects().forEach {
                         val d = date(it)
                         if (Streaks.isTtName(it.optString("name"))) tts += d
-                        loads[d] = (loads[d] ?: 0) + (it.optNum("icu_training_load") ?: 0.0).toInt()
+                        if (wk == null) loads[d] = (loads[d] ?: 0) + (it.optNum("icu_training_load") ?: 0.0).toInt()
                     }
             }
             from = to.plusDays(1)
@@ -502,7 +563,7 @@ class IcuApi(private val creds: Credentials) {
             .objects().mapNotNull { o ->
                 val c = o.optNum("ctl") ?: return@mapNotNull null
                 val a = o.optNum("atl") ?: return@mapNotNull null
-                Day(o.optString("id"), c, a)
+                Day(o.optString("id"), c, a, load = o.optNum("ctlLoad"), rampRate = o.optNum("rampRate"), runEftp = runEftpOf(o))
             }.sortedBy { it.date }
     }
 
@@ -643,8 +704,8 @@ class IcuApi(private val creds: Credentials) {
     /** Weight on the athlete profile (used when wellness has none). */
     private var athleteWeight: Double? = null
 
-    private fun fetchRunFtp(ath: String): Double? = runCatching {
-        val o = JSONObject(getText("/athlete/$ath", emptyMap()))
+    private fun fetchRunFtp(@Suppress("UNUSED_PARAMETER") ath: String): Double? = runCatching {
+        val o = athleteInfo ?: throw IOException("athlete not read")
         athleteWeight = o.optNum("icu_weight")?.takeIf { it > 25 } ?: o.optNum("weight")?.takeIf { it > 25 }
         val ss = o.optJSONArray("sportSettings")?.objects().orEmpty()
         ss.firstOrNull { s -> s.optJSONArray("types")?.let { t -> (0 until t.length()).any { t.optString(it).contains("Run") } } == true }
@@ -797,6 +858,10 @@ class IcuApi(private val creds: Credentials) {
     }
 
     private fun date(o: JSONObject) = o.optString("start_date_local").take(10)
+
+    /** Run eFTP from a wellness row's sportInfo (what intervals.icu shows as the Run eFTP on that day). */
+    private fun runEftpOf(o: JSONObject): Double? =
+        o.optJSONArray("sportInfo")?.objects()?.firstOrNull { it.optString("type") == "Run" }?.optNum("eftp")?.takeIf { it > 50 }
 
     private fun getArray(path: String, params: Map<String, String>): JSONArray {
         val query = params.entries.joinToString("&") {
