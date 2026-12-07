@@ -411,3 +411,9 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - Check: 30 Nov – 6 Dec after Philadelphia HM: avg Form +11%, Fatigue 88% of Fitness, Fitness 56.6 → 57.1, exit −1% → passes; streak 12 Oct → 6 Dec = 7.
 - Reason wording everywhere: the value and the zone, e.g. "Average Form +11% (Grey zone is −10% to +5%)", not "11% outside Grey".
 - All past weeks re-judged with this rule.
+
+## Queued 7 Dec: notifications follow the same rules
+
+- **Hold / today's call notification:** use yesterday's end-of-day Form from intervals (the same rule as the Today's call card), shown the way intervals shows it (Sun 6 Dec: −2%, not today's +4%). Same for widgets.
+- **Fitness trend notification:** the 28-day change must apply the race rules used by streaks. When the window covers an A/B/C race's taper or recovery, don't call it "slipping": say the window includes the race (e.g. "Fitness −3.8 since 9 Nov, through the Philadelphia Half taper and recovery: expected") or measure from the end of recovery. Numbers stay intervals' own (wellness ctl).
+- Every notification text uses the same rules, zones and numbers as the app cards; nothing computed separately.
