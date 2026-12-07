@@ -367,3 +367,4 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - intervals.icu counts ~2.5 less load on some days (gym) and feeds Fatigue its own load; the app was up to ~1 Fitness and ~3 Fatigue higher by January.
 - What-if pages play changes against that line (Fatigue uses intervals.icu's Fatigue load). The app only continues the line past the last day intervals.icu returns.
 - Next: exact messaging on the what-if pages (dated "Fitness X, planned Y" lines) — waiting on the user's answers.
+- Built 7 Dec: intervals.icu plan line, dated what-if lines, arrows, Min, Time/Distance charts.
