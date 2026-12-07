@@ -241,14 +241,14 @@ class WhatIfTest {
         val base = WhatIf.simulate(s, today, WhatIf.baseLoads(s, today), today.plusDays(80))!!
         val alt = WhatIf.simulate(s, today, sc.loads, today.plusDays(80))!!
         val t = WhatIf.consequence(sc, base, alt, today, WeekOutlook.State.AT_RISK)
-        assertTrue(t, t.startsWith("\u2212") && t.contains(" Fitness by Wed 9 Dec") && (t.contains(" · small") || t.contains(" on ")) && t.endsWith("streak at risk"))
+        assertTrue(t, t.startsWith("Wed 9 Dec: Fitness ") && t.contains(" instead of ") && t.endsWith("Streak at risk."))
         assertTrue(t, !t.contains("back on plan"))
         assertTrue(!WhatIf.consequence(sc, base, alt, today, WeekOutlook.State.ON_TRACK).contains("streak"))
         val tiny = snap(plan(0 to 0.0, 1 to 1.0), listOf(run("Easy", 1, today.plusDays(1))))
         val sc2 = WhatIf.scenario(WhatIf.Kind.SKIP_TODAY, WhatIf.Input(tiny, today))!!
         val b2 = WhatIf.simulate(tiny, today, WhatIf.baseLoads(tiny, today), today.plusDays(30))!!
         val a2 = WhatIf.simulate(tiny, today, sc2.loads, today.plusDays(30))!!
-        assertEquals("Fitness barely changes", WhatIf.consequence(sc2, b2, a2, today, null))
+        assertEquals("No change you'd see: Fitness stays within 0.1 of plan.", WhatIf.consequence(sc2, b2, a2, today, null))
     }
 
     @Test fun datesAreWrittenOutInFull() {
@@ -270,16 +270,31 @@ class WhatIfTest {
         assertEquals(dates[3], WhatIf.halfGone(base, up, dates[1]))
     }
 
-    @Test fun consequenceSaysSmallOrWhatIsLeftOnTheLastDay() {
-        val dates = (0..4).map { today.plusDays(it.toLong()) }
-        val base = WhatIf.Series(dates, List(5) { 50.0 }, List(5) { 0.0 })
+    @Test fun consequenceGivesDatedValuesAgainstThePlan() {
+        val dates = (0..40).map { today.plusDays(it.toLong()) }
+        val base = WhatIf.Series(dates, List(41) { 50.0 }, List(41) { 50.0 })
         val sc = WhatIf.Scenario(WhatIf.Kind.SKIP_TODAY, "t", "s", emptyMap(), emptyList(), emptyMap(), dates[1])
-        val small = WhatIf.Series(dates, listOf(50.0, 49.3, 49.3, 49.3, 49.3), List(5) { 0.0 })
-        assertEquals("\u22120.7 Fitness by Tue 8 Dec \u00b7 small: one easy run makes it up", WhatIf.consequence(sc, base, small, today, null))
-        val up = WhatIf.Series(dates, listOf(50.0, 50.9, 50.8, 50.7, 50.6), List(5) { 0.0 })
-        assertEquals("+0.9 Fitness by Tue 8 Dec \u00b7 small", WhatIf.consequence(sc, base, up, today, null))
-        val big = WhatIf.Series(dates, listOf(50.0, 45.5, 46.0, 46.5, 47.1), List(5) { 0.0 })
-        assertEquals("\u22124.5 Fitness by Tue 8 Dec \u00b7 \u22122.9 on Fri 11 Dec", WhatIf.consequence(sc, base, big, today, null))
+        // a 0.7 dent fading 2.35 % a day
+        val dent = WhatIf.Series(dates, dates.indices.map { if (it == 0) 50.0 else 50.0 - 0.7 * exp(-(it - 1) / 42.0) }, List(41) { 50.0 })
+        val madeUp = dates[6] to WhatIf.Series(dates, dates.indices.map { if (it < 6) dent.ctl[it] else 50.0 + 0.05 * exp(-(it - 6) / 42.0) }, List(41) { 50.0 })
+        val t = WhatIf.consequence(sc, base, dent, today, null, key = dates[12], keyLabel = "TT", madeUp = madeUp)
+        val lines = t.split("\n")
+        assertEquals("Tue 8 Dec: Fitness 49.3 instead of 50.0 (\u22120.7)", lines[0])
+        assertTrue(lines[1], lines[1].startsWith("TT Sat 19 Dec: 49.") && lines[1].endsWith("instead of 50.0 (\u22120.5)"))
+        assertEquals("Run it by Sun 13 Dec and the difference is gone.", lines[2])
+        assertTrue(lines[3], lines[3].startsWith("Fades below 0.5 by "))
+        // too big to make up in one go, and never under 0.5 within the plan
+        val big = WhatIf.Series(dates, dates.indices.map { if (it == 0) 50.0 else 45.5 + it * 0.02 }, List(41) { 50.0 })
+        val bigMade = dates[6] to WhatIf.Series(dates, dates.indices.map { if (it < 6) big.ctl[it] else 49.4 }, List(41) { 50.0 })
+        val b = WhatIf.consequence(sc, base, big, today, WeekOutlook.State.AT_RISK, madeUp = bigMade).split("\n")
+        assertTrue(b[0], b[0].startsWith("Tue 8 Dec: Fitness 45.5 instead of 50.0 (\u22124.5)"))
+        assertTrue(b[1], b[1].startsWith("Tue 22 Dec: "))
+        assertEquals("Too much to make up in a week.", b[2])
+        assertTrue(b[3], b[3].startsWith("Still \u2212") && b[3].endsWith(" on Sat 16 Jan."))
+        assertEquals("Streak at risk.", b[4])
+        // tiny
+        val tiny = WhatIf.Series(dates, dates.indices.map { if (it == 0) 50.0 else 49.95 }, List(41) { 50.0 })
+        assertEquals("No change you'd see: Fitness stays within 0.1 of plan.", WhatIf.consequence(sc, base, tiny, today, null))
     }
 
     @Test fun doublesPageReadsTheDayAfterTheDouble() {

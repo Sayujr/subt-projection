@@ -239,7 +239,8 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
         tv(c1, sc.subtitle, META_SP, DIM)
         val taperA = alt.ctlOn(taperDate); val taperB = base.ctlOn(taperDate)
         val consequence = if (asPlanned && taperA != null && taperB != null) WhatIf.doublesLine(taperB - taperA, dl(taperDate), snap.doubleHistory)
-            else WhatIf.consequence(sc, base, alt, today, outAlt?.state)
+            else WhatIf.consequence(sc, base, alt, today, outAlt?.state, key = cp.tt, keyLabel = cp.ttLabel.uppercase(loc).let { if (it == "RACE" || it == "TT/RACE") "Race" else "TT" },
+                madeUp = runCatching { WhatIf.makeUp(snap, today, sc, base.last) }.getOrNull())
         tv(c1, consequence, BODY_SP, TEXT, top = 6)
 
         // The readout: the date on its own line, then Fitness / Fatigue / Form of that day with the change against the plan

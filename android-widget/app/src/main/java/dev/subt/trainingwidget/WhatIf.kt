@@ -244,31 +244,78 @@ object WhatIf {
     }
 
     /**
-     * The one plain line under a what-if's title: "−0.7 Fitness by Tue 8 Dec · small: one easy run makes it up" or
-     * "−4.5 Fitness by Thu 10 Dec · −2.9 on Sun 3 Jan · streak at risk".
-     * Fitness is read the day after the change ([Scenario.afterDay]); [streak] is this week's state with the change.
+     * The lines under a what-if's title, every number a value against the plan (intervals.icu's line) on a named date:
+     *   "Tue 8 Dec: Fitness 57.1 instead of 57.8 (−0.7)"            the day after the change (+ Form when it moves by 1 or more)
+     *   "TT Sat 19 Dec: 58.6 instead of 59.1 (−0.5)"                the next TT / race, else two weeks out
+     *   "Run it by Sun 13 Dec and the difference is gone."           only when adding the missed load back on that Sunday ([madeUp])
+     *   or "Too much to make up in a week."                          leaves Fitness within 0.1 of plan on the checkpoint
+     *   "Fades below 0.5 by Mon 21 Dec."                            first day the gap is under 0.5 (whole numbers on the chart match)
+     *   or "Still −2.4 on Sun 3 Jan."                               when it doesn't within the plan
+     * Under [SAME] the only line is "No change you'd see: Fitness stays within 0.1 of plan." [streak] adds "Streak at risk" / "Streak lost".
      */
-    fun consequence(sc: Scenario, base: Series, alt: Series, today: LocalDate, streak: WeekOutlook.State?): String {
+    fun consequence(
+        sc: Scenario, base: Series, alt: Series, today: LocalDate, streak: WeekOutlook.State?,
+        key: LocalDate? = null, keyLabel: String = "", madeUp: Pair<LocalDate, Series>? = null,
+    ): String {
         val at = sc.afterDay.let { if (it.isAfter(base.last)) base.last else it }
-        val diff = (alt.ctlOn(at) ?: 0.0) - (base.ctlOn(at) ?: 0.0)
-        val parts = ArrayList<String>()
-        if (kotlin.math.abs(diff) < SAME) parts += "Fitness barely changes"
+        val fb = base.ctlOn(at) ?: 0.0; val fa = alt.ctlOn(at) ?: 0.0
+        val diff = fa - fb
+        val lines = ArrayList<String>()
+        if (kotlin.math.abs(diff) < SAME) lines += "No change you'd see: Fitness stays within 0.1 of plan."
         else {
-            parts += "${signed1(diff)} Fitness by ${dateLabel(at)}"
-            // A dent under 1 point is one easy run's worth: say so, not how slowly a 42-day average forgets it.
-            // Bigger ones: what is still left on the plan's last day, a real number on a real date.
-            if (kotlin.math.abs(diff) < SMALL) parts += if (diff < 0) "small: one easy run makes it up" else "small"
-            else {
-                val lastDiff = (alt.ctlOn(base.last) ?: 0.0) - (base.ctlOn(base.last) ?: 0.0)
-                parts += "${signed1(lastDiff)} on ${dateLabel(base.last)}"
+            var l1 = "${dateLabel(at)}: Fitness ${f1(fa)} instead of ${f1(fb)} (${signed1(diff)})"
+            val ob = base.formOn(at); val oa = alt.formOn(at)
+            if (ob != null && oa != null && kotlin.math.abs(oa - ob) >= 1.0) l1 += " · Form ${signedInt(oa)} instead of ${signedInt(ob)}"
+            lines += l1
+            // second checkpoint: the next TT / race, else two weeks out (never past the plan, never the same day)
+            val k = (key?.takeIf { it.isAfter(at) } ?: at.plusDays(14)).let { if (it.isAfter(base.last)) base.last else it }
+            val kLabel = if (key != null && k == key && keyLabel.isNotBlank()) "$keyLabel " else ""
+            val kb = base.ctlOn(k); val ka = alt.ctlOn(k)
+            if (k.isAfter(at) && kb != null && ka != null) lines += "$kLabel${dateLabel(k)}: ${f1(ka)} instead of ${f1(kb)} (${signed1(ka - kb)})"
+            if (diff < 0 && madeUp != null) {
+                val mk = madeUp.second.ctlOn(k) ?: madeUp.second.ctlOn(base.last)
+                val bk = base.ctlOn(k) ?: base.ctlOn(base.last)
+                lines += if (mk != null && bk != null && kotlin.math.abs(mk - bk) <= 0.1) "Run it by ${dateLabel(madeUp.first)} and the difference is gone."
+                    else "Too much to make up in a week."
+            }
+            val fade = fadeDate(base, alt, at)
+            lines += when {
+                kotlin.math.abs(diff) < FADE -> "Under 0.5 already: the chart's whole numbers barely move."
+                fade != null -> "Fades below 0.5 by ${dateLabel(fade)}."
+                else -> "Still ${signed1((alt.ctlOn(base.last) ?: 0.0) - (base.ctlOn(base.last) ?: 0.0))} on ${dateLabel(base.last)}."
             }
         }
         when (streak) {
-            WeekOutlook.State.AT_RISK -> parts += "streak at risk"
-            WeekOutlook.State.LOST -> parts += "streak lost"
+            WeekOutlook.State.AT_RISK -> lines += "Streak at risk."
+            WeekOutlook.State.LOST -> lines += "Streak lost."
             else -> Unit
         }
-        return parts.joinToString(" · ")
+        return lines.joinToString("\n")
+    }
+
+    /** Below this gap the Fitness numbers on the chart (whole numbers) are the same or one apart: the dent has faded. */
+    const val FADE = 0.5
+
+    /** First day after [from] the Fitness gap between plan and what-if is under [FADE]; null when not within the series. */
+    fun fadeDate(base: Series, alt: Series, from: LocalDate): LocalDate? {
+        val i0 = base.index(from)
+        if (i0 < 0) return null
+        for (i in i0 + 1 until minOf(base.size, alt.size)) if (kotlin.math.abs(base.ctl[i] - alt.ctl[i]) < FADE) return base.dates[i]
+        return null
+    }
+
+    /**
+     * The skipped load put back on the Sunday of the change's week (the day itself when that is a Sunday or later): the date and the
+     * Fitness it gives. Null when nothing was skipped.
+     */
+    fun makeUp(s: Snapshot, today: LocalDate, sc: Scenario, until: LocalDate): Pair<LocalDate, Series>? {
+        val missed = sc.skipped.sumOf { it.load }
+        if (missed <= 0) return null
+        val first = sc.skipped.minOf { it.date }
+        val sun = first.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
+        val day = if (sc.afterDay.isAfter(sun)) sc.afterDay else sun
+        val loads = LinkedHashMap(sc.loads); loads[day] = (loads[day] ?: 0.0) + missed
+        return simulate(s, today, loads, until)?.let { day to it }
     }
 
     // ------------------------------------------------------------------ the "Min" line on the Today chart
@@ -400,8 +447,6 @@ object WhatIf {
 
     /** Fitness is the same (to the first decimal) when the cost is under this. */
     const val SAME = 0.15
-    /** A Fitness change under this is about one easy run's load (~40): called small. */
-    const val SMALL = 1.0
 
     // ------------------------------------------------------------------ small formatting helpers
 
