@@ -63,6 +63,8 @@ class MainActivity : Activity() {
     private var longBandsOpen = false
     /** Day (yyyy-MM-dd) picked by tapping the week chart; its category split shows under the chart. */
     private var selectedDay: String? = null
+    /** Which Week-screen chart the selected day was tapped in ("load", "time" or "dist"): its detail panel sits under that chart. */
+    private var selectedSrc = "load"
     private lateinit var content: FrameLayout
     private lateinit var controls: HorizontalScrollView
     private lateinit var chips: LinearLayout
@@ -542,6 +544,7 @@ class MainActivity : Activity() {
             }.start()
         }
 
+        if (isThisWeek) prefetchRange(monday.minusWeeks(1), monday.minusDays(1), creds)
         val today0 = LocalDate.now()
         loadZones(start, end)
         loadZones(monday.minusWeeks(11), today0)
@@ -569,7 +572,8 @@ class MainActivity : Activity() {
             col.findViewById<android.widget.ImageView>(R.id.week_chart)?.setOnTouchListener { v, e ->
                 if (e.actionMasked == android.view.MotionEvent.ACTION_UP && v.width > 0) {
                     val day = start.plusDays(Charts.dayAt(e.x, v.width.toFloat(), nDays).toLong()).toString()
-                    selectedDay = if (selectedDay == day) null else day
+                    selectedDay = if (selectedDay == day && selectedSrc == "load") null else day
+                    selectedSrc = "load"
                     drawContent()
                 }
                 true
@@ -602,7 +606,12 @@ class MainActivity : Activity() {
         })
         list.addView(legend)
         val picked = selectedDay
-        if (split != null && picked != null && picked in start.toString()..end.toString()) list.addView(dayPanel(picked, zr))
+        if (split != null && picked != null && selectedSrc == "load" && picked in start.toString()..end.toString()) list.addView(dayPanel(picked, zr))
+        if (items != null) {
+            val lastWeek = if (isThisWeek) rangeCache["${monday.minusWeeks(1)}..${monday.minusDays(1)}"] else null
+            runCatching { addMetricChart(list, WeekMetrics.Metric.TIME, "time", items, lastWeek, zr, start, end, wDp) }.onFailure { DebugLog.error("week time chart", it) }
+            runCatching { addMetricChart(list, WeekMetrics.Metric.DIST, "dist", items, lastWeek, zr, start, end, wDp) }.onFailure { DebugLog.error("week distance chart", it) }
+        }
         if (isThisWeek) runCatching { AppScreens(this, wDp) { drawContent() }.runWindowsWeek(list, insetDp = 8) }
         list.addView(zonesCard(wDp, start, end, "zones:$start..${minOf(end, today0)}:${Prefs.lt1(this)}"))
         when {
@@ -618,6 +627,81 @@ class MainActivity : Activity() {
             pendingScroll = null
             scroll.post { list.findViewWithTag<View>("rw7")?.let { scroll.scrollTo(0, it.top) } }
         }
+    }
+
+    /** Loads [start]..[end] into [rangeCache] in the background (once; no retry for 5 minutes after a failure). */
+    private fun prefetchRange(start: LocalDate, end: LocalDate, creds: Credentials?) {
+        val key = "$start..$end"
+        if (creds == null || rangeCache[key] != null || key in loading) return
+        if (System.currentTimeMillis() - failedAt.getOrDefault("range:$key", 0L) < 5 * 60_000L) return
+        loading += key
+        Thread {
+            val r = runCatching { IcuApi(creds).fetchRange(start, end) }
+            runOnUiThread {
+                loading -= key
+                r.onSuccess { rangeCache[key] = it }.onFailure { failedAt["range:$key"] = System.currentTimeMillis() }
+                if (tab == Tab.WEEK) drawContent()
+            }
+        }.start()
+    }
+
+    private fun splitLegend(tapDay: Boolean): TextView = TextView(this).apply {
+        val sb = android.text.SpannableStringBuilder()
+        listOf("Easy", "Steady", "SubT", "Other").forEachIndexed { k, name ->
+            val s0 = sb.length; sb.append("●"); sb.setSpan(android.text.style.ForegroundColorSpan(Charts.SPLIT_COLORS[k]), s0, sb.length, 0)
+            sb.append(" $name" + if (k < 3) "   " else "")
+        }
+        if (tapDay) sb.append("  ·  tap a day")
+        text = sb; setTextColor(0xFF9AA3B2.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); setPadding(dp(8), dp(2), dp(4), dp(2))
+    }
+
+    /**
+     * Time or Distance chart under the load chart: same buckets, bands, colours and "tap a day" detail as the load chart
+     * (see [WeekMetrics] for what is counted). [lastWeek] (current week only) gives the "Last week" figure.
+     */
+    private fun addMetricChart(
+        list: LinearLayout, metric: WeekMetrics.Metric, src: String, items: List<Workout>, lastWeek: List<Workout>?,
+        zr: List<Zones.Run>, start: LocalDate, end: LocalDate, wDp: Int,
+    ) {
+        val today0 = LocalDate.now()
+        val agg = WeekMetrics.aggregate(metric, items, zr, start, end, today0)
+        val dim = 0xFF9AA3B2.toInt(); val txt = 0xFFF2F4F8.toInt(); val up = 0xFF3DD68C.toInt()
+        val sb = android.text.SpannableStringBuilder()
+        fun add(t: String, color: Int) { val s0 = sb.length; sb.append(t); sb.setSpan(android.text.style.ForegroundColorSpan(color), s0, sb.length, 0) }
+        add("Done ", dim); add(WeekMetrics.headerText(metric, agg.done), up)
+        if (agg.planPast > 0) {
+            add(" · Planned ", dim); add(WeekMetrics.headerText(metric, agg.planPast), txt)
+            add(" (${(agg.donePast * 100.0 / agg.planPast).roundToInt()}%)", dim)
+        }
+        if (lastWeek != null) { add(" · Last week ", dim); add(WeekMetrics.headerText(metric, WeekMetrics.doneTotal(metric, lastWeek, zr)), txt) }
+        list.addView(TextView(this).apply {
+            text = if (metric == WeekMetrics.Metric.TIME) "TIME" else "DISTANCE"
+            setTextColor(txt); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            letterSpacing = 0.06f; setPadding(dp(4), dp(14), dp(4), 0)
+        })
+        list.addView(TextView(this).apply {
+            text = sb; setTextColor(dim); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); setPadding(dp(4), dp(2), dp(4), 0)
+        })
+        val widthPx = dp(wDp - 8).coerceAtLeast(dp(200))
+        val bmp = Charts.metricBars(agg, metric, agg.anyZoned, today0, widthPx, dp(170), resources.displayMetrics.density, Prefs.planTolerance(this))
+        val nDays = (ChronoUnit.DAYS.between(start, end) + 1).toInt()
+        val iv = android.widget.ImageView(this).apply {
+            setImageBitmap(bmp); scaleType = android.widget.ImageView.ScaleType.FIT_XY
+            contentDescription = if (metric == WeekMetrics.Metric.TIME) "Time per day" else "Distance per day"
+        }
+        if (agg.daily) iv.setOnTouchListener { v, e ->
+            if (e.actionMasked == android.view.MotionEvent.ACTION_UP && v.width > 0) {
+                val day = start.plusDays(Charts.dayAt(e.x, v.width.toFloat(), nDays).toLong()).toString()
+                selectedDay = if (selectedDay == day && selectedSrc == src) null else day
+                selectedSrc = src
+                drawContent()
+            }
+            true
+        }
+        list.addView(iv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(170)).apply { topMargin = dp(6) })
+        if (agg.anyZoned) list.addView(splitLegend(agg.daily))
+        val picked = selectedDay
+        if (agg.daily && picked != null && selectedSrc == src && picked in start.toString()..end.toString()) list.addView(dayPanel(picked, zr))
     }
 
     // ---------------------------------------------------------------- Load split by category

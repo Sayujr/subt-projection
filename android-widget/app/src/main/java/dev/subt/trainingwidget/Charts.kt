@@ -645,6 +645,160 @@ object Charts {
         return bmp
     }
 
+    /**
+     * Time or distance bars over the same buckets as [rangeBars] (see [WeekMetrics.aggregate]): the done bar is stacked
+     * easy / steady / SubT / other (plain green when [stacked] is false), a dashed outline is the plan, the done value is on
+     * top with the ˄/˅ mark against the plan, the shortfall inside the outline. Same sizes and colours as [rangeBars].
+     */
+    fun metricBars(agg: WeekMetrics.Agg, metric: WeekMetrics.Metric, stacked: Boolean, today: LocalDate, w: Int, h: Int, density: Float, tolPct: Int = 10): Bitmap {
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val daily = agg.daily
+        val bucketStarts = agg.starts
+        val n = bucketStarts.size
+        val len = if (daily) 0L else 6L
+        fun fmt(v: Double) = WeekMetrics.label(metric, v)
+        fun inBucket(i: Int, date: String): Boolean = date in bucketStarts[i].toString()..bucketStarts[i].plusDays(len).toString()
+        val t = today.toString()
+        val minMax = if (metric == WeekMetrics.Metric.TIME) 1800.0 else 5000.0
+        val max = (0 until n).maxOfOrNull { maxOf(agg.doneAt(it) + agg.missed[it] + agg.todo[it], if (agg.planKnown[it]) agg.planned[it] else 0.0) }?.coerceAtLeast(minMax) ?: minMax
+
+        val label = labelPaint(density).apply { textSize = 10f * density }
+        val colW = w / n.toFloat()
+        val doneT = labelPaint(density).apply { textSize = 10.5f * density; color = 0xFF3DD68C.toInt(); isFakeBoldText = true }
+        val showNumbers = colW >= doneT.measureText(fmt(max)) + 4f * density
+        val markH = 9f * density
+        val topPad = if (showNumbers) 15f * density + markH else 4f * density
+        val bottomPad = 15f * density
+        val barW = colW * (if (n <= 7) 0.56f else 0.7f)
+        val chartH = h - topPad - bottomPad
+        val doneP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF3DD68C.toInt() }
+        val planP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99FFC53D.toInt() }
+        val missP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = 1.2f * density; color = 0x889AA3B2.toInt()
+            pathEffect = DashPathEffect(floatArrayOf(3f * density, 2f * density), 0f)
+        }
+        val missT = labelPaint(density).apply { textSize = 9.5f * density; color = 0xFF9AA3B2.toInt() }
+        val todoT = labelPaint(density).apply { textSize = 10f * density; color = 0xFFFFC53D.toInt() }
+        val todoInT = labelPaint(density).apply { textSize = 9.5f * density; color = 0xFF161A22.toInt(); isFakeBoldText = true }
+        val todayBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x1AFFFFFF }
+        val base = Paint().apply { color = GRID; strokeWidth = 1f }
+        val baseY = topPad + chartH
+        c.drawLine(0f, baseY, w.toFloat(), baseY, base)
+
+        fun mark(cx: Float, y: Float, kind: Int) {
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = 1.8f * density; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+                color = when (kind) { 0 -> 0xFF3DD68C.toInt(); 1 -> 0xFF4EA1FF.toInt(); else -> 0xFFFF7A7A.toInt() }
+            }
+            val s2 = 3.5f * density
+            val path = Path()
+            when (kind) {
+                0 -> { path.moveTo(cx - s2, y); path.lineTo(cx - s2 / 3, y + s2 * 0.8f); path.lineTo(cx + s2 * 1.1f, y - s2 * 0.7f) }
+                1 -> { path.moveTo(cx - s2, y + s2 / 2); path.lineTo(cx, y - s2 / 2); path.lineTo(cx + s2, y + s2 / 2) }
+                else -> { path.moveTo(cx - s2, y - s2 / 2); path.lineTo(cx, y + s2 / 2); path.lineTo(cx + s2, y - s2 / 2) }
+            }
+            c.drawPath(path, p)
+        }
+
+        val sample = if (daily && n <= 7) "Wed" else if (daily) "30" else "30 Nov"
+        val k = maxOf(1, kotlin.math.ceil((label.measureText(sample) + 6f * density) / colW).toInt())
+        val r = (if (n <= 14) 3f else 1.5f) * density
+        for (i in 0 until n) {
+            val cx = colW * i + colW / 2
+            val left = cx - barW / 2
+            val right = cx + barW / 2
+            val isToday = inBucket(i, t)
+            val bucketEnd = bucketStarts[i].plusDays(len).toString()
+            val dn = agg.doneAt(i)
+            val finished = bucketEnd < t || (isToday && agg.todo[i] <= 0.0 && dn > 0)
+            if (isToday) c.drawRoundRect(colW * i + 1f, 0f, colW * (i + 1) - 1f, h.toFloat(), 6f * density, 6f * density, todayBg)
+            var y = baseY
+            fun hOf(v: Double) = (chartH * v / max).toFloat()
+            fun seg(v: Double, p: Paint): Pair<Float, Float>? {
+                if (v <= 0.0) return null
+                val bh = hOf(v)
+                c.drawRoundRect(left, y - bh, right, y, r, r, p)
+                val span = y - bh to y
+                y -= bh
+                return span
+            }
+            /** The done bar, stacked from the bottom: easy, steady, SubT, other. */
+            fun doneBar() {
+                if (dn <= 0.0) return
+                if (!stacked) { seg(dn, doneP); return }
+                val bar = Path().apply { addRoundRect(left, y - hOf(dn), right, y, r, r, Path.Direction.CW) }
+                c.save(); c.clipPath(bar)
+                var acc = 0.0
+                for (b in 0 until 4) {
+                    val v = agg.parts[i][b]
+                    if (v <= 0.0) continue
+                    val y0 = baseY - hOf(acc); acc += v; val y1 = baseY - hOf(acc)
+                    c.drawRect(left, y1, right, y0, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = SPLIT_COLORS[b] })
+                }
+                c.restore()
+                y -= hOf(dn)
+            }
+            var labelY: Float
+            if (finished) {
+                val pl = if (agg.planKnown[i]) agg.planned[i] else 0.0
+                doneBar()
+                val planTop = baseY - hOf(pl)
+                if (pl > 0) c.drawRoundRect(left, planTop, right, baseY, r, r, missP)
+                val top = minOf(y, if (pl > 0) planTop else y)
+                labelY = top - 3f * density
+                if (showNumbers) {
+                    val short = pl - dn
+                    if (pl > 0 && short > 0 && (y - planTop) >= 12f * density) {
+                        val sTxt = fmt(short)
+                        c.drawText(sTxt, cx - missT.measureText(sTxt) / 2, (planTop + y) / 2 + 3.5f * density, missT)
+                    }
+                    if (dn > 0 || pl > 0) {
+                        val sTxt = fmt(dn)
+                        c.drawText(sTxt, cx - doneT.measureText(sTxt) / 2, labelY, if (dn > 0) doneT else missT)
+                        labelY -= 11f * density
+                    }
+                    if (pl > 0) planMark(dn.roundToInt(), pl.roundToInt(), tolPct)?.let { mark(cx, labelY - markH / 2 + 2f * density, it) }
+                }
+            } else {
+                doneBar()
+                val missSpan = seg(agg.missed[i], missP)
+                val todoSpan = seg(agg.todo[i], planP)
+                labelY = y - 3f * density
+                if (showNumbers) {
+                    fun inside(span: Pair<Float, Float>?, v: Double, p: Paint): Boolean {
+                        if (span == null) return false
+                        if (span.second - span.first < 12f * density) return false
+                        val sTxt = fmt(v)
+                        c.drawText(sTxt, cx - p.measureText(sTxt) / 2, (span.first + span.second) / 2 + 3.5f * density, p)
+                        return true
+                    }
+                    inside(missSpan, agg.missed[i], missT)
+                    val todoIn = inside(todoSpan, agg.todo[i], todoInT)
+                    if (dn > 0) {
+                        val sTxt = fmt(dn)
+                        c.drawText(sTxt, cx - doneT.measureText(sTxt) / 2, labelY, doneT)
+                    } else if (agg.todo[i] > 0 && !todoIn) {
+                        val sTxt = fmt(agg.todo[i])
+                        c.drawText(sTxt, cx - todoT.measureText(sTxt) / 2, labelY, todoT)
+                    }
+                }
+            }
+            if (i % k == 0 || isToday) {
+                val d = bucketStarts[i]
+                val dl = when {
+                    daily && n <= 7 -> d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.getDefault()).take(3)
+                    daily -> d.dayOfMonth.toString()
+                    else -> d.format(DateTimeFormatter.ofPattern("d MMM", Locale.getDefault()))
+                }
+                label.color = if (isToday) 0xFFF2F4F8.toInt() else LABEL
+                label.isFakeBoldText = isToday
+                c.drawText(dl, cx - label.measureText(dl) / 2, h - 3f * density, label)
+            }
+        }
+        return bmp
+    }
+
     // ---------------------------------------------------------------- SubT pace
 
     fun paceText(minPerKm: Double): String {

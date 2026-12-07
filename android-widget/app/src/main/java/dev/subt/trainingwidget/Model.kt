@@ -40,6 +40,10 @@ data class Workout(
     val startLocal: String? = null,
     /** The completed activity already has a description in intervals.icu. */
     val hasDescription: Boolean = false,
+    /** Duration (s) the calendar event planned; 0 for unplanned activities or events without a duration. */
+    val plannedSeconds: Int = 0,
+    /** Distance (m) intervals.icu gives for the planned event; null when it has none (never estimated). */
+    val plannedDistanceM: Double? = null,
 )
 
 /** An upcoming race from the intervals.icu calendar, with projected race-day Fitness / Fatigue when known. */
@@ -169,6 +173,7 @@ data class Snapshot(
                     JSONObject()
                         .put("n", it.name).put("t", it.type).put("s", it.seconds)
                         .put("l", it.load).put("m", it.distanceM).put("st", it.status.name).put("d", it.date).put("pl", it.plannedLoad).putOpt("sp", it.steps).putOpt("id", it.activityId).putOpt("ei", it.eventId).putOpt("sl", it.startLocal)
+                        .put("ps", it.plannedSeconds).putOpt("pd", it.plannedDistanceM)
                 )
             }
         }
@@ -182,6 +187,8 @@ data class Snapshot(
                     x.optString("id").ifBlank { null },
                     x.optLong("ei", 0L).takeIf { it > 0 },
                     x.optString("sl").ifBlank { null },
+                    plannedSeconds = x.optInt("ps"),
+                    plannedDistanceM = x.optNullableDouble("pd"),
                 )
             }
 

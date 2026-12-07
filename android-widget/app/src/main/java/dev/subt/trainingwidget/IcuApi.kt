@@ -730,6 +730,8 @@ class IcuApi(private val creds: Credentials) {
                 eventId = e.optLong("id", 0L).takeIf { it > 0 },
                 startLocal = e.optString("start_date_local").takeIf { it.isNotBlank() },
                 hasDescription = done != null && done.optString("description").isNotBlank() && !done.isNull("description"),
+                plannedSeconds = (e.optNum("moving_time") ?: 0.0).toInt(),
+                plannedDistanceM = (e.optNum("distance") ?: e.optNum("distance_target"))?.takeIf { it > 0 },
             )
         }
         for (a in activities) {
