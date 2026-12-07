@@ -385,3 +385,14 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - Use that `form` everywhere a past/actual Form is shown or judged (Today's call = yesterday's, streak weeks = Sunday's / each day's, readouts, coach). No app subtraction for actual days.
 - The % is not in the API: intervals.icu's web page converts on screen (week #49 shows −2% = (57 − 58)/57 from the whole numbers). The app shows the % the same way from the fetched values, verified against the web page on a second day before relying on it.
 - Future days (plan line, what-if) have no Form in the API: those come from intervals.icu's projected fitness/fatigue (already fetched) and are the only place the app combines them.
+
+## Queued 7 Dec — what-if scrub shows both lines and the difference (not built)
+- Today the scrub readout shows only the what-if value with a bare delta ("Fitness 55.9 −2.7"): the plan value is missing and nothing says which is which.
+- New readout for the scrubbed date, a small table, labels in the line colours (yellow what if, blue plan):
+      Sat 19 Dec          What if   Plan   Difference
+      Fitness              55.9     58.6     −2.7
+      Fatigue              59.4     63.7     −4.3
+      Form                 −6%      −8%      +2%
+- Form difference in the same unit as Form (% points when Form is shown in %); today it mixes "−6%" with "+2.3" points.
+- The two dots on the chart at the scrubbed date stay (yellow on what if, blue on plan). Lifting the finger returns to the day after the change.
+- Same text sizes as page 1's readout.
