@@ -369,3 +369,9 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - Next: exact messaging on the what-if pages (dated "Fitness X, planned Y" lines) — waiting on the user's answers.
 - Built 7 Dec: intervals.icu plan line, dated what-if lines, arrows, Min, Time/Distance charts.
 - Built 7 Dec: intervals.icu values and conventions everywhere (Form %, daily/weekly totals, ramp, eFTP, gym loads, streaks re-judged).
+
+## Queued 7 Dec — Today's call works from yesterday's Form (not built)
+- The whole Today's call card (headline, reasons, "Why this call?", coach text) uses the PREVIOUS day's end-of-day Form, Fitness and Fatigue from intervals.icu: today's own Form only exists once today's workout is done.
+- Shown on the card as yesterday's Form, e.g. "Form −2% (Sun)". On 7 Dec the card said +4% (today with nothing done yet); yesterday ended at −1.1% exact, and intervals.icu shows −2% for that week (it works from the whole-number Fitness 57 and Fatigue 58: −1/57 = −1.75% → −2%). Match intervals.icu's figure: Form % from the whole-number Fitness and Fatigue, as intervals.icu displays it (check on a second day).
+- Extra warning only: if today's planned sessions would take end-of-today Form into a risky zone (High risk, or the user's own limits), add one flag line, e.g. "Today's plan takes Form to −32% (High risk)". The recommendation itself still comes from yesterday.
+- The Fitness chart and its readout below stay on the current day.
