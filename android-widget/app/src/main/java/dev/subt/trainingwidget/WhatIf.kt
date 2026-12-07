@@ -223,7 +223,8 @@ object WhatIf {
     }
 
     /**
-     * The one plain line under a what-if's title: "−0.7 Fitness by Tue 8 Dec · half of it gone by Sat 2 Jan · streak at risk".
+     * The one plain line under a what-if's title: "−0.7 Fitness by Tue 8 Dec · small: one easy run makes it up" or
+     * "−4.5 Fitness by Thu 10 Dec · −2.9 on Sun 3 Jan · streak at risk".
      * Fitness is read the day after the change ([Scenario.afterDay]); [streak] is this week's state with the change.
      */
     fun consequence(sc: Scenario, base: Series, alt: Series, today: LocalDate, streak: WeekOutlook.State?): String {
@@ -233,11 +234,12 @@ object WhatIf {
         if (kotlin.math.abs(diff) < SAME) parts += "Fitness barely changes"
         else {
             parts += "${signed1(diff)} Fitness by ${dateLabel(at)}"
-            val half = halfGone(base, alt, at)
-            if (half != null) parts += "half of it gone by ${dateLabel(half)}"
+            // A dent under 1 point is one easy run's worth: say so, not how slowly a 42-day average forgets it.
+            // Bigger ones: what is still left on the plan's last day, a real number on a real date.
+            if (kotlin.math.abs(diff) < SMALL) parts += if (diff < 0) "small: one easy run makes it up" else "small"
             else {
                 val lastDiff = (alt.ctlOn(base.last) ?: 0.0) - (base.ctlOn(base.last) ?: 0.0)
-                parts += "still ${signed1(lastDiff)} on ${dateLabel(base.last)}"
+                parts += "${signed1(lastDiff)} on ${dateLabel(base.last)}"
             }
         }
         when (streak) {
@@ -377,6 +379,8 @@ object WhatIf {
 
     /** Fitness is the same (to the first decimal) when the cost is under this. */
     const val SAME = 0.15
+    /** A Fitness change under this is about one easy run's load (~40): called small. */
+    const val SMALL = 1.0
 
     // ------------------------------------------------------------------ small formatting helpers
 
