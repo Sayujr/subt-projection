@@ -793,8 +793,9 @@ class RulesTest {
         assertEquals(Coach.Level.ACT, ramp.level)
         val flat = Coach.loadReadout(ctlDays { 50.0 })!!
         assertEquals(Coach.Level.INFO, coachLine(flat, "holding")!!.level)
-        val deep = Coach.loadReadout((0 until 43).map { Day(LocalDate.now().minusDays((42 - it).toLong()).toString(), 50.0, 50.0 + (if (it >= 36) 25.0 else 0.0)) })!!
-        assertEquals(Coach.Level.WATCH, coachLine(deep, "below −20")!!.level)   // 7 of the last 14 days
+        val deep = Coach.loadReadout((0 until 43).map { Day(LocalDate.now().minusDays((42 - it).toLong()).toString(), 50.0, 50.0 + (if (it >= 36) 35.0 else 0.0)) })!!
+        // intervals.icu's High risk zone (below −30): 7 of the last 14 days
+        assertEquals(Coach.Level.WATCH, coachLine(deep, "High risk zone")!!.level)
         assertNull(Coach.loadReadout(ctlDays(10) { 50.0 }))
     }
 
