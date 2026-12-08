@@ -88,7 +88,7 @@ class IcuApi(private val creds: Credentials) {
             mapOf("oldest" to monday.toString(), "newest" to fetchTo.plusDays(1).toString()),
         ).objects().filter {
             val cat = it.optString("category")
-            cat == "WORKOUT" || cat.startsWith("RACE")
+            (cat == "WORKOUT" || cat.startsWith("RACE")) && it.optLong("id") !in BuildPending.hidden
         }.sortedBy { it.optString("start_date_local") }
         val planEnd = PlanHorizon.planEnd(today, events.map { date(it) }, fetchTo)
         val projectTo = PlanHorizon.projectTo(today, sunday, raceDates, planEnd, fetchTo)
@@ -242,7 +242,7 @@ class IcuApi(private val creds: Credentials) {
             "/athlete/$ath/events", mapOf("oldest" to s, "newest" to end.plusDays(1).toString()),
         ).objects().filter {
             val cat = it.optString("category")
-            (cat == "WORKOUT" || cat.startsWith("RACE")) && date(it) in s..e
+            (cat == "WORKOUT" || cat.startsWith("RACE")) && date(it) in s..e && it.optLong("id") !in BuildPending.hidden
         }.sortedBy { it.optString("start_date_local") }
         val activities = if (start.isAfter(LocalDate.now())) emptyList() else getArray(
             "/athlete/$ath/activities", mapOf("oldest" to s, "newest" to end.plusDays(1).toString()),
@@ -576,7 +576,7 @@ class IcuApi(private val creds: Credentials) {
             val to = minOf(from.plusMonths(6).minusDays(1), until)
             runCatching {
                 getArray("/athlete/$ath/events", mapOf("oldest" to from.toString(), "newest" to to.plusDays(1).toString()))
-                    .objects().filter { val c = it.optString("category"); c == "WORKOUT" || c.startsWith("RACE") }
+                    .objects().filter { val c = it.optString("category"); (c == "WORKOUT" || c.startsWith("RACE")) && it.optLong("id") !in BuildPending.hidden }
                     .forEach { val d = date(it); out[d] = (out[d] ?: 0) + (it.optNum("icu_training_load") ?: 0.0).toInt() }
             }
             from = to.plusDays(1)
@@ -695,6 +695,53 @@ class IcuApi(private val creds: Credentials) {
         val start = String.format(java.util.Locale.US, "%sT%02d:%02d:00", date, startMin / 60, startMin % 60)
         val body = JSONObject().put("category", "WORKOUT").put("type", type).put("start_date_local", start)
             .put("name", name).put("moving_time", minutes * 60).put("description", description)
+        return JSONObject(sendJson("POST", "/athlete/$ath/events", body)).getLong("id")
+    }
+
+    // ---------------------------------------------------------------- Build page: reads, then the two writes (new events; Undo / Remove deletes via deleteEvent)
+
+    /** Planned workouts and races from [start] to [end] as intervals.icu has them (raw JSON), for the Build page. Read-only. */
+    fun fetchBuildEvents(start: LocalDate, end: LocalDate): List<JSONObject> {
+        val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        return getArray("/athlete/$ath/events", mapOf("oldest" to start.toString(), "newest" to end.toString()))
+            .objects().filter { val c = it.optString("category"); c == "WORKOUT" || c.startsWith("RACE") }
+    }
+
+    /** Runs from [oldest] to [today]: id, date, name, time, distance, load. Read-only. */
+    fun fetchBuildHistory(oldest: LocalDate, today: LocalDate): List<MileageBuild.HistRun> {
+        val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        return getArray("/athlete/$ath/activities", mapOf("oldest" to oldest.toString(), "newest" to today.plusDays(1).toString()))
+            .objects().filter { it.has("start_date_local") && !it.has("_note") && it.optString("type").contains("Run", ignoreCase = true) }
+            .map {
+                MileageBuild.HistRun(
+                    it.optString("id"), date(it), if (it.isNull("name")) "" else it.optString("name"), it.optString("type"),
+                    (it.optNum("moving_time") ?: 0.0).toInt(), it.optNum("distance") ?: 0.0, it.optNum("icu_training_load") ?: 0.0,
+                )
+            }
+    }
+
+    /** The work laps (time, distance) of one activity, from its intervals. Read-only. */
+    fun fetchWorkLaps(activityId: String): List<MileageBuild.Lap> {
+        val o = getObject("/activity/${URLEncoder.encode(activityId, "UTF-8")}/intervals")
+        return o.optJSONArray("icu_intervals")?.objects().orEmpty().mapNotNull { iv ->
+            val type = iv.optString("type")
+            if (type.isNotEmpty() && !type.equals("WORK", ignoreCase = true)) return@mapNotNull null
+            val secs = iv.optNum("moving_time") ?: iv.optNum("elapsed_time") ?: return@mapNotNull null
+            val dist = iv.optNum("distance") ?: ((iv.optNum("average_speed") ?: 0.0) * secs)
+            if (secs < 90 || dist <= 0) null else MileageBuild.Lap(secs, dist)
+        }
+    }
+
+    /**
+     * Adds one planned run built by the Build page (a copy of an original workout with minutes added). Only ever called after you tap
+     * "Push" and confirm. Never touches an existing event. Returns the new event's id (kept so Undo can delete exactly it).
+     */
+    fun createBuildEvent(e: MileageBuild.NewEvent): Long {
+        val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        val body = JSONObject().put("category", "WORKOUT").put("type", e.type).put("start_date_local", e.startLocal)
+            .put("name", e.name).put("moving_time", e.movingSec)
+        if (e.description != null) body.put("description", e.description)
+        else if (e.workoutDoc != null) body.put("workout_doc", JSONObject(e.workoutDoc))
         return JSONObject(sendJson("POST", "/athlete/$ath/events", body)).getLong("id")
     }
 

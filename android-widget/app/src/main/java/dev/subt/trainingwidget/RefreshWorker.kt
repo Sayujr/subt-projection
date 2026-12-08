@@ -28,6 +28,7 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         if (creds != null) {
             try {
                 val history = Prefs.historyNeeded(ctx)
+                Prefs.buildHidden(ctx)   // originals a pending Build push replaced stay out of the planned totals
                 Prefs.saveSnapshot(ctx, IcuApi(creds).fetchSnapshot(historyDays = history.toLong(), knownForms = Prefs.formCache(ctx)), history)
             } catch (e: AuthException) {
                 DebugLog.error("worker refresh: API key rejected", e)

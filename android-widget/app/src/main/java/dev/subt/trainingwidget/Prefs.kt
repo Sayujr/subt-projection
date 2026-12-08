@@ -32,7 +32,46 @@ object Prefs {
     // ---- cached data
 
     fun snapshot(ctx: Context): Snapshot? = sp(ctx).getString("snapshot", null)?.let { j -> Snapshot.fromJson(j)?.let { GymLink.hideStravaStubs(it) }?.let { sn ->
-        val h = GymStore.hevyCached(ctx); sn.copy(workouts = GymLink.fillStravaFromHevy(sn.workouts, h), week = GymLink.fillStravaFromHevy(sn.week, h), days = withForms(ctx, sn.days)) } }
+        val h = GymStore.hevyCached(ctx); val hid = buildHidden(ctx)
+        sn.copy(workouts = MileageBuild.excludeReplaced(GymLink.fillStravaFromHevy(sn.workouts, h), hid), week = MileageBuild.excludeReplaced(GymLink.fillStravaFromHevy(sn.week, h), hid),
+            ahead = MileageBuild.excludeReplaced(sn.ahead, hid), days = withForms(ctx, sn.days)) } }
+
+    // ---- Build page: settings, and the events the last push created (so Undo and the review know exactly which are the app's)
+    fun buildSetup(ctx: Context): MileageBuild.Setup {
+        val p = sp(ctx); val d = MileageBuild.Setup()
+        return MileageBuild.Setup(
+            growBy = if (p.getString("build_grow", "PCT") == "MILES") MileageBuild.GrowBy.MILES else MileageBuild.GrowBy.PCT,
+            targetMiles = p.getFloat("build_target_mi", d.targetMiles.toFloat()).toDouble(),
+            targetPct = p.getFloat("build_target_pct", d.targetPct.toFloat()).toDouble(),
+            stepMiles = p.getFloat("build_step_mi", d.stepMiles.toFloat()).toDouble(),
+            stepPct = p.getFloat("build_step_pct", d.stepPct.toFloat()).toDouble(),
+            holdWeeks = p.getInt("build_hold", d.holdWeeks).coerceIn(1, 12),
+            lighter = p.getBoolean("build_lighter", d.lighter),
+            capMin = p.getInt("build_cap", d.capMin).coerceIn(60, 240),
+        )
+    }
+
+    fun saveBuildSetup(ctx: Context, s: MileageBuild.Setup) = sp(ctx).edit()
+        .putString("build_grow", s.growBy.name).putFloat("build_target_mi", s.targetMiles.toFloat()).putFloat("build_target_pct", s.targetPct.toFloat())
+        .putFloat("build_step_mi", s.stepMiles.toFloat()).putFloat("build_step_pct", s.stepPct.toFloat()).putInt("build_hold", s.holdWeeks)
+        .putBoolean("build_lighter", s.lighter).putInt("build_cap", s.capMin).apply()
+
+    private var buildRaw: String? = null
+    private var buildRec: MileageBuild.PushRecord? = null
+    fun buildPush(ctx: Context): MileageBuild.PushRecord? {
+        val raw = sp(ctx).getString("build_push", null)
+        if (raw != buildRaw) { buildRaw = raw; buildRec = MileageBuild.PushRecord.fromJson(raw) }
+        return buildRec
+    }
+
+    /** Saves (or, with null, clears) the push record; the originals it replaces drop out of the app's own planned totals while it is pending review. */
+    fun saveBuildPush(ctx: Context, rec: MileageBuild.PushRecord?) {
+        sp(ctx).edit().apply { if (rec == null) remove("build_push") else putString("build_push", rec.toJson()) }.apply()
+        buildHidden(ctx)
+    }
+
+    /** Ids of originals a pending push replaced (also refreshes [BuildPending] for the fetches). */
+    fun buildHidden(ctx: Context): Set<Long> = MileageBuild.hiddenOriginals(buildPush(ctx)).also { BuildPending.hidden = it }
 
     fun saveSnapshot(ctx: Context, s: Snapshot, historyDays: Int) {
         // Finished days' Form as intervals.icu supplied it is kept apart from the snapshot, so it is fetched once per day

@@ -74,6 +74,14 @@ class MainActivity : Activity() {
     // Week screen state
     private var mode = RangeMode.WEEK
     private var offset = 0
+    /** The Week tab's "Build" page (mileage steps) instead of a period chart. */
+    private var buildOpen = false
+    private val buildUi: BuildUi by lazy {
+        BuildUi(this, { content.post { drawContent() } }, {
+            rangeCache.clear()
+            Refresh.now(this, replace = true)
+        })
+    }
     private var customStart: LocalDate? = null
     private var customEnd: LocalDate? = null
     private val rangeCache = mutableMapOf<String, List<Workout>>()
@@ -113,6 +121,7 @@ class MainActivity : Activity() {
         content = findViewById(R.id.content)
         controls = findViewById(R.id.controls)
         chips = findViewById(R.id.chips)
+        Prefs.buildHidden(this)
         savedInstanceState?.let { b ->
             b.getString("tab")?.let { name -> Tab.entries.firstOrNull { it.name == name }?.let { tab = it } }
             b.getString("mode")?.let { name -> RangeMode.entries.firstOrNull { it.name == name }?.let { mode = it } }
@@ -149,7 +158,7 @@ class MainActivity : Activity() {
         val t = Tab.entries.firstOrNull { it.name == name } ?: return false
         tab = t
         pendingScroll = intent?.getStringExtra(EXTRA_SCROLL)
-        if (t == Tab.WEEK && pendingScroll != null) { mode = RangeMode.WEEK; offset = 0 }
+        if (t == Tab.WEEK && pendingScroll != null) { mode = RangeMode.WEEK; offset = 0; buildOpen = false }
         return true
     }
 
@@ -295,17 +304,21 @@ class MainActivity : Activity() {
             Tab.WEEK -> {
                 controls.visibility = View.VISIBLE
                 // Back / forward first, side by side, so both are always on screen
-                chips.addView(chip("‹", false) { offset -= 1; show() })
-                chips.addView(chip("›", false) { offset += 1; show() })
-                if (offset != 0) chips.addView(chip("Now", false) { offset = 0; show() })
+                if (!buildOpen) {
+                    chips.addView(chip("‹", false) { offset -= 1; show() })
+                    chips.addView(chip("›", false) { offset += 1; show() })
+                    if (offset != 0) chips.addView(chip("Now", false) { offset = 0; show() })
+                }
                 for (m in RangeMode.entries) {
                     val label = if (m == RangeMode.CUSTOM && customStart != null && mode == m) {
                         val f = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
                         "${customStart!!.format(f)} – ${customEnd!!.format(f)}"
                     } else m.label
-                    chips.addView(chip(label, m == mode) {
-                        if (m == RangeMode.CUSTOM) pickCustomRange() else { mode = m; offset = 0; show() }
+                    chips.addView(chip(label, m == mode && !buildOpen) {
+                        if (m == RangeMode.CUSTOM) { buildOpen = false; pickCustomRange() } else { buildOpen = false; mode = m; offset = 0; show() }
                     })
+                    // Mileage build sits after Month: Week · Month · Build · 3 months
+                    if (m == RangeMode.MONTH) chips.addView(chip("Build", buildOpen) { if (!buildOpen) buildUi.reset(); buildOpen = true; show() })
                 }
             }
             Tab.RACE -> {
@@ -520,6 +533,12 @@ class MainActivity : Activity() {
             RangeMode.MONTH -> start.format(DateTimeFormatter.ofPattern("MMMM yyyy", loc))
             else -> "$span$yr"
         }.uppercase(loc)
+    }
+
+    private fun drawBuild(wDp: Int) {
+        val page = scrollPage("build") { col -> buildUi.draw(col, wDp) }
+        content.removeAllViews()
+        content.addView(page, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
     private fun drawWeek(wDp: Int, hDp: Int) {
@@ -1077,7 +1096,8 @@ class MainActivity : Activity() {
         }
         layoutRetries = 0
         if (tab == Tab.WEEK) {
-            drawWeek(wDp, hDp); return
+            if (buildOpen) drawBuild(wDp) else drawWeek(wDp, hDp)
+            return
         }
         val full = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         // Build SubT sub-screens before clearing, so the scroll position can be kept
