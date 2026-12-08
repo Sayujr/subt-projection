@@ -11,8 +11,8 @@ import kotlin.math.roundToInt
  * Week-screen Time and Distance charts: per day (or per week for long ranges) the done time or distance split into
  * the load chart's four bands (easy, steady, SubT, other; see [Zones.EASY] ...), plus the planned amount. Pure; no Android.
  *
- * Time: a run with band data contributes its seconds in each band, and whatever moving time is left over goes to Other;
- * every other activity (gym, bike, ...) and every run without band data is Other.
+ * Time: runs only. A run with band data contributes its seconds in each band, and whatever moving time is left over
+ * goes to Other; a run without band data is Other. Gym, bike and the rest are left out.
  * Distance: runs only. Same split by metres in each band; the rest of a run's distance, and runs without band data, is Other.
  * Planned distance is only what intervals.icu gives for the event: a bucket with a planned run that has none has no plan.
  */
@@ -48,9 +48,9 @@ object WeekMetrics {
     internal fun doneParts(metric: Metric, w: Workout, run: Zones.Run?): DoubleArray {
         val out = DoubleArray(4)
         val total = when {
+            !isRun(w) -> 0.0
             metric == Metric.TIME -> w.seconds.toDouble()
-            isRun(w) -> w.distanceM
-            else -> 0.0
+            else -> w.distanceM
         }
         val cat = when {
             run == null -> null
@@ -68,7 +68,7 @@ object WeekMetrics {
 
     /** Planned amount of [w], or null when unknown (distance of a run whose event has no distance). */
     internal fun plannedOf(metric: Metric, w: Workout): Double? = when (metric) {
-        Metric.TIME -> (if (w.status == WorkoutStatus.DONE) w.plannedSeconds else w.seconds).toDouble()
+        Metric.TIME -> if (!isRun(w)) 0.0 else (if (w.status == WorkoutStatus.DONE) w.plannedSeconds else w.seconds).toDouble()
         Metric.DIST -> when {
             !isRun(w) -> 0.0
             w.status == WorkoutStatus.DONE -> if (w.eventId == null) 0.0 else w.plannedDistanceM?.takeIf { it > 0 }

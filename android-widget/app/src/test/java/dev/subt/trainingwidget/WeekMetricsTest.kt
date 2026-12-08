@@ -29,8 +29,9 @@ class WeekMetricsTest {
         val items = listOf(done(0, "Run", 3600, 10000.0, "a"), done(0, "WeightTraining", 1800, 0.0, "g"))
         val runs = listOf(run("a", items[0].date, listOf(1800.0, 900.0, 600.0, 0.0), listOf(5000.0, 2500.0, 2000.0, 0.0)))
         val a = WeekMetrics.aggregate(WeekMetrics.Metric.TIME, items, runs, mon, sun, today)
-        assertEquals(listOf(1800.0, 900.0, 600.0, 300.0 + 1800.0), a.parts[0].toList())
-        assertEquals(5400.0, a.done, 0.0)
+        // gym is left out of the Time chart: runs only
+        assertEquals(listOf(1800.0, 900.0, 600.0, 300.0), a.parts[0].toList())
+        assertEquals(3600.0, a.done, 0.0)
         assertTrue(a.anyZoned)
         assertEquals(0.0, a.parts[1].sum(), 0.0)
     }
@@ -102,7 +103,7 @@ class WeekMetricsTest {
 
     @Test fun lastWeekTotalAndLabels() {
         val items = listOf(done(0, "Run", 3600, 10000.0, null), done(1, "WeightTraining", 1200, 0.0, null))
-        assertEquals(4800.0, WeekMetrics.doneTotal(WeekMetrics.Metric.TIME, items, emptyList()), 0.0)
+        assertEquals(3600.0, WeekMetrics.doneTotal(WeekMetrics.Metric.TIME, items, emptyList()), 0.0)
         assertEquals(10000.0, WeekMetrics.doneTotal(WeekMetrics.Metric.DIST, items, emptyList()), 0.0)
         assertEquals("1h58", WeekMetrics.timeText(118 * 60.0))
         assertEquals("6h40", WeekMetrics.timeText(400 * 60.0))
