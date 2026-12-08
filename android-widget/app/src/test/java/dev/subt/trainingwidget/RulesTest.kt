@@ -4414,4 +4414,22 @@ class RulesTest {
         // every evidence line names its study (author and year)
         for (l in Motivation.GYM_WHY + Motivation.RUN_WHY) assertTrue(l.text, Regex("""\b(19|20)\d\d\b""").containsMatchIn(l.text))
     }
+
+    @Test fun notificationsAreStaggeredUnlessTimeDependent() {
+        val Q = NotifyQueue; val m = 60_000L; val t0 = 1_000_000_000L
+        assertTrue("run windows, gym hours, the morning call and tap results go out at once", listOf(1, 7, 8, 21, 25, 62, 63).all { Q.urgent(it, false) })
+        assertTrue("anything with an action button goes out at once", Q.urgent(72, true))
+        assertFalse("Fitness trend, Week at risk, motivation and updates wait", listOf(2, 40, 72, 73, 82, 88).any { Q.urgent(it, false) })
+        assertEquals("nothing sent: now", t0, Q.nextSlot(t0, emptyList()))
+        assertEquals("10 min after a time-dependent one", t0 + 10 * m, Q.nextSlot(t0, listOf(Q.Sent(t0, true))))
+        assertEquals("queued ones 20 min apart", t0 + 15 * m, Q.nextSlot(t0, listOf(Q.Sent(t0 - 5 * m, false))))
+        assertEquals("two time-dependent ones over 10 min ago: free now", t0, Q.nextSlot(t0, listOf(Q.Sent(t0 - 11 * m, true), Q.Sent(t0 - 12 * m, true))))
+        assertEquals("two in the last 10 min: wait for the older to age out", t0 + 9 * m, Q.nextSlot(t0, listOf(Q.Sent(t0 - 1 * m, true), Q.Sent(t0 - 25 * m, false), Q.Sent(t0 - 2 * m, true))))
+        val a = Q.Item("daily", 73, "Week at risk", "old", "STREAKS", "2026-12-08")
+        val b = Q.Item("daily", 72, "Fitness trend", "x", "WEEK", "2026-12-08")
+        val q = Q.enqueue(Q.enqueue(listOf(a), b), a.copy(text = "new"))
+        assertEquals("a newer notice replaces the queued one in its place", listOf(73, 72), q.map { it.id })
+        assertEquals("new", q.first().text)
+        assertEquals("yesterday's queued notices are dropped", listOf(72), Q.fresh(q.map { if (it.id == 73) it.copy(day = "2026-12-07") else it }, "2026-12-08").map { it.id })
+    }
 }
