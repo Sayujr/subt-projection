@@ -32,16 +32,17 @@ object LoadTotals {
             val idx = out.indices.filter { out[it].status == WorkoutStatus.DONE && bucketOf(out[it].date) == key }
             val dl = tot.load - idx.sumOf { out[it].load }
             val ds = tot.secs - idx.sumOf { out[it].seconds }
-            if (dl < 1 && ds < 60) continue
             val stubs = idx.filter { GymLink.isStravaId(out[it].activityId) && out[it].load <= 0 }
+            // A Strava stub's time is a stand-in (e.g. Hevy's duration): it gives way to intervals.icu's day total either way.
+            if (dl < 1 && ds < 60 && (stubs.isEmpty() || ds == 0)) continue
             if (stubs.isNotEmpty()) {
                 val n = stubs.size
                 stubs.forEachIndexed { k, i ->
                     val addL = if (dl > 0) dl / n + (if (k == 0) dl % n else 0) else 0
-                    val addS = if (ds > 0) ds / n + (if (k == 0) ds % n else 0) else 0
-                    out[i] = out[i].copy(load = out[i].load + addL, seconds = out[i].seconds + addS)
+                    val addS = ds / n + (if (k == 0) ds % n else 0)
+                    out[i] = out[i].copy(load = out[i].load + addL, seconds = maxOf(0, out[i].seconds + addS))
                 }
-            } else {
+            } else if (dl >= 1 || ds >= 60) {
                 val date = idx.map { out[it].date }.minOrNull() ?: key
                 extra += Workout(OTHER_NAME, "", maxOf(0, ds), maxOf(0, dl), 0.0, WorkoutStatus.DONE, date)
             }
