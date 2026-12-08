@@ -151,7 +151,7 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
                 val oldest = MileageBuild.mondayOf(minOf(LocalDate.of(today.year, 1, 1), today.minusDays(183)))
                 val hist = api.fetchBuildHistory(oldest, today)
                 val half = today.minusDays(183).toString()
-                val subt = hist.filter { it.date >= half && SubtWorkouts.isSubtWorkout(it.name) && it.id !in lapCache }.sortedByDescending { it.date }.take(30)
+                val subt = hist.filter { it.date >= half && SubtWorkouts.isSubtWorkout(it.name) && !lapCache.containsKey(it.id) }.sortedByDescending { it.date }.take(30)
                 val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
                 try {
                     subt.map { h -> pool.submit<Unit> { runCatching { lapCache.put(h.id, api.fetchWorkLaps(h.id)) }; Unit } }.forEach { runCatching { it.get() } }
