@@ -82,6 +82,11 @@ jobs:
           # one retry if Maven Central rate-limits the first download (HTTP 429)
           ./gradlew --no-daemon testReleaseUnitTest --tests 'dev.subt.trainingwidget.RulesTest' || { sleep 45; ./gradlew --no-daemon testReleaseUnitTest --tests 'dev.subt.trainingwidget.RulesTest'; }
 
+      # The Build page's logic (steps, ramps, estimates, distribution, push payload, review / undo)
+      - name: Check mileage build
+        timeout-minutes: 12
+        run: ./gradlew --no-daemon testReleaseUnitTest --tests 'dev.subt.trainingwidget.MileageBuildTest'
+
       # Every screen and widget rendered from sample data to PNGs (never blocks the build)
       - name: Render screens
         timeout-minutes: 12
