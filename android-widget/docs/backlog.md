@@ -433,3 +433,7 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 ## Ready 8 Dec — notifications staggered (code committed, not built)
 - Time-dependent notices go out at once: run windows and swap prompts, gym hours (special day, gym after the run, closing, last call, usual time), today's workout, the morning call, tap results and anything with an action button.
 - Everything else is queued (NotifyQueue): at most two in any 10 minutes, queued ones at least 20 minutes apart and 10 minutes clear of a time-dependent one. A newer notice with the same id replaces the queued one; a queued notice from an earlier day is dropped.
+
+## Ready 9 Dec — undone bike removed at 7pm (code committed, not built)
+- Asked for by the athlete: at 19:00, if today's planned bike (Ride) has not been done and no ride was recorded today, it is deleted from intervals.icu so the plan stops counting it. Only today's planned, unpaired Ride events.
+- The notice "Bike removed: not done by 7pm" has a Restore button that re-creates the deleted event(s) the same day.

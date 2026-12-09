@@ -23,7 +23,7 @@ object NotifyQueue {
     private const val MAX_IN_SLOT = 2
 
     /** Ids that are tied to a time of day and are never held back. */
-    val URGENT = setOf(1, 7, 8, 20, 21, 22, 23, 24, 25, 60, 61, 62, 63, 64, 71)
+    val URGENT = setOf(1, 7, 8, 20, 21, 22, 23, 24, 25, 60, 61, 62, 63, 64, 66, 67, 71)
 
     data class Sent(val at: Long, val urgent: Boolean)
     data class Item(val channel: String, val id: Int, val title: String, val text: String, val tab: String, val day: String)

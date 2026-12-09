@@ -4432,4 +4432,14 @@ class RulesTest {
         assertEquals("new", q.first().text)
         assertEquals("yesterday's queued notices are dropped", listOf(72), Q.fresh(q.map { if (it.id == 73) it.copy(day = "2026-12-07") else it }, "2026-12-08").map { it.id })
     }
+
+    @Test fun undoneBikeIsRemovedAtSevenOnly() {
+        fun ev(id: Long, type: String, paired: String? = null) = JSONObject().put("id", id).put("category", "WORKOUT").put("type", type).put("name", "15'x2 Easy Bike")
+            .apply { if (paired != null) put("paired_activity_id", paired) else put("paired_activity_id", JSONObject.NULL) }
+        val day = listOf(ev(1, "Ride"), ev(2, "Run"), ev(3, "VirtualRide"), ev(4, "Ride", "i123"))
+        assertTrue("before 19:00 nothing goes", BikeDrop.toDelete(day, rideDone = false, hour = 18).isEmpty())
+        assertEquals("at 19:00 only planned, unpaired rides go", listOf(1L, 3L), BikeDrop.toDelete(day, rideDone = false, hour = 19).map { it.getLong("id") })
+        assertTrue("a ride done today keeps everything", BikeDrop.toDelete(day, rideDone = true, hour = 20).isEmpty())
+        assertTrue("the removal and restore notices go out at once", NotifyQueue.urgent(66, false) && NotifyQueue.urgent(67, false))
+    }
 }

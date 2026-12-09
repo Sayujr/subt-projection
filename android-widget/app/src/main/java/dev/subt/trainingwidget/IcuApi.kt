@@ -751,6 +751,25 @@ class IcuApi(private val creds: Credentials) {
         getObject("/athlete/$ath/events/$eventId").optString("description").takeIf { it.isNotBlank() }
     }.getOrNull()
 
+    /** Today's bike check (19:00): planned Ride events on [date] and whether a Ride activity was done that day. */
+    fun bikeDay(date: String): Pair<List<JSONObject>, Boolean> {
+        val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        val ev = getArray("/athlete/$ath/events", mapOf("oldest" to date, "newest" to date)).objects()
+            .filter { it.optString("category") == "WORKOUT" && it.optString("type").contains("Ride", true) }
+        val done = getArray("/athlete/$ath/activities", mapOf("oldest" to date, "newest" to date)).objects()
+            .any { it.optString("type").contains("Ride", true) }
+        return ev to done
+    }
+
+    /** Re-creates a deleted planned event from its saved JSON (the Restore button). Returns the new id. */
+    fun restoreEvent(o: JSONObject): Long {
+        val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        val body = JSONObject()
+        for (k in listOf("category", "type", "start_date_local", "name", "moving_time", "description", "workout_doc", "icu_training_load", "distance", "indoor"))
+            if (o.has(k) && !o.isNull(k)) body.put(k, o.get(k))
+        return JSONObject(sendJson("POST", "/athlete/$ath/events", body)).getLong("id")
+    }
+
     /** Deletes an event. Only used by Undo, and only for events the missed-session feature itself created. */
     fun deleteEvent(eventId: Long) {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
