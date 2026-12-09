@@ -72,6 +72,11 @@ class IcuConventionsTest {
         FormCalc.percent = true
         assertEquals(-20.0, d.form, 1e-9)
         assertEquals(-20.0, Race("2026-12-20", "r", "Run", "RACE_A", 50.0, 60.0).projForm!!, 1e-9)
+        // the readout shows today the way intervals.icu's page does: whole numbers 58 and 60 give −3 %, not −4 %
+        val today = Day("2026-12-08", 57.580444, 60.145626)
+        assertEquals("−3%", FormCalc.fmt(today.shownForm))
+        assertEquals("−4%", FormCalc.fmt(today.form))
+        FormCalc.percent = false
     }
 
     @Test fun snapshotKeepsTheSettingTheWeekLoadsAndIntervalsRampAndEftp() {

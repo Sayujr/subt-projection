@@ -1064,7 +1064,7 @@ class MainActivity : Activity() {
                     lastI = i
                     val day = chartDays[i]
                     iv.setImageBitmap(Charts.combined(days, v.width, v.height, d, WidgetRenderer.TILE_BG, labels, highlight = i, future = future, minLine = minLine))
-                    val z = FormZone.of(day.form)
+                    val z = FormZone.of(day.shownForm)
                     ctlV?.text = day.ctl.roundToInt().toString()
                     titleV?.text = (runCatching { LocalDate.parse(day.date).format(df) }.getOrDefault(day.date) + if (i > days.lastIndex) " · plan" else "")
                         .uppercase(Locale.getDefault())
@@ -1073,7 +1073,7 @@ class MainActivity : Activity() {
                     minCol?.visibility = if (mv != null) View.VISIBLE else View.GONE
                     if (mv != null) minV?.text = mv.roundToInt().toString()
                     atlV?.text = day.atl.roundToInt().toString(); atlD?.text = ""
-                    formV?.text = FormCalc.fmt(day.form); formV?.setTextColor(z.color)
+                    formV?.text = FormCalc.fmt(day.shownForm); formV?.setTextColor(z.color)
                     formZ?.text = z.label; formZ?.setTextColor(z.color)
                     true
                 } catch (t: Throwable) { true }

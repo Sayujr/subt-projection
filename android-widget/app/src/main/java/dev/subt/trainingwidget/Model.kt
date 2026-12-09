@@ -61,6 +61,9 @@ data class Day(
 ) {
     /** Fetched Form when intervals.icu has supplied it for the day, else from the wellness Fitness / Fatigue. */
     val form: Double get() = if (icuFit != null && icuFat != null && icuForm != null) FormCalc.shown(icuFit, icuFat, icuForm) else FormCalc.of(ctl, atl)
+
+    /** The number to display: as intervals.icu's page shows it (percent from whole-number Fitness and Fatigue: 58 / 60 is −3 %). */
+    val shownForm: Double get() = if (icuFit != null && icuFat != null && icuForm != null) FormCalc.shown(icuFit, icuFat, icuForm) else FormCalc.shown(ctl, atl, ctl - atl)
 }
 
 enum class WorkoutStatus { PLANNED, RACE, DONE }
