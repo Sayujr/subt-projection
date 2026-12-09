@@ -26,8 +26,15 @@ object IcuUndo {
     private val AUTO = setOf(FixLog.Why.GYM_FIX, FixLog.Why.PAIRING, FixLog.Why.RUN_RATING, FixLog.Why.PLANNED_LOAD, FixLog.Why.TM_UPDATE,
         FixLog.Why.HEVY, FixLog.Why.MANUAL_GYM, FixLog.Why.RUN_TARGETS)
 
-    /** New undoable automatic changes since the last notice. Pure, for tests. */
-    fun pending(recs: List<FixLog.Rec>, since: Long): List<FixLog.Rec> = recs.filter { it.at > since && it.why in AUTO && it.undoable && it.batch == null }
+    /** Fields that change the plan's numbers; renames, descriptions and pairing alone stay silent (still undoable from the change log). */
+    private val MATTERS = setOf("icu_training_load", "moving_time", "start_date_local", "type")
+
+    fun matters(r: FixLog.Rec) = r.kind == FixLog.Kind.EVENT_CREATED || r.kind == FixLog.Kind.ACTIVITY_CREATED ||
+        r.after?.keys()?.asSequence()?.any { it in MATTERS } == true
+
+    /** New undoable automatic changes since the last notice that change load, time, date or type. Pure, for tests. */
+    fun pending(recs: List<FixLog.Rec>, since: Long): List<FixLog.Rec> =
+        recs.filter { it.at > since && it.why in AUTO && it.undoable && it.batch == null && matters(it) }
 
     /** One notice per background run listing the new automatic changes, with Undo for all of them. */
     fun notifyChanges(ctx: Context) {
