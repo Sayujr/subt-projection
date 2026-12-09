@@ -449,3 +449,4 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - Cause of the doubled gym load: the Strava gym session's hidden load was worked out against unweighted loads, so it came out as 0.
   The app then took that as "no heart rate" and put the planned load on the copy.
   The hidden load is now worked out from the weighted totals, so the copy stays at 0.
+- Checked 9 Dec against intervals.icu: Form % uses the whole-number Fitness and Fatigue (Tue 8 Dec: 57 / 59 → −4%), as the readout does.
