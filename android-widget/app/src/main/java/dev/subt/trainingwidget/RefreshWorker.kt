@@ -68,6 +68,7 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         runCatching { Notifier.swapPrompts(ctx) }
         runCatching { NotifyExtras.run(ctx) }
         runCatching { Notifier.updateReady(ctx) }
+        runCatching { IcuUndo.notifyChanges(ctx) }
         Result.success()
     }
 }

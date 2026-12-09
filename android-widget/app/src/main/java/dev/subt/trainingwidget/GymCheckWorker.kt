@@ -25,6 +25,7 @@ class GymCheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
             Notifier.once(ctx, "gym_roll_check", java.time.LocalDate.now().toString()) { GymSync.refresh(ctx) }
         }
         runCatching { NotifyExtras.run(ctx) }
+        runCatching { IcuUndo.notifyChanges(ctx) }
         Result.success()
     }
 }

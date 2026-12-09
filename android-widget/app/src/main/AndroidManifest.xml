@@ -244,7 +244,7 @@
             android:exported="false" />
 
         <receiver
-            android:name=".BikeRestoreReceiver"
+            android:name=".IcuUndoReceiver"
             android:exported="false" />
 
         <service

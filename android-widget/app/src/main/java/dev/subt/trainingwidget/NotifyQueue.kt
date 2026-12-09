@@ -23,10 +23,10 @@ object NotifyQueue {
     private const val MAX_IN_SLOT = 2
 
     /** Ids that are tied to a time of day and are never held back. */
-    val URGENT = setOf(1, 7, 8, 20, 21, 22, 23, 24, 25, 60, 61, 62, 63, 64, 66, 67, 71)
+    val URGENT = setOf(1, 7, 8, 20, 21, 22, 23, 24, 25, 60, 61, 62, 63, 64, 66, 68, 71)
 
     data class Sent(val at: Long, val urgent: Boolean)
-    data class Item(val channel: String, val id: Int, val title: String, val text: String, val tab: String, val day: String)
+    data class Item(val channel: String, val id: Int, val title: String, val text: String, val tab: String, val day: String, val undo: String? = null)
 
     fun urgent(id: Int, hasAction: Boolean) = hasAction || id in URGENT
 
@@ -67,12 +67,13 @@ object NotifyQueue {
     internal fun queue(ctx: Context): List<Item> = runCatching {
         val a = JSONArray(sp(ctx).getString("queue", "[]"))
         (0 until a.length()).map { a.getJSONObject(it).let { o ->
-            Item(o.getString("ch"), o.getInt("id"), o.getString("title"), o.getString("text"), o.getString("tab"), o.getString("day")) } }
+            Item(o.getString("ch"), o.getInt("id"), o.getString("title"), o.getString("text"), o.getString("tab"), o.getString("day"),
+                o.optString("undo").ifBlank { null }) } }
     }.getOrDefault(emptyList())
 
     private fun save(ctx: Context, q: List<Item>) {
         val a = JSONArray()
-        q.forEach { a.put(JSONObject().put("ch", it.channel).put("id", it.id).put("title", it.title).put("text", it.text).put("tab", it.tab).put("day", it.day)) }
+        q.forEach { a.put(JSONObject().put("ch", it.channel).put("id", it.id).put("title", it.title).put("text", it.text).put("tab", it.tab).put("day", it.day).putOpt("undo", it.undo)) }
         sp(ctx).edit().putString("queue", a.toString()).apply()
     }
 
@@ -92,7 +93,7 @@ object NotifyQueue {
             val now = System.currentTimeMillis()
             if (nextSlot(now, sent(ctx)) > now) break
             val it = q.first()
-            Notifier.show(ctx, it.channel, it.id, it.title, it.text, it.tab, null)
+            Notifier.show(ctx, it.channel, it.id, it.title, it.text, it.tab, it.undo?.let { u -> IcuUndo.action(ctx, u) })
             record(ctx, Sent(now, false))
             q = q.drop(1)
         }

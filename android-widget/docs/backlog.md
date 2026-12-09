@@ -437,3 +437,6 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 ## Ready 9 Dec — undone bike removed at 7pm (code committed, not built)
 - Asked for by the athlete: at 19:00, if today's planned bike (Ride) has not been done and no ride was recorded today, it is deleted from intervals.icu so the plan stops counting it. Only today's planned, unpaired Ride events.
 - The notice "Bike removed: not done by 7pm" has a Restore button that re-creates the deleted event(s) the same day.
+
+## Ready 9 Dec — Undo on every notice about an intervals.icu change (code committed, not built)
+- Every change the app makes to intervals.icu on its own now comes with a notice and an Undo button (IcuUndo): gym moved, the one-tap easy-run add, the 7pm bike removal (Restore), and one notice per background run for automatic fixes (gym fixes, pairing, planned load, Hevy, gym from Strava, run rating, run targets, training max). Undo puts the previous values back via the change log; a result notice says what was undone.

@@ -44,6 +44,7 @@ object GymRollRun {
         val api = GymIcu(creds)
         val byId = GymStore.items(ctx).filter { it.eventId != null }.associateBy { it.eventId!! }
         val done = ArrayList<GymRoll.Move>()
+        val started = System.currentTimeMillis()
         for (m in res.moves) {
             val id = m.item.eventId ?: continue
             try {
@@ -70,7 +71,9 @@ object GymRollRun {
         if (done.isNotEmpty()) {
             runCatching { GymStore.saveItems(ctx, IcuApi(creds).fetchRange(today.minusDays(GymPlan.PAST_DAYS), today.plusDays(GymPlan.AHEAD_DAYS))) }
             val cat = NotifySettings.cat("gym_roll")
-            if (NotifySettings.isOn(ctx, cat)) Notifier.post(ctx, Notifier.DAILY, 65, "Gym moved", GymRoll.notificationText(done), "GYM")
+            val recs = FixLog.all(ctx).filter { it.at >= started && it.why == FixLog.Why.GYM_ROLL && it.undoable }.map { it.id }
+            if (NotifySettings.isOn(ctx, cat)) Notifier.post(ctx, Notifier.DAILY, 65, "Gym moved", GymRoll.notificationText(done), "GYM",
+                undo = recs.takeIf { it.isNotEmpty() }?.let { IcuUndo.fix(it) })
         }
         return done
     }

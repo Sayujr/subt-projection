@@ -26,13 +26,14 @@ object Notifier {
         ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     /** Time-dependent notices (see [NotifyQueue.URGENT]) and ones with an action go out now; the rest are staggered. */
-    internal fun post(ctx: Context, channel: String, id: Int, title: String, text: String, tab: String, action: android.app.Notification.Action? = null) {
+    internal fun post(ctx: Context, channel: String, id: Int, title: String, text: String, tab: String, action: android.app.Notification.Action? = null,
+                      undo: String? = null) {
         if (!allowed(ctx)) return
         if (NotifyQueue.urgent(id, action != null)) {
-            show(ctx, channel, id, title, text, tab, action)
+            show(ctx, channel, id, title, text, tab, action ?: undo?.let { IcuUndo.action(ctx, it) })
             runCatching { NotifyQueue.noteSent(ctx, urgent = true) }
         } else {
-            NotifyQueue.add(ctx, NotifyQueue.Item(channel, id, title, text, tab, LocalDate.now().toString()))
+            NotifyQueue.add(ctx, NotifyQueue.Item(channel, id, title, text, tab, LocalDate.now().toString(), undo))
         }
     }
 

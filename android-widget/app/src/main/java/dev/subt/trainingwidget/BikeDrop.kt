@@ -1,10 +1,6 @@
 package dev.subt.trainingwidget
 
-import android.app.Notification
-import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -44,11 +40,8 @@ object BikeDrop {
         DebugLog.decision(ctx, "bike check: removed ${deleted.length()} undone ride(s) for $today")
         runCatching { Refresh.now(ctx, replace = true) }
         val names = (0 until deleted.length()).joinToString(", ") { deleted.getJSONObject(it).optString("name").ifBlank { "Bike" } }
-        val pi = PendingIntent.getBroadcast(ctx, 760, Intent(ctx, BikeRestoreReceiver::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         Notifier.post(ctx, Notifier.DAILY, NOTE_ID, "Bike removed: not done by 7pm",
-            "$names deleted from intervals.icu, so the plan no longer counts it.", "WEEK",
-            Notification.Action.Builder(null, "Restore", pi).build())
+            "$names deleted from intervals.icu, so the plan no longer counts it.", "WEEK", undo = "bike")
     }
 
     /** Puts today's removed rides back (Restore button). */
@@ -62,16 +55,5 @@ object BikeDrop {
         sp(ctx).edit().putString("deleted", "[]").apply()
         runCatching { Refresh.now(ctx, replace = true) }
         return if (n > 0) "Restored $n bike session" + (if (n > 1) "s" else "") else "Couldn't restore: try again from intervals.icu"
-    }
-}
-
-class BikeRestoreReceiver : BroadcastReceiver() {
-    override fun onReceive(ctx: Context, intent: Intent) {
-        val pending = goAsync()
-        Thread {
-            val msg = runCatching { BikeDrop.restore(ctx.applicationContext) }.getOrElse { "Couldn't restore: ${it.message ?: "network error"}" }
-            Notifier.post(ctx.applicationContext, Notifier.DAILY, 67, "Bike", msg, "WEEK")
-            pending.finish()
-        }.start()
     }
 }

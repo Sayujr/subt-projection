@@ -169,12 +169,14 @@ class LoadAddReceiver : BroadcastReceiver() {
         val min = intent.getIntExtra("min", 30)
         val pending = goAsync()
         Thread {
+            var added = false
             val msg = runCatching {
                 val opt = Swaps.Option("load-gap", "Easy $min min", emptyList(), listOf(Swaps.Change.AddEasy(date, min)), emptyList(), 0, 0.0)
                 SwapFlow.apply(ctx.applicationContext, opt, "this week's load gap", null)
+                added = true
                 "Added an easy $min min on ${date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)}"
             }.getOrElse { "Couldn't add it: ${it.message ?: "try again from the swap page"}" }
-            Notifier.post(ctx.applicationContext, Notifier.DAILY, 71, "Easy run", msg, "WEEK")
+            Notifier.post(ctx.applicationContext, Notifier.DAILY, 71, "Easy run", msg, "WEEK", undo = if (added) "swap" else null)
             pending.finish()
         }.start()
     }

@@ -1,0 +1,73 @@
+package dev.subt.trainingwidget
+
+import android.app.Notification
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+
+/**
+ * The Undo button on every notice that reports a change the app made to intervals.icu.
+ * Kinds: "fix:<id,id,…>" (records in [FixLog]), "swap" (the last swap / one-tap add, [SwapFlow.undo]), "bike" ([BikeDrop.restore]).
+ */
+object IcuUndo {
+    const val RESULT_ID = 68
+    const val CHANGES_ID = 69
+
+    fun action(ctx: Context, undo: String): Notification.Action {
+        val pi = PendingIntent.getBroadcast(ctx, 900 + (undo.hashCode() and 0xffff), Intent(ctx, IcuUndoReceiver::class.java).putExtra("undo", undo),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        return Notification.Action.Builder(null, if (undo == "bike") "Restore" else "Undo", pi).build()
+    }
+
+    fun fix(ids: List<String>) = "fix:" + ids.joinToString(",")
+
+    /** Automatic changes worth reporting: everything the app writes on its own, not bulk history fills or in-app taps. */
+    private val AUTO = setOf(FixLog.Why.GYM_FIX, FixLog.Why.PAIRING, FixLog.Why.RUN_RATING, FixLog.Why.PLANNED_LOAD, FixLog.Why.TM_UPDATE,
+        FixLog.Why.HEVY, FixLog.Why.MANUAL_GYM, FixLog.Why.RUN_TARGETS)
+
+    /** New undoable automatic changes since the last notice. Pure, for tests. */
+    fun pending(recs: List<FixLog.Rec>, since: Long): List<FixLog.Rec> = recs.filter { it.at > since && it.why in AUTO && it.undoable && it.batch == null }
+
+    /** One notice per background run listing the new automatic changes, with Undo for all of them. */
+    fun notifyChanges(ctx: Context) {
+        val sp = ctx.getSharedPreferences("icu_undo", Context.MODE_PRIVATE)
+        val since = sp.getLong("since", 0L).takeIf { it > 0 } ?: run { sp.edit().putLong("since", System.currentTimeMillis()).apply(); return }
+        val recs = pending(FixLog.all(ctx), since)
+        if (recs.isEmpty()) return
+        sp.edit().putLong("since", recs.maxOf { it.at }).apply()
+        val lines = recs.take(4).map { "• " + FixLog.line(it) } + (if (recs.size > 4) listOf("+ ${recs.size - 4} more") else emptyList())
+        Notifier.post(ctx, Notifier.DAILY, CHANGES_ID, "intervals.icu updated · ${recs.size} change" + if (recs.size > 1) "s" else "",
+            lines.joinToString("\n"), "HOME", undo = fix(recs.map { it.id }))
+    }
+
+    fun run(ctx: Context, undo: String): String = when {
+        undo == "bike" -> BikeDrop.restore(ctx)
+        undo == "swap" -> SwapFlow.undo(ctx)
+        undo.startsWith("fix:") -> {
+            val ids = undo.removePrefix("fix:").split(",").filter { it.isNotBlank() }.toSet()
+            val recs = FixLog.newestFirst(ctx).filter { it.id in ids && it.undoable }
+            var n = 0; var failed = 0
+            for (r in recs) runCatching { FixLog.undo(ctx, r); n++ }.onFailure { failed++ }
+            runCatching { Refresh.now(ctx, replace = true) }
+            when {
+                recs.isEmpty() -> "Already undone"
+                failed == 0 -> "Undone: $n change" + (if (n > 1) "s" else "") + " put back in intervals.icu"
+                else -> "Undone $n of ${recs.size}; the rest can be undone from the change log"
+            }
+        }
+        else -> "Nothing to undo"
+    }
+}
+
+class IcuUndoReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        val undo = intent.getStringExtra("undo") ?: return
+        val pending = goAsync()
+        Thread {
+            val msg = runCatching { IcuUndo.run(ctx.applicationContext, undo) }.getOrElse { "Couldn't undo: ${it.message ?: "network error"}" }
+            Notifier.post(ctx.applicationContext, Notifier.DAILY, IcuUndo.RESULT_ID, "Undo", msg, "HOME")
+            pending.finish()
+        }.start()
+    }
+}
