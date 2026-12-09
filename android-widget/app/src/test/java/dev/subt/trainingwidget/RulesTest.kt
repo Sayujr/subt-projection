@@ -375,7 +375,10 @@ class RulesTest {
 
     @Test fun todaysPlanIntoHighRiskIsOnlyAFlag() {
         val big = listOf(Workout("3x10' SubT", "Run", 7200, 600, 0.0, WorkoutStatus.PLANNED))
-        val v = Verdict.compute(snapWith(50.5, -2.0, big))!!
+        // intervals.icu's row for today already counts today's planned load
+        val base = snapWith(50.5, -2.0, big)
+        val kc = 1 - Math.exp(-1.0 / 42); val ka = 1 - Math.exp(-1.0 / 7)
+        val v = Verdict.compute(base.copy(days = base.days.map { if (it.date == base.today) it.copy(ctl = it.ctl + 600 * kc, atl = it.atl + 600 * ka) else it }))!!
         assertEquals("the recommendation still comes from yesterday", Verdict.Call.PUSH, v.call)
         assertTrue(v.reasons.toString(), v.reasons.any { it.second.startsWith("Today's plan takes Form to") && it.second.endsWith("(High risk)") })
         assertTrue(Verdict.compute(snapWith(50.5, -2.0))!!.reasons.none { it.second.startsWith("Today's plan") })
