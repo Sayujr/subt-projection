@@ -49,13 +49,16 @@ object Prefs {
             lighter = p.getBoolean("build_lighter", d.lighter),
             capMin = p.getInt("build_cap", d.capMin).coerceIn(60, 240),
             runs = MileageBuild.RunsMode.of(p.getString("build_runs", null)),
+            // absent in older saved setups: null = the Monday after the week now
+            start = p.getString("build_start", null)?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() },
         )
     }
 
     fun saveBuildSetup(ctx: Context, s: MileageBuild.Setup) = sp(ctx).edit()
         .putString("build_grow", s.growBy.name).putFloat("build_target_mi", s.targetMiles.toFloat()).putFloat("build_target_pct", s.targetPct.toFloat())
         .putFloat("build_step_mi", s.stepMiles.toFloat()).putFloat("build_step_pct", s.stepPct.toFloat()).putInt("build_hold", s.holdWeeks)
-        .putBoolean("build_lighter", s.lighter).putInt("build_cap", s.capMin).putString("build_runs", s.runs.name).apply()
+        .putBoolean("build_lighter", s.lighter).putInt("build_cap", s.capMin).putString("build_runs", s.runs.name)
+        .apply { if (s.start == null) remove("build_start") else putString("build_start", s.start.toString()) }.apply()
 
     private var buildRaw: String? = null
     private var buildRec: MileageBuild.PushRecord? = null

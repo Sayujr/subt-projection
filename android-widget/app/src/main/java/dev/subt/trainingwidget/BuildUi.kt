@@ -207,10 +207,12 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
         val bm = MileageBuild.baseMetrics(week, est)
         val base = bm.miles
         val saved = Prefs.buildSetup(a)
-        val setup = saved.copy(runs = MileageBuild.effectiveRuns(week, saved.runs))
+        // a saved start before the week after the week now (e.g. gone by) reads as the default
+        val first = MileageBuild.firstStepMonday(week.monday, saved)
+        val setup = saved.copy(runs = MileageBuild.effectiveRuns(week, saved.runs), start = first.takeIf { it != week.monday.plusWeeks(1) })
         val st = MileageBuild.steps(base, setup, week.monday)
-        val advice = MileageBuild.advise(snap, today, week, base, setup, dt.weeks)
         val ramp = snap?.let { sn -> runCatching { MileageBuild.simulateRamp(sn, today, week, base, setup, est) { k -> planFor(dt, week, setup, st, k, base) } }.getOrNull() }
+        val advice = MileageBuild.advise(snap, today, week, base, setup, dt.weeks, est, ramp)
         setupCard(col, setup, base, week)
         adviceCard(col, advice)
         chartCard(col, dt, setup, st, base, bm, est, wDp, ramp)
@@ -274,6 +276,14 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
                 choose("Each step (% of your week now)", opts.map { MileageBuild.pctText(it) + " · ${MileageBuild.miKm(base * it / 100.0)}" }, opts.indexOfFirst { it == s.stepPct }) { saveSetup(s.copy(stepPct = opts[it])) }
             })
         }
+        val firstMonday = MileageBuild.firstStepMonday(week.monday, s)
+        row(c, "Start", pill("${MileageBuild.dateDow(firstMonday)} ▾") {
+            val opts = MileageBuild.startOptions(week.monday)
+            choose("Step 1 starts (the week as written, Now, lasts until then)",
+                opts.mapIndexed { i, m -> if (i == 0) "${MileageBuild.dateDow(m)} · the week after the week now" else MileageBuild.dateDow(m) },
+                opts.indexOf(firstMonday)) { saveSetup(s.copy(start = if (it == 0) null else opts[it])) }
+        })
+        if (s.start != null) tv(c, "Until then you keep running the week as written (${MileageBuild.dateText(week.monday)} onwards).", 11f, DIM, top = 2)
         row(c, "Hold each step", pill("${s.holdWeeks} weeks ▾") {
             val opts = (2..8).toList()
             choose("Hold each step", opts.map { "$it weeks" }, opts.indexOf(s.holdWeeks)) { saveSetup(s.copy(holdWeeks = opts[it])) }
@@ -574,12 +584,14 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
             }
             val rise = rr.max28
             val fa = rr.formAvg
+            val fx = rr.formExit
             cells(r, runsShort(m), rr.fitnessVsPlan?.let { WhatIf.signed1(it) } ?: "–",
                 if (rise != null) spans(WhatIf.signed1(rise) to (if (rise > MileageBuild.SAFE_HIGH) WARN else TEXT)) else "–",
-                if (fa != null) spans(FormCalc.fmt(fa) to FormZone.of(fa).color) else "–", 12f, TEXT)
+                if (fa != null) spans(FormCalc.fmt(fa) to (if (fx != null) WARN else FormZone.of(fa).color)) else "–", 12f, TEXT)
             c.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+            if (fx != null) tv(c, "⚠ ${MileageBuild.formExitText(fx)}", 11f, WARN, top = 2)
         }
-        tv(c, "Fitness vs plan: at the end of the ramp. Biggest 28-day rise: safe up to +${MileageBuild.SAFE_HIGH.toInt()}. Form: average of the ramp's last week.", 11f, FAINT, top = 4)
+        tv(c, "Fitness vs plan: at the end of the ramp. Biggest 28-day rise: safe up to +${MileageBuild.SAFE_HIGH.toInt()}. Form: average of the ramp's last week; amber when Form leaves the grey zone (−10 to +5) at any point of the ramp.", 11f, FAINT, top = 4)
     }
 
     // ---------------------------------------------------------------- tune a step

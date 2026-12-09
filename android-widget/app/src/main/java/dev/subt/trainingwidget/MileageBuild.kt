@@ -381,9 +381,24 @@ object MileageBuild {
         val growBy: GrowBy = GrowBy.PCT, val targetMiles: Double = 60.0, val targetPct: Double = 20.0,
         val stepMiles: Double = 2.5, val stepPct: Double = 5.0, val holdWeeks: Int = 4, val lighter: Boolean = true, val capMin: Int = DEFAULT_CAP,
         val runs: RunsMode = RunsMode.ONE,
+        /** The Monday step 1 starts; null = the Monday after the week now. "Now" (the week as written) lasts until then. */
+        val start: LocalDate? = null,
     )
 
     data class Step(val index: Int, val label: String, val miles: Double, val pct: Double, val startWeek: Int, val weeks: Int, val start: LocalDate)
+
+    /**
+     * The Monday step 1 starts for a week now starting [weekMonday]: [Setup.start] when it is a week after the week now or later (rounded
+     * down to its Monday), else (nothing saved, in the past, or earlier than that) the Monday after the week now.
+     */
+    fun firstStepMonday(weekMonday: LocalDate, s: Setup): LocalDate {
+        val earliest = weekMonday.plusWeeks(1)
+        val c = s.start?.let { mondayOf(it) } ?: return earliest
+        return if (c.isBefore(earliest)) earliest else c
+    }
+
+    /** The Mondays the Start picker offers: the earliest, then each following Monday ([count] weeks more). */
+    fun startOptions(weekMonday: LocalDate, count: Int = 16): List<LocalDate> = (0..count).map { weekMonday.plusWeeks(1L + it) }
 
     /** Where the ramp ends: the target miles of [s] for a week now of [base] miles. */
     fun targetOf(base: Double, s: Setup): Double = if (s.growBy == GrowBy.MILES) s.targetMiles else base * (1 + s.targetPct / 100.0)
@@ -394,6 +409,8 @@ object MileageBuild {
     /**
      * "Now" (the week as written, one week) then steps up to the target: each raises the level by the step size on the week now (not
      * compounding), is held [Setup.holdWeeks] weeks and, with [Setup.lighter], is preceded from the second step on by one lighter week.
+     * Step 1 starts on [firstStepMonday] (the Monday after the week now unless [Setup.start] says later); "Now" lasts until then. Every
+     * [Step.startWeek] counts weeks from [startMonday] (the week now), so the timeline and level multipliers follow without change.
      */
     fun steps(base: Double, s: Setup, startMonday: LocalDate): List<Step> {
         val out = ArrayList<Step>()
@@ -402,7 +419,9 @@ object MileageBuild {
         val amt = if (s.growBy == GrowBy.MILES) s.stepMiles else base * s.stepPct / 100.0
         if (amt <= 0.0001 || target <= base + 0.05) return out
         val n = ceil((target - base) / amt - 1e-9).toInt().coerceIn(1, 60)
-        var week = 1
+        val nowWeeks = ChronoUnit.WEEKS.between(startMonday, firstStepMonday(startMonday, s)).toInt().coerceAtLeast(1)
+        out[0] = out[0].copy(weeks = nowWeeks)
+        var week = nowWeeks
         for (k in 1..n) {
             val level = min(base + k * amt, target)
             val pct = if (base > 0) (level / base - 1) * 100.0 else 0.0
@@ -416,12 +435,12 @@ object MileageBuild {
     enum class WeekKind { NOW, STEP, LIGHTER }
     data class WeekLevel(val monday: LocalDate, val miles: Double, val kind: WeekKind, val step: Int)
 
-    /** Every week of the ramp: Now, then per step its hold weeks, with the lighter week (the previous step's level) between steps. */
+    /** Every week of the ramp: Now (until step 1 starts), then per step its hold weeks, with the lighter week (the previous step's level) between steps. */
     fun timeline(steps: List<Step>, s: Setup): List<WeekLevel> {
         if (steps.isEmpty()) return emptyList()
         val start = steps[0].start
         val out = ArrayList<WeekLevel>()
-        out += WeekLevel(start, steps[0].miles, WeekKind.NOW, 0)
+        for (w in 0 until steps[0].weeks) out += WeekLevel(start.plusWeeks(w.toLong()), steps[0].miles, WeekKind.NOW, 0)
         for (st in steps.drop(1)) {
             if (st.index >= 2 && s.lighter) out += WeekLevel(start.plusWeeks((st.startWeek - 1).toLong()), steps[st.index - 2].miles, WeekKind.LIGHTER, st.index - 1)
             for (w in 0 until st.weeks) out += WeekLevel(start.plusWeeks((st.startWeek + w).toLong()), st.miles, WeekKind.STEP, st.index)
@@ -628,22 +647,54 @@ object MileageBuild {
         val end = week.monday.plusWeeks(levels.size.toLong())
         val loads = rampLoads(snap, today, week.monday, loadPattern(snap, today, week.monday), end.plusDays(28), levelMult(levels, baseMiles))
         val sr = WhatIf.simulate(snap, today, loads, end.plusDays(28)) ?: return null
-        return maxChange28(sr, week.monday.plusDays(7), end.plusDays(14))
+        return maxChange28(sr, st[1].start, end.plusDays(14))
     }
 
-    class Fastest(val holdWeeks: Int?, val weeks: Int, val reach: LocalDate?)
+    /** [planExit]: the first day (from the build start to the ramp's end) the plan as it is, with no build, already has Form outside the grey zone. */
+    class Fastest(val holdWeeks: Int?, val weeks: Int, val reach: LocalDate?, val planExit: FormExit? = null)
 
-    /** Smallest hold (1 - 8 weeks per step, same step size and lighter weeks) whose ramp keeps every 28-day Fitness change at or under +4. */
-    fun fastestSafe(snap: Snapshot, today: LocalDate, week: BaseWeek, baseMiles: Double, s: Setup): Fastest? {
+    /** The first day Form (as shown) is outside the grey zone, and its value. */
+    class FormExit(val date: LocalDate, val form: Double)
+
+    /** First day in [from]..[to] where the shown Form (see [formShown]) is not in [FormZone.GREY] (-10 up to +5); null when every day is. */
+    fun formExit(sr: WhatIf.Series, from: LocalDate, to: LocalDate): FormExit? {
+        for (i in 0 until sr.size) {
+            val d = sr.dates[i]
+            if (d.isBefore(from) || d.isAfter(to)) continue
+            val f = formShown(sr.ctl[i], sr.atl[i])
+            if (FormZone.of(f) != FormZone.GREY) return FormExit(d, f)
+        }
+        return null
+    }
+
+    /**
+     * Where a simulated ramp takes Form out of the grey zone: judged from the build start (step 1) through the ramp's last day. Days before
+     * the start are the plan as written and are not counted; the four weeks after the ramp are left out too.
+     */
+    fun rampFormExit(r: RampSim): FormExit? = if (r.steps.size < 2) null else formExit(r.sim, r.steps[1].start, r.rampEnd)
+
+    /** "Form leaves the grey zone: −14% on Sun 17 Jan". */
+    fun formExitText(e: FormExit): String = "Form leaves the grey zone: ${FormCalc.fmt(e.form)} on ${dateDow(e.date)}"
+
+    /**
+     * Smallest hold (1 - 8 weeks per step, same step size, start and lighter weeks) whose ramp keeps every 28-day Fitness change at or under
+     * +4 AND keeps Form in the grey zone every day from the build start through the ramp's end (the automatic step plans of [est] with the
+     * Runs choice of [s], simulated as on the Fitness card).
+     */
+    fun fastestSafe(snap: Snapshot, today: LocalDate, week: BaseWeek, baseMiles: Double, s: Setup, est: Estimates = estimate(emptyList())): Fastest? {
         if (baseMiles <= 0) return null
+        val runs = effectiveRuns(week, s.runs)
+        var planExit: FormExit? = null
         for (h in 1..8) {
             val sh = s.copy(holdWeeks = h)
             val st = steps(baseMiles, sh, week.monday)
             if (st.size < 2) return null
             val ch = rampMax28(snap, today, week, baseMiles, sh) ?: continue
-            if (ch <= SAFE_HIGH) return Fastest(h, st.last().startWeek + h, st.last().start)
+            val sim = simulateRamp(snap, today, week, baseMiles, sh, est) { k -> stepPlan(week, baseMiles, st, k, est, s.capMin, runs) } ?: continue
+            if (planExit == null && h == 1) planExit = formExit(sim.plan, st[1].start, sim.rampEnd)
+            if (ch <= SAFE_HIGH && rampFormExit(sim) == null) return Fastest(h, st.last().startWeek + h, st.last().start)
         }
-        return Fastest(null, 0, null)
+        return Fastest(null, 0, null, planExit)
     }
 
     class StepSim(val fitnessVsPlan: Double?, val formAvg: Double?, val zone: FormZone?)
@@ -723,13 +774,13 @@ object MileageBuild {
     }
 
     /** One row of the Runs comparison: Fitness at the end of the ramp against the plan, the biggest 28-day rise, Form averaged over the ramp's last week. */
-    class RunsRow(val mode: RunsMode, val fitnessVsPlan: Double?, val max28: Double?, val formAvg: Double?)
+    class RunsRow(val mode: RunsMode, val fitnessVsPlan: Double?, val max28: Double?, val formAvg: Double?, val formExit: FormExit? = null)
 
     fun runsRow(mode: RunsMode, r: RampSim?): RunsRow {
         if (r == null) return RunsRow(mode, null, null, null)
         val fit = r.sim.ctlOn(r.rampEnd)?.let { a -> r.plan.ctlOn(r.rampEnd)?.let { b -> a - b } }
         val forms = (0..6).mapNotNull { k -> val d = r.rampEnd.minusDays(k.toLong()); val i = r.sim.index(d); if (i < 0) null else formShown(r.sim.ctl[i], r.sim.atl[i]) }
-        return RunsRow(mode, fit, maxChange28(r.sim, r.levels[0].monday.plusDays(7), r.after.plusDays(14)), if (forms.isEmpty()) null else forms.average())
+        return RunsRow(mode, fit, maxChange28(r.sim, r.steps[1].start, r.after.plusDays(14)), if (forms.isEmpty()) null else forms.average(), rampFormExit(r))
     }
 
     /** Fitness, Fatigue and Form on race morning (the end of the day before the race) for the ramp and for the plan. */
@@ -749,7 +800,12 @@ object MileageBuild {
 
     class Advice(val summary: String, val fastest: String?, val biggest: String?, val warnings: List<String>)
 
-    fun advise(snap: Snapshot?, today: LocalDate, week: BaseWeek, baseMiles: Double, s: Setup, weeks: List<Pair<LocalDate, Double>>): Advice {
+    /**
+     * [ramp]: the ramp as the page plays it (with the user's tuned days) for the Form warning; null plays the automatic plans. [est] is the
+     * athlete's estimates for the simulated plans (defaults when none).
+     */
+    fun advise(snap: Snapshot?, today: LocalDate, week: BaseWeek, baseMiles: Double, s: Setup, weeks: List<Pair<LocalDate, Double>>,
+               est: Estimates = estimate(emptyList()), ramp: RampSim? = null): Advice {
         val st = steps(baseMiles, s, week.monday)
         val target = targetOf(baseMiles, s)
         val pct = stepPctOf(baseMiles, s)
@@ -762,18 +818,26 @@ object MileageBuild {
             " ($totalWeeks weeks${if (s.lighter) " with lighter weeks" else ""})"
         var fastestTxt: String? = null
         if (snap != null) {
-            val f = fastestSafe(snap, today, week, baseMiles, s)
+            val f = fastestSafe(snap, today, week, baseMiles, s, est)
+            val runs = effectiveRuns(week, s.runs)
+            val r = ramp ?: simulateRamp(snap, today, week, baseMiles, s, est) { k -> stepPlan(week, baseMiles, st, k, est, s.capMin, runs) }
+            val exit = r?.let { rampFormExit(it) }
             if (f != null) {
-                fastestTxt = if (f.holdWeeks != null) "Fastest that keeps Fitness within +${SAFE_LOW.toInt()}…+${SAFE_HIGH.toInt()} per 28 days: ${f.holdWeeks} week${if (f.holdWeeks == 1) "" else "s"} per step → ${dateText(f.reach!!)}"
-                    else "No hold up to 8 weeks keeps Fitness within +${SAFE_HIGH.toInt()} per 28 days at this step size: use smaller steps."
+                val both = "Fitness within +${SAFE_LOW.toInt()}…+${SAFE_HIGH.toInt()} per 28 days and Form in the grey zone"
+                fastestTxt = if (f.holdWeeks != null) "Fastest that keeps $both: ${f.holdWeeks} week${if (f.holdWeeks == 1) "" else "s"} per step → ${dateText(f.reach!!)}"
+                    else "No hold up to 8 weeks keeps Fitness within +${SAFE_HIGH.toInt()} per 28 days and Form in the grey zone at this step size: use smaller steps." +
+                        (f.planExit?.let { " (The plan as it is already has Form at ${FormCalc.fmt(it.form)} on ${dateDow(it.date)}.)" } ?: "")
                 val chosen = rampMax28(snap, today, week, baseMiles, s)
+                val over = chosen != null && chosen > SAFE_HIGH
                 if (f.holdWeeks == null || s.holdWeeks < f.holdWeeks) {
                     val hint = if (f.holdWeeks != null) " (hold at least ${f.holdWeeks} week${if (f.holdWeeks == 1) "" else "s"} per step)" else ""
-                    warns.add("Faster than the fastest safe ramp$hint: Fitness would rise by more than +${SAFE_HIGH.toInt()} per 28 days.")
-                } else if (chosen != null && chosen > SAFE_HIGH) {
-                    warns.add("This ramp lifts Fitness by ${WhatIf.signed1(chosen)} over 28 days (safe: up to +${SAFE_HIGH.toInt()}).")
+                    val why = if (over || exit == null) "Fitness would rise by more than +${SAFE_HIGH.toInt()} per 28 days" else "Form would leave the grey zone"
+                    warns.add("Faster than the fastest safe ramp$hint: $why.")
+                } else if (over) {
+                    warns.add("This ramp lifts Fitness by ${WhatIf.signed1(chosen!!)} over 28 days (safe: up to +${SAFE_HIGH.toInt()}).")
                 }
             }
+            if (exit != null) warns.add(formExitText(exit))
         }
         val held = biggestHeld(weeks, NORMAL_WEEK_SHARE * baseMiles)
         val biggestTxt = if (held != null) "Biggest step you've held before: ${pctText(held.pct)} (${held.whenText}, ${mi(held.fromMi)} → ${mi(held.toMi)} mi a week)" else null

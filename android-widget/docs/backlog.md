@@ -458,3 +458,9 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - "Biggest step you've held" now counts only steps that started from a normal week (4-week average at least 60% of the week now) and is hidden when there is none: a comeback from very low mileage no longer shows as +351%.
 - Setup saves the Runs choice (older saved setups load as One a day). The ramp chart adds the run load of each step's plan (added minutes and second runs) to the plan's own loads; the existing safe-ramp advice is unchanged.
 - Build 9 Dec: runs options and Fitness view.
+
+## Ready 9 Dec — Build: start date; suggestions keep Form in the grey zone (code committed, not built)
+- New "Start" row on the Build setup card: step 1 can start on any Monday from the week after the week now up to 16 weeks later (e.g. Mon 4 Jan for the 21–31 Dec trip). "Now" (the week as written) lasts until then; the steps, lighter weeks, chart bars, step markers, Fitness simulation, push dates and advice all follow. A saved start that is in the past or earlier than that falls back to the default; older saved setups load as before.
+- "Fastest that keeps Fitness within +2…+4 per 28 days and Form in the grey zone": a hold now also has to keep shown Form (whole-number rule) within −10…+5 on every day from step 1 through the ramp's last day (the four weeks after are not counted; days before the start are the plan as written). If no hold up to 8 weeks does, the line says so and suggests smaller steps.
+- Your own setup: an amber "⚠ Form leaves the grey zone: −14% on Sun 17 Jan" warning (first date and value) in the Suggested ramp card; in Compare runs the Form value turns amber with the same warning under that row.
+- Build 9 Dec: start date and grey-zone check.

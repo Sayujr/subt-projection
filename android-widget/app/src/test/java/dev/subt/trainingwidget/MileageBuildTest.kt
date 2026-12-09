@@ -29,7 +29,7 @@ class MileageBuildTest {
     private val mon = LocalDate.of(2026, 12, 14)
     private val today = LocalDate.of(2026, 12, 7)
 
-    @After fun tearDown() { BuildPending.hidden = emptySet() }
+    @After fun tearDown() { BuildPending.hidden = emptySet(); FormCalc.percent = false }
 
     private fun s(dow: Int, name: String, min: Int, desc: String = "", load: Double = 0.0, dist: Double? = null, id: Long? = null, reps: Int = 0, repMin: Int = 0, start: LocalDate = mon): MileageBuild.Session {
         val date = start.plusDays(dow.toLong())
@@ -454,6 +454,12 @@ class MileageBuildTest {
         val s = Setup(GrowBy.MILES, targetMiles = 62.5, stepMiles = 3.0, holdWeeks = 3, lighter = false, capMin = 150, runs = RunsMode.DOUBLE2)
         Prefs.saveBuildSetup(ctx, s)
         assertEquals(s, Prefs.buildSetup(ctx))
+        assertNull(Prefs.buildSetup(ctx).start)                                   // a setup saved without a start (older versions) loads as "next week"
+        val late = s.copy(start = LocalDate.of(2027, 1, 4))
+        Prefs.saveBuildSetup(ctx, late)
+        assertEquals(late, Prefs.buildSetup(ctx))
+        Prefs.saveBuildSetup(ctx, s)
+        assertNull(Prefs.buildSetup(ctx).start)                                   // choosing the default clears the saved start
         assertEquals(RunsMode.ONE, RunsMode.of(null)); assertEquals(RunsMode.ONE, RunsMode.of("nonsense")); assertEquals(RunsMode.SEVEN, RunsMode.of("SEVEN"))
     }
 
@@ -669,5 +675,133 @@ class MileageBuildTest {
         // the same history with a normal starting week keeps the line
         val normal = MileageBuild.advise(steady(), today, w, base, ramp20, weeks(List(8) { 45.0 } + List(8) { 49.5 }))
         assertNotNull(normal.biggest)
+    }
+
+    // ------------------------------------------------------------------ start date
+
+    private val jan4 = LocalDate.of(2027, 1, 4)
+
+    @Test fun aChosenStartMovesStepOneAndNowLastsUntilThen() {
+        val w = week(); val base = MileageBuild.baseMetrics(w, est).miles
+        assertEquals(mon.plusWeeks(3), jan4)
+        val dflt = MileageBuild.steps(base, ramp20, mon)
+        assertEquals(mon.plusWeeks(1), dflt[1].start); assertEquals(1, dflt[0].weeks)         // no start: step 1 the Monday after the week now, as before
+        val late = ramp20.copy(start = jan4)
+        val st = MileageBuild.steps(base, late, mon)
+        assertEquals(3, st[0].weeks); assertEquals(mon, st[0].start)
+        assertEquals(jan4, st[1].start); assertEquals(jan4.plusWeeks(5), st[2].start)         // hold 4 weeks + the lighter week
+        assertEquals(dflt.map { it.miles }, st.map { it.miles })
+        assertEquals(jan4.minusDays(1), MileageBuild.stepEnd(st[0]))
+        val tl = MileageBuild.timeline(st, late)
+        assertEquals(listOf(MileageBuild.WeekKind.NOW, MileageBuild.WeekKind.NOW, MileageBuild.WeekKind.NOW, MileageBuild.WeekKind.STEP), tl.take(4).map { it.kind })
+        assertEquals(jan4, tl[3].monday); assertEquals(1, tl[3].step)
+        assertEquals(MileageBuild.WeekKind.LIGHTER, tl[7].kind); assertEquals(jan4.plusWeeks(4), tl[7].monday)
+        assertEquals(MileageBuild.timeline(dflt, ramp20).size + 2, tl.size)
+        val mult = MileageBuild.levelMult(tl, base)
+        assertEquals(1.0, mult(jan4.minusDays(1)), 1e-9); assertEquals(1.0, mult(mon.plusWeeks(1)), 1e-9)
+        assertEquals(st[1].miles / base, mult(jan4), 1e-9)
+        assertEquals(MileageBuild.levelMult(MileageBuild.timeline(dflt, ramp20), base)(mon.plusWeeks(1)), 1.05, 1e-9)   // the default would already be +5% there
+        // loads follow: unchanged before the start, raised from it
+        val pat = MileageBuild.loadPattern(steady(), today, mon)
+        val loads = MileageBuild.rampLoads(steady(), today, mon, pat, jan4.plusDays(6), mult)
+        val plain = MileageBuild.rampLoads(steady(), today, mon, pat, jan4.plusDays(6)) { 1.0 }
+        assertEquals(plain.getValue(jan4.minusDays(1)), loads.getValue(jan4.minusDays(1)), 1e-9)
+        assertEquals(plain.getValue(jan4) * mult(jan4), loads.getValue(jan4), 1e-9); assertTrue(loads.getValue(jan4) > plain.getValue(jan4))
+        // the simulated ramp: step numbers, the end and the 28-day window follow
+        val r = MileageBuild.simulateRamp(steady(), today, w, base, late, est) { k -> MileageBuild.stepPlan(w, base, st, k, est, late.capMin, RunsMode.ONE) }!!
+        val r0 = rampFor(RunsMode.ONE)
+        assertEquals(r0.rampEnd.plusWeeks(2), r.rampEnd)
+        assertEquals(jan4.minusDays(1), r.numbers[0].end); assertEquals(jan4, r.steps[1].start)
+        assertEquals(r0.steps.last().start.plusWeeks(2), r.steps.last().start)
+        assertNotNull(MileageBuild.rampMax28(steady(), today, w, base, late))
+        val f = MileageBuild.fastestSafe(steady(), today, w, base, late, est)!!
+        assertEquals(jan4.plusWeeks(((f.holdWeeks!! + 1) * 3).toLong()), f.reach)             // step 4 starts three hold+lighter blocks after step 1
+        assertTrue(MileageBuild.advise(steady(), today, w, base, late, weeks(List(16) { 45.0 }), est).summary.contains("from ${MileageBuild.dateText(st.last().start)}"))
+    }
+
+    @Test fun aStartBeforeNextWeekOrInThePastFallsBack() {
+        val w = week(); val base = MileageBuild.baseMetrics(w, est).miles
+        val dflt = mon.plusWeeks(1)
+        assertEquals(dflt, MileageBuild.firstStepMonday(mon, ramp20))
+        assertEquals(dflt, MileageBuild.firstStepMonday(mon, ramp20.copy(start = LocalDate.of(2026, 11, 2))))   // in the past
+        assertEquals(dflt, MileageBuild.firstStepMonday(mon, ramp20.copy(start = mon)))                         // the week now itself
+        assertEquals(jan4, MileageBuild.firstStepMonday(mon, ramp20.copy(start = LocalDate.of(2027, 1, 6))))    // a mid-week date reads as its Monday
+        assertEquals(MileageBuild.steps(base, ramp20, mon), MileageBuild.steps(base, ramp20.copy(start = LocalDate.of(2026, 11, 2)), mon))
+        val opts = MileageBuild.startOptions(mon)
+        assertEquals(dflt, opts.first()); assertEquals(17, opts.size); assertTrue(opts.all { it.dayOfWeek == java.time.DayOfWeek.MONDAY }); assertTrue(jan4 in opts)
+        assertEquals("Mon 4 Jan", MileageBuild.dateDow(jan4))
+    }
+
+    // ------------------------------------------------------------------ Form stays in the grey zone
+
+    /** +10% steps to +20% (percent Form): the 28-day Fitness rule alone passes a 1-week hold, but Form drops under -10% on the way. */
+    private val ramp10 = Setup(GrowBy.PCT, targetPct = 20.0, stepPct = 10.0)
+
+    private fun simFor(s: Setup): MileageBuild.RampSim {
+        val w = week(); val base = MileageBuild.baseMetrics(w, est).miles
+        val st = MileageBuild.steps(base, s, w.monday)
+        return MileageBuild.simulateRamp(steady(), today, w, base, s, est) { k -> MileageBuild.stepPlan(w, base, st, k, est, s.capMin, RunsMode.ONE) }!!
+    }
+
+    @Test fun fastestSafeRejectsAHoldWhoseFormLeavesTheGreyZoneEvenWhenTheFitnessRulePasses() {
+        FormCalc.percent = true
+        val w = week(); val base = MileageBuild.baseMetrics(w, est).miles
+        val one = ramp10.copy(holdWeeks = 1)
+        assertTrue(MileageBuild.rampMax28(steady(), today, w, base, one)!! <= MileageBuild.SAFE_HIGH)      // the 28-day rule is fine with 1 week...
+        val sim1 = simFor(one)
+        val exit = MileageBuild.rampFormExit(sim1)!!                                                        // ...but Form leaves the grey zone
+        assertTrue("form ${exit.form}", exit.form < -10.0); assertFalse(exit.date.isBefore(sim1.steps[1].start)); assertFalse(exit.date.isAfter(sim1.rampEnd))
+        val f = MileageBuild.fastestSafe(steady(), today, w, base, ramp10, est)!!
+        assertEquals(5, f.holdWeeks)                                                                        // first hold with Form inside -10..+5 all through the ramp
+        assertNull(MileageBuild.rampFormExit(simFor(ramp10.copy(holdWeeks = 5))))
+        for (h in 1..4) assertNotNull("hold $h", MileageBuild.rampFormExit(simFor(ramp10.copy(holdWeeks = h))))
+        // points mode (Form = Fitness - Fatigue) never leaves here, so the old answer stands
+        FormCalc.percent = false
+        assertEquals(1, MileageBuild.fastestSafe(steady(), today, w, base, ramp10, est)!!.holdWeeks)
+        // nothing qualifies: 20% steps fail the 28-day rule at 1 week and Form from 2 weeks on
+        FormCalc.percent = true
+        val none = MileageBuild.fastestSafe(steady(), today, w, base, Setup(GrowBy.PCT, targetPct = 20.0, stepPct = 20.0), est)!!
+        assertNull(none.holdWeeks)
+    }
+
+    @Test fun formBeforeTheBuildStartIsNotCounted() {
+        val d0 = LocalDate.of(2027, 1, 1)
+        val dates = (0 until 20).map { d0.plusDays(it.toLong()) }
+        // Fitness 50; Fatigue 70 (-40%) for the first 10 days, then 52 (-4%)
+        val sr = WhatIf.Series(dates, List(20) { 50.0 }, List(20) { if (it < 10) 70.0 else 52.0 })
+        assertEquals(d0, MileageBuild.formExit(sr, d0, d0.plusDays(19))!!.date)                           // points mode: 50 - 70 = -20, out
+        FormCalc.percent = true
+        assertNull(MileageBuild.formExit(sr, d0.plusDays(10), d0.plusDays(19)))
+        val e = MileageBuild.formExit(sr, d0.plusDays(5), d0.plusDays(19))!!
+        assertEquals(d0.plusDays(5), e.date); assertEquals(-40.0, e.form, 1e-9)
+        assertEquals("Form leaves the grey zone: −40% on Wed 6 Jan", MileageBuild.formExitText(e))
+    }
+
+    @Test fun adviceSaysBothRulesAndWarnsWithTheFirstDateAndFormValue() {
+        FormCalc.percent = true
+        val w = week(); val base = MileageBuild.baseMetrics(w, est).miles
+        val hist = weeks(List(8) { 45.0 } + List(8) { 49.5 })
+        val fast = MileageBuild.advise(steady(), today, w, base, ramp10.copy(holdWeeks = 1), hist, est)
+        assertEquals("Fastest that keeps Fitness within +2…+4 per 28 days and Form in the grey zone: 5 weeks per step → ${MileageBuild.dateText(MileageBuild.fastestSafe(steady(), today, w, base, ramp10, est)!!.reach!!)}", fast.fastest)
+        val exit = MileageBuild.rampFormExit(simFor(ramp10.copy(holdWeeks = 1)))!!
+        assertTrue(fast.warnings.joinToString(), fast.warnings.contains("Form leaves the grey zone: ${FormCalc.fmt(exit.form)} on ${MileageBuild.dateDow(exit.date)}"))
+        assertTrue(fast.warnings.any { it.startsWith("Faster than the fastest safe ramp (hold at least 5 weeks per step): Form would leave the grey zone") })
+        // a hold that stays in the grey zone: no Form warning
+        val ok = MileageBuild.advise(steady(), today, w, base, ramp10.copy(holdWeeks = 5), hist, est)
+        assertFalse(ok.warnings.joinToString(), ok.warnings.any { it.contains("grey zone") })
+        // nothing qualifies: say so, suggest smaller steps
+        val none = MileageBuild.advise(steady(), today, w, base, Setup(GrowBy.PCT, targetPct = 20.0, stepPct = 20.0), hist, est)
+        assertTrue(none.fastest!!, none.fastest!!.startsWith("No hold up to 8 weeks keeps Fitness within +4 per 28 days and Form in the grey zone") && none.fastest!!.contains("use smaller steps"))
+        // the page's own (tuned) ramp can be passed in for the warning
+        val tuned = MileageBuild.advise(steady(), today, w, base, ramp10.copy(holdWeeks = 5), hist, est, simFor(ramp10.copy(holdWeeks = 1)))
+        assertTrue(tuned.warnings.any { it.startsWith("Form leaves the grey zone") })
+    }
+
+    @Test fun aRunsComparisonRowRemembersWhereFormLeavesTheGreyZone() {
+        FormCalc.percent = true
+        val bad = MileageBuild.runsRow(RunsMode.ONE, simFor(ramp10.copy(holdWeeks = 1)))
+        assertNotNull(bad.formExit)
+        assertNull(MileageBuild.runsRow(RunsMode.ONE, simFor(ramp10.copy(holdWeeks = 5))).formExit)
+        assertNull(MileageBuild.runsRow(RunsMode.ONE, null).formExit)
     }
 }
