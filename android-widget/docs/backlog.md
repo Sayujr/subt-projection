@@ -450,3 +450,10 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
   The app then took that as "no heart rate" and put the planned load on the copy.
   The hidden load is now worked out from the weighted totals, so the copy stays at 0.
 - Checked 9 Dec against intervals.icu: Form % uses the whole-number Fitness and Fatigue (Tue 8 Dec: 57 / 59 → −4%), as the readout does.
+
+## Ready 9 Dec — Build: runs options (doubles, extra days) and the Fitness view (code committed, not built)
+- Runs setting on the Build page is now a real choice: One a day (as before), a double once a week, doubles twice a week, six or seven days (only counts above the week's run days). Second runs and added-day runs are easy, 30 m (less while a step's increase is small), at the week's own easy band; never on the long-run, SubT or E-Steady day, and not the day before the long run unless nothing else is free. They take part of each step's increase, so the other runs grow less; the long run keeps the cap. Day bars show a double as two stacked parts.
+- Push adds a second run as its own new event (evening, 18:00; an added day at the easy runs' usual time), named like "30m Easy (2nd)"; nothing existing is replaced for it, and Undo removes it with the rest.
+- New Fitness card: Fitness / Fatigue / Form over the whole ramp plus four weeks (the plan as it is as a dashed Fitness line, step starts and the A race marked), end-of-step Fitness, Fatigue, Form and weekly Load in each step row, race-morning Fitness / Form for the next A race against the plan, and a "Compare runs" table (Fitness vs plan at the end, biggest 28-day rise, Form of the last week); tap a row to pick it.
+- "Biggest step you've held" now counts only steps that started from a normal week (4-week average at least 60% of the week now) and is hidden when there is none: a comeback from very low mileage no longer shows as +351%.
+- Setup saves the Runs choice (older saved setups load as One a day). The ramp chart adds the run load of each step's plan (added minutes and second runs) to the plan's own loads; the existing safe-ramp advice is unchanged.

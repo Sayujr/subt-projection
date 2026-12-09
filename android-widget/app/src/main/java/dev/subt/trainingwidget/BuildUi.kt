@@ -6,10 +6,16 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.DashPathEffect
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -198,12 +204,15 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
         val est = dt.est
         val bm = MileageBuild.baseMetrics(week, est)
         val base = bm.miles
-        val setup = Prefs.buildSetup(a)
+        val saved = Prefs.buildSetup(a)
+        val setup = saved.copy(runs = MileageBuild.effectiveRuns(week, saved.runs))
         val st = MileageBuild.steps(base, setup, week.monday)
         val advice = MileageBuild.advise(snap, today, week, base, setup, dt.weeks)
+        val ramp = snap?.let { sn -> runCatching { MileageBuild.simulateRamp(sn, today, week, base, setup, est) { k -> planFor(dt, week, setup, st, k, base) } }.getOrNull() }
         setupCard(col, setup, base, week)
         adviceCard(col, advice)
-        chartCard(col, dt, setup, st, base, bm, est, wDp)
+        chartCard(col, dt, setup, st, base, bm, est, wDp, ramp)
+        if (snap != null && ramp != null) fitnessCard(col, dt, week, setup, st, base, est, snap, today, ramp)
         val k = selStep
         if (k in 1 until st.size && rec == null) tuneCard(col, dt, week, setup, st, k, base, bm, est, snap, today, wDp)
         else if (k in 1 until st.size) tv(col, "A push is waiting for review above; tuning opens again once you have decided.", 12f, DIM, top = 4)
@@ -273,7 +282,30 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
             val opts = (90..210 step 10).toList()
             choose("Long run cap", opts.map { capText(it) }, opts.indexOf(s.capMin)) { saveSetup(s.copy(capMin = opts[it])) }
         })
-        row(c, "Runs", pill("One a day") { Toast.makeText(a, "Added time goes onto the runs you already have; a second run is never added.", Toast.LENGTH_LONG).show() }, divider = false)
+        row(c, "Runs", pill("${s.runs.label} ▾") {
+            val opts = MileageBuild.runsOptions(week)
+            val n = week.days.count { it != null }
+            choose("Runs", opts.map { m ->
+                when (m) {
+                    MileageBuild.RunsMode.SIX -> "${m.label} (an easy run on ${6 - n} rest day${if (6 - n == 1) "" else "s"})"
+                    MileageBuild.RunsMode.SEVEN -> "${m.label} (an easy run on ${7 - n} rest day${if (7 - n == 1) "" else "s"})"
+                    else -> m.label
+                }
+            }, opts.indexOf(s.runs)) { saveSetup(s.copy(runs = opts[it])) }
+        }, divider = false)
+        tv(c, runsNote(s.runs), 11f, DIM, top = 2)
+    }
+
+    private fun runsNote(m: MileageBuild.RunsMode): String {
+        val first = when (m) {
+            MileageBuild.RunsMode.ONE -> "Added time goes onto the runs you already have; no second run."
+            MileageBuild.RunsMode.DOUBLE1 -> "One easy day a week gets a second easy run (30m, in the evening)."
+            MileageBuild.RunsMode.DOUBLE2 -> "Two easy days a week get a second easy run (30m, in the evening)."
+            MileageBuild.RunsMode.SIX -> "An easy run (30m) goes on rest days to reach six run days."
+            MileageBuild.RunsMode.SEVEN -> "An easy run (30m) goes on every rest day: seven run days."
+        }
+        return if (m == MileageBuild.RunsMode.ONE) first
+        else "$first Never on the long-run or SubT day, and not the day before the long run if it can be avoided. These runs take part of each step's increase, so the other runs grow less."
     }
 
     private fun adviceCard(col: LinearLayout, adv: MileageBuild.Advice) {
@@ -320,7 +352,7 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
         }
     }
 
-    private fun chartCard(col: LinearLayout, dt: Data, s: MileageBuild.Setup, st: List<Step>, base: Double, bm: MileageBuild.Metrics, est: MileageBuild.Estimates, wDp: Int) {
+    private fun chartCard(col: LinearLayout, dt: Data, s: MileageBuild.Setup, st: List<Step>, base: Double, bm: MileageBuild.Metrics, est: MileageBuild.Estimates, wDp: Int, ramp: MileageBuild.RampSim?) {
         val c = card(col)
         label(c, "Weekly miles")
         val ys = MileageBuild.yearStats(dt.weeks, LocalDate.now())
@@ -336,36 +368,219 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
         }
         val lines = ys?.let { listOf(HLine(it.first, "avg ${MileageBuild.mi(it.first)}"), HLine(it.second, "peak ${MileageBuild.mi(it.second)}")) } ?: emptyList()
         c.addView(WeeksChart(a, bars, lines), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(170)).apply { topMargin = dp(6) })
-        for (step in st) stepRow(c, step, s, base, bm, est, dt)
+        for (step in st) stepRow(c, step, s, base, bm, est, dt, ramp)
         if (st.size < 2) tv(c, "Raise the target above your week now to get steps.", 12f, DIM, top = 6)
     }
 
     /** The planned step (or the user's tuned version). */
     private fun planFor(dt: Data, week: MileageBuild.BaseWeek, s: MileageBuild.Setup, st: List<Step>, k: Int, base: Double): List<DayPlan> =
-        userPlan[k] ?: if (k == 0) (0..6).map { DayPlan(it, week.days[it]) } else MileageBuild.autoPlan(week, base, st[k].miles, dt.est, s.capMin)
+        userPlan[k] ?: MileageBuild.stepPlan(week, base, st, k, dt.est, s.capMin, s.runs)
 
-    private fun stepRow(c: LinearLayout, step: Step, s: MileageBuild.Setup, base: Double, bm: MileageBuild.Metrics, est: MileageBuild.Estimates, dt: Data) {
+    private fun stepRow(c: LinearLayout, step: Step, s: MileageBuild.Setup, base: Double, bm: MileageBuild.Metrics, est: MileageBuild.Estimates, dt: Data, ramp: MileageBuild.RampSim?) {
         val week = dt.week!!
         val plan = planFor(dt, week, s, MileageBuild.steps(base, s, week.monday), step.index, base)
         val pm = MileageBuild.planMetrics(plan, est)
         val on = step.index == selStep
-        val r = LinearLayout(a).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        val o = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
             setBackgroundResource(if (on) R.drawable.chip_on else R.drawable.chip_off); setPadding(dp(10), dp(8), dp(10), dp(8))
             if (step.index > 0) setOnClickListener { selStep = if (on) -1 else step.index; selDow = -1; redraw() }
         }
+        val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val left = if (step.index == 0) "Now · from ${MileageBuild.dateText(step.start)}" else "${step.label} · from ${MileageBuild.dateText(step.start)}"
         r.addView(TextView(a).apply { text = left; setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); setTextColor(TEXT) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         r.addView(TextView(a).apply {
             text = "${MileageBuild.miKm(pm.miles)} · ${MileageBuild.timeText(pm.minutes)}" + if (step.index > 0) " ›" else ""
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); setTextColor(TEXT); gravity = Gravity.END
         })
-        c.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        o.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val nums = ramp?.numbers?.firstOrNull { it.step == step.index }
+        if (nums != null) {
+            val sb = SpannableStringBuilder("End of step: Fitness ${nums.fitness.roundToInt()} · Fatigue ${nums.fatigue.roundToInt()} · Form ")
+            val f = FormCalc.fmt(nums.form); val from = sb.length
+            sb.append(f); sb.setSpan(ForegroundColorSpan(FormZone.of(nums.form).color), from, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.append(" · Load ${nums.weeklyLoad.roundToInt()} a week")
+            o.addView(TextView(a).apply { text = sb; setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); setTextColor(DIM); setPadding(0, dp(2), 0, 0) })
+        }
+        c.addView(o, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+    }
+
+    // ---------------------------------------------------------------- Fitness view: chart, race morning, runs comparison
+
+    /** Fitness / Fatigue over the ramp (Fitness blue, Fatigue purple, as on Today; dashed blue: Fitness on the plan as it is) and Form by zone below it. */
+    private inner class FitChart(ctx: Context, val r: MileageBuild.RampSim, val race: LocalDate?) : View(ctx) {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        private fun stroke(color: Int, w: Float, dash: Boolean = false) = p.apply {
+            reset(); isAntiAlias = true; style = Paint.Style.STROKE; strokeWidth = w * d; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND; this.color = color
+            pathEffect = if (dash) DashPathEffect(floatArrayOf(4f * d, 3.5f * d), 0f) else null
+        }
+        private fun dotted(color: Int = 0x449AA3B2) = p.apply {
+            reset(); isAntiAlias = true; style = Paint.Style.STROKE; strokeWidth = 1f * d; this.color = color
+            pathEffect = DashPathEffect(floatArrayOf(1.5f * d, 3f * d), 0f)
+        }
+        private fun text(color: Int, size: Float = 9f) = p.apply { reset(); isAntiAlias = true; style = Paint.Style.FILL; this.color = color; textSize = size * d }
+        private fun withA(color: Int, al: Int) = (color and 0x00FFFFFF) or (al shl 24)
+        private fun nice(range: Double): Double {
+            val raw = range / 3; val mag = Math.pow(10.0, Math.floor(Math.log10(raw))); val n = raw / mag
+            return mag * (if (n < 1.5) 1.0 else if (n < 3) 2.0 else if (n < 7) 5.0 else 10.0)
+        }
+
+        override fun onDraw(c: Canvas) {
+            val sr = r.sim; val n = sr.size
+            if (n < 2) return
+            val w = width.toFloat(); val h = height.toFloat()
+            val left = 26f * d; val right = w - 2f * d
+            val axis = 13f * d
+            val top = RectF(left, 14f * d, right, (h - axis) * 0.62f)
+            val frm = RectF(left, top.bottom + 8f * d, right, h - axis)
+            fun x(i: Int) = left + i * (right - left) / (n - 1)
+            val fit = sr.ctl; val fat = sr.atl; val planC = r.plan.ctl.take(n)
+            // ---- Fitness / Fatigue panel
+            var lo = minOf(fit.min(), fat.min(), planC.min()); var hi = maxOf(fit.max(), fat.max(), planC.max())
+            if (hi - lo < 4.0) { val mid = (hi + lo) / 2; lo = mid - 2.0; hi = mid + 2.0 }
+            val mg = (hi - lo) * 0.08; lo -= mg; hi += mg
+            fun yT(v: Double) = (top.bottom - (v - lo) / (hi - lo) * top.height()).toFloat()
+            val step = nice(hi - lo)
+            var g = Math.ceil(lo / step) * step
+            while (g <= hi) {
+                val y = yT(g)
+                if (y > top.top + 4f * d && y < top.bottom - 2f * d) { c.drawLine(left, y, right, y, dotted()); c.drawText(g.roundToInt().toString(), 0f, y + 3.5f * d, text(FAINT)) }
+                g += step
+            }
+            val line = Path(); fit.forEachIndexed { i, v -> if (i == 0) line.moveTo(x(i), yT(v)) else line.lineTo(x(i), yT(v)) }
+            val fill = Path(line).apply { lineTo(x(n - 1), top.bottom); lineTo(x(0), top.bottom); close() }
+            c.drawPath(fill, p.apply {
+                reset(); isAntiAlias = true; style = Paint.Style.FILL
+                shader = LinearGradient(0f, top.top, 0f, top.bottom, withA(FormColors.FITNESS, 0x70), withA(FormColors.FITNESS, 0x00), Shader.TileMode.CLAMP)
+            })
+            val planPath = Path(); planC.forEachIndexed { i, v -> if (i == 0) planPath.moveTo(x(i), yT(v)) else planPath.lineTo(x(i), yT(v)) }
+            c.drawPath(planPath, stroke(withA(FormColors.FITNESS, 0x99), 1.5f, dash = true))
+            c.drawPath(line, stroke(FormColors.FITNESS, 1.8f))
+            val fatPath = Path(); fat.forEachIndexed { i, v -> if (i == 0) fatPath.moveTo(x(i), yT(v)) else fatPath.lineTo(x(i), yT(v)) }
+            c.drawPath(fatPath, stroke(FormColors.FATIGUE, 1.5f))
+            // ---- Form panel
+            val forms = List(n) { MileageBuild.formShown(fit[it], fat[it]) }
+            var flo = minOf(forms.min(), 0.0); var fhi = maxOf(forms.max(), 0.0)
+            if (fhi - flo < 4.0) { val mid = (fhi + flo) / 2; flo = mid - 2.0; fhi = mid + 2.0 }
+            val fm = (fhi - flo) * 0.08; flo -= fm; fhi += fm
+            fun yF(v: Double) = (frm.bottom - (v - flo) / (fhi - flo) * frm.height()).toFloat()
+            for (z in FormZone.entries) {
+                val zt = yF(minOf(z.upper, fhi)).coerceIn(frm.top, frm.bottom); val zb = yF(maxOf(z.lower, flo)).coerceIn(frm.top, frm.bottom)
+                if (zb - zt < 0.5f) continue
+                c.drawRect(frm.left, zt, frm.right, zb, p.apply { reset(); style = Paint.Style.FILL; color = withA(z.color, 0x24) })
+            }
+            c.drawLine(left, yF(0.0), right, yF(0.0), p.apply {
+                reset(); isAntiAlias = true; style = Paint.Style.STROKE; strokeWidth = 1f * d; color = 0x669AA3B2; pathEffect = DashPathEffect(floatArrayOf(3f * d, 3f * d), 0f)
+            })
+            for (t in listOf(-30.0, -10.0, 5.0, 25.0)) {
+                if (t <= flo || t >= fhi) continue
+                c.drawLine(left, yF(t), right, yF(t), dotted())
+                c.drawText((if (t > 0) "+${t.toInt()}" else "${t.toInt()}") + FormCalc.unit, 0f, yF(t) + 3.5f * d, text(FAINT))
+            }
+            c.drawText("0", 0f, yF(0.0) + 3.5f * d, text(FAINT))
+            for (i in 1 until n) c.drawLine(x(i - 1), yF(forms[i - 1]), x(i), yF(forms[i]), stroke(FormZone.of(forms[i]).color, 1.5f))
+            // ---- step starts and the race
+            var lastEnd = -1f
+            for (stp in r.steps.drop(1)) {
+                val i = sr.index(stp.start)
+                if (i < 0) continue
+                val xx = x(i)
+                c.drawLine(xx, top.top, xx, frm.bottom, dotted(0x889AA3B2.toInt()))
+                val tp = text(DIM)
+                if (xx - 1f * d > lastEnd) { c.drawText(stp.label, xx + 2f * d, 10f * d, tp); lastEnd = xx + 2f * d + tp.measureText(stp.label) + 3f * d }
+            }
+            if (race != null) {
+                val i = sr.index(race).takeIf { it >= 0 } ?: sr.index(race.minusDays(1)).takeIf { it >= 0 }
+                if (i != null) {
+                    val xx = x(i)
+                    c.drawLine(xx, top.top, xx, frm.bottom, stroke(WARN, 1.2f))
+                    val dp0 = p.apply { reset(); isAntiAlias = true; style = Paint.Style.FILL; color = WARN }
+                    c.drawCircle(xx, yT(fit[i]), 3f * d, dp0)
+                    val tp = text(WARN)
+                    if (xx > w * 0.8f) { tp.textAlign = Paint.Align.RIGHT; c.drawText("race", xx - 3f * d, 10f * d, tp) } else c.drawText("race", xx + 3f * d, 10f * d, tp)
+                }
+            }
+            // ---- dates along the bottom
+            val gs = if (n > 160) 56 else 28
+            var i = 0
+            val tp = text(FAINT); tp.textAlign = Paint.Align.CENTER
+            while (i < n) {
+                val lbl = MileageBuild.dateText(sr.dates[i]); val xx = x(i)
+                if (xx - tp.measureText(lbl) / 2 > 0 && xx + tp.measureText(lbl) / 2 < w) c.drawText(lbl, xx, h - 2f * d, tp)
+                i += gs
+            }
+        }
+    }
+
+    private fun spans(vararg parts: Pair<String, Int>): CharSequence {
+        val sb = SpannableStringBuilder()
+        for ((t, col) in parts) { val from = sb.length; sb.append(t); sb.setSpan(ForegroundColorSpan(col), from, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+        return sb
+    }
+
+    private fun runsShort(m: MileageBuild.RunsMode) = when (m) {
+        MileageBuild.RunsMode.ONE -> "One a day"; MileageBuild.RunsMode.DOUBLE1 -> "Double ×1"; MileageBuild.RunsMode.DOUBLE2 -> "Doubles ×2"
+        MileageBuild.RunsMode.SIX -> "6 days"; MileageBuild.RunsMode.SEVEN -> "7 days"
+    }
+
+    private fun fitnessCard(
+        col: LinearLayout, dt: Data, week: MileageBuild.BaseWeek, s: MileageBuild.Setup, st: List<Step>, base: Double,
+        est: MileageBuild.Estimates, snap: Snapshot, today: LocalDate, ramp: MileageBuild.RampSim,
+    ) {
+        val c = card(col)
+        label(c, "Fitness, Fatigue and Form")
+        tv(c, "The whole ramp with your Runs choice, to four weeks after it. Form is shown as on Today.", 12f, DIM, top = 2)
+        val morning = runCatching { MileageBuild.raceMorning(snap.races, today, ramp) }.getOrNull()
+        c.addView(FitChart(a, ramp, morning?.date), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(230)).apply { topMargin = dp(6) })
+        tv(c, spans("━ Fitness  " to FormColors.FITNESS, "┅ Fitness on the plan as it is  " to DIM, "━ Fatigue  " to FormColors.FATIGUE, "┆ step starts" to DIM) , 11f, DIM, top = 4)
+        tv(c, "Per-step numbers (end of each step) are in the step list above.", 11f, FAINT, top = 2)
+        // Race morning
+        if (morning != null) {
+            label(c, "Race morning · ${morning.race.name} · ${MileageBuild.dateDow(morning.date)}", top = 12)
+            tv(c, "The end of the day before the race, with this build and on the plan as it is.", 11f, FAINT, top = 2)
+            val rt = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+            tile(rt, "Fitness", "${morning.fitness.roundToInt()}", "plan ${morning.planFitness.roundToInt()} · ${WhatIf.signed1(morning.fitness - morning.planFitness)}")
+            tile(rt, "Fatigue", "${morning.fatigue.roundToInt()}", "plan ${morning.planFatigue.roundToInt()}")
+            tile(rt, "Form", FormCalc.fmt(morning.form), "${FormZone.of(morning.form).label.removeSuffix(" zone")} · plan ${FormCalc.fmt(morning.planForm)}", FormZone.of(morning.form).color)
+            c.addView(rt, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+        }
+        // Compare runs
+        label(c, "Compare runs", top = 12)
+        tv(c, "Same weekly miles each time; only how the time is spread over the week changes. Tap a row to use it.", 11f, FAINT, top = 2)
+        fun cells(parent: LinearLayout, a0: CharSequence, a1: CharSequence, a2: CharSequence, a3: CharSequence, sp: Float, color: Int) {
+            val l = listOf(a0, a1, a2, a3)
+            l.forEachIndexed { i, t ->
+                parent.addView(TextView(a).apply { text = t; setTextSize(TypedValue.COMPLEX_UNIT_SP, sp); setTextColor(color); gravity = if (i == 0) Gravity.START else Gravity.END },
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, if (i == 0) 1.3f else 1f))
+            }
+        }
+        val head = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(10), dp(6), dp(10), 0) }
+        cells(head, "Runs", "Fitness vs plan", "Biggest 28-day rise", "Form, last week", 11f, DIM)
+        c.addView(head)
+        for (m in MileageBuild.runsOptions(week)) {
+            val rs = if (m == s.runs) ramp else runCatching {
+                MileageBuild.simulateRamp(snap, today, week, base, s.copy(runs = m), est) { k -> MileageBuild.stepPlan(week, base, st, k, est, s.capMin, m) }
+            }.getOrNull()
+            val rr = MileageBuild.runsRow(m, rs)
+            val on = m == s.runs
+            val r = LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setBackgroundResource(if (on) R.drawable.chip_on else R.drawable.chip_off); setPadding(dp(10), dp(8), dp(10), dp(8))
+                setOnClickListener { if (!on) saveSetup(s.copy(runs = m)) }
+            }
+            val rise = rr.max28
+            val fa = rr.formAvg
+            cells(r, runsShort(m), rr.fitnessVsPlan?.let { WhatIf.signed1(it) } ?: "–",
+                if (rise != null) spans(WhatIf.signed1(rise) to (if (rise > MileageBuild.SAFE_HIGH) WARN else TEXT)) else "–",
+                if (fa != null) spans(FormCalc.fmt(fa) to FormZone.of(fa).color) else "–", 12f, TEXT)
+            c.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+        }
+        tv(c, "Fitness vs plan: at the end of the ramp. Biggest 28-day rise: safe up to +${MileageBuild.SAFE_HIGH.toInt()}. Form: average of the ramp's last week.", 11f, FAINT, top = 4)
     }
 
     // ---------------------------------------------------------------- tune a step
 
-    private class DBar(val baseMin: Int, val addMin: Int, val color: Int, val rest: Boolean, val sel: Boolean)
+    private class DBar(val baseMin: Int, val addMin: Int, val color: Int, val rest: Boolean, val sel: Boolean, val extraMin: Int = 0)
 
     private inner class DayBars(ctx: Context, val bars: List<DBar>, val tap: (Int) -> Unit) : View(ctx) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -373,7 +588,7 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
         override fun onDraw(c: Canvas) {
             val w = width.toFloat(); val h = height.toFloat()
             val bottom = h - dp(16); val top = dp(18).toFloat()
-            val maxM = max(bars.maxOfOrNull { it.baseMin + it.addMin } ?: 60, 60).toFloat()
+            val maxM = max(bars.maxOfOrNull { it.baseMin + it.addMin + it.extraMin } ?: 60, 60).toFloat()
             val bw = w / bars.size
             bars.forEachIndexed { i, b ->
                 val x0 = i * bw + 6 * d; val x1 = (i + 1) * bw - 6 * d
@@ -389,12 +604,25 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
                     c.drawText("+${b.addMin}m", (x0 + x1) / 2, (y(b.baseMin) + y(b.baseMin + b.addMin)) / 2 + sp(4f), p)
                     p.typeface = Typeface.DEFAULT
                 }
+                val main = b.baseMin + b.addMin
+                if (b.extraMin > 0) {
+                    // a second (or added) easy run: its own part, stacked above the day's run
+                    val yTop = y(main + b.extraMin); val yBot = if (main > 0) y(main) - 2 * d else bottom
+                    p.style = Paint.Style.FILL; p.color = GOOD
+                    c.drawRoundRect(RectF(x0, yTop, x1, yBot), 3 * d, 3 * d, p)
+                    if (yBot - yTop >= 14 * d) {
+                        p.color = 0xFF0B0D12.toInt(); p.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                        c.drawText("2nd", (x0 + x1) / 2, (yTop + yBot) / 2 + sp(4f), p)
+                        p.typeface = Typeface.DEFAULT
+                    }
+                }
+                val tot = main + b.extraMin
                 if (b.sel) {
                     p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f * d; p.color = BLUE
-                    c.drawRoundRect(RectF(x0 - 3 * d, y(b.baseMin + b.addMin) - 16 * d, x1 + 3 * d, bottom + 2 * d), 5 * d, 5 * d, p)
+                    c.drawRoundRect(RectF(x0 - 3 * d, y(tot) - 16 * d, x1 + 3 * d, bottom + 2 * d), 5 * d, 5 * d, p)
                 }
                 p.style = Paint.Style.FILL; p.color = TEXT
-                c.drawText(if (b.baseMin + b.addMin > 0) MileageBuild.timeText(b.baseMin + b.addMin) else "rest", (x0 + x1) / 2, y(b.baseMin + b.addMin) - 5 * d, p)
+                c.drawText(if (tot > 0) MileageBuild.timeText(tot) else "rest", (x0 + x1) / 2, y(tot) - 5 * d, p)
                 p.color = DIM; c.drawText(MileageBuild.dayName(i).take(1), (x0 + x1) / 2, bottom + sp(12f), p)
             }
         }
@@ -425,9 +653,9 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
         val c = card(col)
         label(c, "Step $k · ${MileageBuild.dateText(step.start)} – ${MileageBuild.dateText(MileageBuild.stepEnd(step))}")
         tv(c, "${step.label} on your week now (the plan as written). Tap a day to tune it.", 12f, DIM, top = 2)
-        val bars = plan.map { p -> DBar(p.baseMin + p.repDeltaMin, p.addMin, p.base?.let { segColor(it.seg) } ?: FAINT, p.base == null, p.dow == selDow) }
+        val bars = plan.map { p -> DBar(p.baseMin + p.repDeltaMin, p.addMin, p.base?.let { segColor(it.seg) } ?: FAINT, p.base == null, p.dow == selDow, p.extraMin) }
         c.addView(DayBars(a, bars) { i -> selDow = if (selDow == i) -1 else i; redraw() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(150)).apply { topMargin = dp(6) })
-        tv(c, "● Easy  ● E-Steady / long  ● SubT   ┆ added easy", 11f, DIM, top = 4)
+        tv(c, "● Easy  ● E-Steady / long  ● SubT   ┆ added easy" + if (plan.any { it.extraMin > 0 }) "   ■ 2nd run" else "", 11f, DIM, top = 4)
         fun edit(i: Int, f: (DayPlan) -> DayPlan) {
             userPlan[k] = plan.mapIndexed { j, p -> if (j == i) f(p) else p }; redraw()
         }
@@ -436,8 +664,8 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
             val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(TILE); setPadding(dp(12), dp(10), dp(12), dp(10)) }
             val b = sel.base
             label(box, "${MileageBuild.dayName(sel.dow)} · ${b?.seg?.label ?: "rest"}")
-            if (b == null) tv(box, "A rest day stays a rest day: the app never adds a second run or a new one.", 12f, DIM, top = 4)
-            else {
+            if (b == null && sel.extraMin == 0) tv(box, "A rest day stays a rest day unless the Runs setting adds an easy run here.", 12f, DIM, top = 4)
+            if (b != null) {
                 val ctl = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                 ctl.addView(pill("−5m", if (sel.addMin >= 5) TEXT else FAINT) { if (sel.addMin >= 5) edit(sel.dow) { it.copy(addMin = it.addMin - 5) } })
                 ctl.addView(TextView(a).apply { text = MileageBuild.timeText(sel.totalMin); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); setTextColor(TEXT); setPadding(dp(10), 0, dp(10), 0)
@@ -473,6 +701,16 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
                     }, divider = false)
                 }
             }
+            if (sel.extraMin > 0) {
+                val ec = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                val canLess = sel.extraMin > MileageBuild.EXTRA_FLOOR
+                ec.addView(pill("−5m", if (canLess) TEXT else FAINT) { if (canLess) edit(sel.dow) { it.copy(extraMin = it.extraMin - 5) } })
+                ec.addView(TextView(a).apply { text = MileageBuild.timeText(sel.extraMin); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); setTextColor(TEXT); setPadding(dp(10), 0, dp(10), 0)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
+                val canMore = sel.extraMin + 5 <= MileageBuild.EASY_DAY_MAX
+                ec.addView(pill("+5m", if (canMore) TEXT else FAINT) { if (canMore) edit(sel.dow) { it.copy(extraMin = it.extraMin + 5) } })
+                row(box, if (b == null) "Added run (easy)" else "2nd run (easy, evening)", ec, divider = false)
+            }
             c.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
         }
         // Tiles
@@ -506,7 +744,8 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
         val creds = Prefs.credentials(a) ?: return
         val first = events.minOf { it.date }; val last = events.maxOf { it.date }
         AlertDialog.Builder(a).setTitle("Add ${events.size} planned session${if (events.size == 1) "" else "s"} to intervals.icu?")
-            .setMessage("${step.label}: new planned runs from $first to $last, each a copy of a session on your plan with easy time added (or the rep change you tuned).\n\n" +
+            .setMessage("${step.label}: new planned runs from $first to $last, each a copy of a session on your plan with easy time added (or the rep change you tuned)." +
+                (if (events.any { it.replaces == null }) " A second or added easy run is its own new session (evening start for a second run)." else "") + "\n\n" +
                 "Nothing on intervals.icu is changed or removed. The old sessions stay until you remove them in the review that follows; you can undo the push there.")
             .setPositiveButton("Add ${events.size}") { _, _ -> doPush(creds, step, events) }
             .setNegativeButton("Cancel", null).show()

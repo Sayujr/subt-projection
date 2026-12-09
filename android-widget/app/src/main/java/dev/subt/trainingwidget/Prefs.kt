@@ -48,13 +48,14 @@ object Prefs {
             holdWeeks = p.getInt("build_hold", d.holdWeeks).coerceIn(1, 12),
             lighter = p.getBoolean("build_lighter", d.lighter),
             capMin = p.getInt("build_cap", d.capMin).coerceIn(60, 240),
+            runs = MileageBuild.RunsMode.of(p.getString("build_runs", null)),
         )
     }
 
     fun saveBuildSetup(ctx: Context, s: MileageBuild.Setup) = sp(ctx).edit()
         .putString("build_grow", s.growBy.name).putFloat("build_target_mi", s.targetMiles.toFloat()).putFloat("build_target_pct", s.targetPct.toFloat())
         .putFloat("build_step_mi", s.stepMiles.toFloat()).putFloat("build_step_pct", s.stepPct.toFloat()).putInt("build_hold", s.holdWeeks)
-        .putBoolean("build_lighter", s.lighter).putInt("build_cap", s.capMin).apply()
+        .putBoolean("build_lighter", s.lighter).putInt("build_cap", s.capMin).putString("build_runs", s.runs.name).apply()
 
     private var buildRaw: String? = null
     private var buildRec: MileageBuild.PushRecord? = null

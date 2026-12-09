@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import dev.subt.trainingwidget.MileageBuild.BaseWeek
 import dev.subt.trainingwidget.MileageBuild.DayPlan
 import dev.subt.trainingwidget.MileageBuild.GrowBy
+import dev.subt.trainingwidget.MileageBuild.RunsMode
 import dev.subt.trainingwidget.MileageBuild.Seg
 import dev.subt.trainingwidget.MileageBuild.Setup
 import org.json.JSONObject
@@ -361,7 +362,7 @@ class MileageBuildTest {
 
     @Test fun adviceWarnsAboutRampsFasterThanSafeAndStepsBiggerThanHeld() {
         val w = week(); val base = MileageBuild.baseMetrics(w, est).miles
-        val hist = weeks(List(8) { 30.0 } + List(8) { 33.0 })
+        val hist = weeks(List(8) { 45.0 } + List(8) { 49.5 })
         val calm = MileageBuild.advise(steady(), today, w, base, Setup(GrowBy.PCT, targetPct = 20.0, stepPct = 5.0, holdWeeks = 4), hist)
         assertTrue(calm.warnings.joinToString(), calm.warnings.isEmpty())
         assertTrue(calm.summary.startsWith("4 steps of +5%, 4 weeks each"))
@@ -450,8 +451,223 @@ class MileageBuildTest {
     @Test fun setupIsSavedBetweenVisits() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         assertEquals(Setup(), Prefs.buildSetup(ctx))
-        val s = Setup(GrowBy.MILES, targetMiles = 62.5, stepMiles = 3.0, holdWeeks = 3, lighter = false, capMin = 150)
+        val s = Setup(GrowBy.MILES, targetMiles = 62.5, stepMiles = 3.0, holdWeeks = 3, lighter = false, capMin = 150, runs = RunsMode.DOUBLE2)
         Prefs.saveBuildSetup(ctx, s)
         assertEquals(s, Prefs.buildSetup(ctx))
+        assertEquals(RunsMode.ONE, RunsMode.of(null)); assertEquals(RunsMode.ONE, RunsMode.of("nonsense")); assertEquals(RunsMode.SEVEN, RunsMode.of("SEVEN"))
+    }
+
+    // ------------------------------------------------------------------ Runs: doubles and added days
+
+    private fun days(vararg d: MileageBuild.Session?): List<MileageBuild.Session?> = d.toList()
+
+    @Test fun runsOptionsOfferOnlyMoreDaysThanTheWeekHas() {
+        assertEquals(listOf(RunsMode.ONE, RunsMode.DOUBLE1, RunsMode.DOUBLE2, RunsMode.SEVEN), MileageBuild.runsOptions(week()))   // six run days: only seven is more
+        val five = BaseWeek(mon, days(s(0, "Easy", 60), s(1, "3'x10 repeats", 75, reps = 10, repMin = 3), null, s(3, "Easy", 60), s(4, "Easy", 60), null, s(6, "Long run", 140)))
+        assertEquals(listOf(RunsMode.ONE, RunsMode.DOUBLE1, RunsMode.DOUBLE2, RunsMode.SIX, RunsMode.SEVEN), MileageBuild.runsOptions(five))
+        assertEquals(RunsMode.ONE, MileageBuild.effectiveRuns(week(), RunsMode.SIX))
+        assertEquals(RunsMode.SIX, MileageBuild.effectiveRuns(five, RunsMode.SIX))
+    }
+
+    @Test fun doublesGoOnEasyDaysNeverLongSubtOrTheDayBeforeTheLongRun() {
+        val w = week()   // Mon easy, Tue SubT, Wed E-Steady, Thu easy, Fri rest, Sat easy (day before the long run), Sun long
+        assertEquals(listOf(0), MileageBuild.extraSlots(w.days, RunsMode.DOUBLE1))
+        assertEquals(listOf(0, 3), MileageBuild.extraSlots(w.days, RunsMode.DOUBLE2))
+        assertTrue(MileageBuild.extraSlots(w.days, RunsMode.ONE).isEmpty())
+        for (m in listOf(RunsMode.DOUBLE1, RunsMode.DOUBLE2)) for (i in MileageBuild.extraSlots(w.days, m)) {
+            assertEquals(Seg.EASY, w.days[i]!!.seg); assertTrue("not before the long run", i != 5)
+        }
+        // when the day before the long run is the only easy day it is still used (nothing else will do)
+        val only = days(null, s(1, "3'x10 repeats", 75, reps = 10, repMin = 3), null, null, null, s(5, "Easy", 60), s(6, "Long run", 140))
+        assertEquals(listOf(5), MileageBuild.extraSlots(only, RunsMode.DOUBLE2))
+    }
+
+    @Test fun addedDaysGoOnRestDaysAwayFromTheLongRun() {
+        assertEquals(listOf(4), MileageBuild.extraSlots(week().days, RunsMode.SEVEN))                 // Friday is the only rest day
+        assertTrue(MileageBuild.extraSlots(week().days, RunsMode.SIX).isEmpty())                       // already six run days
+        val five = days(s(0, "Easy", 60), s(1, "3'x10 repeats", 75, reps = 10, repMin = 3), null, s(3, "Easy", 60), s(4, "Easy", 60), null, s(6, "Long run", 140))
+        assertEquals(listOf(2), MileageBuild.extraSlots(five, RunsMode.SIX))                           // Wed, not Sat (the day before the long run)
+        assertEquals(listOf(2, 5), MileageBuild.extraSlots(five, RunsMode.SEVEN))                      // seven days: Sat is unavoidable, last
+    }
+
+    @Test fun extraRunsTakePartOfTheIncreaseSoExistingRunsGrowLess() {
+        val w = week(); val base = MileageBuild.baseMetrics(w, est).miles
+        val level = base * 1.2
+        val one = MileageBuild.autoPlan(w, base, level, est, 140, RunsMode.ONE)
+        val d1 = MileageBuild.autoPlan(w, base, level, est, 140, RunsMode.DOUBLE1)
+        val d2 = MileageBuild.autoPlan(w, base, level, est, 140, RunsMode.DOUBLE2)
+        val seven = MileageBuild.autoPlan(w, base, level, est, 140, RunsMode.SEVEN)
+        assertEquals(100, one.sumOf { it.addMin }); assertEquals(0, one.sumOf { it.extraMin })
+        assertEquals(30, d1.sumOf { it.extraMin }); assertEquals(70, d1.sumOf { it.addMin })
+        assertEquals(60, d2.sumOf { it.extraMin }); assertEquals(40, d2.sumOf { it.addMin })
+        assertEquals(30, seven.sumOf { it.extraMin }); assertEquals(70, seven.sumOf { it.addMin })
+        assertEquals(30, d1[0].extraMin); assertEquals(30, d2[3].extraMin); assertEquals(30, seven[4].extraMin)
+        for (plan in listOf(d1, d2, seven)) {
+            for (p in plan) {
+                if (p.extraMin > 0) assertTrue("day ${p.dow}", p.base == null || p.base.seg == Seg.EASY)   // never long, SubT or E-Steady
+                assertTrue("not the day before the long run", !(p.dow == 5 && p.extraMin > 0))
+            }
+            assertEquals(0, plan[6].addMin); assertEquals(0, plan[6].extraMin); assertEquals(140, plan[6].totalMin)   // long run untouched, cap kept
+            assertTrue(plan.all { it.base?.seg == Seg.SUBT || it.base == null || it.totalMin <= 140 })
+            assertTrue(plan.all { it.reps == (it.base?.reps ?: 0) && it.repMin == (it.base?.repMin ?: 0) })
+        }
+        // a rest day with an added run shows 30 m and the day's total includes it
+        assertEquals(30, seven[4].dayMin); assertEquals(0, seven[4].totalMin)
+    }
+
+    @Test fun longRunStaysUnderTheCapWhateverTheRunsChoice() {
+        val w = week(); val base = MileageBuild.baseMetrics(w, est).miles
+        for (m in MileageBuild.runsOptions(w)) {
+            val plan = MileageBuild.autoPlan(w, base, base * 1.4, est, 100, m)
+            assertEquals(140, plan[6].totalMin)   // the week's long run is already above this cap: not grown, not shrunk
+            assertTrue(plan.filter { it.base?.seg == Seg.EASY }.all { it.totalMin <= 100 })
+            assertTrue(plan.all { it.extraMin <= MileageBuild.EXTRA_MIN })
+        }
+    }
+
+    @Test fun smallStepsShrinkTheSecondRunsOrLeaveThemOut() {
+        val w = week(); val base = MileageBuild.baseMetrics(w, est).miles
+        val tiny = MileageBuild.autoPlan(w, base, base + 1.0, est, 140, RunsMode.DOUBLE1)       // about 10 minutes: no room for a run
+        assertEquals(0, tiny.sumOf { it.extraMin }); assertTrue(tiny.sumOf { it.addMin } in 5..15)
+        val small = MileageBuild.autoPlan(w, base, base + 1.9, est, 140, RunsMode.DOUBLE1)      // about 20 minutes: one shorter run takes all of it
+        assertEquals(20, small.sumOf { it.extraMin }); assertEquals(0, small.sumOf { it.addMin })
+        assertEquals(0, MileageBuild.autoPlan(w, base, base, est, 140, RunsMode.SEVEN).sumOf { it.extraMin })
+    }
+
+    @Test fun moreRunsGiveTheSameWeeklyMilesTimeAndLoad() {
+        val w = week(); val base = MileageBuild.baseMetrics(w, est).miles
+        val ref = MileageBuild.planMetrics(MileageBuild.autoPlan(w, base, base * 1.2, est, 140, RunsMode.ONE), est)
+        for (m in MileageBuild.runsOptions(w)) {
+            val pm = MileageBuild.planMetrics(MileageBuild.autoPlan(w, base, base * 1.2, est, 140, m), est)
+            assertEquals("$m miles", ref.miles, pm.miles, 1e-6)
+            assertEquals("$m minutes", ref.minutes, pm.minutes)
+            assertEquals("$m load", ref.load, pm.load, 1e-6)
+        }
+        assertEquals(base + 100 * 60 * 2.8 / MileageBuild.M_PER_MI, ref.miles, 1e-6)
+    }
+
+    @Test fun aDoubleIsPushedAsItsOwnSecondEvent() {
+        val base = week()
+        val plan = (0..6).map { DayPlan(it, base.days[it]) }.map { if (it.dow == 0) it.copy(addMin = 10, extraMin = 30) else it }
+        val w1 = mon.plusWeeks(1)
+        val originals = listOf(s(0, "Easy", 60, "- 60m easy 180-200W", start = w1, id = 100), s(3, "Easy", 60, "- 60m easy 180-200W", start = w1, id = 103))
+        val evs = MileageBuild.buildPush(plan, originals, listOf(w1))
+        assertEquals(2, evs.size)
+        val main = evs.first { it.replaces == 100L }; val second = evs.first { it.replaces == null }
+        assertEquals(70 * 60, main.movingSec); assertEquals("- 70m easy 180-200W", main.description)
+        assertEquals(w1.toString(), second.date); assertEquals("${w1}T18:00:00", second.startLocal)
+        assertEquals("30m Easy (2nd)", second.name); assertEquals(30 * 60, second.movingSec); assertEquals("Run", second.type)
+        assertEquals("- 30m easy 180-200W", second.description)          // the week's own easy band, nothing new
+        assertEquals(30, second.addedMin)
+        // nothing existing is replaced twice: Undo / review see one original and two new events
+        val rec = MileageBuild.PushRecord("+5%", 1L, evs.mapIndexed { i, e -> MileageBuild.Pushed(900L + i, e.replaces, e.date, e.origLabel, e.newLabel) })
+        assertEquals(listOf(900L, 901L), MileageBuild.undoIds(rec))
+        assertEquals(listOf(100L), MileageBuild.reviewRows(rec).mapNotNull { it.origId })
+    }
+
+    @Test fun anAddedRunOnARestDayIsAnEventOnlyWhereTheDayIsFree() {
+        val base = week()
+        val plan = (0..6).map { DayPlan(it, base.days[it]) }.map { if (it.dow == 4) it.copy(extraMin = 30) else it }
+        val w1 = mon.plusWeeks(1); val w2 = mon.plusWeeks(2); val w3 = mon.plusWeeks(3)
+        val free = listOf(s(0, "Easy", 60, "- 60m easy 180-200W", start = w1, id = 100))
+        val busy = listOf(s(0, "Easy", 60, "- 60m easy", start = w2, id = 200), s(4, "Easy", 45, "- 45m easy", start = w2, id = 204))
+        val evs = MileageBuild.buildPush(plan, free + busy, listOf(w1, w2, w3))
+        assertEquals(1, evs.size)                                       // week 2 already runs on Friday; week 3 has no plan
+        val e = evs[0]
+        assertNull(e.replaces); assertEquals(w1.plusDays(4).toString(), e.date); assertEquals("30m Easy (extra)", e.name)
+        assertEquals("${w1.plusDays(4)}T07:00:00", e.startLocal); assertEquals("- 30m easy 180-200W", e.description)
+        // a day that already has two runs gets no third
+        val dbl = listOf(s(0, "Easy", 60, "- 60m easy", start = w1, id = 1), s(0, "Shakeout", 30, "- 30m easy", start = w1, id = 2))
+        val p2 = (0..6).map { DayPlan(it, base.days[it]) }.map { if (it.dow == 0) it.copy(extraMin = 30) else it }
+        assertTrue(MileageBuild.buildPush(p2, dbl, listOf(w1)).isEmpty())
+    }
+
+    @Test fun planLoadsAddTheSecondRunsRunLoadOnTheirDays() {
+        val w = week(); val base = MileageBuild.baseMetrics(w, est).miles
+        val setup = Setup(GrowBy.PCT, targetPct = 10.0, stepPct = 5.0, holdWeeks = 2, lighter = false)
+        val st = MileageBuild.steps(base, setup, w.monday); val levels = MileageBuild.timeline(st, setup)
+        val plans = { k: Int -> MileageBuild.stepPlan(w, base, st, k, est, 140, RunsMode.DOUBLE1) }
+        val until = w.monday.plusWeeks(8)
+        val withExtra = MileageBuild.planLoads(steady(), today, w, levels, est, until, plans)
+        val plain = MileageBuild.rampLoads(steady(), today, w.monday, MileageBuild.loadPattern(steady(), today, w.monday), until) { 1.0 }
+        assertEquals(plain.getValue(w.monday), withExtra.getValue(w.monday), 1e-9)                       // the week now is as written
+        assertTrue(withExtra.getValue(w.monday.plusWeeks(1)) > plain.getValue(w.monday.plusWeeks(1)))    // step 1 Monday: the second run's load
+        assertEquals(plain.getValue(today), withExtra.getValue(today), 1e-9)                              // nothing before the build
+    }
+
+    // ------------------------------------------------------------------ the Fitness view
+
+    private val ramp20 = Setup(GrowBy.PCT, targetPct = 20.0, stepPct = 5.0, holdWeeks = 4, lighter = true)
+
+    private fun rampFor(mode: RunsMode, snap: Snapshot = steady()): MileageBuild.RampSim {
+        val w = week(); val base = MileageBuild.baseMetrics(w, est).miles
+        val st = MileageBuild.steps(base, ramp20, w.monday)
+        return MileageBuild.simulateRamp(snap, today, w, base, ramp20.copy(runs = mode), est) { k -> MileageBuild.stepPlan(w, base, st, k, est, ramp20.capMin, mode) }!!
+    }
+
+    @Test fun rampNumbersAreGivenAtTheEndOfEachStep() {
+        val r = rampFor(RunsMode.ONE)
+        assertEquals(5, r.numbers.size)
+        assertEquals(r.steps.map { MileageBuild.stepEnd(it) }, r.numbers.map { it.end })
+        val n = r.numbers.last()
+        assertEquals(r.sim.ctlOn(n.end)!!, n.fitness, 1e-9); assertEquals(r.sim.atlOn(n.end)!!, n.fatigue, 1e-9)
+        assertEquals(MileageBuild.formShown(n.fitness, n.fatigue), n.form, 1e-9)
+        assertEquals((0..6).sumOf { r.loads.getValue(n.end.minusDays(it.toLong())) }, n.weeklyLoad, 1e-9)
+        assertTrue(n.fitness > r.numbers.first().fitness); assertTrue(n.weeklyLoad > r.numbers.first().weeklyLoad)
+        assertEquals(r.sim.last, r.rampEnd.plusWeeks(4))                                                   // the chart runs four weeks past the ramp
+        assertTrue(r.sim.ctlOn(r.rampEnd)!! > r.plan.ctlOn(r.rampEnd)!!)                                    // building: above the plan as it is
+    }
+
+    @Test fun comparingRunsOptionsKeepsTheWeeklyMilesAndMovesTheFitnessPictureOnlySlightly() {
+        val w = week(); val base = MileageBuild.baseMetrics(w, est).miles
+        val st = MileageBuild.steps(base, ramp20, w.monday)
+        val one = MileageBuild.runsRow(RunsMode.ONE, rampFor(RunsMode.ONE))
+        assertNotNull(one.fitnessVsPlan); assertTrue(one.fitnessVsPlan!! > 0); assertNotNull(one.max28); assertNotNull(one.formAvg)
+        for (m in MileageBuild.runsOptions(w)) {
+            val row = MileageBuild.runsRow(m, rampFor(m))
+            assertEquals(m, row.mode)
+            val last = MileageBuild.planMetrics(MileageBuild.stepPlan(w, base, st, st.size - 1, est, ramp20.capMin, m), est)
+            assertEquals("$m weekly miles", MileageBuild.planMetrics(MileageBuild.stepPlan(w, base, st, st.size - 1, est, ramp20.capMin, RunsMode.ONE), est).miles, last.miles, 1e-6)
+            assertEquals("$m fitness", one.fitnessVsPlan!!, row.fitnessVsPlan!!, 1.0)
+            assertEquals("$m 28-day", one.max28!!, row.max28!!, 1.0)
+            assertEquals("$m form", one.formAvg!!, row.formAvg!!, 3.0)
+        }
+        assertNull(MileageBuild.runsRow(RunsMode.ONE, null).fitnessVsPlan)
+    }
+
+    @Test fun raceMorningIsTheEndOfTheDayBeforeTheRace() {
+        val raceDay = LocalDate.of(2027, 1, 31)
+        val snap = steady().copy(races = listOf(
+            Race("2027-01-10", "B race", "Run", "RACE_B"), Race(raceDay.toString(), "The A race", "Run", "RACE_A"),
+            Race("2027-03-01", "Later A", "Run", "RACE_A"), Race("2026-12-01", "Past A", "Run", "RACE_A"),
+        ))
+        val r = rampFor(RunsMode.ONE, snap)
+        val m = MileageBuild.raceMorning(snap.races, today, r)!!
+        assertEquals("The A race", m.race.name); assertEquals(raceDay, m.date)
+        val eve = raceDay.minusDays(1)
+        assertEquals(r.sim.ctlOn(eve)!!, m.fitness, 1e-9); assertEquals(r.sim.atlOn(eve)!!, m.fatigue, 1e-9)
+        assertEquals(MileageBuild.formShown(m.fitness, m.fatigue), m.form, 1e-9)
+        assertEquals(r.plan.ctlOn(eve)!!, m.planFitness, 1e-9); assertEquals(r.plan.atlOn(eve)!!, m.planFatigue, 1e-9)
+        assertTrue("race day itself is a different number", kotlin.math.abs(r.sim.ctlOn(raceDay)!! - m.fitness) > 1e-6)
+        // no A race in range: hidden
+        assertNull(MileageBuild.raceMorning(snap.races.filter { it.category != "RACE_A" }, today, r))
+        assertNull(MileageBuild.raceMorning(listOf(Race("2031-01-31", "Far", "Run", "RACE_A")), today, r))
+        assertNull(MileageBuild.raceMorning(listOf(Race(today.toString(), "Today", "Run", "RACE_A")), today, r))
+    }
+
+    // ------------------------------------------------------------------ the biggest step you've held: only from a normal training week
+
+    @Test fun aComebackFromVeryLowMileageIsNotABiggestStep() {
+        val comeback = weeks(List(8) { 8.0 } + List(8) { 37.6 })
+        assertNotNull(MileageBuild.biggestHeld(comeback))                              // as a plain rise it is a huge one
+        assertNull(MileageBuild.biggestHeld(comeback, MileageBuild.NORMAL_WEEK_SHARE * 50.0))   // but it started from under 60% of a 50 mile week
+        assertNotNull(MileageBuild.biggestHeld(weeks(List(8) { 30.0 } + List(8) { 33.0 }), MileageBuild.NORMAL_WEEK_SHARE * 40.0))
+        val w = week(); val base = MileageBuild.baseMetrics(w, est).miles
+        val adv = MileageBuild.advise(steady(), today, w, base, ramp20, comeback)
+        assertNull(adv.biggest)                                                         // the line is hidden
+        assertFalse(adv.warnings.any { it.contains("biggest you've held") })
+        // the same history with a normal starting week keeps the line
+        val normal = MileageBuild.advise(steady(), today, w, base, ramp20, weeks(List(8) { 45.0 } + List(8) { 49.5 }))
+        assertNotNull(normal.biggest)
     }
 }

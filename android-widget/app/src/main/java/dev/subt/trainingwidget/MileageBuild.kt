@@ -38,6 +38,8 @@ object MileageBuild {
     const val STEADY_DAY_MAX = 110
     const val SUBT_COOL_MAX = 20
     const val DEFAULT_CAP = 140
+    /** A past week counts as a normal training week for the biggest-step line from this share of the week now's miles. */
+    const val NORMAL_WEEK_SHARE = 0.6
 
     // ------------------------------------------------------------------ formatting
 
@@ -323,13 +325,18 @@ object MileageBuild {
     fun sessionMiles(s: Session, e: Estimates): Double = s.distM?.let { it / M_PER_MI } ?: estMiles(s.seg, s.minutes, s.reps, s.repMin, e)
     fun sessionLoad(s: Session, e: Estimates): Double = if (s.load > 0) s.load else estLoad(s.seg, s.minutes, s.reps, s.repMin, e)
 
-    /** What one day of a step looks like: the session as written, minutes of easy added, and (SubT) the tuned rep count / length. */
-    data class DayPlan(val dow: Int, val base: Session?, val addMin: Int = 0, val reps: Int = base?.reps ?: 0, val repMin: Int = base?.repMin ?: 0) {
+    /**
+     * What one day of a step looks like: the session as written, minutes of easy added, and (SubT) the tuned rep count / length.
+     * [extraMin] is a separate second easy run (a double on a day with a run, or an added run on a rest day, from the Runs setting);
+     * [totalMin] stays the time of the planned session alone and [dayMin] includes the second run.
+     */
+    data class DayPlan(val dow: Int, val base: Session?, val addMin: Int = 0, val reps: Int = base?.reps ?: 0, val repMin: Int = base?.repMin ?: 0, val extraMin: Int = 0) {
         val repDeltaMin: Int get() = if (base == null || base.seg != Seg.SUBT) 0 else reps * repMin - base.reps * base.repMin
         val baseMin: Int get() = base?.minutes ?: 0
         val totalMin: Int get() = baseMin + addMin + repDeltaMin
         val repsChanged: Boolean get() = base != null && base.seg == Seg.SUBT && (reps != base.reps || repMin != base.repMin)
         val changed: Boolean get() = base != null && (addMin != 0 || repsChanged)
+        val dayMin: Int get() = totalMin + extraMin
     }
 
     class Metrics(val miles: Double, val minutes: Int, val load: Double, val longMin: Int)
@@ -341,25 +348,39 @@ object MileageBuild {
     fun planMetrics(plan: List<DayPlan>, e: Estimates): Metrics {
         var miles = 0.0; var minutes = 0; var load = 0.0; var longMin = 0
         for (d in plan) {
-            val b = d.base ?: continue
-            miles += sessionMiles(b, e) + d.addMin * 60 * e.easy.speed / M_PER_MI + d.repDeltaMin * 60 * e.repRate(d.repMin).speed / M_PER_MI
-            load += sessionLoad(b, e) + extraLoad(d, e)
-            minutes += d.totalMin
-            if (b.seg == Seg.LONG) longMin = max(longMin, d.totalMin)
+            val b = d.base
+            if (b != null) {
+                miles += sessionMiles(b, e) + d.addMin * 60 * e.easy.speed / M_PER_MI + d.repDeltaMin * 60 * e.repRate(d.repMin).speed / M_PER_MI
+                load += sessionLoad(b, e)
+                minutes += d.totalMin
+                if (b.seg == Seg.LONG) longMin = max(longMin, d.totalMin)
+            }
+            if (d.extraMin > 0) { miles += d.extraMin * 60 * e.easy.speed / M_PER_MI; minutes += d.extraMin }
+            load += extraLoad(d, e)
         }
         return Metrics(miles, minutes, load, longMin)
     }
 
-    /** Load a day gains: the added easy minutes at the easy rate, rep changes at the rep rate. */
-    fun extraLoad(d: DayPlan, e: Estimates): Double = d.addMin * e.easy.lpm + d.repDeltaMin * e.repRate(d.repMin).lpm
+    /** Load a day gains: the added easy minutes and a second easy run at the easy rate, rep changes at the rep rate. */
+    fun extraLoad(d: DayPlan, e: Estimates): Double = (d.addMin + d.extraMin) * e.easy.lpm + d.repDeltaMin * e.repRate(d.repMin).lpm
 
     // ------------------------------------------------------------------ steps
 
     enum class GrowBy { MILES, PCT }
 
+    /** The Runs setting: how many runs a week the added time may use. */
+    enum class RunsMode(val label: String) {
+        ONE("One a day"), DOUBLE1("A double once a week"), DOUBLE2("Doubles twice a week"), SIX("Six days"), SEVEN("Seven days");
+        companion object {
+            /** Old or unknown saved values read as One a day. */
+            fun of(name: String?): RunsMode = entries.firstOrNull { it.name == name } ?: ONE
+        }
+    }
+
     data class Setup(
         val growBy: GrowBy = GrowBy.PCT, val targetMiles: Double = 60.0, val targetPct: Double = 20.0,
         val stepMiles: Double = 2.5, val stepPct: Double = 5.0, val holdWeeks: Int = 4, val lighter: Boolean = true, val capMin: Int = DEFAULT_CAP,
+        val runs: RunsMode = RunsMode.ONE,
     )
 
     data class Step(val index: Int, val label: String, val miles: Double, val pct: Double, val startWeek: Int, val weeks: Int, val start: LocalDate)
@@ -443,12 +464,72 @@ object MileageBuild {
         return Dist(add, rem)
     }
 
-    /** The automatic plan of one step: the days with the minutes it needs to reach [levelMiles] from the week now. */
-    fun autoPlan(week: BaseWeek, baseMiles: Double, levelMiles: Double, e: Estimates, capMin: Int): List<DayPlan> {
-        val total = minutesFor(levelMiles - baseMiles, e.easy.speed)
-        val d = distribute(week.days, total, capMin)
-        return (0..6).map { DayPlan(it, week.days[it], d.add[it]) }
+    /** Minutes of a second / added easy run by default; the floor it may shrink to while a step's increase is small. */
+    const val EXTRA_MIN = 30
+    const val EXTRA_FLOOR = 15
+
+    /** The Runs choices this week offers: six / seven days only when the week has fewer run days than that. */
+    fun runsOptions(week: BaseWeek): List<RunsMode> {
+        val n = week.days.count { it != null }
+        val out = arrayListOf(RunsMode.ONE, RunsMode.DOUBLE1, RunsMode.DOUBLE2)
+        if (n < 6) out += RunsMode.SIX
+        if (n < 7) out += RunsMode.SEVEN
+        return out
     }
+
+    /** [runs] when this week offers it, else One a day. */
+    fun effectiveRuns(week: BaseWeek, runs: RunsMode): RunsMode = if (runs in runsOptions(week)) runs else RunsMode.ONE
+
+    /**
+     * The weekdays that get a second / added easy run, best first. Doubles: easy days only (never the long run, SubT or E-Steady day),
+     * the shortest first, the second one not next to the first; added days (six / seven): rest days, up to the run days wanted. Never the
+     * day before the long run when another day will do.
+     */
+    fun extraSlots(week: List<Session?>, runs: RunsMode): List<Int> {
+        val longDays = (0..6).filter { week[it]?.seg == Seg.LONG }
+        fun beforeLong(i: Int) = (i + 1) % 7 in longDays
+        return when (runs) {
+            RunsMode.ONE -> emptyList()
+            RunsMode.DOUBLE1, RunsMode.DOUBLE2 -> {
+                val n = if (runs == RunsMode.DOUBLE1) 1 else 2
+                val easy = (0..6).filter { week[it]?.seg == Seg.EASY }
+                val good = easy.filter { !beforeLong(it) }
+                val avoided = easy.filter { beforeLong(it) }
+                val picks = ArrayList<Int>()
+                fun pick(cands: List<Int>): Int? {
+                    val rest = cands.filter { it !in picks }
+                    val apart = rest.filter { c -> picks.none { p -> min(abs(c - p), 7 - abs(c - p)) < 2 } }
+                    return (if (apart.isEmpty()) rest else apart).minWithOrNull(compareBy<Int>({ week[it]?.minutes ?: 0 }, { it }))
+                }
+                while (picks.size < n) { picks += (pick(good) ?: pick(avoided) ?: break) }
+                picks
+            }
+            RunsMode.SIX, RunsMode.SEVEN -> {
+                val want = (if (runs == RunsMode.SIX) 6 else 7) - week.count { it != null }
+                val rest = (0..6).filter { week[it] == null }
+                if (want <= 0) emptyList() else (rest.filter { !beforeLong(it) } + rest.filter { beforeLong(it) }).take(want)
+            }
+        }
+    }
+
+    /**
+     * The automatic plan of one step: the days with the minutes it needs to reach [levelMiles] from the week now. With a [runs] choice
+     * the second / added easy runs (30 m, less while the increase is small) take their share of that increase first, so the existing
+     * runs grow by the rest.
+     */
+    fun autoPlan(week: BaseWeek, baseMiles: Double, levelMiles: Double, e: Estimates, capMin: Int, runs: RunsMode = RunsMode.ONE): List<DayPlan> {
+        val total = minutesFor(levelMiles - baseMiles, e.easy.speed)
+        val slots = extraSlots(week.days, runs)
+        val n = min(slots.size, total / EXTRA_FLOOR)
+        val use = slots.take(n)
+        val per = if (n == 0) 0 else min(EXTRA_MIN, total / n / 5 * 5)
+        val d = distribute(week.days, total - n * per, capMin)
+        return (0..6).map { DayPlan(it, week.days[it], d.add[it], extraMin = if (it in use) per else 0) }
+    }
+
+    /** The plan of step [k] of [st] with the Runs choice [runs]: the week as written for step 0, else the automatic plan. */
+    fun stepPlan(week: BaseWeek, baseMiles: Double, st: List<Step>, k: Int, e: Estimates, capMin: Int, runs: RunsMode): List<DayPlan> =
+        if (k <= 0 || k >= st.size) (0..6).map { DayPlan(it, week.days[it]) } else autoPlan(week, baseMiles, st[k].miles, e, capMin, runs)
 
     // ------------------------------------------------------------------ history: weekly miles, biggest held step
 
@@ -474,16 +555,17 @@ object MileageBuild {
 
     /**
      * Largest increase in the 4-week average of weekly miles that you held: the 4-week average rose by x% over the 4 weeks before it,
-     * and each of the next three weeks stayed within 5% of the new level or above. [weeks] are consecutive Mondays.
+     * and each of the next three weeks stayed within 5% of the new level or above. [weeks] are consecutive Mondays. Only steps that started
+     * from a normal training week count: the starting average is at least [minFromMi] (a comeback from very low mileage is not a step).
      */
-    fun biggestHeld(weeks: List<Pair<LocalDate, Double>>): Held? {
+    fun biggestHeld(weeks: List<Pair<LocalDate, Double>>, minFromMi: Double = 0.0): Held? {
         val v = weeks.map { it.second }
         if (v.size < 12) return null
         fun avg(i: Int) = (i - 3..i).sumOf { v[it] } / 4.0
         var best: Held? = null
         for (j in 7..v.size - 4) {
             val before = avg(j - 4); val now = avg(j)
-            if (before < 5.0 || now <= before) continue
+            if (before < 5.0 || before < minFromMi || now <= before) continue
             val held = (j + 1..j + 3).all { v[it] >= now * 0.95 }
             if (!held) continue
             val pct = (now / before - 1) * 100.0
@@ -582,6 +664,87 @@ object MileageBuild {
         return StepSim(fit, form, form?.let { FormZone.of(it) })
     }
 
+
+    // ------------------------------------------------------------------ the Fitness view: the whole ramp with the chosen runs
+
+    /** Form as the app shows it: percent mode from whole-number Fitness and Fatigue (intervals.icu's rule), points as Fitness minus Fatigue. */
+    fun formShown(ctl: Double, atl: Double): Double = FormCalc.shown(ctl, atl, ctl - atl)
+
+    /** The last day of the ramp (its last week's Sunday). */
+    fun rampEnd(week: BaseWeek, levels: List<WeekLevel>): LocalDate = week.monday.plusWeeks(levels.size.toLong()).minusDays(1)
+
+    /**
+     * Fitness load per date for a ramp played with the step plans: the plan's own loads (as [rampLoads] with level 1), plus on every
+     * date from the week now the run load the step plan of that week adds over the week as written (added easy minutes, rep changes and
+     * second runs, at the athlete's per-type load rates, weighted by intervals.icu's factor for runs). Lighter weeks use the previous step's plan.
+     */
+    fun planLoads(snap: Snapshot, today: LocalDate, week: BaseWeek, levels: List<WeekLevel>, est: Estimates, until: LocalDate, planOf: (Int) -> List<DayPlan>): Map<LocalDate, Double> {
+        val base = rampLoads(snap, today, week.monday, loadPattern(snap, today, week.monday), until) { 1.0 }
+        if (levels.isEmpty()) return base
+        val extra = HashMap<Int, DoubleArray>()
+        fun extraOf(step: Int): DoubleArray = extra.getOrPut(step) { val p = planOf(step); DoubleArray(7) { LoadFactors.fit("Run", extraLoad(p[it], est)) } }
+        val out = LinkedHashMap<LocalDate, Double>()
+        for ((d, l) in base) {
+            if (d.isBefore(week.monday)) { out[d] = l; continue }
+            val w = ChronoUnit.WEEKS.between(levels[0].monday, mondayOf(d)).toInt().coerceIn(0, levels.size - 1)
+            out[d] = l + extraOf(levels[w].step)[d.dayOfWeek.value - 1]
+        }
+        return out
+    }
+
+    /** At the end of a step: Fitness, Fatigue, Form (shown rule) and the Load of that last week. */
+    class StepNumbers(val step: Int, val end: LocalDate, val fitness: Double, val fatigue: Double, val form: Double, val weeklyLoad: Double)
+
+    /** The ramp played forward with the chosen plans ([sim]) and the plan as it is ([plan]); both run to four weeks after the ramp. */
+    class RampSim(val sim: WhatIf.Series, val plan: WhatIf.Series, val loads: Map<LocalDate, Double>, val steps: List<Step>, val levels: List<WeekLevel>, val numbers: List<StepNumbers>) {
+        val rampEnd: LocalDate get() = levels[0].monday.plusWeeks(levels.size.toLong()).minusDays(1)
+        /** The first day of the week after the ramp, as the 28-day rise is measured from (same as [rampMax28]). */
+        val after: LocalDate get() = rampEnd.plusDays(1)
+    }
+
+    /** The whole ramp for [s] with the step plans [planOf]; null when there is nothing to build or no Fitness line to start from. */
+    fun simulateRamp(snap: Snapshot, today: LocalDate, week: BaseWeek, baseMiles: Double, s: Setup, est: Estimates, planOf: (Int) -> List<DayPlan>): RampSim? {
+        if (baseMiles <= 0) return null
+        val st = steps(baseMiles, s, week.monday)
+        if (st.size < 2) return null
+        val levels = timeline(st, s)
+        val until = rampEnd(week, levels).plusWeeks(4)
+        val loads = planLoads(snap, today, week, levels, est, until, planOf)
+        val plain = rampLoads(snap, today, week.monday, loadPattern(snap, today, week.monday), until) { 1.0 }
+        val sim = WhatIf.simulate(snap, today, loads, until) ?: return null
+        val plan = WhatIf.simulate(snap, today, plain, until) ?: return null
+        val nums = st.mapNotNull { stp ->
+            val end = stepEnd(stp)
+            val c = sim.ctlOn(end) ?: return@mapNotNull null
+            val a = sim.atlOn(end) ?: return@mapNotNull null
+            StepNumbers(stp.index, end, c, a, formShown(c, a), (0..6).sumOf { loads[end.minusDays(it.toLong())] ?: 0.0 })
+        }
+        return RampSim(sim, plan, loads, st, levels, nums)
+    }
+
+    /** One row of the Runs comparison: Fitness at the end of the ramp against the plan, the biggest 28-day rise, Form averaged over the ramp's last week. */
+    class RunsRow(val mode: RunsMode, val fitnessVsPlan: Double?, val max28: Double?, val formAvg: Double?)
+
+    fun runsRow(mode: RunsMode, r: RampSim?): RunsRow {
+        if (r == null) return RunsRow(mode, null, null, null)
+        val fit = r.sim.ctlOn(r.rampEnd)?.let { a -> r.plan.ctlOn(r.rampEnd)?.let { b -> a - b } }
+        val forms = (0..6).mapNotNull { k -> val d = r.rampEnd.minusDays(k.toLong()); val i = r.sim.index(d); if (i < 0) null else formShown(r.sim.ctl[i], r.sim.atl[i]) }
+        return RunsRow(mode, fit, maxChange28(r.sim, r.levels[0].monday.plusDays(7), r.after.plusDays(14)), if (forms.isEmpty()) null else forms.average())
+    }
+
+    /** Fitness, Fatigue and Form on race morning (the end of the day before the race) for the ramp and for the plan. */
+    class RaceMorning(val race: Race, val date: LocalDate, val fitness: Double, val fatigue: Double, val form: Double, val planFitness: Double, val planFatigue: Double, val planForm: Double)
+
+    /** The next A race after today, when race morning falls inside the simulated range; null otherwise. */
+    fun raceMorning(races: List<Race>, today: LocalDate, r: RampSim): RaceMorning? {
+        val race = races.filter { it.category == "RACE_A" }.mapNotNull { x -> runCatching { LocalDate.parse(x.date) }.getOrNull()?.let { x to it } }
+            .filter { it.second.isAfter(today) }.minByOrNull { it.second } ?: return null
+        val eve = race.second.minusDays(1)
+        val c = r.sim.ctlOn(eve) ?: return null; val a = r.sim.atlOn(eve) ?: return null
+        val pc = r.plan.ctlOn(eve) ?: return null; val pa = r.plan.atlOn(eve) ?: return null
+        return RaceMorning(race.first, race.second, c, a, formShown(c, a), pc, pa, formShown(pc, pa))
+    }
+
     // ------------------------------------------------------------------ advice and warnings
 
     class Advice(val summary: String, val fastest: String?, val biggest: String?, val warnings: List<String>)
@@ -612,8 +775,8 @@ object MileageBuild {
                 }
             }
         }
-        val held = biggestHeld(weeks)
-        val biggestTxt = if (held != null) "Biggest step you've held before: ${pctText(held.pct)} (${held.whenText}, ${mi(held.fromMi)} → ${mi(held.toMi)} mi a week)" else "No step to compare in your history yet."
+        val held = biggestHeld(weeks, NORMAL_WEEK_SHARE * baseMiles)
+        val biggestTxt = if (held != null) "Biggest step you've held before: ${pctText(held.pct)} (${held.whenText}, ${mi(held.fromMi)} → ${mi(held.toMi)} mi a week)" else null
         if (held != null && pct > held.pct + 0.05) warns += "Each step (${pctText(pct)}) is bigger than the biggest you've held (${pctText(held.pct)})."
         val peak = weeks.maxOfOrNull { it.second }
         if (peak != null && target > peak + 0.5 && !s.lighter) warns += "${miKm(target)} is above your peak week (${miKm(peak)}) with no lighter weeks."
@@ -667,6 +830,67 @@ object MileageBuild {
                     "${dateDow(o.date)} · ${label(o.seg, o.minutes)}", label(o.seg, newMin),
                 )
             }
+            out += extraEvents(plan, originals, m, days)
+        }
+        return out
+    }
+
+    /** What an easy step of the week says after its duration ("easy 180-200W", "Z2"): the band a second run reuses; "easy" when there is none. */
+    private fun easyStepText(o: Session?): String {
+        val line = o?.description?.lines()?.filter { LEAD.containsMatchIn(it) }?.maxByOrNull { stepSeconds(it) ?: 0 } ?: return "easy"
+        val m = LEAD.find(line) ?: return "easy"
+        return line.substring(m.range.last + 1).trim().ifBlank { "easy" }
+    }
+
+    /** A copy of a structured easy workout cut down to its longest plain step at [sec] seconds; null when it has no such step. */
+    private fun easyDocFor(docJson: String, sec: Int): String? = runCatching {
+        val doc = JSONObject(docJson)
+        val steps = doc.optJSONArray("steps") ?: return@runCatching null
+        var best: JSONObject? = null
+        for (i in 0 until steps.length()) {
+            val st = steps.optJSONObject(i) ?: continue
+            if ((st.has("reps") && !st.isNull("reps")) || !st.has("duration")) continue
+            if (best == null || st.optInt("duration") > best.optInt("duration")) best = st
+        }
+        val step = best ?: return@runCatching null
+        val copy = JSONObject(step.toString()).put("duration", sec)
+        copy.remove("cooldown"); copy.remove("warmup")
+        doc.put("steps", JSONArray().put(copy)); doc.put("duration", sec)
+        doc.toString()
+    }.getOrNull()
+
+    /**
+     * The second / added easy runs of week [m]: one new event each, never a replacement (replaces = null), so a double is two events on one day.
+     * A second run goes on a day whose original is the same kind of session as in the week now, in the evening (18:00, or 07:00 when the
+     * day's own run is already in the afternoon); an added run goes on a rest day at the time of the week's easy runs. The workout is the
+     * week's own easy run cut to the extra minutes (same power band, nothing new). A day that already has two runs or, for an added run, one
+     * run gets nothing; weeks with no original get nothing.
+     */
+    private fun extraEvents(plan: List<DayPlan>, originals: List<Session>, m: LocalDate, days: List<Session?>): List<NewEvent> {
+        if (days.all { it == null }) return emptyList()
+        val template = (0..6).mapNotNull { days[it] }.filter { it.seg == Seg.EASY && it.eventId != null }
+            .let { l -> l.firstOrNull { it.description.isNotBlank() } ?: l.firstOrNull { it.workoutDoc != null } ?: l.firstOrNull() }
+        val out = ArrayList<NewEvent>()
+        for (dow in 0..6) {
+            val p = plan[dow]
+            val n = p.extraMin
+            if (n <= 0) continue
+            val date = m.plusDays(dow.toLong())
+            val own = days[dow]
+            val b = p.base
+            if (originals.count { it.date == date } >= (if (b == null) 1 else 2)) continue
+            if (b != null && (own == null || own.seg != b.seg)) continue
+            if (b == null && own != null) continue
+            val hour = own?.startLocal?.let { runCatching { it.substring(11, 13).toInt() }.getOrNull() }
+            val time = if (b != null) (if (hour != null && hour >= 15) "07:00:00" else "18:00:00")
+                else template?.startLocal?.takeIf { it.length >= 19 }?.substring(11, 19) ?: "07:00:00"
+            val desc = if (template?.description?.isNotBlank() == true || template?.workoutDoc == null) "- ${n}m ${easyStepText(template)}" else null
+            val doc = if (desc == null) template?.workoutDoc?.let { easyDocFor(it, n * 60) } else null
+            out += NewEvent(
+                null, date.toString(), "${date}T$time", "${timeText(n)} Easy (${if (b != null) "2nd" else "extra"})", template?.type ?: own?.type ?: "Run", n * 60,
+                if (desc == null && doc == null) "- ${n}m easy" else desc, doc, n,
+                "${dateDow(date)} · ${if (b != null) "2nd run" else "rest"}", label(Seg.EASY, n),
+            )
         }
         return out
     }
