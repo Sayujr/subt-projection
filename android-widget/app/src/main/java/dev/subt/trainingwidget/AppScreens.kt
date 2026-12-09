@@ -1711,8 +1711,8 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             wk.filter { it.status == WorkoutStatus.DONE && isWeights(it) }.mapNotNull { date(it.date) } +
             hevy.keys.filter { d -> wkDates.isNotEmpty() && Gym.weekStart(d) == Gym.weekStart(wkDates.min()) }).toSet()
         line("Strength", gymDays.size, maxOf(str.size, gymDays.size), mark = 3)
-        val loadDone = wk.filter { it.status == WorkoutStatus.DONE }.sumOf { it.load }
-        val loadPlan = wk.sumOf { if (it.status == WorkoutStatus.DONE) maxOf(it.plannedLoad, it.load) else it.load }
+        val loadDone = LoadFactors.sum(wk.filter { it.status == WorkoutStatus.DONE })
+        val loadPlan = LoadFactors.sum(wk) { if (it.status == WorkoutStatus.DONE) maxOf(it.plannedLoad, it.load) else it.load }
         line("Load", loadDone, loadPlan, "vs plan")
     }
 

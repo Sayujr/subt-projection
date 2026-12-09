@@ -4456,4 +4456,67 @@ class RulesTest {
         val q = NotifyQueue.enqueue(emptyList(), NotifyQueue.Item("daily", 65, "Gym moved", "x", "GYM", "2026-12-09", undo = "fix:a"))
         assertEquals("a queued notice keeps its Undo", "fix:a", q.single().undo)
     }
+
+    // ---- intervals.icu's per-sport weighting (athlete setting icu_type_settings) and the gym copies
+
+    private val myFactors = LoadFactors.parse(org.json.JSONArray(
+        """[{"type":"WeightTraining","ctlFactor":0.5,"atlFactor":0.3},{"type":"Walk","ctlFactor":0.8,"atlFactor":0.1}]"""))
+
+    @Test fun loadIsWeightedPerSportLikeIntervals() {
+        // Wed 9 Dec as intervals.icu has it: run 53 + gym 5 + walk 7 → Fitness load 61.1, Fatigue load 55.2
+        val d = "2026-12-09"
+        val day = listOf(Workout("Run", "Run", 3600, 53, 0.0, WorkoutStatus.PLANNED, d), Workout("Gym", "WeightTraining", 1800, 5, 0.0, WorkoutStatus.PLANNED, d),
+            Workout("Walk", "Walk", 2400, 7, 0.0, WorkoutStatus.PLANNED, d))
+        assertEquals(61.1, day.sumOf { LoadFactors.fit(it, myFactors) }, 1e-9)
+        assertEquals(55.2, day.sumOf { LoadFactors.fat(it, myFactors) }, 1e-9)
+        assertEquals("types not in the setting count in full", 1.0, LoadFactors.of("Run", myFactors).ctl, 0.0)
+        val old = LoadFactors.current
+        try {
+            LoadFactors.current = myFactors
+            assertEquals("the day's Load as intervals.icu shows it", 61, LoadFactors.sum(day))
+        } finally { LoadFactors.current = old }
+    }
+
+    @Test fun stravaGymStubGetsItsHeartRateLoadSoTheCopyStaysAtZero() {
+        // Wed 2 Dec: intervals.icu's day Load 43 (run 33 + walk 5×0.8 + copy 5×0.5 + Strava gym 6×0.5); the API shows the Strava session empty
+        val d = "2026-12-02"
+        val items = listOf(
+            Workout("Run", "Run", 3293, 33, 0.0, WorkoutStatus.DONE, d, activityId = "i2"),
+            Workout("Walk", "Walk", 1101, 5, 0.0, WorkoutStatus.DONE, d, activityId = "i3"),
+            Workout("Gym · Isometric", "WeightTraining", 974, 5, 0.0, WorkoutStatus.DONE, d, activityId = "i218888879", plannedLoad = 5),
+            Workout("", "", 0, 0, 0.0, WorkoutStatus.DONE, d, activityId = "21209086804"),
+        )
+        val fixed = LoadTotals.reconcile(items, mapOf(d to LoadTotals.Tot(43, 6319)), factors = myFactors)
+        val strava = GymLink.stravaGymLoad(fixed, d)
+        assertTrue("the Strava session has its heart-rate load ()", strava in 5..8)
+        assertEquals("so the copy goes back to 0", 0, GymLink.copyLoadDecision(5, 5, strava, true))
+        // with the copy at 0 intervals.icu has 40: the Strava session is 6
+        val after = items.map { if (it.activityId == "i218888879") it.copy(load = 0) else it }
+        assertEquals(6, GymLink.stravaGymLoad(LoadTotals.reconcile(after, mapOf(d to LoadTotals.Tot(40, 6319)), factors = myFactors), d))
+        // a Hevy session without heart rate (Strava at 0): nothing left over, so the planned load goes on the copy
+        val noHr = listOf(Workout("Run", "Run", 3843, 41, 0.0, WorkoutStatus.DONE, "2026-12-04", activityId = "i9"),
+            Workout("Gym", "WeightTraining", 1282, 0, 0.0, WorkoutStatus.DONE, "2026-12-04", activityId = "i10", plannedLoad = 5),
+            Workout("", "", 0, 0, 0.0, WorkoutStatus.DONE, "2026-12-04", activityId = "21231183216"))
+        val s0 = GymLink.stravaGymLoad(LoadTotals.reconcile(noHr, mapOf("2026-12-04" to LoadTotals.Tot(41, 5576)), factors = myFactors), "2026-12-04")
+        assertEquals(0, s0)
+        assertEquals(5, GymLink.copyLoadDecision(0, 5, s0, true))
+    }
+
+    @Test fun todaysIntervalsValuesAlreadyCountTodaysPlanAndAreNotAddedTwice() {
+        val today = LocalDate.of(2026, 12, 9)
+        val k = 1 - Math.exp(-1.0 / 42)
+        // intervals.icu's row for today already holds today's planned 53-load run
+        val days = (10 downTo 1).map { Day(today.minusDays(it.toLong()).toString(), 57.0, 58.0) } + Day(today.toString(), 57.2959, 58.3319)
+        val run = Workout("60m", "Run", 3600, 53, 0.0, WorkoutStatus.PLANNED, today.toString())
+        var c = 57.2959
+        val proj = (1..20).map { i -> c += (50 - c) * k; Day(today.plusDays(i.toLong()).toString(), c, 58.0) }
+        val s = Snapshot(0, today.toString(), days, listOf(run), listOf(run), 0, emptyList(), proj)
+        val sr = WhatIf.simulate(s, today, WhatIf.baseLoads(s, today), today.plusDays(20))!!
+        assertEquals("today stays intervals.icu's own", 57.2959, sr.ctlOn(today)!!, 1e-6)
+        assertEquals(proj.last().ctl, sr.ctlOn(today.plusDays(20))!!, 0.05)
+        assertEquals("end-of-today Form is today's row", FormCalc.of(57.2959, 58.3319), Verdict.endOfTodayForm(s)!!, 1e-9)
+        // skipping today's run takes it out once
+        val alt = WhatIf.simulate(s, today, WhatIf.baseLoads(s, today) + (today to 0.0), today.plusDays(20))!!
+        assertEquals(57.2959 - 53 * k, alt.ctlOn(today)!!, 1e-6)
+    }
 }

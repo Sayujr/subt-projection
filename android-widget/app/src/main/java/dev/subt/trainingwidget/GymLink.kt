@@ -152,6 +152,9 @@ object GymLink {
 
     private fun gymish(w: Workout) = weights(w) || (untyped(w) && isPlaceholder(w))
 
+    /** The sport a Strava stub counts as in intervals.icu (the API shows it without a type): a gym session is WeightTraining. */
+    fun stubType(w: Workout): String = if (gymish(w)) "WeightTraining" else w.type
+
     /** A Strava gym activity with real data (duration and a load, i.e. Hevy's session with heart rate): the actual workout, kept as it is. */
     fun realStrava(w: Workout) = isStravaId(w.activityId) && gymish(w) && w.seconds > 0 && w.load > 0
 

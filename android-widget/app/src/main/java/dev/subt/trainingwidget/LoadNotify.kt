@@ -73,7 +73,7 @@ object LoadRules {
 
 /** Running-load notifications: Wednesday pace, the load gap on Friday (with a one-tap easy add), the fitness trend and the week outlook. */
 object LoadNotify {
-    private fun weekPlanned(s: Snapshot) = s.week.sumOf { if (it.status == WorkoutStatus.DONE) maxOf(it.plannedLoad, it.load) else it.load }
+    private fun weekPlanned(s: Snapshot) = LoadFactors.sum(s.week) { if (it.status == WorkoutStatus.DONE) maxOf(it.plannedLoad, it.load) else it.load }
 
     fun check(ctx: Context) {
         val N = NotifySettings
@@ -91,16 +91,16 @@ object LoadNotify {
         val wed = N.cat("load_wed")
         if (N.isOn(ctx, wed) && todayD.dayOfWeek == DayOfWeek.WEDNESDAY && N.inWindow(now, N.time(ctx, wed), 8)) {
             val before = s.week.filter { it.date < today }
-            val planned = before.sumOf { if (it.status == WorkoutStatus.DONE) maxOf(it.plannedLoad, it.load) else it.load }
-            val done = before.filter { it.status == WorkoutStatus.DONE }.sumOf { it.load }
+            val planned = LoadFactors.sum(before) { if (it.status == WorkoutStatus.DONE) maxOf(it.plannedLoad, it.load) else it.load }
+            val done = LoadFactors.sum(before.filter { it.status == WorkoutStatus.DONE })
             LoadRules.pace(done, planned)?.let { p -> Notifier.once(ctx, "load_wed", today) { Notifier.post(ctx, Notifier.DAILY, 70, p.title, p.body, "WEEK") } }
         }
 
         // Friday: a gap to plan, with an easy run to add in one tap
         val gapCat = N.cat("load_gap")
         if (N.isOn(ctx, gapCat) && !paused && todayD.dayOfWeek == DayOfWeek.FRIDAY && N.inWindow(now, N.time(ctx, gapCat), 8)) {
-            val doneTotal = s.week.filter { it.status == WorkoutStatus.DONE }.sumOf { it.load }
-            val remaining = s.week.filter { it.status != WorkoutStatus.DONE && it.date >= today }.sumOf { it.load }
+            val doneTotal = LoadFactors.sum(s.week.filter { it.status == WorkoutStatus.DONE })
+            val remaining = LoadFactors.sum(s.week.filter { it.status != WorkoutStatus.DONE && it.date >= today })
             val planned = weekPlanned(s)
             val gap = LoadRules.gap(planned, doneTotal, remaining)
             if (LoadRules.gapMatters(gap, planned)) {

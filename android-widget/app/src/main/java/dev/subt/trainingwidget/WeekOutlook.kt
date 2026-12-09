@@ -16,7 +16,9 @@ object WeekOutlook {
     enum class State { ON_TRACK, AT_RISK, LOST, RECOVERY }
 
     /** One remaining day: its date, planned load still to do, and whether it holds the long run or a race (no add-ons there). */
-    data class Left(val date: LocalDate, val plannedLoad: Double, val noAdd: Boolean, val plannedEventLoads: List<Double> = emptyList(), val race: Boolean = false)
+    /** [plannedLoad] is the day's own load; [fitLoad] is what it puts into Fitness and the week Load (intervals.icu's per-sport factors). */
+    data class Left(val date: LocalDate, val plannedLoad: Double, val noAdd: Boolean, val plannedEventLoads: List<Double> = emptyList(), val race: Boolean = false,
+                    val fitLoad: Double = plannedLoad)
 
     /** A walk or hike the fix adds on [date] (load [WALK_PER_MIN] / [HIKE_PER_MIN] per minute). */
     data class Add(val date: LocalDate, val minutes: Int, val hike: Boolean)
@@ -51,14 +53,18 @@ object WeekOutlook {
     fun judge(done: List<Day>, startCtl: Double, startAtl: Double, left: List<Left>, weekPlanned: Int, weekDone: Int,
               rules: Rules, easyLoadPerMin: Double, fatigueAdjust: Map<LocalDate, Double> = emptyMap()): Result? {
         if (left.isEmpty()) return null
-        fun play(extra: Map<LocalDate, Double>, scale: Map<LocalDate, Double> = emptyMap()): Triple<List<Pair<Double, Double>>, Int, Pair<Double, Double>> {
+        // [extra]: added load by date, of [extraType] (its Fitness / Fatigue factors apply); [scale]: share of a day's planned load kept
+        fun play(extra: Map<LocalDate, Double>, scale: Map<LocalDate, Double> = emptyMap(), extraType: (LocalDate) -> String = { "Run" }): Triple<List<Pair<Double, Double>>, Int, Pair<Double, Double>> {
             var c = startCtl; var a = startAtl
             val out = done.map { it.ctl to it.atl }.toMutableList()
             var load = weekDone
             for (l in left) {
-                val ld = l.plannedLoad * (scale[l.date] ?: 1.0) + (extra[l.date] ?: 0.0)
+                val k = scale[l.date] ?: 1.0
+                val x = extra[l.date] ?: 0.0
+                val ld = l.fitLoad * k + LoadFactors.fit(extraType(l.date), x)
+                val xFat = LoadFactors.fat(extraType(l.date), x) - LoadFactors.fit(extraType(l.date), x)
                 // intervals.icu feeds Fatigue a slightly different load than Fitness: the plan line's own difference ([WhatIf.atlAdjust])
-                c += (ld - c) * KC; a += ((ld + (fatigueAdjust[l.date] ?: 0.0)).coerceAtLeast(0.0) - a) * KA
+                c += (ld - c) * KC; a += ((ld + (fatigueAdjust[l.date] ?: 0.0) * k + xFat).coerceAtLeast(0.0) - a) * KA
                 out += c to a
                 load += ld.toInt()
             }
@@ -98,7 +104,7 @@ object WeekOutlook {
             // remaining day including the long-run day (not race day)
             val days = left.filter { !it.race }
             for (hike in listOf(false, true)) for (m in WALK_MINUTES) for (l in days) {
-                val r = play(mapOf(l.date to m * rateOf(hike)))
+                val r = play(mapOf(l.date to m * rateOf(hike)), extraType = { if (hike) "Hike" else "Walk" })
                 if (verdict(r.first, r.second, r.third) == null) {
                     val f = FormCalc.of(r.third.first, r.third.second)
                     return Result(State.AT_RISK, why, Fix("${if (hike) "Hike" else "Walk"} $m min ${dayName(l.date)} → Form ${f.toInt()}${FormCalc.unit} ✓", l.date, m, listOf(Add(l.date, m, hike))), projForm)
@@ -106,7 +112,7 @@ object WeekOutlook {
             }
             for (mw in COMBO_MINUTES) for (mh in COMBO_MINUTES) for (a in days) for (b in days) {
                 if (a.date == b.date) continue
-                val r = play(mapOf(a.date to mw * WALK_PER_MIN, b.date to mh * HIKE_PER_MIN))
+                val r = play(mapOf(a.date to mw * WALK_PER_MIN, b.date to mh * HIKE_PER_MIN), extraType = { if (it == a.date) "Walk" else "Hike" })
                 if (verdict(r.first, r.second, r.third) == null) {
                     val f = FormCalc.of(r.third.first, r.third.second)
                     return Result(State.AT_RISK, why, Fix("Walk $mw min ${dayName(a.date)} + hike $mh min ${dayName(b.date)} → Form ${f.toInt()}${FormCalc.unit} ✓", a.date, mw,
@@ -161,10 +167,12 @@ object WeekOutlook {
             val items = s.week.filter { it.date == d.toString() && it.status != WorkoutStatus.DONE }
             val long = items.any { it.type.contains("Run", true) && it.seconds >= 75 * 60 }
             val race = items.any { it.status == WorkoutStatus.RACE }
-            Left(d, loadOverride?.get(d) ?: items.sumOf { it.load }.toDouble(), long || race, race = race)
+            val o = loadOverride?.get(d)
+            Left(d, o ?: items.sumOf { it.load }.toDouble(), long || race, race = race, fitLoad = o ?: items.sumOf { LoadFactors.fit(it) })
         }.toList()
-        val weekDone = s.week.filter { it.status == WorkoutStatus.DONE }.sumOf { it.load }
-        val weekPlanned = s.week.sumOf { if (it.status == WorkoutStatus.DONE) maxOf(it.plannedLoad, it.load) else it.load }
+        // intervals.icu's week Load: each session × its sport's Fitness factor ([LoadFactors])
+        val weekDone = LoadFactors.sum(s.week.filter { it.status == WorkoutStatus.DONE })
+        val weekPlanned = LoadFactors.sum(s.week) { if (it.status == WorkoutStatus.DONE) maxOf(it.plannedLoad, it.load) else it.load }
         // Easy-minute load from this week's done easy runs, else a typical 0.75 per minute
         val easy = s.week.filter { it.status == WorkoutStatus.DONE && it.type.contains("Run", true) && it.name.contains("easy", true) && it.seconds > 0 }
         val perMin = easy.takeIf { it.isNotEmpty() }?.let { e -> e.sumOf { it.load }.toDouble() / (e.sumOf { it.seconds } / 60.0) } ?: 0.75

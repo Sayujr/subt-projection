@@ -440,3 +440,12 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 
 ## Ready 9 Dec — Undo on every notice about an intervals.icu change (code committed, not built)
 - Every change the app makes to intervals.icu on its own now comes with a notice and an Undo button (IcuUndo): gym moved, the one-tap easy-run add, the 7pm bike removal (Restore), and one notice per background run for automatic run-side changes (run targets, run rating) that change load, time, date or type. Gym fixes, renames, pairing, planned-load copies, Hevy and training max stay silent (still undoable from the change log). Undo puts the previous values back via the change log; a result notice says what was undone. Renames, descriptions and pairing alone get no notice (still undoable from the change log).
+
+## Ready 9 Dec — intervals.icu's per-sport weighting; gym copies no longer doubled (code committed, not built)
+- The app reads the athlete setting `icu_type_settings` (ctlFactor / atlFactor per sport) and uses it wherever it plays loads forward:
+  projections, What-if, the Week card, end-of-today Form, the Build simulations.
+- intervals.icu's day and week Load (athlete-summary) is the Fitness-weighted load. The app's Load totals now weight every session the same way.
+- Today's intervals.icu row already counts today's planned sessions. They are no longer added a second time.
+- Cause of the doubled gym load: the Strava gym session's hidden load was worked out against unweighted loads, so it came out as 0.
+  The app then took that as "no heart rate" and put the planned load on the copy.
+  The hidden load is now worked out from the weighted totals, so the copy stays at 0.

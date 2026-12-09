@@ -255,9 +255,9 @@ object FitnessPlan {
         val inWeek = s.week.filter { w -> dateOf(w)?.let { it >= mon && it <= sun } ?: true }
         val dayLoads = s.days.filter { d -> dayOf(d)?.let { it >= mon && it <= today } ?: false }.mapNotNull { it.load }
         // Done load = intervals.icu's own: the week's done sessions are brought up to its daily totals ([LoadTotals]); wellness ctlLoad only as a fallback
-        val itemsDone = inWeek.filter { it.status == WorkoutStatus.DONE }.sumOf { it.load }
+        val itemsDone = LoadFactors.sum(inWeek.filter { it.status == WorkoutStatus.DONE })
         val done = if (itemsDone > 0 || dayLoads.isEmpty()) itemsDone else dayLoads.sum().roundToInt()
-        val planned = inWeek.filter { it.status != WorkoutStatus.DONE }.sumOf { plannedLoad(it) }
+        val planned = LoadFactors.sum(inWeek.filter { it.status != WorkoutStatus.DONE }) { plannedLoad(it) }
         val base = s.days.firstOrNull { it.date == mon.minusDays(1).toString() }
         val needs = base?.let { neededWeekly(it.ctl, it.atl) }
         val needed = needs?.first?.roundToInt()

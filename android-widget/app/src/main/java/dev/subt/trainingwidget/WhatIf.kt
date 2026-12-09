@@ -38,7 +38,8 @@ object WhatIf {
         val last: LocalDate get() = dates.last()
     }
 
-    data class Skipped(val date: LocalDate, val name: String, val load: Double, val sport: Sport = Sport.RUN)
+    /** [load] is the session's own load (what is shown); [fit] is what it puts into Fitness after intervals.icu's per-sport factor. */
+    data class Skipped(val date: LocalDate, val name: String, val load: Double, val sport: Sport = Sport.RUN, val fit: Double = load)
 
     /** One what-if: the changed daily loads and what was taken out (or put in). */
     class Scenario(
@@ -64,13 +65,23 @@ object WhatIf {
 
     // ------------------------------------------------------------------ projection
 
-    /** Planned load per date: what is still to do today, then each later day backed out of the snapshot's projection. */
+    /** Fitness load still planned for today, each session weighted by intervals.icu's per-sport factor. */
+    fun todayRest(s: Snapshot, today: LocalDate): Double =
+        s.week.filter { it.date == today.toString() && it.status == WorkoutStatus.PLANNED }.sumOf { LoadFactors.fit(it) }
+
+    /** True when the last wellness row is today's: intervals.icu's today already counts today's planned sessions. */
+    private fun todayCounted(s: Snapshot, today: LocalDate) = s.days.any { it.date == today.toString() }
+
+    /**
+     * Fitness load per date (intervals.icu's per-sport weighting): what is still to do today, then each later day backed out of the
+     * snapshot's projection. Today's intervals.icu value already counts today's planned sessions, so they are not added again.
+     */
     fun baseLoads(s: Snapshot, today: LocalDate): Map<LocalDate, Double> {
         val start = s.days.filter { it.date <= today.toString() }.maxByOrNull { it.date } ?: return emptyMap()
-        val rest = s.week.filter { it.date == today.toString() && it.status == WorkoutStatus.PLANNED }.sumOf { it.load }.toDouble()
+        val rest = todayRest(s, today)
         val out = LinkedHashMap<LocalDate, Double>()
         out[today] = rest
-        var prev = start.ctl + rest * KC
+        var prev = start.ctl + if (todayCounted(s, today)) 0.0 else rest * KC
         for (p in s.proj.sortedBy { it.date }) {
             val d = ld(p.date) ?: continue
             if (!d.isAfter(today)) continue
@@ -87,9 +98,12 @@ object WhatIf {
      */
     fun atlAdjust(s: Snapshot, today: LocalDate): Map<LocalDate, Double> {
         val start = s.days.filter { it.date <= today.toString() }.maxByOrNull { it.date } ?: return emptyMap()
-        val rest = s.week.filter { it.date == today.toString() && it.status == WorkoutStatus.PLANNED }.sumOf { it.load }.toDouble()
-        var pc = start.ctl + rest * KC; var pa = start.atl + rest * KA
+        val planned = s.week.filter { it.date == today.toString() && it.status == WorkoutStatus.PLANNED }
+        val restC = planned.sumOf { LoadFactors.fit(it) }; val restA = planned.sumOf { LoadFactors.fat(it) }
+        val counted = todayCounted(s, today)
+        var pc = start.ctl + if (counted) 0.0 else restC * KC; var pa = start.atl + if (counted) 0.0 else restA * KA
         val out = HashMap<LocalDate, Double>()
+        out[today] = restA - restC
         for (p in s.proj.sortedBy { it.date }) {
             val d = ld(p.date) ?: continue
             if (!d.isAfter(today)) continue
@@ -101,16 +115,21 @@ object WhatIf {
         return out
     }
 
-    /** Plays [loads] forward from the last known day; the first date is today. */
+    /**
+     * Plays [loads] (Fitness loads) forward from the last known day; the first date is today. intervals.icu's today already counts
+     * today's planned sessions, so today only moves by the change against them.
+     */
     fun simulate(s: Snapshot, today: LocalDate, loads: Map<LocalDate, Double>, until: LocalDate): Series? {
         val start = s.days.filter { it.date <= today.toString() }.maxByOrNull { it.date } ?: return null
         val adj = atlAdjust(s, today)
+        val counted = if (todayCounted(s, today)) todayRest(s, today) else 0.0
+        val countedA = counted + if (todayCounted(s, today)) (adj[today] ?: 0.0) else 0.0
         var c = start.ctl; var a = start.atl
         val dates = ArrayList<LocalDate>(); val cs = ArrayList<Double>(); val atl = ArrayList<Double>()
         var d = today
         while (!d.isAfter(until)) {
             val l = loads[d] ?: 0.0
-            if (d == today) { c += l * KC; a += l * KA } else { c += (l - c) * KC; a += ((l + (adj[d] ?: 0.0)).coerceAtLeast(0.0) - a) * KA }
+            if (d == today) { c += (l - counted) * KC; a += ((l + (adj[today] ?: 0.0)).coerceAtLeast(0.0) - countedA) * KA } else { c += (l - c) * KC; a += ((l + (adj[d] ?: 0.0)).coerceAtLeast(0.0) - a) * KA }
             dates += d; cs += c; atl += a
             d = d.plusDays(1)
         }
@@ -157,10 +176,10 @@ object WhatIf {
         val sunday = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
         fun remove(items: List<Skipped>): Map<LocalDate, Double> {
             val m = LinkedHashMap(base)
-            for (it in items) m[it.date] = ((m[it.date] ?: 0.0) - it.load).coerceAtLeast(0.0)
+            for (it in items) m[it.date] = ((m[it.date] ?: 0.0) - it.fit).coerceAtLeast(0.0)
             return m
         }
-        fun skip(w: Workout) = ld(w.date)?.let { Skipped(it, w.name, w.load.toDouble(), sportOf(w)) }
+        fun skip(w: Workout) = ld(w.date)?.let { Skipped(it, w.name, w.load.toDouble(), sportOf(w), LoadFactors.fit(w)) }
         fun dayName(d: LocalDate) = if (d == today) "today" else d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH) + " " + d.dayOfMonth
         return when (kind) {
             Kind.AS_PLANNED -> {
@@ -309,7 +328,7 @@ object WhatIf {
      * Fitness it gives. Null when nothing was skipped.
      */
     fun makeUp(s: Snapshot, today: LocalDate, sc: Scenario, until: LocalDate): Pair<LocalDate, Series>? {
-        val missed = sc.skipped.sumOf { it.load }
+        val missed = sc.skipped.sumOf { it.fit }
         if (missed <= 0) return null
         val first = sc.skipped.minOf { it.date }
         val sun = first.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
@@ -436,7 +455,7 @@ object WhatIf {
         for (k in 1..reach) {
             val d = item.date.plusDays(k.toLong())
             if (d.isAfter(until) || d in raceDays || (sc.loads[d] ?: 0.0) > 1.0) continue
-            val m = LinkedHashMap(sc.loads); m[d] = (m[d] ?: 0.0) + item.load
+            val m = LinkedHashMap(sc.loads); m[d] = (m[d] ?: 0.0) + item.fit
             val sr = simulate(s, today, m, until) ?: continue
             val cost = target - (sr.ctlOn(checkDate) ?: sr.ctl.last())
             if (best == null || cost < best.cost - 1e-9) best = Move(d, cost)

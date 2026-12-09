@@ -176,6 +176,8 @@ data class Snapshot(
     val formPercent: Boolean = false,
     /** intervals.icu's weekly Load (its week row), by Monday date, for the last weeks. */
     val weekLoads: Map<String, Int> = emptyMap(),
+    /** intervals.icu's per-sport Fitness / Fatigue factors (athlete setting `icu_type_settings`). */
+    val loadFactors: Map<String, LoadFactors.F> = emptyMap(),
 ) {
     fun toJson(): String = JSONObject().apply {
         put("fetchedAt", fetchedAt)
@@ -195,6 +197,7 @@ data class Snapshot(
         put("lastWeekLoad", lastWeekLoad)
         putOpt("planEnd", planEnd)
         put("fp", formPercent)
+        if (loadFactors.isNotEmpty()) put("lf", LoadFactors.toJson(loadFactors))
         if (weekLoads.isNotEmpty()) put("wl", JSONObject().apply { weekLoads.forEach { (k, v) -> put(k, v) } })
         if (doubles.isNotEmpty()) put("dbl", JSONArray().apply { doubles.forEach { put(JSONObject().put("d", it.date).put("l", it.load)) } })
         doubleHistory?.let { put("dh", JSONArray().put(it.first).put(it.second)) }
@@ -251,7 +254,7 @@ data class Snapshot(
         private fun JSONObject.optNullableDouble(k: String): Double? =
             if (has(k) && !isNull(k)) optDouble(k).takeUnless { it.isNaN() } else null
 
-        fun fromJson(s: String): Snapshot? = parse(s)?.also { FormCalc.percent = it.formPercent }
+        fun fromJson(s: String): Snapshot? = parse(s)?.also { FormCalc.percent = it.formPercent; LoadFactors.current = it.loadFactors }
 
         private fun parse(s: String): Snapshot? = try {
             val o = JSONObject(s)
@@ -276,6 +279,7 @@ data class Snapshot(
                 lastWeekLoad = o.optInt("lastWeekLoad"),
                 planEnd = o.optString("planEnd").takeIf { it.isNotBlank() },
                 formPercent = o.optBoolean("fp", false),
+                loadFactors = LoadFactors.parse(o.optJSONArray("lf")),
                 weekLoads = o.optJSONObject("wl")?.let { w -> w.keys().asSequence().associateWith { k -> w.optInt(k) } } ?: emptyMap(),
                 doubles = o.optJSONArray("dbl")?.let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { x -> PlannedDouble(x.getString("d"), x.optDouble("l", 0.0)) } } } ?: emptyList(),
                 doubleHistory = o.optJSONArray("dh")?.let { a -> if (a.length() == 2) a.getInt(0) to a.getInt(1) else null },

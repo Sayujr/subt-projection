@@ -140,7 +140,8 @@ class IcuApi(private val creds: Credentials) {
         val weekActivities = activities.filter { date(it) >= monday.toString() }
         // Done days carry intervals.icu's own daily Load and time (athlete-summary per day, which adds up to its week row)
         val dayTotals = runCatching { fetchDayTotals(generateSequence(monday) { it.plusDays(1) }.takeWhile { !it.isAfter(today) }.toList()) }.getOrDefault(emptyMap())
-        val week = LoadTotals.reconcile(merge(weekEvents, weekActivities), dayTotals)
+        val factors = loadFactors()
+        val week = LoadTotals.reconcile(merge(weekEvents, weekActivities), dayTotals, factors = factors)
         val todays = week.filter { it.date == todayStr }
         // Planned sessions after this week, up to a week from today: lets run windows suggest swapping with a day next week
         val aheadEvents = events.filter { date(it) > sunday.toString() && date(it) <= today.plusDays(7).toString() }
@@ -148,10 +149,12 @@ class IcuApi(private val creds: Credentials) {
 
         // ---- Project Fitness / Fatigue forward from today using planned loads
         val doneEventIds = weekActivities.mapNotNull { it.optNum("paired_event_id")?.toLong() }.toSet()
-        val plannedByDay = events
+        // Fitness and Fatigue loads per day, each weighted by intervals.icu's per-sport factors
+        val plannedList = events
             .filter { it.optString("category") == "WORKOUT" && it.optLong("id") !in doneEventIds && date(it) >= todayStr }
             .groupBy { date(it) }
-            .mapValues { (_, list) -> list.sumOf { it.optNum("icu_training_load") ?: 0.0 } }
+        val plannedByDay = plannedList.mapValues { (_, list) -> list.sumOf { LoadFactors.fit(it.optString("type"), it.optNum("icu_training_load") ?: 0.0, factors) } }
+        val plannedFat = plannedList.mapValues { (_, list) -> list.sumOf { LoadFactors.fat(it.optString("type"), it.optNum("icu_training_load") ?: 0.0, factors) } }
         // The plan line is intervals.icu's own: its Fitness / Fatigue for every future day (what its fitness chart draws, with its own
         // per-sport load weighting and separate Fitness / Fatigue loads). Only past the last day it returns does the app continue it.
         val icuAhead: Map<String, Pair<Double, Double>> = runCatching {
@@ -162,11 +165,11 @@ class IcuApi(private val creds: Credentials) {
                     o.optString("id").takeIf { it.length == 10 }?.let { it to (c to a) }
                 }.toMap()
         }.getOrDefault(emptyMap())
-        val own = project(days.lastOrNull(), today, plannedByDay, projectTo)
+        val own = project(days.lastOrNull(), days.lastOrNull()?.date?.let { LocalDate.parse(it) } ?: today, plannedByDay, plannedFat, projectTo)
         val projections: Map<String, Pair<Double, Double>> = if (icuAhead.isEmpty()) own else {
             val lastIcu = icuAhead.keys.maxOrNull()!!
             val (lc, la) = icuAhead.getValue(lastIcu)
-            val tail = project(Day(lastIcu, lc, la), LocalDate.parse(lastIcu), plannedByDay - lastIcu, projectTo)
+            val tail = project(Day(lastIcu, lc, la), LocalDate.parse(lastIcu), plannedByDay, plannedFat, projectTo)
             own.filterKeys { it <= todayStr } + icuAhead + tail.filterKeys { it > lastIcu }
         }
 
@@ -204,8 +207,9 @@ class IcuApi(private val creds: Credentials) {
             pastDays.size.let { planned -> pastDays.count { (_, l) -> l.all { it.optLong("id") in pairedAll } } to planned }
         }.getOrNull()
         FormCalc.percent = formPercent
+        LoadFactors.current = factors
         return Snapshot(System.currentTimeMillis(), todayStr, days, todays, week, lastWeekLoad, races, proj, runs, weight ?: athleteWeight, runFtp, curveCp, ahead, planEnd?.toString(), doubles, doubleHistory,
-            formPercent = formPercent, weekLoads = weekLoads)
+            formPercent = formPercent, weekLoads = weekLoads, loadFactors = factors)
     }
 
     /** One activity from the full-history listing: just what the load fill needs. [load] null = missing. */
@@ -256,7 +260,7 @@ class IcuApi(private val creds: Credentials) {
             if (nDays <= 35) fetchDayTotals(generateSequence(start) { it.plusDays(1) }.takeWhile { !it.isAfter(last) }.toList())
             else fetchWeekTotals(start.with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY)), last).filterKeys { LocalDate.parse(it).plusDays(6) <= end || end >= LocalDate.now() }
         }.getOrDefault(emptyMap())
-        return LoadTotals.reconcile(merged, totals, if (nDays <= 35) { d -> d } else { d -> LoadTotals.mondayOf(d) })
+        return LoadTotals.reconcile(merged, totals, if (nDays <= 35) { d -> d } else { d -> LoadTotals.mondayOf(d) }, loadFactors())
     }
 
     // ---------------------------------------------------------------- intervals.icu athlete settings and summaries
@@ -267,6 +271,9 @@ class IcuApi(private val creds: Credentials) {
 
     /** The athlete setting `icu_form_as_percent`: intervals.icu shows Form as a percentage of Fitness. */
     fun formAsPercent(): Boolean = athleteInfo?.optBoolean("icu_form_as_percent", false) ?: false
+
+    /** The athlete setting `icu_type_settings`: per-sport Fitness / Fatigue factors. */
+    fun loadFactors(): Map<String, LoadFactors.F> = LoadFactors.parse(athleteInfo?.optJSONArray("icu_type_settings"))
 
     /** athlete-summary rows (one per Monday-Sunday week touched by [start]..[end]) for this athlete only. */
     private fun summaryRows(start: LocalDate, end: LocalDate): List<JSONObject> {
@@ -924,27 +931,23 @@ class IcuApi(private val creds: Credentials) {
     }
 
     /**
-     * Steps the Fitness (42-day) and Fatigue (7-day) exponential averages forward one day at a time,
-     * feeding in planned load. Returns end-of-day (ctl, atl) per date.
+     * Steps the Fitness (42-day) and Fatigue (7-day) exponential averages forward one day at a time, feeding in planned load
+     * ([fit] for Fitness, [fat] for Fatigue, both already weighted per sport). [start] is intervals.icu's row for [today], which
+     * already counts today's planned sessions, so the stepping starts the day after. Returns end-of-day (ctl, atl) per date.
      */
     private fun project(
-        start: Day?, today: LocalDate, planned: Map<String, Double>, until: LocalDate,
+        start: Day?, today: LocalDate, fit: Map<String, Double>, fat: Map<String, Double>, until: LocalDate,
     ): Map<String, Pair<Double, Double>> {
         if (start == null) return emptyMap()
         val kc = 1 - exp(-1.0 / 42)
         val ka = 1 - exp(-1.0 / 7)
         var ctl = start.ctl
         var atl = start.atl
-        // Today's value already includes what's been done; add what's still planned for today.
-        val rest = planned[today.toString()] ?: 0.0
-        ctl += rest * kc
-        atl += rest * ka
         val out = mutableMapOf(today.toString() to (ctl to atl))
         var d = today.plusDays(1)
         while (!d.isAfter(until)) {
-            val load = planned[d.toString()] ?: 0.0
-            ctl += (load - ctl) * kc
-            atl += (load - atl) * ka
+            ctl += ((fit[d.toString()] ?: 0.0) - ctl) * kc
+            atl += ((fat[d.toString()] ?: 0.0) - atl) * ka
             out[d.toString()] = ctl to atl
             d = d.plusDays(1)
         }

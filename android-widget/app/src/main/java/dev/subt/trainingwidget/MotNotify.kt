@@ -57,8 +57,8 @@ object MotNotify {
         val now = days.lastOrNull() ?: return null
         val then = days.lastOrNull { it.date <= LocalDate.parse(now.date).minusDays(28).toString() }
         if (then != null && LocalDate.now().dayOfWeek.value <= 3) return Motivation.fitnessTrend(then.ctl, now.ctl)
-        val done = s.week.filter { it.status == WorkoutStatus.DONE }.sumOf { it.load }
-        val planned = s.week.sumOf { if (it.status == WorkoutStatus.DONE) maxOf(it.plannedLoad, it.load) else it.load }
+        val done = LoadFactors.sum(s.week.filter { it.status == WorkoutStatus.DONE })
+        val planned = LoadFactors.sum(s.week) { if (it.status == WorkoutStatus.DONE) maxOf(it.plannedLoad, it.load) else it.load }
         val cut = LocalDate.parse(now.date).minusDays(28).toString()
         val avg4 = (days.filter { it.date > cut }.sumOf { it.load ?: 0.0 } / 4).roundToInt()
         return if (planned > 0) Motivation.weekLoad(done, planned, avg4) else then?.let { Motivation.fitnessTrend(it.ctl, now.ctl) }

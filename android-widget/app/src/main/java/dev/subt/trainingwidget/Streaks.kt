@@ -194,8 +194,8 @@ object Streaks {
         val thisMonday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         if (s.week.isNotEmpty()) for (k in 0L..6L) actualByDay.remove(thisMonday.plusDays(k).toString())
         s.week.groupBy { it.date }.forEach { (dd, ws) ->
-            actualByDay[dd] = ws.filter { it.status == WorkoutStatus.DONE }.sumOf { it.load }
-            plannedByDay[dd] = ws.sumOf { if (it.status == WorkoutStatus.DONE) it.plannedLoad else it.load }
+            actualByDay[dd] = LoadFactors.sum(ws.filter { it.status == WorkoutStatus.DONE })
+            plannedByDay[dd] = LoadFactors.sum(ws) { if (it.status == WorkoutStatus.DONE) it.plannedLoad else it.load }
         }
         fun loads(from: LocalDate, to: LocalDate): Pair<Int?, Int?> {
             if (li == null && from.isBefore(today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)))) return null to null

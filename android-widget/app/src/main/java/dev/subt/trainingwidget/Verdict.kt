@@ -61,16 +61,15 @@ object Verdict {
     } ?: ""
 
     /**
-     * Form at the end of today if the sessions still planned are done: today's Fitness / Fatigue so far plus the planned load. Only a warning
-     * input, never the call. Null when nothing is left to do today or today has no wellness row yet.
+     * Form at the end of today if the sessions still planned are done: intervals.icu's row for today, which already counts today's
+     * planned sessions (with its per-sport factors). Only a warning input, never the call. Null when nothing is left to do today or
+     * today has no wellness row yet.
      */
     fun endOfTodayForm(s: Snapshot): Double? {
         val t = s.days.lastOrNull()?.takeIf { it.date == s.today } ?: return null
         val rest = s.workouts.filter { it.status != WorkoutStatus.DONE }.sumOf { it.load.toDouble() }
         if (rest <= 0.0) return null
-        val ctl = t.ctl + rest * (1 - Math.exp(-1.0 / 42))
-        val atl = t.atl + rest * (1 - Math.exp(-1.0 / 7))
-        return FormCalc.of(ctl, atl)
+        return FormCalc.of(t.ctl, t.atl)
     }
 
     data class Result(val call: Call, val reasons: List<Pair<Int, String>>, val headline: String)

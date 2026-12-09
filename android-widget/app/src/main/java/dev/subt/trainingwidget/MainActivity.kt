@@ -979,7 +979,7 @@ class MainActivity : Activity() {
         val f = DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())
         for ((date, sessions) in byDay) {
             val d = runCatching { LocalDate.parse(date) }.getOrNull()
-            val load = sessions.sumOf { it.load }
+            val load = LoadFactors.sum(sessions)
             list.addView(TextView(this).apply {
                 text = (if (date == t) "Today · " else "") + (d?.format(f) ?: date) + if (load > 0) "  ·  $load" else ""
                 setTextColor(if (date == t) 0xFF4EA1FF.toInt() else 0xFF6B7386.toInt())
