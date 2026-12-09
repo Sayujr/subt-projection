@@ -4451,7 +4451,7 @@ class RulesTest {
             rec("d", 130, FixLog.Why.LOAD_FILL, batch = "x"), rec("e", 140, FixLog.Why.GYM_ROLL), rec("f", 150, FixLog.Why.DUPLICATE, FixLog.Kind.ACTIVITY_DELETED),
             rec("g", 160, FixLog.Why.RUN_TARGETS), rec("h", 170, FixLog.Why.GYM_FIX, after = JSONObject().put("name", "Gym · Squat")),
             rec("i", 180, FixLog.Why.PAIRING, after = JSONObject().put("paired_event_id", 7).put("name", "x")))
-        assertEquals("new, undoable, automatic, changing load/time/date only: no notice for renames or pairing", listOf("a", "g"), IcuUndo.pending(recs, since = 60).map { it.id })
+        assertEquals("run-side changes to load/time/date only: no notice for gym fixes, renames or pairing", listOf("g"), IcuUndo.pending(recs, since = 60).map { it.id })
         assertEquals("fix:a,g", IcuUndo.fix(listOf("a", "g")))
         val q = NotifyQueue.enqueue(emptyList(), NotifyQueue.Item("daily", 65, "Gym moved", "x", "GYM", "2026-12-09", undo = "fix:a"))
         assertEquals("a queued notice keeps its Undo", "fix:a", q.single().undo)

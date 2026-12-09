@@ -22,9 +22,9 @@ object IcuUndo {
 
     fun fix(ids: List<String>) = "fix:" + ids.joinToString(",")
 
-    /** Automatic changes worth reporting: everything the app writes on its own, not bulk history fills or in-app taps. */
-    private val AUTO = setOf(FixLog.Why.GYM_FIX, FixLog.Why.PAIRING, FixLog.Why.RUN_RATING, FixLog.Why.PLANNED_LOAD, FixLog.Why.TM_UPDATE,
-        FixLog.Why.HEVY, FixLog.Why.MANUAL_GYM, FixLog.Why.RUN_TARGETS)
+    /** Automatic changes worth a notice: run-side changes the app writes on its own. Gym fixes, pairing, planned-load copies,
+     *  Hevy and training-max updates stay silent (still undoable from the change log); "Gym moved" keeps its own notice. */
+    private val AUTO = setOf(FixLog.Why.RUN_RATING, FixLog.Why.RUN_TARGETS)
 
     /** Fields that change the plan's numbers; renames, descriptions and pairing alone stay silent (still undoable from the change log). */
     private val MATTERS = setOf("icu_training_load", "moving_time", "start_date_local", "type")
