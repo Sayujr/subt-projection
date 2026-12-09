@@ -464,3 +464,4 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - "Fastest that keeps Fitness within +2…+4 per 28 days and Form in the grey zone": a hold now also has to keep shown Form (whole-number rule) within −10…+5 on every day from step 1 through the ramp's last day (the four weeks after are not counted; days before the start are the plan as written). If no hold up to 8 weeks does, the line says so and suggests smaller steps.
 - Your own setup: an amber "⚠ Form leaves the grey zone: −14% on Sun 17 Jan" warning (first date and value) in the Suggested ramp card; in Compare runs the Form value turns amber with the same warning under that row.
 - Build 9 Dec: start date and grey-zone check.
+- Build 9 Dec (2): start date, grey-zone rule, day plan opens by default.
