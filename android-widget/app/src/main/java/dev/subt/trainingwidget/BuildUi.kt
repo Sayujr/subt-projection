@@ -66,6 +66,8 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
     private var loading = false
     private var error: String? = null
     private var selStep = -1
+    /** The day plan opens on the first step until you close it yourself. */
+    private var selClosed = false
     private var selDow = -1
     private val userPlan = HashMap<Int, List<DayPlan>>()
     private var pushing = false
@@ -213,6 +215,7 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
         adviceCard(col, advice)
         chartCard(col, dt, setup, st, base, bm, est, wDp, ramp)
         if (snap != null && ramp != null) fitnessCard(col, dt, week, setup, st, base, est, snap, today, ramp)
+        if (selStep < 0 && !selClosed && st.size > 1) selStep = 1
         val k = selStep
         if (k in 1 until st.size && rec == null) tuneCard(col, dt, week, setup, st, k, base, bm, est, snap, today, wDp)
         else if (k in 1 until st.size) tv(col, "A push is waiting for review above; tuning opens again once you have decided.", 12f, DIM, top = 4)
@@ -355,6 +358,7 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
     private fun chartCard(col: LinearLayout, dt: Data, s: MileageBuild.Setup, st: List<Step>, base: Double, bm: MileageBuild.Metrics, est: MileageBuild.Estimates, wDp: Int, ramp: MileageBuild.RampSim?) {
         val c = card(col)
         label(c, "Weekly miles")
+        tv(c, "Tap a step below to see its day-by-day plan", 12f, DIM, top = 2)
         val ys = MileageBuild.yearStats(dt.weeks, LocalDate.now())
         tv(c, if (ys != null) "Dashed: this year's average and peak week" else "Weekly run miles from your history, then the plan", 12f, DIM, top = 2)
         val bars = ArrayList<Bar>()
@@ -384,7 +388,7 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
         val o = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundResource(if (on) R.drawable.chip_on else R.drawable.chip_off); setPadding(dp(10), dp(8), dp(10), dp(8))
-            if (step.index > 0) setOnClickListener { selStep = if (on) -1 else step.index; selDow = -1; redraw() }
+            if (step.index > 0) setOnClickListener { selStep = if (on) -1 else step.index; selClosed = on; selDow = -1; redraw() }
         }
         val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val left = if (step.index == 0) "Now · from ${MileageBuild.dateText(step.start)}" else "${step.label} · from ${MileageBuild.dateText(step.start)}"
