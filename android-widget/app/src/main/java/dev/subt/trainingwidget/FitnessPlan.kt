@@ -392,6 +392,13 @@ object FitnessPlan {
 
     private fun rate(w: Workout): Double = if (w.load > 0 && w.seconds > 0) w.load * 60.0 / w.seconds else 0.0
 
+    /** Load per minute of an easy run: the median of the week's planned and done easy runs, [DEFAULT_EASY_RATE] when there are none. */
+    internal fun weekEasyRate(weekAll: List<Workout>): Double =
+        median(weekAll.filter { it.status != WorkoutStatus.RACE && SwapFlow.kindOf(it) == Swaps.Kind.EASY }.map { rate(it) }.filter { it > 0 }) ?: DEFAULT_EASY_RATE
+
+    /** Load the app assigns an added easy double of [minutes]. */
+    internal fun doubleLoad(minutes: Int, easyRate: Double): Int = (minutes * easyRate).roundToInt()
+
     private fun median(v: List<Double>): Double? {
         if (v.isEmpty()) return null
         val x = v.sorted(); val m = x.size / 2
@@ -442,7 +449,7 @@ object FitnessPlan {
                     if (d.isBefore(first) || k == Swaps.Kind.OTHER || k == Swaps.Kind.RACE) null
                     else Cand(w, d, k, SwapFlow.minutesOf(w))
                 }.sortedBy { it.date }
-            val easyRate = median(weekAll.filter { it.status != WorkoutStatus.RACE && SwapFlow.kindOf(it) == Swaps.Kind.EASY }.map { rate(it) }.filter { it > 0 }) ?: DEFAULT_EASY_RATE
+            val easyRate = weekEasyRate(weekAll)
             fun rateOf(x: Cand) = rate(x.w).takeIf { it > 0 } ?: easyRate
             val week = ArrayList<Suggestion>()
 
@@ -462,7 +469,7 @@ object FitnessPlan {
                     .sortedWith(compareBy({ it.kind != Swaps.Kind.EASY }, { it.date }))
                 dblDays.firstOrNull()?.let { r ->
                     val m = Swaps.doubleMinutes(slots, mon)
-                    val load = (m * easyRate).roundToInt()
+                    val load = doubleLoad(m, easyRate)
                     val start = if ((startMinOf(r.w) ?: 0) >= 13 * 60) 7 * 60 else Swaps.DEFAULT_DOUBLE_START
                     week += Suggestion("w$wk-double", wk, "Add a ${m} min double on ${Swaps.dayLabel(r.date)}",
                         "Easy, 60% of your median easy run · about ${signedInt(load)} load", load,

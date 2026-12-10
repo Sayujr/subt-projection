@@ -51,6 +51,8 @@ object WhatIf {
     class Input(
         val snap: Snapshot, val today: LocalDate, val evening: Boolean = false,
         val missDays: Int = 3, val easyPerMin: Double = 0.75,
+        /** Minutes after midnight now (a double can't be added today from 18:00); [evening] stands for 20:00 when not given. */
+        val nowMin: Int = if (evening) 20 * 60 else 0,
     )
 
     private fun ld(s: String): LocalDate? = runCatching { LocalDate.parse(s) }.getOrNull()
@@ -265,15 +267,16 @@ object WhatIf {
      * The lines under a what-if's title, every number a value against the plan (intervals.icu's line) on a named date:
      *   "Tue 8 Dec: Fitness 57.1 instead of 57.8 (−0.7)"            the day after the change (+ Form when it moves by 1 or more)
      *   "TT Sat 19 Dec: 58.6 instead of 59.1 (−0.5)"                the next TT / race, else two weeks out
-     *   "Run it by Sun 13 Dec and the difference is gone."           only when adding the missed load back on that Sunday ([madeUp])
-     *   or "Too much to make up in a week."                          leaves Fitness within 0.1 of plan on the checkpoint
+     *   "End of this week (Sun 13 Dec): Fitness 55.6 instead of 57.4 (−1.8)" and "End of next week (Sun 20 Dec): 57.0 instead of 58.6 (−1.6)"
+     *   "Make it up: 2 easy doubles (35m each) — Sat 12 and Tue 15 Dec — back on plan by Sun 20 Dec."   ([makeUp], see [makeUpDoubles])
+     *   or "Can't be fully made up by Sun 20 Dec with doubles (best: 3 doubles, −0.4)."
      *   "Fades below 0.5 by Mon 21 Dec."                            first day the gap is under 0.5 (whole numbers on the chart match)
      *   or "Still −2.4 on Sun 3 Jan."                               when it doesn't within the plan
      * Under [SAME] the only line is "No change you'd see: Fitness stays within 0.1 of plan." [streak] adds "Streak at risk" / "Streak lost".
      */
     fun consequence(
         sc: Scenario, base: Series, alt: Series, today: LocalDate, streak: WeekOutlook.State?,
-        key: LocalDate? = null, keyLabel: String = "", madeUp: Pair<LocalDate, Series>? = null,
+        key: LocalDate? = null, keyLabel: String = "", makeUp: MakeUp? = null,
     ): String {
         val at = sc.afterDay.let { if (it.isAfter(base.last)) base.last else it }
         val fb = base.ctlOn(at) ?: 0.0; val fa = alt.ctlOn(at) ?: 0.0
@@ -285,17 +288,20 @@ object WhatIf {
             val ob = base.formOn(at); val oa = alt.formOn(at)
             if (ob != null && oa != null && kotlin.math.abs(oa - ob) >= 1.0) l1 += " · Form ${FormCalc.fmt(oa)} instead of ${FormCalc.fmt(ob)}"
             lines += l1
-            // second checkpoint: the next TT / race, else two weeks out (never past the plan, never the same day)
+            // more checkpoints, in date order: end of this week, the next TT / race (else two weeks out), end of next week
+            val thisSun = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY)); val nextSun = thisSun.plusDays(7)
             val k = (key?.takeIf { it.isAfter(at) } ?: at.plusDays(14)).let { if (it.isAfter(base.last)) base.last else it }
             val kLabel = if (key != null && k == key && keyLabel.isNotBlank()) "$keyLabel " else ""
-            val kb = base.ctlOn(k); val ka = alt.ctlOn(k)
-            if (k.isAfter(at) && kb != null && ka != null) lines += "$kLabel${dateLabel(k)}: ${f1(ka)} instead of ${f1(kb)} (${signed1(ka - kb)})"
-            if (diff < 0 && madeUp != null) {
-                val mk = madeUp.second.ctlOn(k) ?: madeUp.second.ctlOn(base.last)
-                val bk = base.ctlOn(k) ?: base.ctlOn(base.last)
-                lines += if (mk != null && bk != null && kotlin.math.abs(mk - bk) <= 0.1) "Run it by ${dateLabel(madeUp.first)} and the difference is gone."
-                    else "Too much to make up in a week."
+            val cps = ArrayList<Pair<LocalDate, String>>()
+            fun cp(d: LocalDate, head: String, fitness: Boolean = false, skipTiny: Boolean = false) {
+                val kb = base.ctlOn(d); val ka = alt.ctlOn(d)
+                if (d.isAfter(at) && kb != null && ka != null && !(skipTiny && kotlin.math.abs(ka - kb) < SAME)) cps += d to "$head: ${if (fitness) "Fitness " else ""}${f1(ka)} instead of ${f1(kb)} (${signed1(ka - kb)})"
             }
+            cp(thisSun, "End of this week (${dateLabel(thisSun)})", fitness = true, skipTiny = true)
+            cp(nextSun, "End of next week (${dateLabel(nextSun)})", skipTiny = true)
+            if (k != thisSun && k != nextSun) cp(k, "$kLabel${dateLabel(k)}")
+            lines += cps.sortedBy { it.first }.map { it.second }
+            if (diff < 0 && makeUp != null) lines += makeUpLine(makeUp)
             val fade = fadeDate(base, alt, at)
             lines += when {
                 kotlin.math.abs(diff) < FADE -> "Under 0.5 already: the chart's whole numbers barely move."
@@ -322,18 +328,74 @@ object WhatIf {
         return null
     }
 
+    /** Easy doubles that bring Fitness back to the plan: [days] with their [minutes], the Sunday it is back by, and what is left ([residual], what-if minus plan). */
+    class MakeUp(val days: List<LocalDate>, val minutes: List<Int>, val by: LocalDate, val complete: Boolean, val residual: Double)
+
     /**
-     * The skipped load put back on the Sunday of the change's week (the day itself when that is a Sunday or later): the date and the
-     * Fitness it gives. Null when nothing was skipped.
+     * How many easy doubles (see [SessionRules.canDouble], [Swaps.doubleMinutes]; load as [FitnessPlan.doubleLoad], weighted per sport)
+     * put Fitness back within 0.1 of the plan on this week's Sunday, else on next week's, earliest eligible days first. Null when no
+     * double is needed. A day is eligible when it has one easy or workout run in the plan that the what-if keeps, and no planned double.
+     * [nowMin]: minutes after midnight now.
      */
-    fun makeUp(s: Snapshot, today: LocalDate, sc: Scenario, until: LocalDate): Pair<LocalDate, Series>? {
-        val missed = sc.skipped.sumOf { it.fit }
-        if (missed <= 0) return null
-        val first = sc.skipped.minOf { it.date }
-        val sun = first.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
-        val day = if (sc.afterDay.isAfter(sun)) sc.afterDay else sun
-        val loads = LinkedHashMap(sc.loads); loads[day] = (loads[day] ?: 0.0) + missed
-        return simulate(s, today, loads, until)?.let { day to it }
+    fun makeUpDoubles(s: Snapshot, today: LocalDate, nowMin: Int, sc: Scenario): MakeUp? {
+        val base = baseLoads(s, today)
+        if (base.isEmpty()) return null
+        val thisSun = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY)); val nextSun = thisSun.plusDays(7)
+        val plan = simulate(s, today, base, nextSun) ?: return null
+        val all = (s.week + s.ahead).distinctBy { listOf(it.date, it.name, it.load, it.startLocal) }
+        val byDate = all.groupBy { it.date }
+        val skipped = sc.skipped.map { it.date }.toSet()
+        val taken = s.doubles.mapNotNull { ld(it.date) }.toSet() + s.races.mapNotNull { ld(it.date) }
+        val slots = all.filter { it.status != WorkoutStatus.DONE }
+            .mapNotNull { w -> ld(w.date)?.let { Swaps.Slot(it, listOf(SwapFlow.sessionOf(w))) } }
+        val eligible = generateSequence(today) { it.plusDays(1) }.takeWhile { !it.isAfter(nextSun) }.filter { d ->
+            d !in skipped && d !in taken && SessionRules.canDouble(d, today, nowMin, byDate[d.toString()].orEmpty().map { SwapFlow.kindOf(it) })
+        }.toList()
+        val mins = eligible.map { Swaps.doubleMinutes(slots, it) }
+        val fits = eligible.mapIndexed { i, d ->
+            val mon = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            val week = all.filter { w -> ld(w.date)?.let { it >= mon && it <= mon.plusDays(6) } ?: false }
+            LoadFactors.fit("Run", FitnessPlan.doubleLoad(mins[i], FitnessPlan.weekEasyRate(week)).toDouble())
+        }
+        // (days used, what-if minus plan) on [target] with the first [n] eligible days up to it doubled
+        fun diff(n: Int, target: LocalDate): Pair<Int, Double>? {
+            val use = eligible.indices.filter { eligible[it] <= target }.take(n)
+            val m = LinkedHashMap(sc.loads)
+            for (i in use) m[eligible[i]] = (m[eligible[i]] ?: 0.0) + fits[i]
+            val sr = simulate(s, today, m, target) ?: return null
+            return use.size to (sr.ctlOn(target)!! - plan.ctlOn(target)!!)
+        }
+        for (target in listOf(thisSun, nextSun)) {
+            val avail = eligible.count { it <= target }
+            for (n in 0..avail) {
+                val r = diff(n, target) ?: return null
+                if (kotlin.math.abs(r.second) <= 0.1) {
+                    if (n == 0) return null
+                    return MakeUp(eligible.filter { it <= target }.take(n), mins.take(n), target, true, r.second)
+                }
+            }
+        }
+        val avail = eligible.size
+        if (avail == 0) return MakeUp(emptyList(), emptyList(), nextSun, false, diff(0, nextSun)?.second ?: return null)
+        val best = (1..avail).mapNotNull { n -> diff(n, nextSun)?.let { n to it.second } }.minByOrNull { kotlin.math.abs(it.second) } ?: return null
+        return MakeUp(eligible.take(best.first), mins.take(best.first), nextSun, false, best.second)
+    }
+
+    /** "Make it up: 2 easy doubles (35m each) — Sat 12 and Tue 15 Dec — back on plan by Sun 20 Dec." (or the can't-be-made-up line). */
+    fun makeUpLine(m: MakeUp): String {
+        if (!m.complete) {
+            val best = if (m.days.isEmpty()) "no day free for a double" else "best: ${m.days.size} double${if (m.days.size == 1) "" else "s"}, ${signed1(m.residual)}"
+            return "Can't be fully made up by ${dateLabel(m.by)} with doubles ($best)."
+        }
+        val n = m.days.size
+        val len = if (m.minutes.distinct().size == 1) "${m.minutes[0]}m${if (n > 1) " each" else ""}" else m.minutes.joinToString(", ") { "${it}m" }
+        val sameMonth = m.days.all { it.month == m.days.last().month }
+        val labels = m.days.mapIndexed { i, d ->
+            if (sameMonth && i < n - 1) d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH) + " " + d.dayOfMonth
+            else dateLabel(d)
+        }
+        val where = if (n == 1) labels[0] else labels.dropLast(1).joinToString(", ") + " and " + labels.last()
+        return "Make it up: $n easy double${if (n == 1) "" else "s"} ($len) \u2014 $where \u2014 back on plan by ${dateLabel(m.by)}."
     }
 
     // ------------------------------------------------------------------ the "Min" line on the Today chart

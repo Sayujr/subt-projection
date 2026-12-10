@@ -99,7 +99,7 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
             if (snap.today != today.toString()) return null
             val easy = snap.week.filter { it.status == WorkoutStatus.DONE && it.type.contains("Run", true) && it.name.contains("easy", true) && it.seconds > 0 }
             val perMin = easy.takeIf { it.isNotEmpty() }?.let { e -> e.sumOf { it.load }.toDouble() / (e.sumOf { it.seconds } / 60.0) } ?: 0.75
-            return WhatIf.Input(snap, today, LocalTime.now().hour >= 20, WhatIfPrefs.missDays(ctx), perMin)
+            return WhatIf.Input(snap, today, LocalTime.now().hour >= 20, WhatIfPrefs.missDays(ctx), perMin, LocalTime.now().let { it.hour * 60 + it.minute })
         }
     }
 
@@ -258,7 +258,7 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
         val taperA = alt.ctlOn(taperDate); val taperB = base.ctlOn(taperDate)
         val consequence = if (asPlanned && taperA != null && taperB != null) WhatIf.doublesLine(taperB - taperA, dl(taperDate), snap.doubleHistory)
             else WhatIf.consequence(sc, base, alt, today, outAlt?.state, key = cp.tt, keyLabel = cp.ttLabel.uppercase(loc).let { if (it == "RACE" || it == "TT/RACE") "Race" else "TT" },
-                madeUp = runCatching { WhatIf.makeUp(snap, today, sc, base.last) }.getOrNull())
+                makeUp = runCatching { WhatIf.makeUpDoubles(snap, today, inp.nowMin, sc) }.getOrNull())
         tv(c1, consequence, BODY_SP, TEXT, top = 6)
 
         // The readout: the date on its own line, then Fitness / Fatigue / Form of that day with the change against the plan
