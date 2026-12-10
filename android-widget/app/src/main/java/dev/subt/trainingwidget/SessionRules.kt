@@ -1,0 +1,129 @@
+package dev.subt.trainingwidget
+
+import java.time.LocalDate
+import kotlin.math.roundToInt
+
+/**
+ * The pure rules behind the three actions of the session details sheet (no Android, so they are unit-tested): when "Add a double" is
+ * offered, the warnings for switching a gym session between Isometric and Compound, and the shortened workout text.
+ */
+object SessionRules {
+    /** A double goes in at 18:00 on its day. */
+    const val DOUBLE_START_MIN = 18 * 60
+
+    const val BREAKS_RULE = "Breaks your rule: compound only on SubT / TT / Long days"
+    const val BREAKS_RACE_RULE = "Breaks your rule: no compound lift in the 7 days before a race or the 3 days before a time trial"
+
+    /**
+     * Whether "Add a double" is offered for a day. [kinds] are all the runs on that day (planned and done; [Swaps.Kind.OTHER] is
+     * ignored). Only a day with exactly one run that is easy or a workout (never the long-run day, a TT or a race), not a past day,
+     * and not today once 18:00 has gone ([nowMin] = minutes after midnight).
+     */
+    fun canDouble(date: LocalDate, today: LocalDate, nowMin: Int, kinds: List<Swaps.Kind>): Boolean {
+        if (date.isBefore(today)) return false
+        if (date == today && nowMin >= DOUBLE_START_MIN) return false
+        val runs = kinds.filter { it != Swaps.Kind.OTHER }
+        if (runs.size != 1) return false
+        return runs[0] == Swaps.Kind.EASY || runs[0] == Swaps.Kind.WORKOUT
+    }
+
+    /**
+     * What a gym switch breaks: for a switch to Compound, the run-day rule (SubT / TT / Long days only) and the race / time-trial
+     * rule ([Gym.compoundAllowed]). Switching to Isometric never breaks a rule. Always allowed; these are warnings for the dialog.
+     */
+    fun gymSwitchWarnings(date: LocalDate, toCompound: Boolean, byDate: Map<LocalDate, Gym.DayIn>): List<String> {
+        if (!toCompound) return emptyList()
+        val out = ArrayList<String>()
+        if (byDate[date]?.run?.hard != true) out += BREAKS_RULE
+        if (!Gym.compoundAllowed(date, byDate)) out += BREAKS_RACE_RULE
+        return out
+    }
+
+    /** The workout text of an added easy run: one step at the easy range ("- 35m 61-65%", which is what makes intervals.icu count load), then the note. */
+    fun easyDoc(minutes: Int, pct: String, note: String) = "- ${minutes}m $pct\n\n$note"
+
+    // ---------------------------------------------------------------- shorten
+
+    /** The shortened workout text and what changed. [note] reads "3× → 2×" or "35m → 30m". */
+    class Shortened(val text: String, val oldSeconds: Int, val newSeconds: Int, val note: String)
+
+    private const val T = """\d+(?:\.\d+)?(?:h|m|s)(?![A-Za-z])"""
+    private val STEP_LINE = Regex("""^(\s*-\s*)($T(?:\s*$T)*)(.*)$""")
+    private val REPEAT = Regex("""(?i)(?:^|\s)(\d+)\s*x(?:\s|$)""")
+    private val INLINE_REPEAT = Regex("""(?i)\b\d+\s*x\b""")
+
+    private class Group(val header: Int, val reps: Int)
+
+    /**
+     * [desc] (an intervals.icu workout text) with [pct] percent taken off: an interval workout loses reps proportionally (at least one is
+     * kept, warm-up, cool-down and every target stay as they are); a run with one main step has that step scaled and rounded to 5
+     * minutes. Null when nothing can be shortened by that much (too few reps or too short) or the text isn't one this can read safely
+     * (no steps, a step without a time, several main steps without repeats). The power bands are never touched: only a step's time
+     * or a repeat count is rewritten, every other character of the text stays.
+     */
+    fun shorten(desc: String?, pct: Int): Shortened? {
+        if (desc.isNullOrBlank() || pct !in 1..90) return null
+        val keep = 1.0 - pct / 100.0
+        val lines = desc.lines().toMutableList()
+        val groups = ArrayList<Group>()
+        val mainSingles = ArrayList<Int>()      // step lines outside repeats that are not warm-up / cool-down
+        var warm = false; var cool = false
+        var i = 0
+        while (i < lines.size) {
+            val t = lines[i].trim()
+            val at = i
+            i++
+            if (t.isEmpty()) { warm = false; cool = false; continue }
+            if (t.startsWith("-")) {
+                if (STEP_LINE.matchEntire(lines[at]) == null || INLINE_REPEAT.containsMatchIn(t)) return null
+                if (!warm && !cool) mainSingles += at
+                continue
+            }
+            val reps = REPEAT.find(t)?.groupValues?.get(1)?.toIntOrNull()
+            if (reps == null) { val lt = t.lowercase(); warm = lt.contains("warm"); cool = lt.contains("cool"); continue }
+            warm = false; cool = false
+            while (i < lines.size && lines[i].trim().startsWith("-")) {
+                if (STEP_LINE.matchEntire(lines[i]) == null || INLINE_REPEAT.containsMatchIn(lines[i])) return null
+                i++
+            }
+            groups += Group(at, reps)
+        }
+        val oldSec = PowerBars.parseDescription(desc).sumOf { it.seconds }
+        if (oldSec <= 0) return null
+        val note: String
+        if (groups.any { it.reps >= 2 }) {
+            val changed = ArrayList<Pair<Int, Int>>()
+            for (g in groups) {
+                val n = Math.floor(g.reps * keep + 0.5).toInt().coerceAtLeast(1)
+                if (n < g.reps) {
+                    val h = lines[g.header]
+                    val r = REPEAT.find(h.trim()) ?: return null
+                    val range = r.groups[1]!!.range
+                    val off = h.indexOf(h.trim())
+                    lines[g.header] = h.replaceRange(off + range.first, off + range.last + 1, n.toString())
+                    changed += g.reps to n
+                }
+            }
+            if (changed.isEmpty()) return null
+            note = changed.joinToString(", ") { "${it.first}× → ${it.second}×" }
+        } else {
+            if (mainSingles.size != 1) return null
+            val idx = mainSingles[0]
+            val m = STEP_LINE.matchEntire(lines[idx]) ?: return null
+            val old = PowerBars.secondsIn(lines[idx].trim())
+            if (old <= 0) return null
+            val newMin = (Math.round(old / 60.0 * keep / 5.0) * 5).toInt().coerceAtLeast(5)
+            if (newMin * 60 >= old) return null
+            lines[idx] = m.groupValues[1] + newMin + "m" + m.groupValues[3]
+            note = "${(old / 60.0).roundToInt()}m → ${newMin}m"
+        }
+        val text = lines.joinToString("\n")
+        val newSec = PowerBars.parseDescription(text).sumOf { it.seconds }
+        if (newSec <= 0 || newSec >= oldSec) return null
+        return Shortened(text, oldSec, newSec, note)
+    }
+
+    /** The event's moving time after a shorten: the old moving time minus what the steps lost (the steps' own total when it had none). */
+    fun newMovingSeconds(oldMoving: Int, s: Shortened): Int =
+        if (oldMoving > 0) (oldMoving - (s.oldSeconds - s.newSeconds)).coerceAtLeast(60) else s.newSeconds
+}

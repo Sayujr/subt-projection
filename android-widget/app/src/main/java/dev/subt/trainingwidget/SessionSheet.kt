@@ -15,13 +15,15 @@ import kotlin.math.roundToInt
 
 /**
  * The details sheet of a planned session (opened by tapping it on Today or on the Plan tab): name, time, duration, distance, load and
- * the targets when the plan has them. "Remove from intervals.icu" inside it is the existing [DayRemove] flow (asked first, with Undo).
+ * the targets when the plan has them. Inside it: [SessionFlow]'s Switch Isometric / Compound, Add a double and Shorten, and "Remove from
+ * intervals.icu", the existing [DayRemove] flow (each asked first, with Undo).
  */
 object SessionSheet {
     private const val TEXT = 0xFFF2F4F8.toInt()
     private const val DIM = 0xFF9AA3B2.toInt()
     private const val FAINT = 0xFF6B7386.toInt()
     private const val BAD = 0xFFFF7A7A.toInt()
+    private const val ACCENT = 0xFF4EA1FF.toInt()
     private const val PANEL = 0xFF1B202B.toInt()
 
     /** One label / value line of the sheet. */
@@ -77,6 +79,20 @@ object SessionSheet {
             setPadding(dp(12), dp(11), dp(12), dp(11))
             setOnClickListener { onClick() }
         }
+        // Switch Isometric / Compound, Add a double, Shorten: each asks first, writes to intervals.icu and offers Undo (see SessionFlow)
+        val actions = ArrayList<Pair<String, () -> Unit>>()
+        SessionFlow.gymSwitchToCompound(w)?.let { toCompound ->
+            actions += (if (toCompound) "Switch to Compound" else "Switch to Isometric") to { SessionFlow.switchGym(a, w, onChange) }
+        }
+        if (SessionFlow.canDouble(a, w)) actions += "Add a double" to { SessionFlow.addDouble(a, w, onChange) }
+        if (SessionFlow.canShorten(w)) actions += "Shorten" to { SessionFlow.shorten(a, w, onChange) }
+        for ((i, act) in actions.withIndex()) {
+            col.addView(button(act.first, ACCENT) { dialog.dismiss(); act.second() },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(if (i == 0) 16 else 8) })
+        }
+        if (actions.isNotEmpty()) col.addView(TextView(a).apply {
+            text = "Each one asks first and has Undo."; setTextColor(FAINT); setTextSize(TypedValue.COMPLEX_UNIT_SP, Ui.SMALL); setPadding(0, dp(6), 0, 0)
+        })
         if (DayRemove.removable(w)) {
             col.addView(button("Remove from intervals.icu", BAD) { dialog.dismiss(); DayRemove.ask(a, w, onChange) },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })

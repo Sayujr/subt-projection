@@ -149,4 +149,88 @@ class BatchRulesTest {
         val snap = Snapshot(0L, today.toString(), emptyList(), emptyList())
         assertNull(PlanData.sundayForm(snap, today.plusDays(6)))
     }
+
+    // ---- session sheet actions (SessionRules)
+    private val SUBT_DAY = "Warmup\n- 15m 61-65%\n\n4x\n- 8m 95-100% (Med Int 91-94%SSp)\n- 2m 50%\n\nCooldown\n- 10m 61-65%"
+
+    @Test fun shortenScalesTheOneMainStepToFiveMinutes() {
+        val d = "- 60m 61-65%\n\nAdded by Training Today"
+        val s20 = SessionRules.shorten(d, 20)!!
+        assertEquals("- 50m 61-65%\n\nAdded by Training Today", s20.text)
+        assertEquals(3600, s20.oldSeconds); assertEquals(3000, s20.newSeconds)
+        assertEquals("- 55m 61-65%\n\nAdded by Training Today", SessionRules.shorten(d, 10)!!.text)
+        assertEquals("- 40m 61-65%\n\nAdded by Training Today", SessionRules.shorten(d, 30)!!.text)
+        assertEquals("60m → 50m", s20.note)
+    }
+
+    @Test fun shortenKeepsWarmupCooldownAndEveryTargetOnAnIntervalDay() {
+        val s = SessionRules.shorten(SUBT_DAY, 20)!!
+        assertEquals(SUBT_DAY.replace("4x", "3x"), s.text)
+        assertEquals(15 * 60 + 4 * 600 + 10 * 60, s.oldSeconds); assertEquals(15 * 60 + 3 * 600 + 10 * 60, s.newSeconds)
+        assertEquals(SUBT_DAY.replace("4x", "3x"), SessionRules.shorten(SUBT_DAY, 30)!!.text)
+        assertEquals("4× → 3×", s.note)
+        // power targets and step lengths are byte for byte what they were
+        assertEquals(SUBT_DAY.lines().filter { it.startsWith("-") }, s.text.lines().filter { it.startsWith("-") })
+    }
+
+    @Test fun shortenNeverDropsBelowOneRepAndNeverDoesNothing() {
+        val two = "10m easy\n\n2x\n- 5m 95-100%\n- 2m 50%"
+        assertEquals("1x", SessionRules.shorten(two, 30)!!.text.lines().first { it.endsWith("x") })
+        assertNull("4 reps at -10% rounds back to 4: nothing to do", SessionRules.shorten(SUBT_DAY, 10))
+        assertNull("5 min step can't go lower", SessionRules.shorten("- 5m 61-65%", 30))
+        assertEquals("- 5m 61-65%", SessionRules.shorten("- 10m 61-65%", 30)!!.text)
+    }
+
+    @Test fun shortenRefusesWhatItCannotReadSafely() {
+        assertNull(SessionRules.shorten(null, 20)); assertNull(SessionRules.shorten("", 20))
+        assertNull("no steps", SessionRules.shorten("Easy run, keep it relaxed", 20))
+        assertNull("several main steps and no repeat", SessionRules.shorten("- 20m 61-65%\n- 30m 75-85%\n- 10m 61-65%", 20))
+        assertNull("a distance step", SessionRules.shorten("- 5km 61-65%", 20))
+        assertNull("a repeat inside a step line", SessionRules.shorten("- 3x 5m 95%", 20))
+    }
+
+    @Test fun movingTimeLosesWhatTheStepsLose() {
+        val s = SessionRules.shorten("- 60m 61-65%", 20)!!
+        assertEquals(2520, SessionRules.newMovingSeconds(3120, s))
+        assertEquals(3000, SessionRules.newMovingSeconds(0, s))
+    }
+
+    @Test fun doubleOnlyOnAnEasyOrWorkoutDayWithOneRun() {
+        val today = LocalDate.of(2026, 12, 10)
+        val tomorrow = today.plusDays(1)
+        assertTrue(SessionRules.canDouble(tomorrow, today, 600, listOf(Swaps.Kind.EASY)))
+        assertTrue(SessionRules.canDouble(tomorrow, today, 600, listOf(Swaps.Kind.WORKOUT, Swaps.Kind.OTHER)))
+        assertFalse("long-run day", SessionRules.canDouble(tomorrow, today, 600, listOf(Swaps.Kind.LONG)))
+        assertFalse(SessionRules.canDouble(tomorrow, today, 600, listOf(Swaps.Kind.TT)))
+        assertFalse(SessionRules.canDouble(tomorrow, today, 600, listOf(Swaps.Kind.RACE)))
+        assertFalse("already two runs", SessionRules.canDouble(tomorrow, today, 600, listOf(Swaps.Kind.EASY, Swaps.Kind.EASY)))
+        assertFalse("past day", SessionRules.canDouble(today.minusDays(1), today, 600, listOf(Swaps.Kind.EASY)))
+        assertTrue("today before 18:00", SessionRules.canDouble(today, today, 17 * 60 + 59, listOf(Swaps.Kind.EASY)))
+        assertFalse("today after 18:00", SessionRules.canDouble(today, today, 18 * 60, listOf(Swaps.Kind.EASY)))
+        assertFalse(SessionRules.canDouble(tomorrow, today, 600, listOf(Swaps.Kind.OTHER)))
+        assertEquals(1080, SessionRules.DOUBLE_START_MIN)
+    }
+
+    @Test fun doubleTextIsTheSameEasyStepAsOtherAddedRuns() {
+        assertEquals("- 35m 61-65%\n\nnote", SessionRules.easyDoc(35, "61-65%", "note"))
+    }
+
+    @Test fun compoundOnAnEasyDayWarnsButIsAllowed() {
+        val d = LocalDate.of(2026, 12, 14)
+        fun days(run: Gym.RunKind) = mapOf(d to Gym.DayIn(d, run, true))
+        assertEquals(emptyList<String>(), SessionRules.gymSwitchWarnings(d, true, days(Gym.RunKind.SUBT)))
+        assertEquals(emptyList<String>(), SessionRules.gymSwitchWarnings(d, true, days(Gym.RunKind.TT)))
+        assertEquals(emptyList<String>(), SessionRules.gymSwitchWarnings(d, true, days(Gym.RunKind.LONG)))
+        assertEquals(listOf(SessionRules.BREAKS_RULE), SessionRules.gymSwitchWarnings(d, true, days(Gym.RunKind.EASY)))
+        assertEquals(listOf(SessionRules.BREAKS_RULE), SessionRules.gymSwitchWarnings(d, true, days(Gym.RunKind.NONE)))
+        assertEquals(listOf(SessionRules.BREAKS_RULE), SessionRules.gymSwitchWarnings(d, true, emptyMap()))
+        assertEquals("isometric never breaks a rule", emptyList<String>(), SessionRules.gymSwitchWarnings(d, false, days(Gym.RunKind.EASY)))
+        assertEquals("Breaks your rule: compound only on SubT / TT / Long days", SessionRules.BREAKS_RULE)
+    }
+
+    @Test fun compoundInTheWeekBeforeARaceWarnsToo() {
+        val d = LocalDate.of(2026, 12, 14)
+        val byDate = mapOf(d to Gym.DayIn(d, Gym.RunKind.SUBT, true), d.plusDays(5) to Gym.DayIn(d.plusDays(5), Gym.RunKind.RACE, false))
+        assertEquals(listOf(SessionRules.BREAKS_RACE_RULE), SessionRules.gymSwitchWarnings(d, true, byDate))
+    }
 }
