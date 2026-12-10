@@ -2990,11 +2990,11 @@ class RulesTest {
         // steady state: holding Fitness at 50 takes 50 a day
         assertEquals(350.0, FitnessPlan.weeklyLoadFor(50.0, 0.0), 1e-6)
         val weekly = FitnessPlan.weeklyLoadFor(50.0, 4.0)
-        val r = Math.pow(41.0 / 42.0, 7.0)
+        val r = Math.exp(-7.0 / 42.0)   // intervals: exp form
         assertEquals(7 * (54.0 - 50.0 * r) / (1 - r), weekly, 1e-6)
-        assertEquals(530.4, weekly, 0.5)
+        assertEquals(532.4, weekly, 0.5)
         var ctl = 50.0
-        repeat(7) { ctl += (weekly / 7 - ctl) / 42.0 }
+        repeat(7) { ctl += (weekly / 7 - ctl) * (1 - Math.exp(-1.0 / 42.0)) }
         assertEquals(54.0, ctl, 1e-9)
         assertTrue(FitnessPlan.weeklyLoadFor(60.0, 4.0) > weekly)
         // +0.75 a week with form in the grey zone: balanced (form 0) keeps the plain +0.75 load
