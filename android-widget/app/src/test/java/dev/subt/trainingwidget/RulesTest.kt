@@ -4733,17 +4733,25 @@ class RulesTest {
     }
 
     @Test fun deleteTreatsNotFoundAsDone() {
-        val srv = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
-        srv.createContext("/") { ex -> ex.sendResponseHeaders(404, -1); ex.close() }
-        srv.start()
+        val srv = java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"))
+        val th = Thread {
+            while (!srv.isClosed) {
+                val s = runCatching { srv.accept() }.getOrNull() ?: break
+                s.use { c ->
+                    val r = c.getInputStream().bufferedReader()
+                    while (true) { val l = r.readLine() ?: break; if (l.isEmpty()) break }
+                    c.getOutputStream().apply { write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()); flush() }
+                }
+            }
+        }.apply { isDaemon = true; start() }
         try {
             Net.offline = false
-            val url = "http://127.0.0.1:${srv.address.port}/api/v1/athlete/0/events/5"
+            val url = "http://127.0.0.1:${srv.localPort}/api/v1/athlete/0/events/5"
             val creds = Credentials("0", "testkey123")
             assertEquals("already gone counts as deleted", "", IcuHttp.request(creds, "DELETE", url, okOn404 = true))
             val err = runCatching { IcuHttp.request(creds, "DELETE", url) }.exceptionOrNull()
             assertTrue("without the flag a 404 is an error: $err", err is java.io.IOException)
-        } finally { Net.offline = true; srv.stop(0) }
+        } finally { Net.offline = true; srv.close(); th.join(1000) }
     }
 
     @Test fun fixLogSurvivesATornFileAndNeverOverwritesIt() {
