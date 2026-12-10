@@ -468,3 +468,6 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 
 ## Ready 10 Dec — remove a planned session from Today (code committed, not built)
 - Tap a planned, not-done session on the Today card: "Remove from intervals.icu?" → removed, with Undo (event saved first and put back as it was).
+
+## Ready 10 Dec — recovery steps de-emphasised on the workout page (code committed, not built)
+- Recoveries between work steps: one dim line ("0:30 recovery · 144 W"), no band and no over/under colours.

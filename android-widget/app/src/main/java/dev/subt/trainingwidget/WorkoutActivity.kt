@@ -741,6 +741,14 @@ class WorkoutActivity : Activity() {
     }
 
     private fun stepRow(parent: LinearLayout, det: WorkoutDetail.Detail, st: WorkoutDetail.Step, no: Int) {
+        // Recoveries between work steps are not judged: one dim line, no band, no colours
+        if (st.kind == WorkoutDetail.Kind.RECOVERY) {
+            parent.addView(TextView(this).apply {
+                text = "${dur(st.seconds)} recovery" + (st.power.avg?.let { "  ·  ${w(it)}" } ?: "")
+                textSize = 12f; setTextColor(FAINT); setPadding(dp(24), dp(3), 0, dp(3))
+            })
+            return
+        }
         val ride = det.isRide
         val judged = st.isWork || st.isTest
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(9), 0, dp(4)) }
