@@ -136,7 +136,11 @@ object GymStore {
     fun setFlag(ctx: Context, k: String) = sp(ctx).edit().putBoolean(k, true).apply()
 
     fun copied(ctx: Context): Set<String> = (sp(ctx).getString("gym_copied", "") ?: "").split(",").filter { it.isNotBlank() }.toSet()
-    fun addCopied(ctx: Context, id: String) = sp(ctx).edit().putString("gym_copied", (copied(ctx) + id).toList().takeLast(1500).joinToString(",")).apply()
+    fun addCopied(ctx: Context, id: String, sync: Boolean = false) {
+        val e = sp(ctx).edit().putString("gym_copied", (copied(ctx) + id).toList().takeLast(1500).joinToString(","))
+        if (sync) e.commit() else e.apply()
+    }
+    fun removeCopied(ctx: Context, id: String) { sp(ctx).edit().putString("gym_copied", (copied(ctx) - id).toList().joinToString(",")).commit() }
 
     // ---- change history ("what the app changed in intervals.icu / Hevy")
     /** The newest [n] lines of the "Fixed by Training Today" list (see [FixLog]), oldest first. */
@@ -210,8 +214,28 @@ class GymIcu(private val creds: Credentials) {
     /** Writes the given fields (JSON nulls allowed) onto a completed activity. */
     fun putActivity(id: String, body: JSONObject) { call("PUT", "/activity/" + URLEncoder.encode(id, "UTF-8"), body) }
 
-    /** Deletes a completed activity (only the Hevy placeholder when a Garmin gym activity exists the same day). */
-    fun deleteActivity(id: String) { call("DELETE", "/activity/" + URLEncoder.encode(id, "UTF-8")) }
+    /** Deletes a completed activity (404: already gone, which counts as done). Only the Hevy placeholder when a Garmin gym activity exists the same day; logged and undoable. */
+    fun deleteActivity(id: String) { IcuHttp.request(creds, "DELETE", "/activity/" + URLEncoder.encode(id, "UTF-8"), okOn404 = true) }
+
+    /**
+     * Puts a removed activity back as a manual activity with the fields saved before it was deleted (name, type, start_date_local,
+     * moving_time, icu_training_load, description). It is a new activity (new id; a manual one has no Hevy source link), which is why the
+     * automatic Hevy-placeholder removal leaves that day alone afterwards ([FixLog.undoneDeleteDates]). Returns the new id.
+     */
+    fun recreateActivity(saved: JSONObject): String {
+        val b = JSONObject()
+        b.put("name", saved.optString("name").ifBlank { "Workout" })
+        b.put("type", saved.optString("type").ifBlank { "Other" })
+        b.put("start_date_local", saved.getString("start_date_local"))
+        val secs = saved.optInt("moving_time", 0)
+        b.put("moving_time", secs); b.put("elapsed_time", saved.optInt("elapsed_time", secs).takeIf { it > 0 } ?: secs)
+        if (saved.has("icu_training_load") && !saved.isNull("icu_training_load")) b.put("icu_training_load", saved.get("icu_training_load"))
+        if (saved.has("description") && !saved.isNull("description")) b.put("description", saved.getString("description"))
+        val r = JSONObject(call("POST", "/athlete/$ath/activities/manual", b))
+        val id = r.opt("id")?.toString().orEmpty()
+        if (id.isBlank()) throw IOException("intervals.icu created the activity but returned no id")
+        return id
+    }
 
     /** Writes the given fields onto a planned event. */
     fun putEvent(id: Long, body: JSONObject) { call("PUT", "/athlete/$ath/events/$id", body) }
@@ -518,23 +542,26 @@ object GymPlan {
 
 /** Pulls intervals.icu and Hevy into the caches, copies planned load onto completed gym activities that have none. */
 object GymSync {
-    @Volatile private var running = false
+    private val running = java.util.concurrent.atomic.AtomicBoolean(false)
 
     fun stale(ctx: Context, maxAgeMin: Long = 30): Boolean =
         System.currentTimeMillis() - GymStore.itemsAt(ctx) > maxAgeMin * 60_000 || (SecureKey.hasHevy(ctx) && System.currentTimeMillis() - GymStore.hevyAt(ctx) > maxAgeMin * 60_000)
 
     /** Runs on a background thread; [onDone] gets an error text (or null) on the main thread's behalf of the caller (call runOnUiThread). */
     fun refreshAsync(ctx: Context, onDone: (String?) -> Unit = {}) {
-        if (running) return
-        running = true
+        // atomic claim: two callers can't both start
+        if (!running.compareAndSet(false, true)) return
         val app = ctx.applicationContext
         Thread {
-            val err = try { refresh(app); null } catch (e: Exception) { e.message ?: e.javaClass.simpleName } finally { running = false }
+            val err = try { refresh(app); null } catch (e: Exception) { e.message ?: e.javaClass.simpleName } finally { running.set(false) }
             onDone(err)
         }.start()
     }
 
-    fun refresh(ctx: Context) {
+    /** Holds [IcuWriteLock] for the whole run: the periodic refresh, the gym check worker and the screens never write at the same time. */
+    fun refresh(ctx: Context) = IcuWriteLock.hold { refreshLocked(ctx) }
+
+    private fun refreshLocked(ctx: Context) {
         var problem: String? = null
         val creds = Prefs.credentials(ctx)
         if (creds != null) {
@@ -626,6 +653,7 @@ object GymSync {
         val planned = items.filter { GymPlan.isGym(it) && it.eventId != null && it.status != WorkoutStatus.DONE }
         val done = GymStore.copied(ctx).filter { it.startsWith("L:") }.map { it.removePrefix("L:") }.toSet()
         val api = GymIcu(creds)
+        val undoneDays = FixLog.undoneDeleteDates(ctx)
         var n = 0
         val hevyIn = hevy.filter { h -> h.date()?.let { !it.isBefore(from) } == true }
         DebugLog.decision(ctx, "gym link: ${hevyIn.size} Hevy workouts since $from, ${acts.size} editable + ${allActs.size - acts.size} Strava activities, ${planned.size} planned gym events")
@@ -662,9 +690,12 @@ object GymSync {
                 .onFailure { DebugLog.error("gym link: write to activity ${f.activityId} failed", it) }.isSuccess
             if (!ok) continue
             n++
-            // The Garmin activity is the gym session: the Hevy placeholder goes (logged: it can't be undone). A failed delete is retried next time.
+            // The Garmin activity is the gym session: the Hevy placeholder goes. Its fields are saved in the change log first and Undo
+            // re-creates it as a manual activity; a day where that Undo was used is left alone. A failed delete is retried next time.
             var removed = true
-            for (id in f.deleteIds) runCatching { FixWrite.deleteActivity(ctx, api, id, f.date.toString(), "Hevy placeholder next to ${title}") }.onFailure { removed = false; DebugLog.error("gym link: removing placeholder $id failed", it) }
+            val keepDay = f.date.toString() in undoneDays
+            if (keepDay && f.deleteIds.isNotEmpty()) DebugLog.decision(ctx, "gym link: ${f.date} placeholder removal was undone before, leaving it")
+            for (id in if (keepDay) emptyList() else f.deleteIds) runCatching { FixWrite.deleteActivity(ctx, api, id, f.date.toString(), "Hevy placeholder next to ${title}") }.onFailure { removed = false; DebugLog.error("gym link: removing placeholder $id failed", it) }
             if (removed) GymStore.addCopied(ctx, "L:" + f.activityId)
         }
         if (backfill) GymStore.setFlag(ctx, "gym_link_backfilled_v2")
@@ -703,8 +734,14 @@ object GymSync {
         val made = GymStore.copied(ctx)
         for (m in GymLink.planManual(acts, planned, hevy, made.filter { it.startsWith("M:") }.map { it.removePrefix("M:") }.toSet())) {
             DebugLog.decision(ctx, "gym manual: ${m.date} Strava ${m.stravaIds} is read-only → creating '${m.name}' ${m.seconds / 60} min load ${m.load}, plan event ${m.pairEventId}")
-            val id = runCatching { api.createManualActivity(m) }.onFailure { DebugLog.error("gym manual: creating the activity for ${m.date} failed", it) }.getOrNull() ?: continue
-            GymStore.addCopied(ctx, "M:" + m.date)
+            // the marker goes in first: a kill after the POST can't make the next run create a second copy; removed again if the POST fails
+            GymStore.addCopied(ctx, "M:" + m.date, sync = true)
+            val made = runCatching { api.createManualActivity(m) }.onFailure {
+                DebugLog.error("gym manual: creating the activity for ${m.date} failed", it)
+                // refused: nothing was created, so the marker goes again; a dropped connection is unknown, so the marker stays (no second copy)
+                if (FixWrite.refused(it)) GymStore.removeCopied(ctx, "M:" + m.date)
+            }
+            val id = made.getOrNull() ?: continue
             var paired = false
             if (m.pairEventId != null) paired = runCatching { api.putActivity(id, org.json.JSONObject().put("paired_event_id", m.pairEventId)
                 // pairing can take the plan's name; the name (from Hevy) and load 0 are written with it

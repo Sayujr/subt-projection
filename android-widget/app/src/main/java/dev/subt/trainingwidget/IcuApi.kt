@@ -12,7 +12,6 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import kotlin.math.abs
-import kotlin.math.exp
 import kotlin.math.roundToInt
 
 class AuthException : IOException("intervals.icu rejected the athlete ID / API key")
@@ -54,8 +53,14 @@ class IcuApi(private val creds: Credentials) {
         // Form of finished days is intervals.icu's own (athlete-summary), never subtracted here: the last 3 days again (it can still move),
         // plus up to 45 not yet cached, newest first, so a long history fills in over a few refreshes
         val pastDates = rawDays.map { it.date }.filter { it < todayStr }.sortedDescending()
-        val wantForms = (pastDates.take(3) + pastDates.filter { it !in knownForms }.take(45)).distinct()
-        val fetchedForms = if (wantForms.isEmpty()) emptyMap() else runCatching { fetchDayForms(wantForms.map { LocalDate.parse(it) }) }.getOrDefault(emptyMap())
+        // Days that were asked and had no values are remembered (a week, then for good after 60 days and two tries): not asked again every refresh
+        val misses = DayCache.misses(); val nowMs = System.currentTimeMillis()
+        val recent = pastDates.take(DayCache.RECENT_DAYS)
+        val wantForms = (recent + pastDates.filter { it !in knownForms && DayCache.shouldAsk(LocalDate.parse(it), today, misses[it], nowMs) }.take(45)).distinct()
+        val fetched = if (wantForms.isEmpty()) FormFetch(emptyMap(), emptySet()) else runCatching { fetchDayForms(wantForms.map { LocalDate.parse(it) }) }.getOrDefault(FormFetch(emptyMap(), emptySet()))
+        val fetchedForms = fetched.found
+        val noValues = fetched.none.filter { it !in recent }
+        if (noValues.isNotEmpty()) DayCache.saveMisses(DayCache.withMisses(misses, noValues, nowMs))
         val forms = knownForms + fetchedForms
         val days = rawDays.map { d -> forms[d.date]?.takeIf { d.date < todayStr }?.let { d.copy(icuFit = it.first, icuFat = it.second, icuForm = it.third) } ?: d }
 
@@ -287,32 +292,63 @@ class IcuApi(private val creds: Credentials) {
         (o.optNum("training_load") ?: 0.0).roundToInt(), (o.optNum("moving_time") ?: o.optNum("time") ?: 0.0).roundToInt(),
     )
 
-    /** intervals.icu's Load and moving time for each day in [days] (one athlete-summary call per day). Days that fail are left out. */
-    fun fetchDayTotals(days: List<LocalDate>): Map<String, LoadTotals.Tot> {
-        if (days.isEmpty()) return emptyMap()
-        val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
-        try {
-            val futures = days.map { d -> pool.submit<Pair<String, LoadTotals.Tot>?> {
-                runCatching { summaryRows(d, d).firstOrNull()?.let { d.toString() to totalOf(it) } }.getOrNull()
-            } }
-            return futures.mapNotNull { it.get() }.toMap()
-        } finally { pool.shutdown() }
+    /** One day's athlete-summary row as fetched during this refresh (null row: the day had none). Shared by [fetchDayForms] and [fetchDayTotals]. */
+    private class DayRow(val at: Long, val row: JSONObject?)
+    private val dayRows = java.util.concurrent.ConcurrentHashMap<String, DayRow>()
+
+    /** The day's athlete-summary row, fetched once per refresh whoever asks first. Throws when the request fails (a failure is not remembered). */
+    private fun dayRow(d: LocalDate): JSONObject? {
+        val k = d.toString(); val now = System.currentTimeMillis()
+        dayRows[k]?.takeIf { now - it.at < 120_000L }?.let { return it.row }
+        val row = summaryRows(d, d).firstOrNull()
+        dayRows[k] = DayRow(now, row)
+        return row
     }
 
-    /** intervals.icu's end-of-day Fitness, Fatigue and Form (points) for each day in [days] (athlete-summary, one call per day). Days without them are left out. */
-    fun fetchDayForms(days: List<LocalDate>): Map<String, Triple<Double, Double, Double>> {
+    /**
+     * intervals.icu's Load and moving time for each day in [days] (one athlete-summary call per day, shared with [fetchDayForms]).
+     * Finished days (older than yesterday) are kept between refreshes ([DayCache]), so only today and yesterday are fetched again.
+     * Days that fail are left out.
+     */
+    fun fetchDayTotals(days: List<LocalDate>): Map<String, LoadTotals.Tot> {
         if (days.isEmpty()) return emptyMap()
+        val today = LocalDate.now()
+        val cached = DayCache.totals()
+        val out = HashMap<String, LoadTotals.Tot>()
+        val ask = ArrayList<LocalDate>()
+        for (d in days) { val c = cached[d.toString()]; if (c != null && DayCache.finished(d, today)) out[d.toString()] = c else ask += d }
+        if (ask.isEmpty()) return out
         val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
         try {
-            val futures = days.map { d -> pool.submit<Pair<String, Triple<Double, Double, Double>>?> {
+            val futures = ask.map { d -> pool.submit<Pair<String, LoadTotals.Tot>?> {
+                runCatching { dayRow(d)?.let { d.toString() to totalOf(it) } }.getOrNull()
+            } }
+            val got = futures.mapNotNull { it.get() }.toMap()
+            out += got
+            val keep = got.filterKeys { DayCache.finished(LocalDate.parse(it), today) }
+            if (keep.isNotEmpty()) DayCache.saveTotals(cached + keep)
+        } finally { pool.shutdown() }
+        return out
+    }
+
+    /** [found]: days with intervals.icu's Fitness, Fatigue and Form. [none]: days whose row came back without them (asked, nothing there). Failed requests are in neither. */
+    class FormFetch(val found: Map<String, Triple<Double, Double, Double>>, val none: Set<String>)
+
+    /** intervals.icu's end-of-day Fitness, Fatigue and Form (points) for each day in [days] (athlete-summary, one call per day, shared with [fetchDayTotals]). */
+    fun fetchDayForms(days: List<LocalDate>): FormFetch {
+        if (days.isEmpty()) return FormFetch(emptyMap(), emptySet())
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+        try {
+            // value: the triple, or null when the day was answered without values; a failed request throws and is left out
+            val futures = days.map { d -> pool.submit<Pair<String, Triple<Double, Double, Double>?>?> {
                 runCatching {
-                    summaryRows(d, d).firstOrNull()?.let { o ->
-                        val fit = o.optNum("fitness"); val fat = o.optNum("fatigue"); val form = o.optNum("form")
-                        if (fit != null && fat != null && form != null) d.toString() to Triple(fit, fat, form) else null
-                    }
+                    val o = dayRow(d)
+                    val fit = o?.optNum("fitness"); val fat = o?.optNum("fatigue"); val form = o?.optNum("form")
+                    d.toString() to (if (fit != null && fat != null && form != null) Triple(fit, fat, form) else null)
                 }.getOrNull()
             } }
-            return futures.mapNotNull { it.get() }.toMap()
+            val all = futures.mapNotNull { it.get() }
+            return FormFetch(all.mapNotNull { (k, v) -> v?.let { k to it } }.toMap(), all.filter { it.second == null }.map { it.first }.toSet())
         } finally { pool.shutdown() }
     }
 
@@ -758,29 +794,37 @@ class IcuApi(private val creds: Credentials) {
         getObject("/athlete/$ath/events/$eventId").optString("description").takeIf { it.isNotBlank() }
     }.getOrNull()
 
-    /** Today's bike check (19:00): planned Ride events on [date] and whether a Ride activity was done that day. */
+    /**
+     * Today's bike check (19:00): planned Ride events on [date] (full JSON) and whether any ride activity was done that day (Ride, VirtualRide,
+     * EBikeRide, other cycling types, and any activity paired with one of the day's rides, however late it synced).
+     */
     fun bikeDay(date: String): Pair<List<JSONObject>, Boolean> {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
         val ev = getArray("/athlete/$ath/events", mapOf("oldest" to date, "newest" to date)).objects()
             .filter { it.optString("category") == "WORKOUT" && it.optString("type").contains("Ride", true) }
-        val done = getArray("/athlete/$ath/activities", mapOf("oldest" to date, "newest" to date)).objects()
-            .any { it.optString("type").contains("Ride", true) }
+        val acts = getArray("/athlete/$ath/activities", mapOf("oldest" to date, "newest" to date)).objects()
+        val rideIds = ev.map { it.optLong("id") }.toSet()
+        val done = acts.any { BikeCore.isRide(it.optString("type")) || it.optLong("paired_event_id", -1L) in rideIds }
         return ev to done
+    }
+
+    /** Whether the event is still on the calendar (404 = gone). */
+    fun eventExists(eventId: Long): Boolean {
+        val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        return IcuHttp.request(creds, "GET", "/athlete/$ath/events/$eventId", okOn404 = true).isNotBlank()
     }
 
     /** Re-creates a deleted planned event from its saved JSON (the Restore button). Returns the new id. */
     fun restoreEvent(o: JSONObject): Long {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
-        val body = JSONObject()
-        for (k in listOf("category", "type", "start_date_local", "name", "moving_time", "description", "workout_doc", "icu_training_load", "distance", "indoor"))
-            if (o.has(k) && !o.isNull(k)) body.put(k, o.get(k))
+        val body = EventFields.restoreBody(o)
         return JSONObject(sendJson("POST", "/athlete/$ath/events", body)).getLong("id")
     }
 
-    /** Deletes an event. Only used by Undo, and only for events the missed-session feature itself created. */
+    /** Deletes an event (404: already gone, which counts as done). Only used by Undo, the agreed 7pm bike rule and explicit taps. */
     fun deleteEvent(eventId: Long) {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
-        IcuHttp.request(creds, "DELETE", "/athlete/$ath/events/$eventId")
+        IcuHttp.request(creds, "DELETE", "/athlete/$ath/events/$eventId", okOn404 = true)
     }
 
     private fun sendJson(method: String, path: String, body: JSONObject): String = IcuHttp.request(creds, method, path, body)
@@ -939,15 +983,13 @@ class IcuApi(private val creds: Credentials) {
         start: Day?, today: LocalDate, fit: Map<String, Double>, fat: Map<String, Double>, until: LocalDate,
     ): Map<String, Pair<Double, Double>> {
         if (start == null) return emptyMap()
-        val kc = 1 - exp(-1.0 / 42)
-        val ka = 1 - exp(-1.0 / 7)
         var ctl = start.ctl
         var atl = start.atl
         val out = mutableMapOf(today.toString() to (ctl to atl))
         var d = today.plusDays(1)
         while (!d.isAfter(until)) {
-            ctl += ((fit[d.toString()] ?: 0.0) - ctl) * kc
-            atl += ((fat[d.toString()] ?: 0.0) - atl) * ka
+            val n = LoadModel.step(ctl, atl, fit[d.toString()] ?: 0.0, fat[d.toString()] ?: 0.0)
+            ctl = n.first; atl = n.second
             out[d.toString()] = ctl to atl
             d = d.plusDays(1)
         }

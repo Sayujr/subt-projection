@@ -55,7 +55,9 @@ object RunTargetsRun {
     }
 
     /** Writes the candidates one by one (paced, 429 retried); stops at the first failure and says how far it got. */
-    fun apply(ctx: Context, creds: Credentials, cands: List<Cand>): Pacing.Progress {
+    fun apply(ctx: Context, creds: Credentials, cands: List<Cand>): Pacing.Progress = IcuWriteLock.hold { applyLocked(ctx, creds, cands) }
+
+    private fun applyLocked(ctx: Context, creds: Credentials, cands: List<Cand>): Pacing.Progress {
         val api = GymIcu(creds)
         val mode = RunTargetsStore.mode(ctx)
         var skipped = 0

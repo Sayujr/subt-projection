@@ -26,6 +26,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONObject
 import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.max
@@ -188,6 +189,8 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
             review(col, rec)
             if (reviewOpen) return
         }
+        // the old sessions were removed in the review: Undo push still puts them back
+        Prefs.buildPush(a)?.takeIf { !it.reviewing && it.removed.isNotEmpty() }?.let { undoCard(col, it) }
         val creds = Prefs.credentials(a)
         if (creds == null) { tv(col, "Connect intervals.icu in ⚙ settings", 13f, DIM, top = 8); return }
         val dt = data
@@ -773,12 +776,14 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
             val api = IcuApi(creds)
             val made = ArrayList<MileageBuild.Pushed>()
             var err: String? = null
+            // copies of originals removed in an earlier review stay in the record, so they can still be put back
+            val earlier = Prefs.buildPush(a)?.removed.orEmpty()
             for (e in events) {
                 try {
                     val id = api.createBuildEvent(e)
                     made += MileageBuild.Pushed(id, e.replaces, e.date, e.origLabel, e.newLabel)
                     // saved after every event, so Undo can always remove exactly what exists
-                    Prefs.saveBuildPush(a, MileageBuild.PushRecord(step.label, System.currentTimeMillis(), made.toList(), true))
+                    Prefs.saveBuildPush(a, MileageBuild.PushRecord(step.label, System.currentTimeMillis(), made.toList(), true, earlier))
                 } catch (ex: Exception) { err = ex.message ?: ex.javaClass.simpleName; break }
             }
             a.runOnUiThread {
@@ -823,18 +828,43 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
         busy?.let { tv(c, it, 12f, DIM, top = 6) }
     }
 
+    /** After the review removed the old sessions: what Undo push will do, and the button. */
+    private fun undoCard(col: LinearLayout, rec: MileageBuild.PushRecord) {
+        val c = card(col)
+        label(c, "Last push")
+        tv(c, "${rec.items.size} new session${if (rec.items.size == 1) "" else "s"} added, ${rec.removed.size} old one${if (rec.removed.size == 1) "" else "s"} removed in the review. " +
+            "Undo puts the old ones back and removes the new ones.", 12f, DIM, top = 2)
+        button(c, "Undo push", false, busy == null) { confirmUndo(rec) }
+        busy?.let { tv(c, it, 12f, DIM, top = 6) }
+    }
+
     private fun confirmRemove(rec: MileageBuild.PushRecord, ids: List<Long>) {
         val creds = Prefs.credentials(a) ?: return
-        AlertDialog.Builder(a).setTitle("Delete ${ids.size} planned session${if (ids.size == 1) "" else "s"} from intervals.icu?")
-            .setMessage("Only the ticked old sessions are deleted. The new ones stay, and so does everything else on your calendar.")
-            .setPositiveButton("Delete ${ids.size}") { _, _ ->
+        AlertDialog.Builder(a).setTitle("Remove ${ids.size} planned session${if (ids.size == 1) "" else "s"} from intervals.icu?")
+            .setMessage("Only the ticked old sessions come off your intervals.icu calendar. The new ones stay, and so does everything else. " +
+                "A full copy of each is saved first, and Undo push puts them back.")
+            .setPositiveButton("Remove ${ids.size}") { _, _ ->
                 busy = "Removing…"; redraw()
                 Thread {
                     val api = IcuApi(creds)
+                    val reader = GymIcu(creds)
                     val gone = HashSet<Long>(); var err: String? = null
-                    for (id in ids) { try { api.deleteEvent(id); gone += id } catch (ex: Exception) { err = ex.message ?: ex.javaClass.simpleName; break } }
-                    if (err == null) Prefs.saveBuildPush(a, null)
-                    else Prefs.saveBuildPush(a, rec.copy(items = rec.items.map { if (it.origId in gone) it.copy(origId = null) else it }))
+                    var cur = rec
+                    for (id in ids) {
+                        try {
+                            // the event's full JSON is saved (committed) before it is deleted; if it can't be read nothing is deleted
+                            val json = reader.getEvent(id).toString()
+                            cur = cur.copy(removed = cur.removed.filter { it.origId != id } + MileageBuild.Removed(id, json))
+                            Prefs.saveBuildPush(a, cur)
+                            try { api.deleteEvent(id) } catch (ex: Exception) {
+                                cur = cur.copy(removed = cur.removed.filter { it.origId != id }); Prefs.saveBuildPush(a, cur); throw ex
+                            }
+                            gone += id
+                        } catch (ex: Exception) { err = ex.message ?: ex.javaClass.simpleName; break }
+                    }
+                    // everything stays in the record (with the saved copies); the review is over once nothing is left to review
+                    val left = cur.items.map { if (it.origId in gone) it.copy(origId = null) else it }
+                    Prefs.saveBuildPush(a, cur.copy(items = left, reviewing = left.any { it.origId != null }))
                     a.runOnUiThread {
                         busy = null
                         Toast.makeText(a, if (err == null) "Removed ${gone.size}" else "Removed ${gone.size}, then stopped: $err", Toast.LENGTH_LONG).show()
@@ -849,15 +879,23 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
         val creds = Prefs.credentials(a) ?: return
         val ids = MileageBuild.undoIds(rec)
         AlertDialog.Builder(a).setTitle("Undo the push?")
-            .setMessage("Deletes the ${ids.size} session${if (ids.size == 1) "" else "s"} this app added, and only those. Your original sessions stay as they are.")
+            .setMessage("Deletes the ${ids.size} session${if (ids.size == 1) "" else "s"} this app added, and only those." +
+                (if (rec.removed.isNotEmpty()) " The ${rec.removed.size} old session${if (rec.removed.size == 1) "" else "s"} you removed in the review ${if (rec.removed.size == 1) "is" else "are"} put back first." else " Your original sessions stay as they are."))
             .setPositiveButton("Undo") { _, _ ->
                 busy = "Undoing…"; redraw()
                 Thread {
                     val api = IcuApi(creds)
-                    val gone = HashSet<Long>(); var err: String? = null
-                    for (id in ids) { try { api.deleteEvent(id); gone += id } catch (ex: Exception) { err = ex.message ?: ex.javaClass.simpleName; break } }
+                    val gone = HashSet<Long>(); val back = HashSet<Long>(); var err: String? = null
+                    // the old sessions first, so the calendar is never missing both; one that is already back is not added twice
+                    for (r in rec.removed) {
+                        try {
+                            if (!api.eventExists(r.origId)) api.restoreEvent(JSONObject(r.json))
+                            back += r.origId
+                        } catch (ex: Exception) { err = ex.message ?: ex.javaClass.simpleName; break }
+                    }
+                    if (err == null) for (id in ids) { try { api.deleteEvent(id); gone += id } catch (ex: Exception) { err = ex.message ?: ex.javaClass.simpleName; break } }
                     if (err == null) Prefs.saveBuildPush(a, null)
-                    else Prefs.saveBuildPush(a, rec.copy(items = rec.items.filter { it.newId !in gone }))
+                    else Prefs.saveBuildPush(a, rec.copy(items = rec.items.filter { it.newId !in gone }, removed = rec.removed.filter { it.origId !in back }))
                     a.runOnUiThread {
                         busy = null
                         Toast.makeText(a, if (err == null) "Undone: ${gone.size} removed" else "Removed ${gone.size}, then stopped: $err", Toast.LENGTH_LONG).show()

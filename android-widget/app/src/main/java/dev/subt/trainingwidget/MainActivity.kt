@@ -1085,6 +1085,8 @@ class MainActivity : Activity() {
     }
 
     private fun drawContent() {
+        // callbacks from background threads (network loads, the updater) can arrive after the screen is gone
+        if (isFinishing || isDestroyed) return
         val d = resources.displayMetrics.density
         var wDp = ((content.width - content.paddingLeft - content.paddingRight) / d).roundToInt()
         var hDp = ((content.height - content.paddingBottom) / d).roundToInt()

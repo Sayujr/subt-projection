@@ -122,7 +122,9 @@ object HistoryFill {
     class Result(val done: Int, val failed: Int, val left: Int = 0, val stoppedBy: String? = null)
 
     /** Writes the loads (3 at a time), logging in batches of 100 under one bulk id. [onProgress] gets (done, total) from worker threads. */
-    fun run(ctx: Context, plan: Plan, onProgress: (Int, Int) -> Unit = { _, _ -> }): Result {
+    fun run(ctx: Context, plan: Plan, onProgress: (Int, Int) -> Unit = { _, _ -> }): Result = IcuWriteLock.hold { runLocked(ctx, plan, onProgress) }
+
+    private fun runLocked(ctx: Context, plan: Plan, onProgress: (Int, Int) -> Unit): Result {
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
         for (r in plan.retract) runCatching { FixLog.undo(ctx, r) }
         val api = GymIcu(creds)

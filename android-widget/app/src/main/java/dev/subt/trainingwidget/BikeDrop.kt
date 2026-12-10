@@ -1,59 +1,67 @@
 package dev.subt.trainingwidget
 
 import android.content.Context
-import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
-import java.time.LocalTime
+import java.time.LocalDateTime
 
 /**
  * 19:00 bike check (asked for by the athlete): if today's planned bike session has not been done by 19:00, it is deleted
  * from intervals.icu so the plan stops counting it. Only planned Ride events of today, and only when no ride was done
- * today. The deleted events are kept for the day so the notice's Restore button can put them back.
+ * today. The logic is in [BikeCore]: the day is claimed first, every event is saved in full before it is deleted, a ride that was due
+ * to start less than 90 minutes ago is left for the next run, and the notice's Restore button works for 7 days (also after midnight).
  */
 object BikeDrop {
-    const val CUTOFF_HOUR = 19
+    const val CUTOFF_HOUR = BikeCore.CUTOFF_HOUR
     private const val NOTE_ID = 66
 
     /** Planned rides to delete: none if a ride was done; never before [CUTOFF_HOUR]; never events already paired to an activity. */
-    fun toDelete(events: List<JSONObject>, rideDone: Boolean, hour: Int): List<JSONObject> =
-        if (rideDone || hour < CUTOFF_HOUR) emptyList()
-        else events.filter { it.optString("type").contains("Ride", true) && it.optString("category") == "WORKOUT" &&
-            (it.isNull("paired_activity_id") || it.optString("paired_activity_id").isBlank()) }
+    fun toDelete(events: List<JSONObject>, rideDone: Boolean, hour: Int): List<JSONObject> = BikeCore.toDelete(events, rideDone, hour)
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences("bike_drop", Context.MODE_PRIVATE)
 
-    fun check(ctx: Context) {
-        val now = LocalTime.now()
-        if (now.hour < CUTOFF_HOUR) return
-        val today = LocalDate.now().toString()
-        if (sp(ctx).getString("checked", null) == today) return
-        val creds = Prefs.credentials(ctx) ?: return
-        val api = IcuApi(creds)
-        val (events, done) = api.bikeDay(today)
-        val drop = toDelete(events, done, now.hour)
-        val deleted = JSONArray()
-        for (e in drop) runCatching { api.deleteEvent(e.getLong("id")); deleted.put(e) }
-            .onFailure { DebugLog.error("bike check: delete failed", it) }
-        sp(ctx).edit().putString("checked", today).putString("deleted_day", today).putString("deleted", deleted.toString()).apply()
-        if (deleted.length() == 0) return
-        DebugLog.decision(ctx, "bike check: removed ${deleted.length()} undone ride(s) for $today")
-        runCatching { Refresh.now(ctx, replace = true) }
-        val names = (0 until deleted.length()).joinToString(", ") { deleted.getJSONObject(it).optString("name").ifBlank { "Bike" } }
-        Notifier.post(ctx, Notifier.DAILY, NOTE_ID, "Bike removed: not done by 7pm",
-            "$names deleted from intervals.icu, so the plan no longer counts it.", "WEEK", undo = "bike")
+    private class PrefsKv(val ctx: Context) : BikeKv {
+        override fun get(key: String): String? = sp(ctx).getString(key, null)
+        override fun commit(vararg values: Pair<String, String?>): Boolean {
+            val e = sp(ctx).edit()
+            for ((k, v) in values) if (v == null) e.remove(k) else e.putString(k, v)
+            return e.commit()
+        }
     }
 
-    /** Puts today's removed rides back (Restore button). */
-    fun restore(ctx: Context): String {
-        val today = LocalDate.now().toString()
-        if (sp(ctx).getString("deleted_day", null) != today) return "Nothing to restore"
-        val creds = Prefs.credentials(ctx) ?: return "Connect intervals.icu first"
-        val arr = JSONArray(sp(ctx).getString("deleted", "[]"))
-        var n = 0
-        for (i in 0 until arr.length()) runCatching { IcuApi(creds).restoreEvent(arr.getJSONObject(i)); n++ }
-        sp(ctx).edit().putString("deleted", "[]").apply()
+    private class IcuBike(val api: IcuApi) : BikeApi {
+        override fun bikeDay(date: String) = api.bikeDay(date)
+        override fun delete(eventId: Long) = api.deleteEvent(eventId)
+        override fun restore(saved: JSONObject) = api.restoreEvent(saved)
+        override fun exists(eventId: Long) = api.eventExists(eventId)
+    }
+
+    fun check(ctx: Context) = IcuWriteLock.hold { checkLocked(ctx) }
+
+    private fun checkLocked(ctx: Context) {
+        if (LocalDateTime.now().hour < CUTOFF_HOUR) return
+        val creds = Prefs.credentials(ctx) ?: return
+        val out = BikeCore.run(PrefsKv(ctx), IcuBike(IcuApi(creds)), LocalDateTime.now()) ?: return
+        if (out.failed > 0) DebugLog.decision(ctx, "bike check: ${out.failed} ride(s) not removed (will try again)")
+        if (out.held > 0) DebugLog.decision(ctx, "bike check: ${out.held} ride(s) due less than 90 minutes ago, left for the next check")
+        if (out.deleted.isEmpty()) return
+        DebugLog.decision(ctx, "bike check: removed ${out.deleted.size} undone ride(s) for ${LocalDate.now()}")
         runCatching { Refresh.now(ctx, replace = true) }
-        return if (n > 0) "Restored $n bike session" + (if (n > 1) "s" else "") else "Couldn't restore: try again from intervals.icu"
+        val names = out.deleted.joinToString(", ") { it.optString("name").ifBlank { "Bike" } }
+        Notifier.post(ctx, Notifier.DAILY, NOTE_ID, "Bike removed: not done by 7pm",
+            "$names deleted from intervals.icu, so the plan no longer counts it. Restore puts it back.", "WEEK", undo = "bike")
+    }
+
+    /** Puts the removed rides back (Restore button): any saved in the last 7 days; entries that couldn't be restored are kept. */
+    fun restore(ctx: Context): String {
+        val creds = Prefs.credentials(ctx) ?: return "Connect intervals.icu first"
+        val r = BikeCore.restore(PrefsKv(ctx), IcuBike(IcuApi(creds)), LocalDate.now())
+        if (r.nothing) return "Nothing to restore"
+        runCatching { Refresh.now(ctx, replace = true) }
+        return when {
+            r.failed == 0 -> "Restored ${r.restored} bike session" + (if (r.restored > 1) "s" else "")
+            r.restored == 0 -> "Couldn't restore: try again from intervals.icu"
+            else -> "Restored ${r.restored}; ${r.failed} couldn't be restored yet (tap Restore again)"
+        }
     }
 }

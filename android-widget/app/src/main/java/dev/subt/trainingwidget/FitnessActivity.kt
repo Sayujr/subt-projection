@@ -208,9 +208,9 @@ class FitnessActivity : Activity() {
         BandViews.heading(this, c, "COACH'S NOTES",
             "Rule-based, smallest change first, at most 3 a week. Behind with Form fresher than the grey zone (or inside it): a longer long run, a 60% double on an easy or workout day (never the long-run day), longer easy runs. " +
                 "Building too fast, Form below the grey zone, or Fatigue over 140% of Fitness: shorter easy runs and long run, skip a double, keep SubT controlled. " +
-                "Apply writes to intervals.icu only after you confirm; Undo puts it back today. Your own events are never deleted.")
+                "Apply writes to intervals.icu only after you confirm; Undo puts it back for 7 days. Your own events are never deleted.")
         FitnessFlow.undoRec(this)?.let { rec ->
-            text(c, "Applied today: ${rec.label}", 13.5f, GOOD, top = 4)
+            text(c, "Applied ${if (rec.day == java.time.LocalDate.now().toString()) "today" else rec.day}: ${rec.label}", 13.5f, GOOD, top = 4)
             button(c, "Undo", enabled = !busy) { doUndo() }
         }
         status?.let { text(c, it, 13f, DIM, top = 6) }

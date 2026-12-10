@@ -965,10 +965,13 @@ object MileageBuild {
     data class Pushed(val newId: Long, val origId: Long?, val date: String, val origLabel: String, val newLabel: String)
 
     /** Everything the last push created; [reviewing] while the old sessions are still on intervals and the user has not decided. */
-    data class PushRecord(val stepLabel: String, val at: Long, val items: List<Pushed>, val reviewing: Boolean = true) {
+    /** An original the review removed from intervals.icu: its full event JSON, saved first so Undo can put it back ([IcuApi.restoreEvent]). */
+    data class Removed(val origId: Long, val json: String)
+
+    data class PushRecord(val stepLabel: String, val at: Long, val items: List<Pushed>, val reviewing: Boolean = true, val removed: List<Removed> = emptyList()) {
         fun toJson(): String = JSONObject().put("s", stepLabel).put("t", at).put("r", reviewing).put("i", JSONArray().apply {
             items.forEach { put(JSONObject().put("n", it.newId).putOpt("o", it.origId).put("d", it.date).put("ol", it.origLabel).put("nl", it.newLabel)) }
-        }).toString()
+        }).apply { if (removed.isNotEmpty()) put("x", JSONArray().apply { removed.forEach { put(JSONObject().put("o", it.origId).put("j", it.json)) } }) }.toString()
         companion object {
             fun fromJson(s: String?): PushRecord? = runCatching {
                 if (s.isNullOrBlank()) return null
@@ -977,7 +980,7 @@ object MileageBuild {
                 PushRecord(o.optString("s"), o.optLong("t"), (0 until a.length()).map { i ->
                     val j = a.getJSONObject(i)
                     Pushed(j.getLong("n"), if (j.has("o") && !j.isNull("o")) j.getLong("o") else null, j.optString("d"), j.optString("ol"), j.optString("nl"))
-                }, o.optBoolean("r", true))
+                }, o.optBoolean("r", true), o.optJSONArray("x")?.let { x -> (0 until x.length()).mapNotNull { x.optJSONObject(it) }.map { Removed(it.getLong("o"), it.getString("j")) } }.orEmpty())
             }.getOrNull()
         }
     }

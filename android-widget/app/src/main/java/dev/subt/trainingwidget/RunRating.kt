@@ -57,7 +57,9 @@ object RunRating {
     private fun recent(date: String) = runCatching { !LocalDate.parse(date).isBefore(LocalDate.now().minusDays(DAYS)) }.getOrDefault(false)
 
     /** Rates one run from its loaded workout data. True when intervals.icu was written. Needs the network only when the verdict changed. */
-    fun rateOne(ctx: Context, creds: Credentials, det: WorkoutDetail.Detail, paired: Boolean): Boolean {
+    fun rateOne(ctx: Context, creds: Credentials, det: WorkoutDetail.Detail, paired: Boolean): Boolean = IcuWriteLock.hold { rateOneLocked(ctx, creds, det, paired) }
+
+    private fun rateOneLocked(ctx: Context, creds: Credentials, det: WorkoutDetail.Detail, paired: Boolean): Boolean {
         if (!paired || !recent(det.date)) {
             DebugLog.decision(ctx, "run rating for ${det.id} skipped: planned event ${if (paired) "known" else "not known yet"}, recent=${recent(det.date)}")
             return false

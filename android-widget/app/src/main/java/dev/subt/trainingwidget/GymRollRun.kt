@@ -37,7 +37,9 @@ object GymRollRun {
     }
 
     /** Moves what [preview] finds. Returns the moves that went through. */
-    fun run(ctx: Context, creds: Credentials, today: LocalDate = LocalDate.now()): List<GymRoll.Move> {
+    fun run(ctx: Context, creds: Credentials, today: LocalDate = LocalDate.now()): List<GymRoll.Move> = IcuWriteLock.hold { runLocked(ctx, creds, today) }
+
+    private fun runLocked(ctx: Context, creds: Credentials, today: LocalDate): List<GymRoll.Move> {
         val res = preview(ctx, today) ?: return emptyList()
         if (res.skipped.isNotEmpty()) DebugLog.decision(ctx, "gym roll: skipped for the week: " + res.skipped.joinToString { "${it.date} ${it.kind}" })
         if (res.moves.isEmpty()) return emptyList()

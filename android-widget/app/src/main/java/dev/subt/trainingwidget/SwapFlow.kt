@@ -162,9 +162,9 @@ object SwapFlow {
         }
     }
 
-    /** What Undo can still reverse: only on the day it was applied. */
+    /** What Undo can still reverse: for 7 days after it was applied (not only until midnight). */
     fun undoRec(ctx: Context): UndoRec? =
-        UndoRec.fromJson(sp(ctx).getString("swap_undo", null))?.takeIf { it.day == LocalDate.now().toString() }
+        UndoRec.fromJson(sp(ctx).getString("swap_undo", null))?.takeIf { UndoWindow.valid(it.day) }
 
     /** Workout text of a planned walk / hike: one heart-rate step (% of max HR), which is what makes intervals.icu count its load. */
     fun walkDoc(minutes: Int, hike: Boolean, note: String) = "- ${minutes}m ${if (hike) "50-60" else "40-50"}% HR\n\n$note"

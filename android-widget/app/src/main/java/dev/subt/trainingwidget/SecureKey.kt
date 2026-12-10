@@ -117,4 +117,79 @@ object SecureKey {
         sp(ctx).edit().remove(H_ENC).remove(H_IV).apply()
         runCatching { KeyStore.getInstance(PROVIDER).apply { load(null) }.deleteEntry(HEVY_ALIAS) }
     }
+
+    // ---------------------------------------------------------------- the intervals.icu API key: its own Keystore alias and prefs slots
+
+    private const val ICU_ALIAS = "icu_key"
+    private const val I_ENC = "icu_key_enc"
+    private const val I_IV = "icu_key_iv"
+    /** The decrypted key, kept in memory so the Keystore is asked once, not on every request / log line. */
+    @Volatile private var icuCache: String? = null
+
+    /** Encrypts and stores the intervals.icu key; false when the Keystore isn't available (nothing is stored then). */
+    fun saveIcu(ctx: Context, plain: String): Boolean = runCatching {
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.ENCRYPT_MODE, secret(ICU_ALIAS))
+        val enc = c.doFinal(plain.trim().toByteArray(Charsets.UTF_8))
+        val ok = sp(ctx).edit()
+            .putString(I_ENC, Base64.encodeToString(enc, Base64.NO_WRAP))
+            .putString(I_IV, Base64.encodeToString(c.iv, Base64.NO_WRAP))
+            .commit()
+        icuCache = null
+        ok
+    }.getOrDefault(false)
+
+    fun hasIcu(ctx: Context): Boolean = sp(ctx).contains(I_ENC)
+
+    fun loadIcu(ctx: Context): String? {
+        icuCache?.let { return it }
+        val k = runCatching {
+            val p = sp(ctx)
+            val enc = Base64.decode(p.getString(I_ENC, null) ?: return@runCatching null, Base64.NO_WRAP)
+            val iv = Base64.decode(p.getString(I_IV, null) ?: return@runCatching null, Base64.NO_WRAP)
+            val c = Cipher.getInstance("AES/GCM/NoPadding")
+            c.init(Cipher.DECRYPT_MODE, secret(ICU_ALIAS), GCMParameterSpec(128, iv))
+            String(c.doFinal(enc), Charsets.UTF_8).trim().takeIf { it.isNotBlank() }
+        }.getOrNull()
+        icuCache = k
+        return k
+    }
+
+    fun removeIcu(ctx: Context) {
+        sp(ctx).edit().remove(I_ENC).remove(I_IV).commit()
+        icuCache = null
+        runCatching { KeyStore.getInstance(PROVIDER).apply { load(null) }.deleteEntry(ICU_ALIAS) }
+    }
+
+    /**
+     * Where the intervals.icu key is kept: "keystore" or, when the phone's Keystore can't be used, the old plain preference ("pref").
+     * Called with the plain key to store, it stores it encrypted, reads it back, and only then removes the plain copy; if any step fails
+     * the plain copy stays, so the key is never lost.
+     */
+    fun storeIcuKey(ctx: Context, plain: String, plainPrefKey: String = "api_key"): String {
+        val key = plain.trim()
+        if (key.isEmpty()) return "none"
+        val stored = saveIcu(ctx, key) && loadIcu(ctx) == key
+        val e = sp(ctx).edit()
+        if (stored) { e.remove(plainPrefKey).commit(); return "keystore" }
+        // the plain copy is the only good one now: a stale encrypted key must not win over it
+        e.remove(I_ENC).remove(I_IV).putString(plainPrefKey, key).commit()
+        icuCache = null
+        return "pref"
+    }
+
+    /** The intervals.icu key: from the Keystore; a plain key left by an older version is moved there first (store, read back, then delete the old). */
+    fun icuKey(ctx: Context, plainPrefKey: String = "api_key"): String? {
+        loadIcu(ctx)?.let { k ->
+            // an older plain copy beside a working encrypted one is stale
+            if (sp(ctx).contains(plainPrefKey)) sp(ctx).edit().remove(plainPrefKey).commit()
+            return k
+        }
+        val old = sp(ctx).getString(plainPrefKey, null)?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        // one attempt per run of the app: a phone whose Keystore can't be used keeps the plain key and doesn't retry on every call
+        if (!migrationTried) { migrationTried = true; storeIcuKey(ctx, old, plainPrefKey) }
+        return old
+    }
+
+    @Volatile private var migrationTried = false
 }

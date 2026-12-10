@@ -284,7 +284,7 @@ class SwapActivity : Activity() {
     private fun undoCard() {
         val rec = SwapFlow.undoRec(this) ?: return
         val c = card()
-        text(c, "Applied today for ${rec.label}: ${rec.moves.size} moved, ${rec.created.size} added.", 13f, DIM)
+        text(c, "Applied ${if (rec.day == java.time.LocalDate.now().toString()) "today" else rec.day} for ${rec.label}: ${rec.moves.size} moved, ${rec.created.size} added.", 13f, DIM)
         button(c, "Undo", enabled = !busy) { doUndo() }
     }
 

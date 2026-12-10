@@ -21,13 +21,17 @@ object Prefs {
 
     fun credentials(ctx: Context): Credentials? {
         val p = sp(ctx)
-        val key = p.getString("api_key", null)?.takeIf { it.isNotBlank() } ?: return null
+        // the key lives in the Keystore (SecureKey); a plain key from an older version is moved there on first read
+        val key = SecureKey.icuKey(ctx) ?: return null
         val ath = p.getString("athlete_id", null)?.takeIf { it.isNotBlank() } ?: "0"
         return Credentials(ath, key)
     }
 
-    fun saveCredentials(ctx: Context, c: Credentials) =
-        sp(ctx).edit().putString("athlete_id", c.athleteId).putString("api_key", c.apiKey).apply()
+    fun saveCredentials(ctx: Context, c: Credentials) {
+        sp(ctx).edit().putString("athlete_id", c.athleteId).commit()
+        SecureKey.storeIcuKey(ctx, c.apiKey)
+        DebugLog.forgetSecrets()
+    }
 
     // ---- cached data
 
@@ -70,7 +74,8 @@ object Prefs {
 
     /** Saves (or, with null, clears) the push record; the originals it replaces drop out of the app's own planned totals while it is pending review. */
     fun saveBuildPush(ctx: Context, rec: MileageBuild.PushRecord?) {
-        sp(ctx).edit().apply { if (rec == null) remove("build_push") else putString("build_push", rec.toJson()) }.apply()
+        // committed: the saved copies of removed originals must be on disk before anything is deleted
+        sp(ctx).edit().apply { if (rec == null) remove("build_push") else putString("build_push", rec.toJson()) }.commit()
         buildHidden(ctx)
     }
 

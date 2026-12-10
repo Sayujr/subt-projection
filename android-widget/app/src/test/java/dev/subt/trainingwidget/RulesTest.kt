@@ -4601,4 +4601,231 @@ class RulesTest {
             listOf(pw(90, 95, 1800), pw(90, 95, 1800), pw(90, 95, 1800)))
         assertEquals(listOf(WorkoutDetail.Kind.WORK, WorkoutDetail.Kind.RECOVERY, WorkoutDetail.Kind.WORK, WorkoutDetail.Kind.RECOVERY), WorkoutDetail.fromRaw(odd, null).steps.map { it.kind })
     }
+
+    // ---- review fixes: safe writes and undo, faster refresh, one load model
+
+    private class MemKv : BikeKv {
+        val m = HashMap<String, String?>()
+        @Synchronized override fun get(key: String): String? = m[key]
+        @Synchronized override fun commit(vararg values: Pair<String, String?>): Boolean { for ((k, v) in values) if (v == null) m.remove(k) else m[k] = v; return true }
+    }
+
+    private class FakeBike(val events: MutableList<JSONObject>, val ridden: Boolean = false) : BikeApi {
+        @Volatile var reads = 0
+        val deleted = java.util.Collections.synchronizedList(ArrayList<Long>())
+        var failDelete = setOf<Long>(); var failRestore = setOf<Long>()
+        override fun bikeDay(date: String): Pair<List<JSONObject>, Boolean> { reads++; return events.toList() to ridden }
+        override fun delete(eventId: Long) { if (eventId in failDelete) throw java.io.IOException("down"); deleted += eventId; events.removeAll { it.getLong("id") == eventId } }
+        override fun restore(saved: JSONObject): Long {
+            val id = saved.getLong("id"); if (id in failRestore) throw java.io.IOException("down")
+            events += JSONObject(saved.toString()).put("id", id + 1000); return id + 1000
+        }
+        override fun exists(eventId: Long) = events.any { it.getLong("id") == eventId }
+    }
+
+    private fun bike(id: Long, start: String = "2026-12-10T07:00:00") = JSONObject().put("id", id).put("category", "WORKOUT").put("type", "Ride")
+        .put("name", "Easy Bike $id").put("start_date_local", start).put("moving_time", 3600).put("paired_activity_id", JSONObject.NULL)
+
+    @Test fun bikeClaimStopsASecondRunAndRestoreKeepsFailedEntries() {
+        val kv = MemKv(); val api = FakeBike(mutableListOf(bike(1), bike(2)))
+        val now = java.time.LocalDateTime.of(2026, 12, 10, 19, 5); val day = now.toLocalDate()
+        // four overlapping runs: exactly one gets the day, the others read and write nothing
+        val results = java.util.Collections.synchronizedList(ArrayList<BikeCore.Outcome?>())
+        (1..4).map { Thread { results += BikeCore.run(kv, api, now, 1000L) } }.also { ts -> ts.forEach { it.start() }; ts.forEach { it.join() } }
+        assertEquals(1, results.count { it != null }); assertEquals(1, api.reads)
+        assertEquals(listOf(1L, 2L), api.deleted.sorted())
+        // a later run the same day finds it checked and does nothing (it would have overwritten the saved list with an empty one before)
+        val later = FakeBike(mutableListOf())
+        assertNull(BikeCore.run(kv, later, now.plusMinutes(60), 9_000_000L)); assertEquals(0, later.reads)
+        assertEquals("both events are saved in full", listOf(1L, 2L), BikeCore.saved(kv, day).map { it.id }.sorted())
+        assertEquals("Easy Bike 1", BikeCore.saved(kv, day).first { it.id == 1L }.event.getString("name"))
+        // Restore: event 2 fails, so only event 1 is cleared; 2 stays for the next tap
+        api.failRestore = setOf(2L)
+        val r1 = BikeCore.restore(kv, api, day)
+        assertEquals(1, r1.restored); assertEquals(1, r1.failed); assertFalse(r1.nothing)
+        assertEquals(listOf(2L), BikeCore.saved(kv, day).map { it.id })
+        api.failRestore = emptySet()
+        val r2 = BikeCore.restore(kv, api, day)
+        assertEquals(1, r2.restored); assertEquals(0, r2.failed)
+        assertTrue(BikeCore.saved(kv, day).isEmpty()); assertTrue(BikeCore.restore(kv, api, day).nothing)
+        // an event that is still on the calendar (killed between saving and deleting) is not created twice
+        val kv2 = MemKv(); val live = FakeBike(mutableListOf(bike(5)))
+        assertTrue(BikeCore.save(kv2, day, bike(5)))
+        assertEquals(1, BikeCore.restore(kv2, live, day).restored); assertEquals(1, live.events.size)
+    }
+
+    @Test fun bikeRestoreWorksAfterMidnightForSevenDays() {
+        val kv = MemKv(); val api = FakeBike(mutableListOf(bike(7)))
+        val now = java.time.LocalDateTime.of(2026, 12, 10, 21, 0)
+        assertEquals(1, BikeCore.run(kv, api, now, 1L)!!.deleted.size)
+        val nextDay = now.toLocalDate().plusDays(1)
+        assertEquals("still there after midnight", listOf(7L), BikeCore.saved(kv, nextDay).map { it.id })
+        assertEquals(1, BikeCore.restore(kv, api, nextDay).restored)
+        // not restored: kept for 7 days, then dropped
+        val kv2 = MemKv(); assertTrue(BikeCore.save(kv2, now.toLocalDate(), bike(8)))
+        assertEquals(1, BikeCore.saved(kv2, now.toLocalDate().plusDays(7)).size)
+        assertTrue(BikeCore.saved(kv2, now.toLocalDate().plusDays(8)).isEmpty())
+        // the single-day list older versions kept is picked up too
+        val kv3 = MemKv(); kv3.commit("deleted_day" to "2026-12-09", "deleted" to org.json.JSONArray().put(bike(9)).toString())
+        assertEquals(listOf(9L), BikeCore.saved(kv3, now.toLocalDate()).map { it.id }); assertNull(kv3.get("deleted_day"))
+    }
+
+    @Test fun bikeGraceKeepsRecentOrRiddenSessions() {
+        val kv = MemKv(); val api = FakeBike(mutableListOf(bike(1, "2026-12-10T18:00:00"), bike(2, "2026-12-10T20:30:00"), bike(3, "2026-12-10T07:00:00")))
+        val at1905 = java.time.LocalDateTime.of(2026, 12, 10, 19, 5)
+        val a = BikeCore.run(kv, api, at1905, 1L)!!
+        assertEquals("only the morning ride goes at 19:05", listOf(3L), a.deleted.map { it.getLong("id") }); assertEquals(2, a.held)
+        assertNull("not final while rides are held back: the claim is released", kv.get("claim")); assertNull(kv.get("checked"))
+        // 19:35: the 18:00 ride started 95 minutes ago, the 20:30 one has not started
+        val b = BikeCore.run(kv, api, at1905.plusMinutes(30), 1L)!!
+        assertEquals(listOf(1L), b.deleted.map { it.getLong("id") }); assertEquals(1, b.held)
+        // 22:05: both are long past
+        assertEquals(listOf(2L), BikeCore.run(kv, api, at1905.plusHours(3), 1L)!!.deleted.map { it.getLong("id") }); assertEquals("2026-12-10", kv.get("checked"))
+        // a ride was done (any ride type, synced late): nothing goes
+        val kv2 = MemKv(); val done = FakeBike(mutableListOf(bike(4)), ridden = true)
+        assertEquals(0, BikeCore.run(kv2, done, at1905, 1L)!!.deleted.size); assertTrue(done.deleted.isEmpty()); assertEquals("2026-12-10", kv2.get("checked"))
+        assertTrue(BikeCore.isRide("VirtualRide") && BikeCore.isRide("EBikeRide") && !BikeCore.isRide("Run"))
+        // before 19:00 nothing is read at all; a failed delete is not saved and is tried again
+        val kv3 = MemKv(); val early = FakeBike(mutableListOf(bike(5)))
+        assertNull(BikeCore.run(kv3, early, java.time.LocalDateTime.of(2026, 12, 10, 18, 59), 1L)); assertEquals(0, early.reads)
+        early.failDelete = setOf(5L)
+        val f = BikeCore.run(kv3, early, at1905, 1L)!!
+        assertEquals(1, f.failed); assertTrue(BikeCore.saved(kv3, at1905.toLocalDate()).isEmpty()); assertNull(kv3.get("checked"))
+        early.failDelete = emptySet()
+        assertEquals(1, BikeCore.run(kv3, early, at1905.plusMinutes(5), 1L)!!.deleted.size)
+        // a run that died holding the claim stops blocking after ten minutes
+        val kv4 = MemKv(); assertTrue(BikeCore.claim(kv4, "2026-12-10", 1000L))
+        assertFalse(BikeCore.claim(kv4, "2026-12-10", 2000L)); assertTrue(BikeCore.claim(kv4, "2026-12-10", 1000L + BikeCore.CLAIM_TTL_MS + 1))
+    }
+
+    @Test fun negativeCacheStopsReAskingForDaysWithoutValues() {
+        val today = LocalDate.of(2026, 12, 10); val day = today.minusDays(10); val t0 = 1_800_000_000_000L; val d = 24L * 3600_000L
+        assertTrue("never asked: ask", DayCache.shouldAsk(day, today, null, t0))
+        val m = DayCache.withMisses(emptyMap(), listOf(day.toString()), t0)
+        assertFalse("asked 6 days ago and nothing there: not again", DayCache.shouldAsk(day, today, m[day.toString()], t0 + 6 * d))
+        assertTrue("after 7 days it may be asked once more", DayCache.shouldAsk(day, today, m[day.toString()], t0 + 7 * d))
+        val old = today.minusDays(100).toString()
+        val once = DayCache.withMisses(emptyMap(), listOf(old), t0)
+        assertTrue(DayCache.shouldAsk(LocalDate.parse(old), today, once[old], t0 + 8 * d))
+        val twice = DayCache.withMisses(once, listOf(old), t0 + 8 * d)
+        assertFalse("older than 60 days and asked twice: never again", DayCache.shouldAsk(LocalDate.parse(old), today, twice[old], t0 + 400 * d))
+        assertTrue("a day under 60 days old is still retried", DayCache.shouldAsk(day, today, DayCache.Miss(t0, 5), t0 + 8 * d))
+        assertEquals(2, DayCache.decodeMisses(DayCache.encodeMisses(twice))[old]!!.count)
+        assertTrue(DayCache.decodeMisses("not json").isEmpty())
+        // finished days' totals: only today and yesterday are fetched again
+        assertTrue(DayCache.finished(today.minusDays(2), today)); assertFalse(DayCache.finished(today.minusDays(1), today)); assertFalse(DayCache.finished(today, today))
+        val tot = mapOf("2026-12-07" to LoadTotals.Tot(73, 4170))
+        assertEquals(tot, DayCache.decodeTotals(DayCache.encodeTotals(tot)))
+    }
+
+    @Test fun readsGetABurstThenFourASecondWritesKeepTheirGap() {
+        var clock = 0L; var slept = 0L
+        val b = Pacing.Bucket(8, 4.0, now = { clock }, sleep = { slept += it; clock += it })
+        repeat(8) { assertEquals(0L, b.acquire()) }                 // the burst
+        assertEquals(250L, b.acquire())                             // then 4 a second
+        assertEquals(250L, b.acquire())
+        clock += 10_000; slept = 0
+        repeat(8) { assertEquals("refilled after a pause", 0L, b.acquire()) }
+        b.holdOff(3000); assertEquals("a 429 holds every reader", 3000L, b.acquire())
+        // writes: still at most 2 a second
+        var wc = 0L; val t = Pacing.Throttle(500, now = { wc }, sleep = { wc += it })
+        assertEquals(0L, t.acquire()); assertEquals(500L, t.acquire())
+    }
+
+    @Test fun deleteTreatsNotFoundAsDone() {
+        val srv = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        srv.createContext("/") { ex -> ex.sendResponseHeaders(404, -1); ex.close() }
+        srv.start()
+        try {
+            Net.offline = false
+            val url = "http://127.0.0.1:${srv.address.port}/api/v1/athlete/0/events/5"
+            val creds = Credentials("0", "testkey123")
+            assertEquals("already gone counts as deleted", "", IcuHttp.request(creds, "DELETE", url, okOn404 = true))
+            val err = runCatching { IcuHttp.request(creds, "DELETE", url) }.exceptionOrNull()
+            assertTrue("without the flag a 404 is an error: $err", err is java.io.IOException)
+        } finally { Net.offline = true; srv.stop(0) }
+    }
+
+    @Test fun fixLogSurvivesATornFileAndNeverOverwritesIt() {
+        val dir = java.io.File(ctx.filesDir, "fixlog-test").apply { deleteRecursively(); mkdirs() }
+        val f = java.io.File(dir, "x.json")
+        SafeFile.write(f, org.json.JSONArray().put(JSONObject().put("id", "a")))
+        SafeFile.write(f, org.json.JSONArray().put(JSONObject().put("id", "a")).put(JSONObject().put("id", "b")))
+        assertEquals(2, SafeFile.read(f).array!!.length())
+        f.writeText("[{\"id\":\"a\",\"x")                              // torn by a kill
+        val r = SafeFile.read(f)
+        assertTrue(r.recoveredFromBackup); assertEquals("the last good copy", 1, r.array!!.length())
+        SafeFile.write(f, org.json.JSONArray().put(JSONObject().put("id", "c")))   // a torn main file does not replace the good backup
+        assertEquals("c", SafeFile.read(f).array!!.getJSONObject(0).getString("id")); assertFalse(SafeFile.read(f).recoveredFromBackup)
+        // damaged with no backup: unreadable, not empty
+        val g = java.io.File(dir, "y.json"); g.writeText("{{")
+        assertNull(SafeFile.read(g).array); assertTrue(SafeFile.read(g).damaged)
+        assertTrue("nothing there yet is simply empty", SafeFile.read(java.io.File(dir, "none.json")).array!!.length() == 0)
+
+        // the real log
+        val file = java.io.File(ctx.filesDir, "fixes.json"); file.delete(); java.io.File(file.path + ".bak").delete()
+        fun rec(id: String) = FixLog.Rec(id, 1L, "2026-12-10", FixLog.Why.GYM_FIX, FixLog.Kind.NOTE, "", id, null, null, note = id)
+        FixLog.add(ctx, rec("a")); FixLog.add(ctx, rec("b"))
+        file.writeText("[{\"id\":")
+        assertEquals("recovered from the backup, not read as empty", listOf("a"), FixLog.all(ctx).map { it.id })
+        FixLog.add(ctx, rec("c"))
+        assertEquals(listOf("a", "c"), FixLog.all(ctx).map { it.id })
+        file.writeText("garbage"); java.io.File(file.path + ".bak").writeText("garbage")
+        assertTrue(FixLog.all(ctx).isEmpty())
+        FixLog.add(ctx, rec("d"))
+        assertEquals(listOf("d"), FixLog.all(ctx).map { it.id })
+        assertTrue("the damaged file is kept aside", ctx.filesDir.listFiles()!!.any { it.name.startsWith("fixes.json.damaged-") })
+    }
+
+    @Test fun aWriteIsRecordedBeforeItGoesOut() {
+        java.io.File(ctx.filesDir, "fixes.json").delete(); java.io.File(ctx.filesDir, "fixes.json.bak").delete()
+        fun rec(id: String) = FixLog.Rec(id, 1L, "2026-12-10", FixLog.Why.GYM_FIX, FixLog.Kind.ACTIVITY, "act-$id", "t", JSONObject().put("name", "a"), JSONObject().put("name", "b"))
+        val seenPending = ArrayList<Boolean>()
+        val v = FixWrite.recorded(ctx, rec("ok")) { seenPending += FixLog.all(ctx).single { it.id == "ok" }.pending; 5 }
+        assertEquals(5, v); assertEquals(listOf(true), seenPending)
+        assertFalse("confirmed after the write", FixLog.all(ctx).single { it.id == "ok" }.pending)
+        // refused by intervals.icu: nothing changed, so no record stays
+        assertTrue(runCatching { FixWrite.recorded(ctx, rec("no")) { throw java.io.IOException("intervals.icu returned HTTP 422") } }.isFailure)
+        assertTrue(FixLog.all(ctx).none { it.id == "no" })
+        // the connection dropped: unknown, so the record stays (pending) and Undo can still put the values back
+        assertTrue(runCatching { FixWrite.recorded(ctx, rec("maybe")) { throw java.net.SocketTimeoutException("timeout") } }.isFailure)
+        assertTrue(FixLog.all(ctx).single { it.id == "maybe" }.pending); assertTrue(FixLog.all(ctx).single { it.id == "maybe" }.undoable)
+        // a removed activity with its fields saved can be put back; one logged by an older version cannot
+        val saved = JSONObject().put("name", "Workout").put("type", "").put("start_date_local", "2026-12-09T08:00:00").put("moving_time", 0)
+        val del = FixLog.Rec("d1", 1L, "2026-12-09", FixLog.Why.DUPLICATE, FixLog.Kind.ACTIVITY_DELETED, "i1", "Hevy placeholder", saved, null)
+        assertTrue(del.recreatable); assertTrue(del.undoable); assertFalse(del.cannotUndo)
+        assertTrue(FixLog.describe(del).contains("Undo adds it back"))
+        val old = FixLog.Rec("d2", 1L, "2026-12-09", FixLog.Why.DUPLICATE, FixLog.Kind.ACTIVITY_DELETED, "i2", "x", JSONObject().put("name", "x"), null)
+        assertFalse(old.undoable); assertTrue(old.cannotUndo)
+        assertTrue(UndoWindow.valid("2026-12-10", LocalDate.of(2026, 12, 17))); assertFalse(UndoWindow.valid("2026-12-10", LocalDate.of(2026, 12, 18))); assertFalse(UndoWindow.valid("nope"))
+    }
+
+    @Test fun oneLoadModelMatchesIntervalsIcu() {
+        // intervals.icu 9 Dec: Fitness 57.2959, load 78.5 -> 57.794827 the next day
+        val next = LoadModel.step(57.2959, 60.0, 78.5, 78.5)
+        assertEquals("input is rounded to 4 places", 57.794827, next.first, 1e-4)
+        assertEquals(1 - Math.exp(-1.0 / 42), LoadModel.K_FITNESS, 1e-12); assertEquals(1 - Math.exp(-1.0 / 7), LoadModel.K_FATIGUE, 1e-12)
+        assertEquals(60.0 + (78.5 - 60.0) * LoadModel.K_FATIGUE, next.second, 1e-9)
+        // every user of the model agrees: a week of rest in FitnessPlan is exp(-7/42) of Fitness
+        assertEquals(50.0 * Math.exp(-7.0 / 42) - 50.0 * Math.exp(-1.0), FitnessPlan.formAfterWeek(50.0, 50.0, 0.0), 1e-9)
+        // the weekly load that holds Fitness steady is the same load every day
+        assertEquals(350.0, FitnessPlan.weeklyLoadFor(50.0, 0.0), 1e-6)
+        val w = FitnessPlan.weeklyLoadFor(50.0, 4.0) / 7
+        var c = 50.0; repeat(7) { c = LoadModel.stepFitness(c, w) }
+        assertEquals(54.0, c, 1e-6)
+    }
+
+    @Test fun restoreCopiesEveryWritableEventField() {
+        val ev = JSONObject().put("id", 99L).put("athlete_id", "i1").put("uid", "u").put("category", "WORKOUT").put("type", "Ride").put("name", "Easy Bike")
+            .put("description", "- 30m 55%").put("start_date_local", "2026-12-10T07:00:00").put("end_date_local", "2026-12-10T08:00:00").put("moving_time", 3600)
+            .put("workout_doc", JSONObject().put("steps", org.json.JSONArray())).put("icu_training_load", 40).put("distance", 20000.0).put("indoor", true)
+            .put("color", "#ff0000").put("target", "POWER").put("carbs_per_hour", 60).put("tags", org.json.JSONArray().put("base"))
+            .put("paired_activity_id", "i77").put("icu_ctl", 55.5).put("icu_atl", 60.1).put("icu_intensity", 70.0).put("updated", "2026-12-09T10:00:00Z").put("created", "x")
+            .put("sub_type", JSONObject.NULL).put("hide_from_athlete", false)
+        val b = EventFields.restoreBody(ev)
+        for (k in listOf("category", "type", "name", "description", "start_date_local", "end_date_local", "moving_time", "workout_doc", "icu_training_load",
+            "distance", "indoor", "color", "target", "carbs_per_hour", "tags", "hide_from_athlete")) assertTrue("$k is copied", b.has(k))
+        for (k in listOf("id", "athlete_id", "uid", "paired_activity_id", "icu_ctl", "icu_atl", "icu_intensity", "updated", "created", "sub_type")) assertFalse("$k is not", b.has(k))
+        assertEquals(3600, b.getInt("moving_time")); assertEquals("- 30m 55%", b.getString("description"))
+    }
 }

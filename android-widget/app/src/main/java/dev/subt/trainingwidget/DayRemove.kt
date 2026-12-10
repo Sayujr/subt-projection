@@ -28,9 +28,18 @@ object DayRemove {
                     val msg = runCatching { remove(a, id) }.fold({ "Removed “${w.name}”" }, { "Couldn't remove it: ${it.message}" })
                     val ok = msg.startsWith("Removed")
                     a.runOnUiThread {
+                        // the screen may be gone by now: no dialog on a finished activity, but the list still refreshes
+                        if (a.isFinishing || a.isDestroyed) { Refresh.now(a.applicationContext, replace = false); return@runOnUiThread }
                         val b = AlertDialog.Builder(a).setMessage(msg).setPositiveButton("OK", null)
                         if (ok) b.setNeutralButton("Undo") { _, _ ->
-                            Thread { val r = restore(a); a.runOnUiThread { android.widget.Toast.makeText(a, r, android.widget.Toast.LENGTH_LONG).show(); Refresh.now(a, replace = false); onChange() } }.start()
+                            Thread {
+                                val r = restore(a)
+                                a.runOnUiThread {
+                                    Refresh.now(a.applicationContext, replace = false)
+                                    if (a.isFinishing || a.isDestroyed) return@runOnUiThread
+                                    android.widget.Toast.makeText(a, r, android.widget.Toast.LENGTH_LONG).show(); onChange()
+                                }
+                            }.start()
                         }
                         b.show()
                         if (ok) { Refresh.now(a, replace = false); onChange() }
@@ -45,7 +54,8 @@ object DayRemove {
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("not connected")
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
         val ev = JSONObject(IcuHttp.request(creds, "GET", "/athlete/$ath/events/$eventId"))
-        sp(ctx).edit().putString("last", JSONArray().put(ev).toString()).apply()
+        // committed before the delete: the saved event is what Undo restores
+        if (!sp(ctx).edit().putString("last", JSONArray().put(ev).toString()).commit()) throw java.io.IOException("Couldn't save the session first, so it wasn't removed")
         IcuApi(creds).deleteEvent(eventId)
         DebugLog.decision(ctx, "day remove: event $eventId '${ev.optString("name")}' on ${ev.optString("start_date_local").take(10)} removed (tap on Today)")
     }
