@@ -218,12 +218,14 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
         val advice = MileageBuild.advise(snap, today, week, base, setup, dt.weeks, est, ramp)
         setupCard(col, setup, base, week)
         adviceCard(col, advice)
-        chartCard(col, dt, setup, st, base, bm, est, wDp, ramp)
-        if (snap != null && ramp != null) fitnessCard(col, dt, week, setup, st, base, est, snap, today, ramp)
         if (selStep < 0 && !selClosed && st.size > 1) selStep = 1
-        val k = selStep
-        if (k in 1 until st.size && rec == null) tuneCard(col, dt, week, setup, st, k, base, bm, est, snap, today, wDp)
-        else if (k in 1 until st.size) tv(col, "A push is waiting for review above; tuning opens again once you have decided.", 12f, DIM, top = 4)
+        // the selected step's day-by-day plan opens right under its row in the step list
+        val inlinePlan: (LinearLayout, Int) -> Unit = { into, k ->
+            if (k in 1 until st.size && rec == null) tuneCard(into, dt, week, setup, st, k, base, bm, est, snap, today, wDp, nested = true)
+            else if (k in 1 until st.size) tv(into, "A push is waiting for review above; tuning opens again once you have decided.", 12f, DIM, top = 4)
+        }
+        chartCard(col, dt, setup, st, base, bm, est, wDp, ramp, inlinePlan)
+        if (snap != null && ramp != null) fitnessCard(col, dt, week, setup, st, base, est, snap, today, ramp)
         tv(col, "Estimates come from your own runs of the last six months: easy ${est.counts["easy"]}, E-Steady ${est.counts["steady"]}, long ${est.counts["long"]}, SubT ${est.counts["subt"]}.", 11f, FAINT, top = 2)
     }
 
@@ -368,7 +370,8 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
         }
     }
 
-    private fun chartCard(col: LinearLayout, dt: Data, s: MileageBuild.Setup, st: List<Step>, base: Double, bm: MileageBuild.Metrics, est: MileageBuild.Estimates, wDp: Int, ramp: MileageBuild.RampSim?) {
+    private fun chartCard(col: LinearLayout, dt: Data, s: MileageBuild.Setup, st: List<Step>, base: Double, bm: MileageBuild.Metrics, est: MileageBuild.Estimates, wDp: Int, ramp: MileageBuild.RampSim?,
+                          inlinePlan: (LinearLayout, Int) -> Unit) {
         val c = card(col)
         label(c, "Weekly miles")
         tv(c, "Tap a step below to see its day-by-day plan", 12f, DIM, top = 2)
@@ -385,7 +388,10 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
         }
         val lines = ys?.let { listOf(HLine(it.first, "avg ${MileageBuild.mi(it.first)}"), HLine(it.second, "peak ${MileageBuild.mi(it.second)}")) } ?: emptyList()
         c.addView(WeeksChart(a, bars, lines), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(170)).apply { topMargin = dp(6) })
-        for (step in st) stepRow(c, step, s, base, bm, est, dt, ramp)
+        for (step in st) {
+            stepRow(c, step, s, base, bm, est, dt, ramp)
+            if (step.index > 0 && step.index == selStep) inlinePlan(c, step.index)
+        }
         if (st.size < 2) tv(c, "Raise the target above your week now to get steps.", 12f, DIM, top = 6)
     }
 
@@ -665,11 +671,15 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
 
     private fun tuneCard(
         col: LinearLayout, dt: Data, week: MileageBuild.BaseWeek, s: MileageBuild.Setup, st: List<Step>, k: Int, base: Double,
-        bm: MileageBuild.Metrics, est: MileageBuild.Estimates, snap: Snapshot?, today: LocalDate, wDp: Int,
+        bm: MileageBuild.Metrics, est: MileageBuild.Estimates, snap: Snapshot?, today: LocalDate, wDp: Int, nested: Boolean = false,
     ) {
         val step = st[k]
         val plan = planFor(dt, week, s, st, k, base)
-        val c = card(col)
+        // nested: sits under its step row inside the step list's card; otherwise a card of its own
+        val c = if (nested) LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(8), dp(4), dp(4))
+            col.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        } else card(col)
         label(c, "Step $k · ${MileageBuild.dateText(step.start)} – ${MileageBuild.dateText(MileageBuild.stepEnd(step))}")
         tv(c, "${step.label} on your week now (the plan as written). Tap a day to tune it.", 12f, DIM, top = 2)
         val bars = plan.map { p -> DBar(p.baseMin + p.repDeltaMin, p.addMin, p.base?.let { segColor(it.seg) } ?: FAINT, p.base == null, p.dow == selDow, p.extraMin) }

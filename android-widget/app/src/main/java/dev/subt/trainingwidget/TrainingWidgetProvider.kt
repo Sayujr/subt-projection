@@ -18,7 +18,8 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
         val snap = Prefs.snapshot(ctx)
         val stale = snap == null || System.currentTimeMillis() - snap.fetchedAt > 15 * 60_000 ||
             snap.today != LocalDate.now().toString()
-        if ((stale && Prefs.credentials(ctx) != null) || Prefs.subt(ctx) == null) Refresh.now(ctx, replace = false)
+        // a scheduled widget update is a background refresh (quiet hours apply); the very first fetch always runs
+        if ((stale && Prefs.credentials(ctx) != null) || Prefs.subt(ctx) == null) Refresh.now(ctx, replace = false, background = snap != null)
     }
 
     override fun onAppWidgetOptionsChanged(ctx: Context, mgr: AppWidgetManager, id: Int, newOptions: Bundle) {

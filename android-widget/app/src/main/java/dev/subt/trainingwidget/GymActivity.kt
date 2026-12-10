@@ -156,7 +156,7 @@ class GymActivity : Activity() {
         c.addView(legend)
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for (dow in DayOfWeek.entries) head.addView(TextView(this).apply {
-            text = dow.getDisplayName(TextStyle.SHORT, Locale.getDefault()); setTextColor(GymColors.FAINT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f); gravity = Gravity.CENTER
+            text = dow.getDisplayName(TextStyle.SHORT, Locale.getDefault()); setTextColor(GymColors.FAINT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); gravity = Gravity.CENTER
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         c.addView(head)
         var d = month.atDay(1).with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -185,7 +185,7 @@ class GymActivity : Activity() {
         return TextView(this).apply {
             val gymTxt = (if (s == null) "—" else Gym.sessionLabel(s)) + if (done) " ✓" else ""
             text = "${day.dayOfMonth}\n🏃${run?.label ?: "—"}\n$gymTxt"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f); gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f); gravity = Gravity.CENTER
             setTextColor(if (inMonth) GymColors.TEXT else GymColors.FAINT); alpha = if (inMonth) 1f else 0.45f
             setLineSpacing(0f, 1.05f); maxLines = 3
             background = GradientDrawable().apply {
@@ -260,8 +260,8 @@ class GymActivity : Activity() {
             val labels = (0..months).map { b.today.plusMonths(it.toLong()).month.getDisplayName(TextStyle.SHORT, Locale.getDefault()) }
             ui.addView(c, PathChartView(this, labels, listOf(PathSeries("every session clears", GymColors.GOOD, p1.map { it.working }), PathSeries("one repeat a month", GymColors.WARN, p2.map { it.working }))), top = 8)
             val lg = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            lg.addView(TextView(this).apply { text = "● every session clears  ${Gym.n1(p1.last().working)} lb"; setTextColor(GymColors.GOOD); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f); setPadding(0, 0, ui.dp(12), 0) })
-            lg.addView(TextView(this).apply { text = "● one repeat a month  ${Gym.n1(p2.last().working)} lb"; setTextColor(GymColors.WARN); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f) })
+            lg.addView(TextView(this).apply { text = "● every session clears  ${Gym.n1(p1.last().working)} lb"; setTextColor(GymColors.GOOD); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); setPadding(0, 0, ui.dp(12), 0) })
+            lg.addView(TextView(this).apply { text = "● one repeat a month  ${Gym.n1(p2.last().working)} lb"; setTextColor(GymColors.WARN); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) })
             c.addView(lg)
             ui.text(c, "${l.label} comes up about $planned times in the next 6 months (working weight shown at the end of the period).", 11.5f, GymColors.FAINT, top = 2)
         }

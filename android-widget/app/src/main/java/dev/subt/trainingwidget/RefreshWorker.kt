@@ -19,10 +19,18 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
 
     companion object {
         const val FORCE = "force"
+        /** Set on refreshes the user asked for (they always run); everything else is background and sleeps in [QuietHours]. */
+        const val USER = "user"
     }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
+        if (!inputData.getBoolean(USER, false) && !QuietHours.backgroundMayRun()) {
+            // quiet hours (23:00-06:00): no background refresh; only the 19:00 bike rule may still act
+            DebugLog.decision(ctx, "worker: background refresh skipped (quiet hours)")
+            runCatching { BikeDrop.check(ctx) }
+            return@withContext Result.success()
+        }
         val creds = Prefs.credentials(ctx)
         DebugLog.decision(ctx, "worker: background refresh started (credentials ${if (creds != null) "set" else "missing"})")
         if (creds != null) {
@@ -84,12 +92,14 @@ object Refresh {
         WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, req)
     }
 
-    fun now(ctx: Context, replace: Boolean) {
+    /** [background] = started by the system on a schedule (alarm, widget update), not by the user: it sleeps in [QuietHours]. */
+    fun now(ctx: Context, replace: Boolean, background: Boolean = false) {
+        if (background && !QuietHours.backgroundMayRun()) return
         WorkManager.getInstance(ctx).enqueueUniqueWork(
             NOW,
             if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<RefreshWorker>()
-                .setInputData(workDataOf(RefreshWorker.FORCE to replace))
+                .setInputData(workDataOf(RefreshWorker.FORCE to replace, RefreshWorker.USER to !background))
                 .build(),
         )
     }

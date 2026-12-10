@@ -151,7 +151,7 @@ class RunWindowActivity : Activity() {
         for (day in days) {
             val on = day == date
             row.addView(TextView(this).apply {
-                text = dayLabel(day, today); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                text = dayLabel(day, today); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 setTextColor(if (on) TEXT else DIM); gravity = Gravity.CENTER; maxLines = 1
                 setBackgroundResource(if (on) R.drawable.chip_on else R.drawable.chip_off)
                 setPadding(dp(12), dp(8), dp(12), dp(8))

@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     private enum class Tab(val icon: String, val label: String, val title: String, val inBar: Boolean) {
         HOME("◉", "Today", "Training Today", true),
         WEEK("▥", "Week", "Training load", true),
+        PLAN("☑", "Plan", "Plan", true),
         STREAKS("✦", "Streaks", "Streaks", true),
         SUBT("⏱", "SubT", "SubT & sub-3", true),
         POWER("ϟ", "Power", "Power", false),
@@ -218,6 +219,27 @@ class MainActivity : Activity() {
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
 
+    /** The Plan tab's "Open": the Week tab's Build page. */
+    private fun openBuildPage() {
+        tab = Tab.WEEK; mode = RangeMode.WEEK; offset = 0
+        if (!buildOpen) buildUi.reset()
+        buildOpen = true
+        show()
+    }
+
+    /** The Plan tab's What if: the Today chart card on that what-if page (1 = the first). */
+    private fun openWhatIfPage(page: Int) {
+        tab = Tab.HOME; whatIfPage = page.coerceAtLeast(0); show()
+    }
+
+    /** The faint "›" at the end of a row that does something when tapped. */
+    private fun addChevron(row: View) {
+        (row as? LinearLayout)?.addView(TextView(this).apply {
+            text = "›"; setTextColor(0xFF6B7386.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, Ui.HEAD)
+            setPadding(dp(6), 0, 0, 0)
+        })
+    }
+
     private fun buildTabs() {
         val bar = findViewById<LinearLayout>(R.id.tabs)
         for (t in Tab.entries.filter { it.inBar }) {
@@ -336,6 +358,12 @@ class MainActivity : Activity() {
                         chips.addView(chip(l, i == p) { Prefs.setTaperPreset(this, i); show() })
                     }
                 }
+            }
+            Tab.PLAN -> {
+                controls.visibility = View.VISIBLE
+                chips.addView(chip("Build", false) { openBuildPage() })
+                chips.addView(chip("What if", false) { openWhatIfPage(1) })
+                chips.addView(chip("Changes", false) { FixedActivity.open(this) })
             }
             Tab.SUBT -> {
                 controls.visibility = View.VISIBLE
@@ -1148,9 +1176,10 @@ class MainActivity : Activity() {
                                 val todays = Prefs.snapshot(this)?.workouts.orEmpty()
                                 if (rows != null) for (i in 0 until minOf(rows.childCount, todays.size)) {
                                     val w = todays[i]
-                                    if (w.activityId != null) rows.getChildAt(i).setOnClickListener { GymRoute.open(this, w) }
-                                    // a planned session not done: tap to remove it from intervals.icu (asked first, with Undo)
-                                    else if (DayRemove.removable(w)) rows.getChildAt(i).setOnClickListener { DayRemove.ask(this, w) { content.post { drawContent() } } }
+                                    val row = rows.getChildAt(i)
+                                    if (w.activityId != null) { row.setOnClickListener { GymRoute.open(this, w) }; addChevron(row) }
+                                    // a planned session not done: tap for its details; "Remove from intervals.icu" is inside (asked first, with Undo)
+                                    else if (DayRemove.removable(w)) { row.setOnClickListener { SessionSheet.show(this, w) { content.post { drawContent() } } }; addChevron(row) }
                                 }
                                 // Long-press the chart card, or tap Coach › under it
                                 CoachSheet.attachBelow(this, col, card) { Coach.load(this) }
@@ -1164,6 +1193,9 @@ class MainActivity : Activity() {
                         "checklist" -> screens.weekChecklist(col)
                         "streak" -> screens.streakLine(col)
                     }
+                }, full)
+                Tab.PLAN -> content.addView(scrollPage("plan") { col ->
+                    PlanUi(this, { content.post { drawContent() } }, { openBuildPage() }, { page -> openWhatIfPage(page) }).draw(col)
                 }, full)
                 Tab.STREAKS -> if (calendarOpen || run { loadLongHistory(force = false); false }) {
                     loadLongHistory(force = false)

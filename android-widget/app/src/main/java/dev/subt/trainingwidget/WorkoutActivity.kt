@@ -673,6 +673,7 @@ class WorkoutActivity : Activity() {
             val c = card()
             label(c, "Steps" + if (det.hasTargets) " · against your targets" else "")
             if (!det.hasTargets) text(c, "No planned power targets found for this workout, so steps show what you did.", 12.5f, DIM, top = 2)
+            text(c, "Hold a step to relabel", Ui.SMALL, FAINT, top = 2)
             if (det.hasTargets && det.steps.count { it.isWork || it.isTest } >= 2) {
                 val strip = if (det.steps.count { it.isWork || it.isTest } <= 4) stepStripSpread(det, contentW()) else stepStrip(det)
                 val hs = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }

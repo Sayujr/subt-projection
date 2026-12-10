@@ -68,7 +68,7 @@ class GymUi(val a: Activity) {
         val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         r.addView(TextView(a).apply { text = t.uppercase(); letterSpacing = 0.08f; setTextColor(GymColors.DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f) },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        if (right != null) r.addView(TextView(a).apply { text = right; setTextColor(rightColor); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f); setPadding(0, 0, dp(6), 0) })
+        if (right != null) r.addView(TextView(a).apply { text = right; setTextColor(rightColor); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); setPadding(0, 0, dp(6), 0) })
         val body = TextView(a).apply { text = note ?: ""; setTextColor(GymColors.DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f); setPadding(0, dp(6), 0, 0); visibility = View.GONE }
         if (note != null) r.addView(TextView(a).apply {
             text = "ⓘ"; setTextColor(GymColors.FAINT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); setPadding(dp(8), 0, 0, 0)

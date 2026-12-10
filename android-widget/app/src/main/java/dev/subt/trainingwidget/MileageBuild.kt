@@ -52,7 +52,7 @@ object MileageBuild {
     /** "60 mi (97 km)". */
     fun miKm(mi: Double): String = "${mi(mi)} mi (${km(mi)} km)"
     /** "1h40" from 60 minutes up, else "45m". */
-    fun timeText(min: Int): String = if (min >= 60) String.format(Locale.US, "%dh%02d", min / 60, min % 60) else "${min}m"
+    fun timeText(min: Int): String = Fmt.dur(min)
     fun dayName(dow: Int): String = DayOfWeek.of(dow + 1).getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
     fun dateText(d: LocalDate): String = "${d.dayOfMonth} ${d.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)}"
     fun dateDow(d: LocalDate): String = "${dayName(d.dayOfWeek.value - 1)} ${dateText(d)}"

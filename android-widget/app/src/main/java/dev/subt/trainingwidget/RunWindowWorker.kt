@@ -24,7 +24,7 @@ class RunWindowWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
         val ctx = applicationContext
         DebugLog.decision(ctx, "worker: run windows, location ${if (RunWindows.hasLocation(ctx)) "set" else "missing"}, quiet hours=${Weather.quiet(LocalTime.now().hour)}")
         if (RunWindows.hasLocation(ctx)) {
-            if (!Weather.quiet(LocalTime.now().hour)) {
+            if (!Weather.quiet(LocalTime.now().hour) && QuietHours.backgroundMayRun()) {
                 runCatching { RunWindows.refresh(ctx, notify = true) }
                 runCatching { Notifier.runWindows(ctx) }
                 runCatching { RunWindows.headsUp(ctx) }        // from the cached forecast, so it still goes out when the refresh failed

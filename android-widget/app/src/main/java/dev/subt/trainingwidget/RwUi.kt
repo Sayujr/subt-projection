@@ -64,14 +64,14 @@ object RwUi {
             RwChartView(a).also { it.set(RwChart.spec(p, s, zone, if (today) System.currentTimeMillis() / 1000 else null, steps)) }
         }.getOrNull()
         if (v != null) return v
-        return TextView(a).apply { text = "Forecast not loaded yet"; setTextColor(DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f); setPadding(0, (8 * a.resources.displayMetrics.density).roundToInt(), 0, 0) }
+        return TextView(a).apply { text = "Forecast not loaded yet"; setTextColor(DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setPadding(0, (8 * a.resources.displayMetrics.density).roundToInt(), 0, 0) }
     }
 
     /** ① and ② lines on a two-run day (② in light blue, or red when it has no window). */
     fun twoRunLines(a: Activity, parent: LinearLayout, p: Weather.DayPlan, zone: ZoneId) {
         val l = RwText.twoRunLines(p, zone) ?: return
         fun tv(t: CharSequence, top: Int) = TextView(a).apply {
-            text = t; setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f); setTextColor(DIM)
+            text = t; setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setTextColor(DIM)
             setPadding(0, (top * a.resources.displayMetrics.density).roundToInt(), 0, 0)
         }
         parent.addView(tv(l.first, 3))
@@ -94,7 +94,7 @@ object RwUi {
             background = GradientDrawable().apply { setColor(0xFF262C3A.toInt()); cornerRadius = dp(12).toFloat() }
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
-        box.addView(TextView(a).apply { text = "🚴 Swap ② for an indoor bike"; setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f); typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL) })
+        box.addView(TextView(a).apply { text = "🚴 Swap ② for an indoor bike"; setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL) })
         if (state == "added") {
             box.addView(TextView(a).apply { text = "✓ Added to intervals.icu: ${RwText.bikeLine(b)}"; setTextColor(0xFF3DD68C.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); setPadding(0, dp(2), 0, 0) })
         } else if (state == "kept") {
@@ -109,7 +109,7 @@ object RwUi {
             row.addView(btn("Add to intervals.icu", TEXT) { RwBike.confirmAndAdd(a, p.date, b, onChange) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             row.addView(btn("Keep the run", DIM) { RwBike.keep(a, p.date); onChange() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
             box.addView(row)
-            box.addView(TextView(a).apply { text = "Adds the ride on that day at 17:00; the planned run stays (not deleted) and shows as not done."; setTextColor(0xFF6B7386.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f); setPadding(0, dp(6), 0, 0) })
+            box.addView(TextView(a).apply { text = "Adds the ride on that day at 17:00; the planned run stays (not deleted) and shows as not done."; setTextColor(0xFF6B7386.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); setPadding(0, dp(6), 0, 0) })
         }
         parent.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
     }

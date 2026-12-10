@@ -16,10 +16,32 @@ object Notifier {
     internal const val DAILY = "daily"
     internal const val ALERTS = "alerts"
 
+    /** One Android channel per Settings group (so each can be muted in Android's notification settings), all at the same importance as before. */
+    internal val GROUP_CHANNELS = listOf(
+        NotifySettings.G_RW to Pair("n_rw", "Run windows"),
+        NotifySettings.G_LOAD to Pair("n_load", "Running load"),
+        NotifySettings.G_GYM to Pair("n_gym", "Gym"),
+        NotifySettings.G_MOT to Pair("n_mot", "Motivation"),
+        NotifySettings.G_OTHER to Pair("n_other", "Other"),
+    )
+
+    /** The Settings group a notification belongs to, from its id (see the ids used in each notifier). */
+    internal fun groupOf(id: Int): String = when (id) {
+        20, 21, 22, 23, 24, 25 -> NotifySettings.G_RW
+        60, 61, 62, 63, 64, 65, 66, 67 -> NotifySettings.G_GYM
+        70, 71, 72, 73 -> NotifySettings.G_LOAD
+        in 80..89 -> NotifySettings.G_MOT
+        else -> NotifySettings.G_OTHER
+    }
+
+    /** The channel id a notification goes out on. */
+    internal fun channelFor(id: Int): String = GROUP_CHANNELS.first { it.first == groupOf(id) }.second.first
+
     private fun channels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(DAILY, "Workout and recovery", NotificationManager.IMPORTANCE_DEFAULT))
-        nm.createNotificationChannel(NotificationChannel(ALERTS, "Training alerts", NotificationManager.IMPORTANCE_DEFAULT))
+        for ((_, ch) in GROUP_CHANNELS) nm.createNotificationChannel(NotificationChannel(ch.first, ch.second, NotificationManager.IMPORTANCE_DEFAULT))
+        // the two shared channels of earlier versions are replaced by the per-group ones above
+        runCatching { nm.deleteNotificationChannel(DAILY); nm.deleteNotificationChannel(ALERTS) }
     }
 
     private fun allowed(ctx: Context) = Build.VERSION.SDK_INT < 33 ||
@@ -55,7 +77,7 @@ object Notifier {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val n = android.app.Notification.Builder(ctx, channel)
+        val n = android.app.Notification.Builder(ctx, channelFor(id))
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(title)
             .setContentText(text)

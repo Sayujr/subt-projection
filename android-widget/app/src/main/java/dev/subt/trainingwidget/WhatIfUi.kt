@@ -76,6 +76,24 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
             return WhatIf.Kind.entries.filter { WhatIfPrefs.on(ctx, it) && runCatching { WhatIf.scenario(it, inp) }.getOrNull() != null }
         }
 
+        /** Up to [max] scenario results for the Plan tab: the page (index into [available], +1 on the card) and a one-line result. */
+        fun summaries(ctx: Context, max: Int = 3): List<Triple<Int, String, String>> {
+            val snap = Prefs.snapshot(ctx) ?: return emptyList()
+            val inp = input(ctx, snap) ?: return emptyList()
+            val kinds = available(ctx)
+            val base = runCatching { WhatIf.simulate(snap, inp.today, WhatIf.baseLoads(snap, inp.today), WhatIf.planEnd(snap, inp.today)) }.getOrNull() ?: return emptyList()
+            val out = ArrayList<Triple<Int, String, String>>()
+            kinds.forEachIndexed { i, k ->
+                if (k == WhatIf.Kind.AS_PLANNED || out.size >= max) return@forEachIndexed
+                val sc = runCatching { WhatIf.scenario(k, inp) }.getOrNull() ?: return@forEachIndexed
+                val alt = runCatching { WhatIf.simulate(snap, inp.today, sc.loads, WhatIf.planEnd(snap, inp.today)) }.getOrNull() ?: return@forEachIndexed
+                val at = inp.today.plusDays(28).let { if (it.isAfter(base.last)) base.last else it }
+                val b = base.ctlOn(at); val x = alt.ctlOn(at)
+                if (b != null && x != null) out += Triple(i + 1, sc.title, "Fitness " + WhatIf.signed1(x - b) + " by " + WhatIf.dateLabel(at))
+            }
+            return out
+        }
+
         private fun input(ctx: Context, snap: Snapshot): WhatIf.Input? {
             val today = LocalDate.now()
             if (snap.today != today.toString()) return null

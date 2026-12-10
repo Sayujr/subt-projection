@@ -1,0 +1,93 @@
+package dev.subt.trainingwidget
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import kotlin.math.roundToInt
+
+/**
+ * The details sheet of a planned session (opened by tapping it on Today or on the Plan tab): name, time, duration, distance, load and
+ * the targets when the plan has them. "Remove from intervals.icu" inside it is the existing [DayRemove] flow (asked first, with Undo).
+ */
+object SessionSheet {
+    private const val TEXT = 0xFFF2F4F8.toInt()
+    private const val DIM = 0xFF9AA3B2.toInt()
+    private const val FAINT = 0xFF6B7386.toInt()
+    private const val BAD = 0xFFFF7A7A.toInt()
+    private const val PANEL = 0xFF1B202B.toInt()
+
+    /** One label / value line of the sheet. */
+    class Line(val label: String, val value: String)
+
+    /** "07:00" from an event's start_date_local ("2026-11-26T07:00:00"); null when it has no time of day (midnight counts as none). */
+    fun timeOf(startLocal: String?): String? {
+        val t = startLocal?.substringAfter('T', "")?.take(5).orEmpty()
+        return t.takeIf { it.length == 5 && it[2] == ':' && it != "00:00" }
+    }
+
+    /** The lines to show for [w]; only what the plan has. */
+    fun lines(w: Workout): List<Line> {
+        val out = ArrayList<Line>()
+        out += Line("Day", w.date.ifBlank { "–" })
+        out += Line("Time", timeOf(w.startLocal) ?: "No time set")
+        if (w.seconds > 0) out += Line("Duration", Fmt.durSec(w.seconds))
+        val dist = (w.plannedDistanceM ?: w.distanceM).takeIf { it > 0 }
+        if (dist != null) out += Line("Distance", Fmt.dist(dist))
+        if (w.load > 0) out += Line("Load", w.load.toString())
+        return out
+    }
+
+    fun show(a: Activity, w: Workout, onChange: () -> Unit) {
+        val d = a.resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).roundToInt()
+        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(18), dp(18), dp(14)) }
+        col.addView(TextView(a).apply {
+            text = w.name; setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, Ui.TITLE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        })
+        for (l in lines(w)) {
+            val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
+            r.addView(TextView(a).apply { text = l.label; setTextColor(DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, Ui.BODY) },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            r.addView(TextView(a).apply { text = l.value; setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, Ui.BODY); gravity = Gravity.END })
+            col.addView(r)
+        }
+        w.steps?.takeIf { it.isNotBlank() }?.let { steps ->
+            col.addView(TextView(a).apply {
+                text = "TARGETS"; setTextColor(DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, Ui.LABEL); letterSpacing = 0.08f; setPadding(0, dp(16), 0, dp(2))
+            })
+            col.addView(TextView(a).apply {
+                text = steps; setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, Ui.BODY_S); setLineSpacing(dp(2).toFloat(), 1f)
+            })
+        }
+        lateinit var dialog: AlertDialog
+        fun button(t: String, color: Int, onClick: () -> Unit) = TextView(a).apply {
+            text = t; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, Ui.HEAD)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(color)
+            background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(Color.TRANSPARENT); setStroke(dp(1), color) }
+            setPadding(dp(12), dp(11), dp(12), dp(11))
+            setOnClickListener { onClick() }
+        }
+        if (DayRemove.removable(w)) {
+            col.addView(button("Remove from intervals.icu", BAD) { dialog.dismiss(); DayRemove.ask(a, w, onChange) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
+            col.addView(TextView(a).apply {
+                text = "Asked first; Undo puts it back."; setTextColor(FAINT); setTextSize(TypedValue.COMPLEX_UNIT_SP, Ui.SMALL); setPadding(0, dp(6), 0, 0)
+            })
+        }
+        dialog = AlertDialog.Builder(a).setView(ScrollView(a).apply { isVerticalScrollBarEnabled = false; addView(col); setBackgroundColor(PANEL) }).create()
+        dialog.window?.setBackgroundDrawable(GradientDrawable().apply { setColor(PANEL); cornerRadii = floatArrayOf(dp(16).toFloat(), dp(16).toFloat(), dp(16).toFloat(), dp(16).toFloat(), 0f, 0f, 0f, 0f) })
+        dialog.show()
+        // anchored to the bottom like a sheet, full width
+        dialog.window?.apply { setGravity(Gravity.BOTTOM); setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT) }
+    }
+}

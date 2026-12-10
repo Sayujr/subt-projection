@@ -421,11 +421,8 @@ object WidgetRenderer {
     internal fun meta(w: Workout): String {
         val parts = mutableListOf<String>()
         when {
-            w.seconds > 0 -> {
-                val m = (w.seconds + 30) / 60
-                parts += if (m >= 60) "${m / 60}h${"%02d".format(m % 60)}" else "${m}m"
-            }
-            w.distanceM > 0 -> parts += String.format(Locale.US, "%.1f km", w.distanceM / 1000)
+            w.seconds > 0 -> parts += Fmt.durSec(w.seconds)
+            w.distanceM > 0 -> parts += Fmt.dist(w.distanceM)
         }
         if (w.load > 0) parts += "${w.load}"
         return parts.joinToString(" · ")

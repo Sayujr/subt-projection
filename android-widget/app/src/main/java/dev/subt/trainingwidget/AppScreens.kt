@@ -1326,7 +1326,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         text(body, "Push = recovered and balanced. Hold = one warning sign. Back off = several, or one strong one. Taper overrides near a race.", 12f, FAINT, top = 6)
         val head = TextView(a).apply {
             text = if ("why" in openInfo) "Why this call?  ▴" else "Why this call?  ▾"
-            setTextColor(0xFF4EA1FF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f); setPadding(0, dp(10), 0, dp(2))
+            setTextColor(0xFF4EA1FF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setPadding(0, dp(10), 0, dp(2))
             setOnClickListener {
                 val o = body.visibility != View.VISIBLE
                 body.visibility = if (o) View.VISIBLE else View.GONE
@@ -1365,15 +1365,15 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             background = android.graphics.drawable.GradientDrawable().apply { setColor((color and 0x00FFFFFF) or 0x33000000); cornerRadius = dp(10).toFloat() }
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
-        box.addView(TextView(a).apply { text = msg; setTextColor(color); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f); setOnClickListener { open() } })
+        box.addView(TextView(a).apply { text = msg; setTextColor(color); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setOnClickListener { open() } })
         if (atRisk) {
             val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
             row.addView(TextView(a).apply {
-                text = "Show options"; setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f); gravity = Gravity.CENTER
+                text = "Show options"; setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); gravity = Gravity.CENTER
                 setBackgroundResource(R.drawable.chip_off); setPadding(dp(8), dp(9), dp(8), dp(9)); setOnClickListener { open() }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             row.addView(TextView(a).apply {
-                text = "I'll still run it"; setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f); gravity = Gravity.CENTER
+                text = "I'll still run it"; setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); gravity = Gravity.CENTER
                 setBackgroundResource(R.drawable.chip_off); setPadding(dp(8), dp(9), dp(8), dp(9))
                 setOnClickListener { cand.workout.eventId?.let { SwapFlow.mark(a, it, "dismissed") }; onChange() }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
@@ -1529,7 +1529,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             }
             val top = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             top.addView(TextView(a).apply {
-                text = p.date.format(DateTimeFormatter.ofPattern("EEE d", loc)); setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                text = p.date.format(DateTimeFormatter.ofPattern("EEE d", loc)); setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             }, LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.WRAP_CONTENT))
             val w = p.window
@@ -1540,7 +1540,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
                     w == null -> "no window"
                     else -> Weather.range(w, zone) + (if (w.icons.isEmpty()) "" else "  " + w.icons.joinToString(" "))
                 }
-                setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             top.addView(TextView(a).apply { text = if (p.run.planned) p.run.type.label else "no run"; setTextColor(FAINT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) })
             row.addView(top)
@@ -1572,12 +1572,12 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         }
         if (plans.isNotEmpty()) c.addView(TextView(a).apply {
             text = "Missed a session, or can't make one? Fit it in ›"
-            setTextColor(0xFF4EA1FF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f); setPadding(0, dp(12), 0, 0)
+            setTextColor(0xFF4EA1FF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setPadding(0, dp(12), 0, 0)
             setOnClickListener { SwapActivity.open(a, null, null, Swaps.Trigger.MANUAL) }
         })
         val foot = TextView(a).apply {
             text = "Refresh now" + (RunWindows.asOf(a)?.let { "   ·   forecast $it" } ?: "")
-            setTextColor(0xFF4EA1FF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f); setPadding(0, dp(12), 0, 0)
+            setTextColor(0xFF4EA1FF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setPadding(0, dp(12), 0, 0)
             setOnClickListener { text = "Refreshing…"; RunWindows.refreshAsync(a, manual = true) { onChange() } }
         }
         c.addView(foot)
@@ -1604,7 +1604,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         label(c, "Coach replied", GOOD)
         for (item in shown) {
             val row = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, 0) }
-            row.addView(TextView(a).apply { text = item.title; setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
+            row.addView(TextView(a).apply { text = item.title; setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
             row.addView(TextView(a).apply { text = item.line; setTextColor(DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
             item.activityId?.let { id -> row.setOnClickListener { GymRoute.open(a, id, item.name ?: item.title, item.key.substringBefore("|")) } }
             c.addView(row)
@@ -1653,7 +1653,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             r.addView(TextView(a).apply {
                 val gl = gymLabel(w, hevyDone)
                 text = spans((if (gl != null) "🏋️" else WidgetRenderer.sportIcon(w.type)) + "  " to TEXT, (gl ?: w.name) to TEXT, "   " + (date(w.date)?.format(DateTimeFormatter.ofPattern("EEE", loc)) ?: "") to FAINT)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             r.addView(TextView(a).apply { text = WidgetRenderer.meta(w) + "  ›"; setTextColor(DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f) })
             r.setOnClickListener { GymRoute.open(a, w) }

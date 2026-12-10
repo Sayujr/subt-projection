@@ -134,8 +134,7 @@ object WeekMetrics {
 
     /** "1h58"; "45m" under an hour; "0m" for nothing. */
     fun timeText(sec: Double): String {
-        val m = (sec / 60.0).roundToInt()
-        return if (m >= 60) "${m / 60}h${"%02d".format(m % 60)}" else "${m}m"
+        return Fmt.dur((sec / 60.0).roundToInt())
     }
 
     /** Kilometres to one decimal ("52.3"). */

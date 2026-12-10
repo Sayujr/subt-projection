@@ -19,6 +19,11 @@ import java.util.concurrent.TimeUnit
 class GymCheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
+        if (!QuietHours.backgroundMayRun()) {
+            DebugLog.decision(ctx, "worker: gym check skipped (quiet hours)")
+            runCatching { BikeDrop.check(ctx) }   // the 19:00 bike rule is unaffected
+            return@withContext Result.success()
+        }
         DebugLog.decision(ctx, "worker: gym check")
         // once a day: sync, which also rolls missed gym sessions forward (moves them in the calendar and intervals.icu)
         if (Prefs.credentials(ctx) != null && java.time.LocalTime.now().hour >= 1) runCatching {

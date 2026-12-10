@@ -21,7 +21,7 @@ object DayRemove {
         val id = w.eventId ?: return
         AlertDialog.Builder(a)
             .setTitle("Remove from intervals.icu?")
-            .setMessage("“${w.name}” comes off today's calendar in intervals.icu. You can undo it.")
+            .setMessage("“${w.name}” comes off ${if (w.date.isBlank() || w.date == java.time.LocalDate.now().toString()) "today's" else "the ${w.date}"} calendar in intervals.icu. You can undo it.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Remove") { _, _ ->
                 Thread {
@@ -55,9 +55,17 @@ object DayRemove {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
         val ev = JSONObject(IcuHttp.request(creds, "GET", "/athlete/$ath/events/$eventId"))
         // committed before the delete: the saved event is what Undo restores
-        if (!sp(ctx).edit().putString("last", JSONArray().put(ev).toString()).commit()) throw java.io.IOException("Couldn't save the session first, so it wasn't removed")
+        if (!sp(ctx).edit().putString("last", JSONArray().put(ev).toString()).putLong("last_at", System.currentTimeMillis()).commit()) throw java.io.IOException("Couldn't save the session first, so it wasn't removed")
         IcuApi(creds).deleteEvent(eventId)
         DebugLog.decision(ctx, "day remove: event $eventId '${ev.optString("name")}' on ${ev.optString("start_date_local").take(10)} removed (tap on Today)")
+    }
+
+    /** The last removal that Undo can still put back: its name, day on the calendar and when it was removed (0 when unknown). */
+    class Last(val name: String, val date: String, val at: Long)
+
+    fun last(ctx: Context): Last? {
+        val ev = sp(ctx).getString("last", null)?.let { runCatching { JSONArray(it).getJSONObject(0) }.getOrNull() } ?: return null
+        return Last(ev.optString("name").ifBlank { "Session" }, ev.optString("start_date_local").take(10), sp(ctx).getLong("last_at", 0L))
     }
 
     fun restore(ctx: Context): String {
@@ -65,7 +73,7 @@ object DayRemove {
         val arr = sp(ctx).getString("last", null)?.let { runCatching { JSONArray(it) }.getOrNull() } ?: return "Nothing to undo"
         var n = 0
         for (i in 0 until arr.length()) runCatching { IcuApi(creds).restoreEvent(arr.getJSONObject(i)); n++ }
-        if (n > 0) sp(ctx).edit().remove("last").apply()
+        if (n > 0) sp(ctx).edit().remove("last").remove("last_at").apply()
         return if (n > 0) "Put back in intervals.icu" else "Couldn't put it back: try again"
     }
 }

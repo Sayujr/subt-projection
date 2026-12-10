@@ -152,7 +152,7 @@ object BandViews {
                 group = r.group
                 val color = when (group) { "EASY" -> GREEN; "IN BETWEEN" -> GREY; "SUBT BAND" -> ORANGE; else -> RED }
                 box.addView(TextView(ctx).apply {
-                    text = group; setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f); setTextColor(color); letterSpacing = 0.08f
+                    text = group; setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); setTextColor(color); letterSpacing = 0.08f
                     setPadding(0, dp(10), 0, dp(1))
                 })
             }

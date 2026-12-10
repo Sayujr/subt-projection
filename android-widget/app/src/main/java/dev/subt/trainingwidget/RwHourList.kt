@@ -204,7 +204,7 @@ object RwHourList {
         }
         col.addView(TextView(ctx).apply {
             text = "Green edge = runnable window (faint = the part already gone) · faded = past · bar = cloud cover · UV dot: green fine, yellow too sunny, red over your max"
-            setTextColor(DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f); setPadding(dp(4), dp(10), 0, 0)
+            setTextColor(DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); setPadding(dp(4), dp(10), 0, 0)
         })
         return col
     }

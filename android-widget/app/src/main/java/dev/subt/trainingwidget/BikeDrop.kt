@@ -36,6 +36,9 @@ object BikeDrop {
         override fun exists(eventId: Long) = api.eventExists(eventId)
     }
 
+    /** The removed rides that Restore can still put back (the last 7 days). */
+    fun restorable(ctx: Context): List<BikeCore.Saved> = runCatching { BikeCore.saved(PrefsKv(ctx), LocalDate.now()) }.getOrDefault(emptyList())
+
     fun check(ctx: Context) = IcuWriteLock.hold { checkLocked(ctx) }
 
     private fun checkLocked(ctx: Context) {

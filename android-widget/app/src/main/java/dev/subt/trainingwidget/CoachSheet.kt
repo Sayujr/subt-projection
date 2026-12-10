@@ -85,7 +85,7 @@ object CoachSheet {
         val content = Content(ScrollView(a).apply { isVerticalScrollBarEnabled = false; addView(col); setBackgroundColor(PANEL) }, input, r)
 
         fun button(t: String, filled: Boolean, onClick: () -> Unit) = TextView(a).apply {
-            text = t; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            text = t; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(if (filled) 0xFF0F1218.toInt() else LINK)
             background = GradientDrawable().apply {
@@ -104,7 +104,7 @@ object CoachSheet {
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.5f))
         col.addView(buttons)
         col.addView(TextView(a).apply {
-            text = "Nothing is sent until you tap Talk it through."; setTextColor(FAINT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f); setPadding(0, dp(8), 0, 0)
+            text = "Nothing is sent until you tap Talk it through."; setTextColor(FAINT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); setPadding(0, dp(8), 0, 0)
         })
         return content
     }

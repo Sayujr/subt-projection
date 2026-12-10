@@ -33,7 +33,7 @@ object RwDialogs {
         fun dp(v: Int) = (v * d).roundToInt()
         val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), dp(8)) }
         col.addView(TextView(a).apply {
-            text = body; setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f); setTextColor(0xFFF2F4F8.toInt()); setLineSpacing(dp(2).toFloat(), 1f)
+            text = body; setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); setTextColor(0xFFF2F4F8.toInt()); setLineSpacing(dp(2).toFloat(), 1f)
         })
         for ((i, o) in options.withIndex()) {
             col.addView(TextView(a).apply {

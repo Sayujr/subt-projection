@@ -17,12 +17,14 @@ import java.time.ZoneId
  * fresh data. Re-armed after every alarm, reboot, app update and clock/time-zone change.
  */
 object DailyRefresh {
-    private val TIMES = listOf(LocalTime.of(0, 5), LocalTime.of(5, 30), LocalTime.of(9, 0))
+    /** 00:05 only redraws the widgets for the new day (quiet hours: no fetch); 06:00 is the first refresh of the day. */
+    private val TIMES = listOf(LocalTime.of(0, 5), LocalTime.of(6, 0), LocalTime.of(9, 0))
 
     fun arm(ctx: Context) {
         val now = LocalDateTime.now()
         // Fixed refreshes plus your notification times (a minute early, so data is fresh when they're due)
-        val times = (TIMES + NotifySettings.wakeTimes(ctx).map { it.minusMinutes(1) }).distinct()
+        // (times in quiet hours, 23:00-06:00, wake at 06:00 instead; the 00:05 redraw stays)
+        val times = (TIMES + NotifySettings.wakeTimes(ctx).map { QuietHours.shift(it.minusMinutes(1)) }).distinct()
         val next = (times.map { LocalDate.now().atTime(it) } + times.map { LocalDate.now().plusDays(1).atTime(it) })
             .filter { it.isAfter(now) }.minOrNull() ?: return
         val at = next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -55,7 +57,7 @@ class DailyRefreshReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         // Redraw straight away (new day shows "Updating for today…" rather than yesterday), then fetch
         runCatching { WidgetRenderer.renderAll(ctx) }
-        if (Prefs.credentials(ctx) != null) Refresh.now(ctx, replace = false)
+        if (Prefs.credentials(ctx) != null) Refresh.now(ctx, replace = false, background = true)
         DailyRefresh.ensure(ctx)
     }
 }

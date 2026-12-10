@@ -171,7 +171,7 @@ class SwapActivity : Activity() {
         val n = header?.size ?: cells.size
         for (i in 0 until n) {
             val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-            if (header != null) cell.addView(TextView(this).apply { text = header[i]; setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f); setTextColor(DIM); gravity = Gravity.CENTER; maxLines = 2 })
+            if (header != null) cell.addView(TextView(this).apply { text = header[i]; setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f); setTextColor(DIM); gravity = Gravity.CENTER; maxLines = 2 })
             else {
                 val list = cells[i]
                 if (list.isEmpty()) cell.addView(TextView(this).apply { text = "–"; setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f); setTextColor(FAINT); gravity = Gravity.CENTER; setPadding(0, dp(3), 0, dp(3)) })
