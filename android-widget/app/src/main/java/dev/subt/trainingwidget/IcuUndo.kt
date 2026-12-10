@@ -51,6 +51,7 @@ object IcuUndo {
     fun run(ctx: Context, undo: String): String = when {
         undo == "bike" -> BikeDrop.restore(ctx)
         undo == "swap" -> SwapFlow.undo(ctx)
+        undo == "remove" -> DayRemove.restore(ctx)
         undo.startsWith("fix:") -> {
             val ids = undo.removePrefix("fix:").split(",").filter { it.isNotBlank() }.toSet()
             val recs = FixLog.newestFirst(ctx).filter { it.id in ids && it.undoable }

@@ -4522,4 +4522,11 @@ class RulesTest {
         val alt = WhatIf.simulate(s, today, WhatIf.baseLoads(s, today) + (today to 0.0), today.plusDays(20))!!
         assertEquals(57.2959 - 53 * k, alt.ctlOn(today)!!, 1e-6)
     }
+
+    @Test fun onlyPlannedSessionsCanBeRemovedFromToday() {
+        val planned = Workout("Gym · Isometric", "WeightTraining", 1200, 5, 0.0, WorkoutStatus.PLANNED, "2026-12-09", eventId = 7L)
+        assertTrue(DayRemove.removable(planned))
+        assertFalse("a done session is never removed", DayRemove.removable(planned.copy(status = WorkoutStatus.DONE, activityId = "i1")))
+        assertFalse("nothing on the calendar to remove", DayRemove.removable(planned.copy(eventId = null)))
+    }
 }

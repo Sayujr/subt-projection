@@ -1147,6 +1147,8 @@ class MainActivity : Activity() {
                                 if (rows != null) for (i in 0 until minOf(rows.childCount, todays.size)) {
                                     val w = todays[i]
                                     if (w.activityId != null) rows.getChildAt(i).setOnClickListener { GymRoute.open(this, w) }
+                                    // a planned session not done: tap to remove it from intervals.icu (asked first, with Undo)
+                                    else if (DayRemove.removable(w)) rows.getChildAt(i).setOnClickListener { DayRemove.ask(this, w) { content.post { drawContent() } } }
                                 }
                                 // Long-press the chart card, or tap Coach › under it
                                 CoachSheet.attachBelow(this, col, card) { Coach.load(this) }

@@ -465,3 +465,6 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - Your own setup: an amber "⚠ Form leaves the grey zone: −14% on Sun 17 Jan" warning (first date and value) in the Suggested ramp card; in Compare runs the Form value turns amber with the same warning under that row.
 - Build 9 Dec: start date and grey-zone check.
 - Build 9 Dec (2): start date, grey-zone rule, day plan opens by default.
+
+## Ready 10 Dec — remove a planned session from Today (code committed, not built)
+- Tap a planned, not-done session on the Today card: "Remove from intervals.icu?" → removed, with Undo (event saved first and put back as it was).
