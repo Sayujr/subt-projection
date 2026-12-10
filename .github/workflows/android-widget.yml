@@ -74,18 +74,15 @@ jobs:
             exit 1
           fi
 
-      # Training-rule tests must pass, or nothing is published
-      - name: Check training rules
-        timeout-minutes: 15
+      # All unit tests must pass, or nothing is built or published: the training rules (RulesTest), the Build page's logic (MileageBuildTest:
+      # steps, ramps, estimates, distribution, push payload, review / undo), the intervals.icu conventions, What-if, pacing, gym rules, and the rest.
+      # Only ScreensTest (the screenshot renderer) is left out; it runs in the next step and never blocks.
+      - name: Check training rules and all unit tests
+        timeout-minutes: 25
         run: |
           chmod +x gradlew
           # one retry if Maven Central rate-limits the first download (HTTP 429)
-          ./gradlew --no-daemon testReleaseUnitTest --tests 'dev.subt.trainingwidget.RulesTest' || { sleep 45; ./gradlew --no-daemon testReleaseUnitTest --tests 'dev.subt.trainingwidget.RulesTest'; }
-
-      # The Build page's logic (steps, ramps, estimates, distribution, push payload, review / undo)
-      - name: Check mileage build
-        timeout-minutes: 12
-        run: ./gradlew --no-daemon testReleaseUnitTest --tests 'dev.subt.trainingwidget.MileageBuildTest'
+          ./gradlew --no-daemon testReleaseUnitTest -PskipScreens || { sleep 45; ./gradlew --no-daemon testReleaseUnitTest -PskipScreens; }
 
       # Every screen and widget rendered from sample data to PNGs (never blocks the build)
       - name: Render screens
@@ -100,8 +97,17 @@ jobs:
           cp -r app/build/reports/tests build/screens/test-report 2>/dev/null || true
           (cd build && zip -qr ../screens.zip screens) || true
 
-      - name: Publish screenshots
+      # Screenshots of every branch are kept as a workflow artifact; only the release branches publish them as a release
+      - name: Upload screenshots (artifact)
         if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: training-widget-screens
+          path: android-widget/screens.zip
+          if-no-files-found: ignore
+
+      - name: Publish screenshots
+        if: always() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ccr-df98c710-r5ksr7')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-widget-screens
@@ -150,7 +156,9 @@ jobs:
           name: training-widget-apk
           path: android-widget/training-widget.apk
 
+      # Only main and the owner's working branch publish the release the app updates from; other branches build, test and upload the artifact above
       - name: Publish as "android-widget-latest" release
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ccr-df98c710-r5ksr7'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-widget-latest
