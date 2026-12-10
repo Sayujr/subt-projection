@@ -394,7 +394,7 @@ class MainActivity : Activity() {
         val lt1 = Prefs.lt1(this).toDouble()
         val ftp = Prefs.cpOverride(this) ?: Prefs.snapshot(this)?.runFtp
         Thread {
-            val r = runCatching { IcuApi(creds).fetchZones(start, last, lt1, ftp, have) }
+            val r = runCatching { IcuApi(creds).fetchZones(start, last, lt1, ftp, have, StepMarks.all(this)) }
             runOnUiThread {
                 zonesLoading -= key
                 r.onSuccess { got ->

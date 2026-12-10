@@ -63,6 +63,8 @@ class WorkoutActivity : Activity() {
     private var id = ""
     private val opened = mutableSetOf<Int>()
     private var loading = false
+    /** The workout on screen, kept for redrawing after a step is marked by hand. */
+    private var shown: JSONObject? = null
 
     private val d get() = resources.displayMetrics.density
     private fun dp(v: Int) = (v * d).roundToInt()
@@ -106,7 +108,7 @@ class WorkoutActivity : Activity() {
     private fun debugLines(): List<String> {
         val raw = WorkoutDetail.cached(this, id)
         val a = raw?.optJSONObject("a")
-        val det = raw?.let { runCatching { WorkoutDetail.fromRaw(it, Prefs.cpOverride(this) ?: Prefs.snapshot(this)?.runFtp) }.getOrNull() }
+        val det = raw?.let { runCatching { WorkoutDetail.fromRaw(it, Prefs.cpOverride(this) ?: Prefs.snapshot(this)?.runFtp, overrides = StepMarks.forRaw(this, it)) }.getOrNull() }
         return listOf(
             "screen: workout $id", "name: ${a?.optString("name")} · type ${a?.optString("type")} · date ${a?.optString("start_date_local")}",
             "paired_event_id: ${a?.opt("paired_event_id") ?: "none"}", "cache: ${if (raw == null) "none" else "present, age ${(System.currentTimeMillis() - raw.optLong("ts", 0L)) / 60000} min"}",
@@ -511,8 +513,11 @@ class WorkoutActivity : Activity() {
     private fun show(raw: JSONObject) {
         val ftpFallback = Prefs.cpOverride(this) ?: Prefs.snapshot(this)?.runFtp
         // the page's bars use power from notes / the Easy band; the coach recap and run rating judge the plan as written
-        val detPlain = try { WorkoutDetail.fromRaw(raw, ftpFallback) } catch (e: Exception) { null }
-        val det = try { WorkoutDetail.fromRaw(raw, ftpFallback, powerBars = true) } catch (e: Exception) {
+        shown = raw
+        // steps marked by hand (long-press) beat the plan and the guesses, in every view of this workout
+        val marks = StepMarks.forRaw(this, raw)
+        val detPlain = try { WorkoutDetail.fromRaw(raw, ftpFallback, overrides = marks) } catch (e: Exception) { null }
+        val det = try { WorkoutDetail.fromRaw(raw, ftpFallback, powerBars = true, overrides = marks) } catch (e: Exception) {
             col.removeAllViews(); header("Workout", ""); text(col, "Couldn't read this workout: ${e.message}", 14f, WARN); return
         }
         col.removeAllViews()
@@ -521,7 +526,7 @@ class WorkoutActivity : Activity() {
         val dateTxt = runCatching { LocalDate.parse(det.date).format(DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.getDefault())) }.getOrDefault(det.date)
         header(det.name, "$dateTxt · ${det.type}")
 
-        val zAny = if (det.heart.any { it != null } || det.watts.any { it != null }) runCatching { Zones.compute(raw, Prefs.lt1(this).toDouble(), Prefs.cpOverride(this) ?: Prefs.snapshot(this)?.runFtp) }.getOrNull() else null
+        val zAny = if (det.heart.any { it != null } || det.watts.any { it != null }) runCatching { Zones.compute(raw, Prefs.lt1(this).toDouble(), Prefs.cpOverride(this) ?: Prefs.snapshot(this)?.runFtp, marks) }.getOrNull() else null
         val z = if (det.heart.any { it != null }) zAny else null
         vsPlanCard(det)
         coachCard(detPlain ?: det, z, raw)
@@ -744,8 +749,9 @@ class WorkoutActivity : Activity() {
         // Recoveries between work steps are not judged: one dim line, no band, no colours
         if (st.kind == WorkoutDetail.Kind.RECOVERY) {
             parent.addView(TextView(this).apply {
-                text = "${dur(st.seconds)} recovery" + (st.power.avg?.let { "  ·  ${w(it)}" } ?: "")
+                text = "${dur(st.seconds)} recovery" + (st.power.avg?.let { "  ·  ${w(it)}" } ?: "") + (if (st.marked) "  ✎" else "")
                 textSize = 12f; setTextColor(FAINT); setPadding(dp(24), dp(3), 0, dp(3))
+                setOnLongClickListener { chooseKind(st); true }
             })
             return
         }
@@ -763,7 +769,7 @@ class WorkoutActivity : Activity() {
         r.addView(View(this).apply { setBackgroundColor(blockColor) }, LinearLayout.LayoutParams(dp(if (judged) 22 else 14), dp(if (judged) 22 else 14)).apply { marginEnd = dp(10) })
         val outBack = WorkoutDetail.isOutAndBack(det) && st.isWork
         val title = if (judged) PowerBars.targetTitle(st.note, st.loW, st.hiW, det.ftp, st.easyBand).takeIf { !st.hrTarget } ?: "" else ""
-        val name = (if (outBack) (if (no == 1) "Out" else "Back") else st.kind.label + (if (judged) " $no" else "")) + (if (title.isNotEmpty()) " · $title" else "")
+        val name = (if (outBack) (if (no == 1) "Out" else "Back") else st.kind.label + (if (judged) " $no" else "")) + (if (title.isNotEmpty()) " · $title" else "") + (if (st.marked) " ✎" else "")
         val showPlan = st.plannedSec > 0 && (st.kind == WorkoutDetail.Kind.WORK || st.kind == WorkoutDetail.Kind.TEST ||
             st.kind == WorkoutDetail.Kind.WARMUP || st.kind == WorkoutDetail.Kind.COOLDOWN)
         val planOk = WorkoutDetail.isDone(st.seconds, st.plannedSec)
@@ -858,8 +864,37 @@ class WorkoutActivity : Activity() {
                 if (o) opened += st.index else opened -= st.index
             }
         }
+        box.setOnLongClickListener { chooseKind(st); true }
         parent.addView(box)
         parent.addView(View(this).apply { setBackgroundColor(0xFF2C3240.toInt()) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
+    }
+
+    /** Long-press on a step: mark it as warm-up, work, test, recovery or cool-down, or go back to the automatic kind (plan). Kept on this phone only. */
+    private fun chooseKind(st: WorkoutDetail.Step) {
+        val raw = shown ?: return
+        val actId = raw.optJSONObject("a")?.optString("id").orEmpty().ifEmpty { id }
+        val kinds = StepMarks.CHOICES
+        val items = kinds.map { it.label + (if (st.marked && st.kind == it) "  ✓" else "") } + ("Automatic (from the plan)" + (if (!st.marked) "  ✓" else ""))
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Step ${st.index}")
+            .setItems(items.toTypedArray()) { _, which ->
+                val kind = kinds.getOrNull(which)
+                StepMarks.set(this, actId, st.index, kind)
+                DebugLog.decision(this, "workout $actId: step ${st.index} ${if (kind == null) "mark cleared" else "marked ${kind.name.lowercase()}"}")
+                refreshZones(raw, actId)
+                show(raw)
+            }
+            .show()
+    }
+
+    /** A cached zones entry of this run is worked out again with the marks, so the Week / Zones views agree with this page. */
+    private fun refreshZones(raw: JSONObject, actId: String) {
+        runCatching {
+            val cached = Prefs.zones(this)
+            if (cached.none { it.id == actId }) return
+            val fresh = Zones.compute(raw, Prefs.lt1(this).toDouble(), Prefs.cpOverride(this) ?: Prefs.snapshot(this)?.runFtp, StepMarks.forActivity(this, actId))
+            Prefs.saveZones(this, cached.map { if (it.id == actId) fresh else it })
+        }
     }
 }
 

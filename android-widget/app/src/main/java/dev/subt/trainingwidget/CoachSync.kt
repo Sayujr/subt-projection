@@ -52,9 +52,10 @@ object CoachSync {
                 val raw = api.fetchWorkoutRaw(id)
                 WorkoutDetail.save(ctx, id, raw)
                 val ftp = Prefs.cpOverride(ctx) ?: snap.runFtp
-                val det = WorkoutDetail.fromRaw(raw, ftp)
+                val marks = StepMarks.forRaw(ctx, raw)
+                val det = WorkoutDetail.fromRaw(raw, ftp, overrides = marks)
                 if (CoachNotes.eligible(det.type, det.hasTargets)) {
-                    val z = if (det.heart.any { it != null }) runCatching { Zones.compute(raw, Prefs.lt1(ctx).toDouble(), ftp) }.getOrNull() else null
+                    val z = if (det.heart.any { it != null }) runCatching { Zones.compute(raw, Prefs.lt1(ctx).toDouble(), ftp, marks) }.getOrNull() else null
                     val r = Coach.workout(det, z)
                     val section = CoachNotes.WorkoutNote(id, det.name, r.data, r.lines.map { it.text }, null)
                     val existing = fetched[w.date]

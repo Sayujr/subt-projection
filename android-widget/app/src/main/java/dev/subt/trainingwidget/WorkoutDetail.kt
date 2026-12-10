@@ -55,6 +55,8 @@ object WorkoutDetail {
         val hrLoT: Double? = null, val hrHiT: Double? = null, val hrInT: Double? = null, val hrOverT: Double? = null,
         /** Power taken from the step's bracketed note ("61–65%FMP"), or the Easy band standing in (no note). */
         val note: PowerBars.Note? = null, val easyBand: Boolean = false,
+        /** The kind was set by hand on the workout page (see [StepMarks]), not worked out. */
+        val marked: Boolean = false,
     ) {
         /** The power range is not an intervals.icu target: it comes from a note or the Easy band. */
         val derivedPower get() = note != null || easyBand
@@ -182,6 +184,8 @@ object WorkoutDetail {
             val hrLo: Double? = null, val hrHi: Double? = null, val note: PowerBars.Note? = null, val band: Boolean = false,
             /** The step's target as written in the plan (mid of the power or HR range, whatever units), and its label text. */
             val written: Double? = null, val label: String = "", val descWarm: Boolean = false, val descCool: Boolean = false,
+            /** The plan step's own text and ramp flag, read for cues ("warm", "rec", "easy", "test"). */
+            val text: String = "", val ramp: Boolean = false,
         )
         fun hrTarget(st: JSONObject): Pair<Double?, Double?> {
             val p = st.optJSONObject("hr") ?: return null to null
@@ -238,7 +242,8 @@ object WorkoutDetail {
                     val written = rawMid("power") ?: rawMid("hr") ?: note?.let { (it.lo + it.hi) / 2 }
                     val ds = roles?.desc?.getOrNull(out.size)
                     out += Raw(st.optBoolean("warmup"), st.optBoolean("cooldown"), st.optInt("duration", 0), st.num("distance") ?: 0.0, lo, hi, group, reps, isHr, h.first, h.second, note, band,
-                        written, (ds?.label ?: "") + " " + st.optString("text"), ds?.warm == true, ds?.cool == true)
+                        written, (ds?.label ?: "") + " " + st.optString("text"), ds?.warm == true, ds?.cool == true,
+                        text = st.optString("text"), ramp = st.optBoolean("ramp"))
                 }
             }
         }
@@ -282,20 +287,62 @@ object WorkoutDetail {
                 Plan(kind, r.seconds, r.distance, r.lo, r.hi, r.group, r.reps, r.hr, r.hrLo, r.hrHi, r.note, r.band)
             }
         }
-        return out.map { r ->
-            val kind = when {
+        // Kinds read from the plan itself: its flags and text cues first, then (inside a repeat block) the higher target is work and the
+        // lower is recovery, then the step's power against the hardest step. Easy / ramped first step before the main set = warm-up,
+        // the last step after it = cool-down.
+        val gHi = HashMap<Int, Double>(); val gLo = HashMap<Int, Double>()
+        fun gKey(r: Raw) = r.group * 2 + (if (r.hr) 1 else 0)
+        for (r in out) if (r.group > 0 && !r.warm && !r.cool && !r.band && r.lo != null && r.hi != null) {
+            val m = (r.lo + r.hi) / 2
+            gHi[gKey(r)] = maxOf(gHi[gKey(r)] ?: m, m); gLo[gKey(r)] = minOf(gLo[gKey(r)] ?: m, m)
+        }
+        /** true = the higher target of its repeat block, false = the lower, null = no difference to read (no block, or all the same). */
+        fun side(r: Raw): Boolean? {
+            if (r.group <= 0 || r.band || r.lo == null || r.hi == null) return null
+            val hi = gHi[gKey(r)] ?: return null; val lo = gLo[gKey(r)] ?: return null
+            if (hi - lo < 1e-6 * maxOf(1.0, hi)) return null
+            return (r.lo + r.hi) / 2 > (hi + lo) / 2
+        }
+        fun planKind(r: Raw): Kind {
+            val t = r.text
+            return when {
                 r.warm -> Kind.WARMUP
                 r.cool -> Kind.COOLDOWN
                 r.band -> Kind.WORK
+                T_WARM.containsMatchIn(t) -> Kind.WARMUP
+                T_COOL.containsMatchIn(t) -> Kind.COOLDOWN
                 isTest(r) -> Kind.TEST
+                T_TEST.containsMatchIn(t) && r.lo != null -> Kind.TEST
+                T_REC.containsMatchIn(t) -> Kind.RECOVERY
+                T_EASY.containsMatchIn(t) && r.group > 0 -> Kind.RECOVERY
                 r.lo == null || hardest == null -> Kind.OTHER
-                r.seconds in 1..39 && r.distance <= 0 -> if ((r.lo!! + r.hi!!) / 2 >= hardest!! * 0.75) Kind.OTHER else Kind.RECOVERY
-                (r.lo!! + r.hi!!) / 2 >= hardest!! * 0.75 -> Kind.WORK
-                else -> Kind.RECOVERY
+                else -> {
+                    val mid = (r.lo + r.hi!!) / 2
+                    val sd = side(r)
+                    when {
+                        sd == false -> Kind.RECOVERY
+                        r.seconds in 1..39 && r.distance <= 0 -> if (sd == true || mid >= hardest * 0.75) Kind.OTHER else Kind.RECOVERY
+                        sd == true -> Kind.WORK
+                        mid >= hardest * 0.75 -> Kind.WORK
+                        else -> Kind.RECOVERY
+                    }
+                }
             }
-            Plan(kind, r.seconds, r.distance, r.lo, r.hi, r.group, r.reps, r.hr, r.hrLo, r.hrHi, r.note, r.band)
         }
+        val kinds = out.map { planKind(it) }.toMutableList()
+        fun isMain(k: Kind) = k == Kind.WORK || k == Kind.TEST
+        val firstMain = kinds.indexOfFirst { isMain(it) }; val lastMain = kinds.indexOfLast { isMain(it) }
+        if (firstMain > 0 && out[0].group <= 0 && (kinds[0] == Kind.RECOVERY || (kinds[0] == Kind.OTHER && out[0].ramp))) kinds[0] = Kind.WARMUP
+        val li = out.lastIndex
+        if (lastMain in 0 until li && li != 0 && out[li].group <= 0 && (kinds[li] == Kind.RECOVERY || (kinds[li] == Kind.OTHER && out[li].ramp))) kinds[li] = Kind.COOLDOWN
+        return out.mapIndexed { i, r -> Plan(kinds[i], r.seconds, r.distance, r.lo, r.hi, r.group, r.reps, r.hr, r.hrLo, r.hrHi, r.note, r.band) }
     }
+
+    private val T_WARM = Regex("""(?i)\bwarm""")
+    private val T_COOL = Regex("""(?i)\bcool""")
+    private val T_TEST = Regex("""(?i)\btest\b|\btime trial\b""")
+    private val T_REC = Regex("""(?i)\brec(?:overy)?\b|\bjog\b""")
+    private val T_EASY = Regex("""(?i)\beasy\b""")
 
     /**
      * How a run's planned steps get their roles. [desc]: the description step behind each planned step (labels, Warmup / Cooldown sections).
@@ -581,6 +628,8 @@ object WorkoutDetail {
         fallbackMaxHr: Double? = 194.0, fallbackLthr: Double? = 172.0,
         /** The workout page only: HR-only run steps get power from their notes / the Easy band. Everything else (coach, rating, zones) keeps the plan as written. */
         powerBars: Boolean = false,
+        /** Step kinds marked by hand on the workout page, by step index (1-based, [Step.index]): they beat the plan and the guesses. */
+        overrides: Map<Int, Kind> = emptyMap(),
     ): Detail {
         val ftp = activity.num("icu_ftp")?.takeIf { it > 0 } ?: fallbackFtp
         val watts = stream(streams, "watts"); val heart = stream(streams, "heartrate"); val vel = stream(streams, "velocity_smooth")
@@ -604,13 +653,19 @@ object WorkoutDetail {
         val ivs = intervals?.optJSONArray("icu_intervals")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
         fun secs(iv: JSONObject) = iv.num("moving_time") ?: iv.num("elapsed_time") ?: 0.0
         val matched = align(plan, ivs.map { secs(it) to (it.num("distance") ?: 0.0) })
+        val planTargets = plan.any { it.loW != null }
+        val planAligned = matched.any { it != null }
         val steps = ivs.mapIndexed { i, iv ->
             val p = matched[i]
             val from = iv.optInt("start_index", -1); val to = iv.optInt("end_index", -1).let { if (it > from) it - 1 else it }
             val has = from >= 0 && to >= from
             val type = iv.optString("type")
-            val kind = p?.kind ?: if (plan.any { it.loW != null }) Kind.OTHER
+            // The planned step this lap was matched to gives the kind. Heuristics only without a plan (or a plan with no usable steps),
+            // when no lap could be matched to it, and for a matched step the plan can't read (no target, no cue).
+            val auto = if (p != null && (p.kind != Kind.OTHER || planTargets)) p.kind
+                else if (p == null && planTargets && planAligned) Kind.OTHER
                 else noTargetKind(type, iv.num("average_watts") ?: iv.num("weighted_average_watts"), ftp)
+            val kind = overrides[i + 1] ?: auto
             // Work steps: ignore the first seconds (getting up to power; HR catching up) so min / max
             // and time in target describe the rep itself. Power is judged on a 10 s rolling average.
             // Steps under 90 s (45/15 reps…) are judged raw: no ramp skip, no smoothing.
@@ -654,7 +709,17 @@ object WorkoutDetail {
                 hrLoT = p?.hrLo, hrHiT = p?.hrHi,
                 hrInT = if (ht == null || hn2 == null) null else (ht.u + ht.i) / hn2, hrOverT = if (ht == null || hn2 == null) null else ht.o / hn2,
                 note = p?.note, easyBand = p?.easyBand == true,
+                marked = overrides.containsKey(i + 1),
             )
+        }
+        if (powerBars) runCatching {
+            val src = when {
+                plan.isEmpty() -> "no planned steps, guessed"
+                !planAligned -> "plan has ${plan.size} steps but none matched the ${ivs.size} laps, guessed"
+                else -> "from the plan (${matched.count { it != null }} of ${ivs.size} laps matched to ${plan.size} planned steps)"
+            }
+            DebugLog.decision("step kinds for ${activity.optString("id")}: $src: " + steps.joinToString(" ") { "${it.index}=${it.kind.name.lowercase()}${if (it.marked) "*" else ""}" } +
+                (if (overrides.isNotEmpty()) " (* marked by hand)" else ""))
         }
         val work = steps.filter { it.isWork }
         val summary = if (work.isEmpty()) null else {
@@ -729,8 +794,8 @@ object WorkoutDetail {
         )
     }
 
-    fun fromRaw(raw: JSONObject, fallbackFtp: Double?, powerBars: Boolean = false): Detail =
-        build(raw.getJSONObject("a"), raw.optJSONObject("i"), raw.optJSONArray("s"), raw.optJSONObject("e"), fallbackFtp, powerBars = powerBars)
+    fun fromRaw(raw: JSONObject, fallbackFtp: Double?, powerBars: Boolean = false, overrides: Map<Int, Kind> = emptyMap()): Detail =
+        build(raw.getJSONObject("a"), raw.optJSONObject("i"), raw.optJSONArray("s"), raw.optJSONObject("e"), fallbackFtp, powerBars = powerBars, overrides = overrides)
 
     // ---------------------------------------------------------------- cache (one file per workout)
 

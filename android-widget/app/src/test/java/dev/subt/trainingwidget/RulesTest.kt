@@ -4529,4 +4529,76 @@ class RulesTest {
         assertFalse("a done session is never removed", DayRemove.removable(planned.copy(status = WorkoutStatus.DONE, activityId = "i1")))
         assertFalse("nothing on the calendar to remove", DayRemove.removable(planned.copy(eventId = null)))
     }
+
+    // ---- Workout steps: kinds from the plan, marked by hand
+
+    /** Warm-up, 6 x (5' work / 30" rec), cool-down: 14 laps. The recoveries are planned lower than the work, yet close (75–85 % vs 90–95 %). */
+    private fun sixRepsRaw(recW: Double = 330.0, workW: Double = 250.0): org.json.JSONObject {
+        val segs = mutableListOf(Seg("REC", 600, 200.0))
+        repeat(6) { segs += Seg("WORK", 300, workW); segs += Seg("REC", 30, recW) }
+        segs += Seg("REC", 600, 200.0)
+        return buildRaw(segs, listOf(pw(55, 70, 600).put("warmup", true), grp(6, pw(90, 95, 300), pw(75, 85, 30)), pw(55, 70, 600).put("cooldown", true)), name = "6 x 5' threshold")
+    }
+
+    @Test fun stepKindsComeFromThePlan() {
+        // a recovery run at high power and weak work reps: the kinds still follow the plan
+        val det = WorkoutDetail.fromRaw(sixRepsRaw(recW = 330.0, workW = 250.0), null)
+        assertEquals(14, det.steps.size)
+        val want = listOf(WorkoutDetail.Kind.WARMUP) + List(6) { listOf(WorkoutDetail.Kind.WORK, WorkoutDetail.Kind.RECOVERY) }.flatten() + listOf(WorkoutDetail.Kind.COOLDOWN)
+        assertEquals(want, det.steps.map { it.kind })
+        assertEquals(listOf(2, 4, 6, 8, 10, 12), det.steps.filter { it.isWork }.map { it.index })
+        assertEquals(6, det.work!!.count)
+        assertTrue(det.steps.none { it.marked })
+        // the plan alone: higher target in the repeat block is work, lower is recovery, even when the recovery is above 75 % of the hardest step
+        val plan = WorkoutDetail.flattenPlan(org.json.JSONObject().put("steps", org.json.JSONArray()
+            .put(pw(55, 70, 600).put("warmup", true)).put(grp(6, pw(90, 95, 300), pw(75, 85, 30))).put(pw(55, 70, 600).put("cooldown", true))), 350.0)
+        assertEquals(WorkoutDetail.Kind.RECOVERY, plan[2].kind); assertEquals(WorkoutDetail.Kind.WORK, plan[1].kind)
+        // plan text cues and unflagged ends: easy first step = warm-up, last easy step after the main set = cool-down, "test" = test
+        fun txt(t: String, lo: Int, hi: Int, d: Int) = pw(lo, hi, d).put("text", t)
+        val cued = WorkoutDetail.flattenPlan(org.json.JSONObject().put("steps", org.json.JSONArray()
+            .put(pw(50, 65, 600)).put(grp(3, pw(90, 95, 600), pw(40, 60, 120))).put(txt("Recovery jog", 80, 85, 300)).put(txt("3 min test", 110, 120, 180)).put(pw(50, 65, 600))), 350.0)
+        assertEquals(listOf(WorkoutDetail.Kind.WARMUP, WorkoutDetail.Kind.WORK, WorkoutDetail.Kind.RECOVERY, WorkoutDetail.Kind.WORK, WorkoutDetail.Kind.RECOVERY, WorkoutDetail.Kind.WORK, WorkoutDetail.Kind.RECOVERY, WorkoutDetail.Kind.RECOVERY, WorkoutDetail.Kind.TEST, WorkoutDetail.Kind.COOLDOWN), cued.map { it.kind })
+    }
+
+    @Test fun markedStepOverridesKindAndRenumbersWork() {
+        val raw = sixRepsRaw()
+        // the first recovery (step 3) marked as work: seven work steps, step 3 is the second one
+        val det = WorkoutDetail.fromRaw(raw, null, overrides = mapOf(3 to WorkoutDetail.Kind.WORK))
+        assertEquals(WorkoutDetail.Kind.WORK, det.steps[2].kind); assertTrue(det.steps[2].marked)
+        assertEquals(7, det.work!!.count)
+        assertEquals(listOf(2, 3, 4, 6, 8, 10, 12), det.steps.filter { it.isWork }.map { it.index })
+        assertEquals(1, det.steps.count { it.marked })
+        // a work rep marked as recovery drops out of the work summary; the warm-up marked as a test shows up as one
+        val det2 = WorkoutDetail.fromRaw(raw, null, overrides = mapOf(2 to WorkoutDetail.Kind.RECOVERY, 1 to WorkoutDetail.Kind.TEST))
+        assertEquals(5, det2.work!!.count); assertEquals(1, det2.tests.size)
+        assertEquals(WorkoutDetail.Kind.RECOVERY, det2.steps[1].kind)
+        // an override beats the power heuristics too (no plan here)
+        val noPlan = buildRaw(listOf(Seg("WORK", 300, 300.0), Seg("REC", 120, 150.0)), emptyList())
+        assertEquals(listOf(WorkoutDetail.Kind.WORK, WorkoutDetail.Kind.RECOVERY), WorkoutDetail.fromRaw(noPlan, null).steps.map { it.kind })
+        assertEquals(listOf(WorkoutDetail.Kind.RECOVERY, WorkoutDetail.Kind.WORK), WorkoutDetail.fromRaw(noPlan, null, overrides = mapOf(1 to WorkoutDetail.Kind.RECOVERY, 2 to WorkoutDetail.Kind.WORK)).steps.map { it.kind })
+    }
+
+    @Test fun clearingAMarkRestoresThePlanKind() {
+        val raw = sixRepsRaw()
+        StepMarks.set(ctx, "t1", 3, WorkoutDetail.Kind.WORK); StepMarks.set(ctx, "t1", 5, WorkoutDetail.Kind.TEST); StepMarks.set(ctx, "other", 3, WorkoutDetail.Kind.COOLDOWN)
+        assertEquals(mapOf(3 to WorkoutDetail.Kind.WORK, 5 to WorkoutDetail.Kind.TEST), StepMarks.forActivity(ctx, "t1"))
+        assertEquals(WorkoutDetail.Kind.WORK, WorkoutDetail.fromRaw(raw, null, overrides = StepMarks.forActivity(ctx, "t1")).steps[2].kind)
+        StepMarks.set(ctx, "t1", 3, null); StepMarks.set(ctx, "t1", 5, null)
+        assertTrue(StepMarks.forActivity(ctx, "t1").isEmpty())
+        assertEquals(mapOf(3 to WorkoutDetail.Kind.COOLDOWN), StepMarks.forActivity(ctx, "other"))   // other activities keep their marks
+        val det = WorkoutDetail.fromRaw(raw, null, overrides = StepMarks.forActivity(ctx, "t1"))
+        assertEquals(WorkoutDetail.Kind.RECOVERY, det.steps[2].kind); assertEquals(6, det.work!!.count); assertTrue(det.steps.none { it.marked })
+        // unreadable storage means no marks
+        assertTrue(StepMarks.parse("not json").isEmpty()); assertTrue(StepMarks.parse(null).isEmpty())
+    }
+
+    @Test fun noPlanKeepsTheOldGuesses() {
+        // no planned steps: interval type and power against CP decide
+        val noPlan = buildRaw(listOf(Seg("WORK", 300, 300.0), Seg("REC", 120, 150.0), Seg("REC", 120, 250.0)), emptyList())
+        assertEquals(listOf(WorkoutDetail.Kind.WORK, WorkoutDetail.Kind.RECOVERY, WorkoutDetail.Kind.RECOVERY), WorkoutDetail.fromRaw(noPlan, null).steps.map { it.kind })
+        // a plan that can't be lined up with the laps at all (3 planned 30 min steps, 4 laps of 1 min): guessed as well
+        val odd = buildRaw(listOf(Seg("WORK", 60, 300.0), Seg("REC", 60, 150.0), Seg("WORK", 60, 300.0), Seg("REC", 60, 150.0)),
+            listOf(pw(90, 95, 1800), pw(90, 95, 1800), pw(90, 95, 1800)))
+        assertEquals(listOf(WorkoutDetail.Kind.WORK, WorkoutDetail.Kind.RECOVERY, WorkoutDetail.Kind.WORK, WorkoutDetail.Kind.RECOVERY), WorkoutDetail.fromRaw(odd, null).steps.map { it.kind })
+    }
 }

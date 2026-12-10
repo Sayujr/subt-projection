@@ -359,7 +359,7 @@ class IcuApi(private val creds: Credentials) {
      * SubT workouts need the whole workout (steps, planned targets); other runs only need the streams.
      * A run whose fetch fails is left out so it is tried again next time.
      */
-    fun fetchZones(start: LocalDate, end: LocalDate, lt1: Double, fallbackFtp: Double?, have: Set<String>): List<Zones.Run> {
+    fun fetchZones(start: LocalDate, end: LocalDate, lt1: Double, fallbackFtp: Double?, have: Set<String>, marks: Map<String, Map<Int, WorkoutDetail.Kind>> = emptyMap()): List<Zones.Run> {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
         val s = start.toString(); val e = end.toString()
         val acts = getArray("/athlete/$ath/activities", mapOf("oldest" to s, "newest" to end.plusDays(1).toString()))
@@ -377,7 +377,7 @@ class IcuApi(private val creds: Credentials) {
                         val raw = if (needSteps) fetchWorkoutRaw(id)
                         else JSONObject().put("a", act).put("s", getArray("/activity/${URLEncoder.encode(id, "UTF-8")}/streams",
                             mapOf("types" to "time,heartrate,velocity_smooth,watts")))
-                        Zones.compute(raw, lt1, fallbackFtp)
+                        Zones.compute(raw, lt1, fallbackFtp, marks[id].orEmpty())
                     }.getOrNull()
                 }
             }

@@ -83,7 +83,7 @@ object RunRating {
             runCatching {
                 val c = WorkoutDetail.cached(ctx, id)
                 val raw = if (c != null && !WorkoutDetail.needsEventRefetch(c)) c else api.fetchWorkoutRaw(id).also { WorkoutDetail.save(ctx, id, it) }
-                val det = WorkoutDetail.fromRaw(raw, Prefs.cpOverride(ctx) ?: Prefs.snapshot(ctx)?.runFtp)
+                val det = WorkoutDetail.fromRaw(raw, Prefs.cpOverride(ctx) ?: Prefs.snapshot(ctx)?.runFtp, overrides = StepMarks.forRaw(ctx, raw))
                 rateOne(ctx, creds, det, raw.optJSONObject("e") != null)
             }
         }

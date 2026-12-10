@@ -248,7 +248,7 @@ class ZonesCalendarActivity : Activity() {
         draw()
         val shown = month
         Thread {
-            val r = runCatching { IcuApi(creds).fetchZones(from, to, lt1, ftp, have) }
+            val r = runCatching { IcuApi(creds).fetchZones(from, to, lt1, ftp, have, StepMarks.all(this)) }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 loading = false

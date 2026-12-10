@@ -204,7 +204,7 @@ object Zones {
 
     private fun JSONObject.numOrNull(k: String): Double? = if (has(k) && !isNull(k)) optDouble(k).takeUnless { it.isNaN() } else null
 
-    fun compute(raw: JSONObject, lt1: Double, fallbackFtp: Double?): Run {
+    fun compute(raw: JSONObject, lt1: Double, fallbackFtp: Double?, overrides: Map<Int, WorkoutDetail.Kind> = emptyMap()): Run {
         val a = raw.getJSONObject("a")
         val streams = raw.optJSONArray("s")
         val time = WorkoutDetail.stream(streams, "time")
@@ -240,7 +240,7 @@ object Zones {
         var inSec = 0.0; var inM = 0.0; var workSec = 0.0
         val over = BooleanArray(n)
         var underSec = 0.0; var underM = 0.0; var overSec = 0.0; var overM = 0.0
-        val det = if (subt && raw.optJSONObject("i") != null) WorkoutDetail.fromRaw(raw, fallbackFtp) else null
+        val det = if (subt && raw.optJSONObject("i") != null) WorkoutDetail.fromRaw(raw, fallbackFtp, overrides = overrides) else null
         // Categories: every sample in a SubT work step is SUBT; outside, HR decides (test steps and missing HR are OTHER)
         val cat = IntArray(n) { -1 }
         if (det != null) for (st in det.steps) {
@@ -275,7 +275,7 @@ object Zones {
         }
         // ---- Training mix
         val ftp = a.numOrNull("icu_ftp")?.takeIf { it > 0 } ?: fallbackFtp
-        val detAll = det ?: if (raw.optJSONObject("i") != null) runCatching { WorkoutDetail.fromRaw(raw, fallbackFtp) }.getOrNull() else null
+        val detAll = det ?: if (raw.optJSONObject("i") != null) runCatching { WorkoutDetail.fromRaw(raw, fallbackFtp, overrides = overrides) }.getOrNull() else null
         val race = a.optBoolean("race") || Streaks.isTtName(name) ||
             (raw.optJSONObject("e")?.optString("category") ?: "").startsWith("RACE", ignoreCase = true)
         val fifteen = FIFTEEN.containsMatchIn(name)
