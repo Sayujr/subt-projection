@@ -41,10 +41,14 @@ object LoadTotals {
             if (dlW < 1 && ds < 60 && (stubs.isEmpty() || ds == 0)) continue
             if (stubs.isNotEmpty()) {
                 val n = stubs.size
+                // the gap in whole numbers, shared out so the shares add up to it exactly (rounding each share alone could add a few points
+                // to intervals.icu's total, which always wins)
+                val gap = if (dlW >= 1) Math.round(dlW).toInt() else 0
                 stubs.forEachIndexed { k, i ->
                     // the stub's own load: its share of the Fitness load, back through its sport's factor (a gym stub counts × ctlFactor)
                     val f = LoadFactors.of(GymLink.stubType(out[i]), factors).ctl.takeIf { it > 0 } ?: 1.0
-                    val addL = if (dlW >= 1) Math.round(dlW / n / f).toInt() else 0
+                    val share = gap / n + (if (k < gap % n) 1 else 0)
+                    val addL = if (gap > 0) Math.round(share / f).toInt() else 0
                     val addS = ds / n + (if (k == 0) ds % n else 0)
                     out[i] = out[i].copy(load = out[i].load + addL, seconds = maxOf(0, out[i].seconds + addS))
                 }

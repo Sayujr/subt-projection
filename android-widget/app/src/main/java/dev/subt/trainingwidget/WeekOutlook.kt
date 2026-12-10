@@ -4,7 +4,6 @@ import android.content.Context
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
-import kotlin.math.exp
 
 /**
  * Will this week pass the load-balance streak, and if not, the smallest change that saves it.
@@ -42,8 +41,8 @@ object WeekOutlook {
     private val COMBO_MINUTES = listOf(45, 60, 90, 120)
     fun rateOf(hike: Boolean) = if (hike) HIKE_PER_MIN else WALK_PER_MIN
 
-    private val KC = 1 - exp(-1.0 / 42)
-    private val KA = 1 - exp(-1.0 / 7)
+    private val KC = LoadModel.K_FITNESS
+    private val KA = LoadModel.K_FATIGUE
 
     /**
      * [done]: this week's days with data so far (Monday on), [startCtl]/[startAtl]: values at the end of the last day in

@@ -45,7 +45,7 @@ object FitnessPlan {
     const val MAX_WEEKS = 16
     const val MAX_SUGGESTIONS = 3
     /** intervals.icu's Fitness time constant in days. */
-    const val CTL_DAYS = 42.0
+    const val CTL_DAYS = LoadModel.FITNESS_DAYS
     private const val DEFAULT_EASY_RATE = 0.55
 
     private const val GOOD = 0xFF3DD68C.toInt()
@@ -113,19 +113,19 @@ object FitnessPlan {
         }
 
     /**
-     * The load over a 7-day week that moves Fitness from [ctl0] to [ctl0] + [ramp], with intervals.icu's model
-     * CTL_t = CTL_t-1 + (load_t − CTL_t-1) / 42 and the same load every day. Weekly load = 7 × the daily value.
+     * The load over a 7-day week that moves Fitness from [ctl0] to [ctl0] + [ramp], with intervals.icu's model ([LoadModel]):
+     * CTL_t = CTL_t-1 + (load_t − CTL_t-1) × (1 − exp(−1/42)) and the same load every day. Weekly load = 7 × the daily value.
      */
     fun weeklyLoadFor(ctl0: Double, ramp: Double): Double {
-        val r = ((CTL_DAYS - 1) / CTL_DAYS).pow(7)
+        val r = (1 - LoadModel.K_FITNESS).pow(7)
         val daily = (ctl0 + ramp - ctl0 * r) / (1 - r)
         return daily * 7
     }
 
-    /** Sunday's Form (in intervals.icu's unit, [FormCalc]) after 7 days of the same daily load [daily] (CTL over 42 days, ATL over 7). */
+    /** Sunday's Form (in intervals.icu's unit, [FormCalc]) after 7 days of the same daily load [daily] ([LoadModel]: CTL over 42 days, ATL over 7). */
     fun formAfterWeek(ctl0: Double, atl0: Double, daily: Double): Double {
         var c = ctl0; var a = atl0
-        repeat(7) { c += (daily - c) / CTL_DAYS; a += (daily - a) / 7.0 }
+        repeat(7) { val n = LoadModel.step(c, a, daily, daily); c = n.first; a = n.second }
         return FormCalc.of(c, a)
     }
 
@@ -602,9 +602,9 @@ object FitnessFlow {
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences("training_widget", Context.MODE_PRIVATE)
 
-    /** What Undo can still reverse: only on the day it was applied. */
+    /** What Undo can still reverse: for 7 days after it was applied (not only until midnight). */
     fun undoRec(ctx: Context): UndoRec? =
-        UndoRec.fromJson(sp(ctx).getString("fitness_undo", null))?.takeIf { it.day == LocalDate.now().toString() }
+        UndoRec.fromJson(sp(ctx).getString("fitness_undo", null))?.takeIf { UndoWindow.valid(it.day) }
 
     fun apply(ctx: Context, sug: FitnessPlan.Suggestion): String {
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")

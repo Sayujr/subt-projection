@@ -31,13 +31,17 @@ class WhatIfTest {
     private fun run(name: String, load: Int, date: LocalDate, secs: Int = 3600, start: String = "07:00:00") =
         Workout(name, "Run", secs, load, 10000.0, WorkoutStatus.PLANNED, date.toString(), startLocal = "${date}T$start")
 
-    /** Steady 50-a-day history, then [plan] loads (today's is what is still to do) projected like the app does. */
+    /**
+     * Steady 50-a-day history, then [plan] loads projected like intervals.icu does. Today's wellness row is intervals.icu's: it already
+     * counts today's planned session(s), so it holds the end-of-today values after today's planned load, and the projection starts from it.
+     */
     private fun snap(plan: Map<LocalDate, Double>, items: List<Workout>, doubles: List<PlannedDouble> = emptyList(), races: List<Race> = emptyList(), end: Int = 80): Snapshot {
         val k7 = 1 - exp(-1.0 / 7)
         var c = 50.0; var a = 50.0
-        val days = (60 downTo 0).map { Day(today.minusDays(it.toLong()).toString(), 50.0, 50.0) }
-        val rest = plan[today] ?: 0.0
-        c += rest * kc; a += rest * k7
+        val before = (60 downTo 1).map { Day(today.minusDays(it.toLong()).toString(), 50.0, 50.0) }
+        val todayLoad = plan[today] ?: 0.0
+        c += (todayLoad - c) * kc; a += (todayLoad - a) * k7
+        val days = before + Day(today.toString(), c, a)
         val proj = (1..end).map { i ->
             val l = plan[today.plusDays(i.toLong())] ?: 0.0
             c += (l - c) * kc; a += (l - a) * k7
@@ -51,7 +55,8 @@ class WhatIfTest {
 
     @Test fun plannedLoadsAreRecoveredFromTheProjection() {
         val pl = plan(0 to 40.0, 1 to 60.0, 2 to 0.0, 3 to 85.0)
-        val s = snap(pl, emptyList())
+        // today's 40 is a planned session on the week list: it is what is still to do today
+        val s = snap(pl, listOf(run("Easy", 40, today)))
         val b = WhatIf.baseLoads(s, today)
         assertEquals(40.0, b[today]!!, 0.01)
         assertEquals(60.0, b[today.plusDays(1)]!!, 0.2)
@@ -114,7 +119,8 @@ class WhatIfTest {
         assertEquals(today.plusDays(4), sc.loads.keys.first { it == today.plusDays(4) })
         assertEquals(0.0, sc.loads[today.plusDays(2)]!!, 0.01)
         assertEquals(40.0, sc.loads[today.plusDays(4)]!!, 0.5)
-        assertEquals(today.plusDays(5), sc.afterDay)
+        // days +1..+3 are missed, so the first day after them is +4
+        assertEquals(today.plusDays(4), sc.afterDay)
     }
 
     @Test fun doublesAreTheLaterRunOfTwoOnADay() {

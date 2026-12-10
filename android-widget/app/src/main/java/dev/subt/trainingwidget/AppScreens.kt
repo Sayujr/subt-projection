@@ -379,7 +379,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         if (eve != null) {
             // Fatigue target first: it's what decides race-day freshness
             if (tt != null) {
-                val ka = 1 - Math.exp(-1.0 / 7)
+                val ka = LoadModel.K_FATIGUE
                 when {
                     eve.atl > tt.fatHi -> {
                         // ATL falls by ~13 % of any load removed per day; spread a cut over the last 3 days

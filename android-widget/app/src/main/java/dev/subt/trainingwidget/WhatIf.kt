@@ -3,7 +3,6 @@ package dev.subt.trainingwidget
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
-import kotlin.math.exp
 import kotlin.math.roundToInt
 
 /**
@@ -12,8 +11,8 @@ import kotlin.math.roundToInt
  * sessions, and plays Fitness (τ 42) and Fatigue (τ 7) forward the same way [WeekOutlook] and the projection do.
  */
 object WhatIf {
-    private val KC = 1 - exp(-1.0 / 42)
-    private val KA = 1 - exp(-1.0 / 7)
+    private val KC = LoadModel.K_FITNESS
+    private val KA = LoadModel.K_FATIGUE
 
     /** [chip] is the short name on the page button above the card. */
     enum class Kind(val key: String, val label: String, val chip: String) {

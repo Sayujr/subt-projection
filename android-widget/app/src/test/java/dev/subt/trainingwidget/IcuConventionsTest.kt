@@ -122,7 +122,9 @@ class IcuConventionsTest {
     }
 
     @Test fun fitnessPlanWeekFormUsesTheUnit() {
-        val c = 50.0 * Math.pow(41.0 / 42, 7.0); val a = 50.0 * Math.pow(6.0 / 7, 7.0)   // seven rest days
+        // seven rest days with intervals.icu's model ([LoadModel]): Fitness keeps exp(-7/42) of itself, Fatigue exp(-7/7) (the app used to
+        // use the linear 41/42 and 6/7 here, which is not what intervals.icu does)
+        val c = 50.0 * Math.exp(-7.0 / 42); val a = 50.0 * Math.exp(-7.0 / 7)
         assertEquals(c - a, FitnessPlan.formAfterWeek(50.0, 50.0, 0.0), 1e-9)
         FormCalc.percent = true
         assertEquals((c - a) / c * 100, FitnessPlan.formAfterWeek(50.0, 50.0, 0.0), 1e-9)
