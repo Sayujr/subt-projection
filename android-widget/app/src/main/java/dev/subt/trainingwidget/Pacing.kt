@@ -15,12 +15,15 @@ class RateLimitException(val tries: Int, val waitedMs: Long) :
 
 /**
  * How the app talks to intervals.icu without tripping its rate limit (pure, no Android): writes are spaced at most 2 requests per
- * second by one shared [Throttle], and an HTTP 429 is retried after the Retry-After time (or an exponential backoff, whichever is longer),
+ * second by one shared [Throttle]; reads (GET) go through a [Bucket] (a burst of [READ_BURST], then [READ_PER_SEC] a second); and an HTTP 429 is retried after the Retry-After time (or an exponential backoff, whichever is longer),
  * up to [MAX_TRIES] tries. Clock and sleep are injected so the logic is tested without waiting.
  */
 object Pacing {
     /** At most 2 requests per second. */
     const val MIN_GAP_MS = 500L
+    /** Reads: a burst of 8 requests at once, then 4 a second. */
+    const val READ_BURST = 8
+    const val READ_PER_SEC = 4.0
     const val MAX_TRIES = 5
     const val BASE_BACKOFF_MS = 1_000L
     /** Never wait longer than this for one retry, whatever Retry-After says. */
@@ -63,6 +66,38 @@ object Pacing {
 
         /** After a 429: no slot is handed out for [ms] (every thread waits, not only the one that was refused). */
         fun holdOff(ms: Long) = synchronized(this) { nextAt = max(nextAt, now() + ms) }
+    }
+
+    /**
+     * Token bucket for reads: [burst] requests may go at once, then [perSec] a second. A 429 ([holdOff]) stops every thread for that time.
+     * Clock and sleep are injected for tests.
+     */
+    class Bucket(
+        private val burst: Int = READ_BURST,
+        private val perSec: Double = READ_PER_SEC,
+        private val now: () -> Long = { System.nanoTime() / 1_000_000 },
+        private val sleep: (Long) -> Unit = { Thread.sleep(it) },
+    ) {
+        private var tokens = burst.toDouble()
+        private var last = Long.MIN_VALUE
+        private var blockedUntil = Long.MIN_VALUE
+
+        /** Waits for a free slot; returns how long it waited (ms). */
+        fun acquire(): Long {
+            val wait = synchronized(this) {
+                val n = now()
+                if (last != Long.MIN_VALUE) tokens = min(burst.toDouble(), tokens + (n - last) * perSec / 1000.0)
+                last = n
+                tokens -= 1.0
+                val forTokens = if (tokens >= 0) 0L else Math.ceil(-tokens * 1000.0 / perSec).toLong()
+                val forHold = if (blockedUntil == Long.MIN_VALUE) 0L else max(0L, blockedUntil - n)
+                max(forTokens, forHold)
+            }
+            if (wait > 0) sleep(wait)
+            return wait
+        }
+
+        fun holdOff(ms: Long) = synchronized(this) { blockedUntil = max(blockedUntil, now() + ms) }
     }
 
     /**

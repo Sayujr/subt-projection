@@ -41,5 +41,10 @@ class App : Application() {
         super.onCreate()
         CrashLog.install(this)
         DebugLog.init(this)
+        DayCache.store = object : DayStore {
+            private val sp = getSharedPreferences("training_widget", MODE_PRIVATE)
+            override fun load(key: String): String? = sp.getString(key, null)
+            override fun save(key: String, value: String) { sp.edit().putString(key, value).apply() }
+        }
     }
 }

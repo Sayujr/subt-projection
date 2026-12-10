@@ -11,12 +11,12 @@ object Backup {
     private const val PREFS = "training_widget"
     /** Cached or per-device keys left out of a backup. */
     private val SKIP_EXACT = setOf(
-        "api_key", "snapshot", "long_history", "load_index", "subt", "subt_reps", "race_history", "pbs", "tt_dates",
+        "api_key", "form_miss", "day_totals", "snapshot", "long_history", "load_index", "subt", "subt_reps", "race_history", "pbs", "tt_dates",
         "error", "refreshing_since", "history_fetched", "update_info", "update_checked", "update_dl_id", "update_dl_code", "seen_version",
     )
     private fun skip(k: String) = k in SKIP_EXACT || k.startsWith("notified_") ||
         // run windows: the encrypted Rainbow key, cached forecasts, call counts and last-seen windows stay on the phone
-        k.startsWith("rw_key") || k.startsWith("hevy_key") || k.startsWith("gym_cache") || k.startsWith("rw_cache_") || k.startsWith("rw_calls_") || k.startsWith("rw_sig_") ||
+        k.startsWith("rw_key") || k.startsWith("hevy_key") || k.startsWith("icu_key") || k.startsWith("gym_cache") || k.startsWith("rw_cache_") || k.startsWith("rw_calls_") || k.startsWith("rw_sig_") ||
         k.startsWith("rw_nws_") || k == "rw_chain_next"
 
     fun export(ctx: Context): String {

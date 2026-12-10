@@ -68,9 +68,21 @@ object DebugLog {
         return out
     }
 
+    /** The stored keys to remove from every line: decrypted once and kept for a minute, not once per line (a Keystore call each time is slow). */
+    @Volatile private var secretsCache: List<String>? = null
+    @Volatile private var secretsAt = 0L
+    private const val SECRETS_TTL_MS = 60_000L
+
+    /** Forget the remembered keys (call after a key is saved or removed). */
+    fun forgetSecrets() { secretsCache = null }
+
     private fun secretsOf(ctx: Context?): List<String> {
         val c = ctx ?: return emptyList()
-        return runCatching { listOfNotNull(Prefs.credentials(c)?.apiKey, SecureKey.loadHevy(c)) }.getOrDefault(emptyList())
+        val now = System.currentTimeMillis()
+        secretsCache?.let { if (now - secretsAt < SECRETS_TTL_MS) return it }
+        val fresh = runCatching { listOfNotNull(Prefs.credentials(c)?.apiKey, SecureKey.loadHevy(c), SecureKey.load(c)) }.getOrDefault(emptyList())
+        secretsCache = fresh; secretsAt = now
+        return fresh
     }
 
     // ---------------------------------------------------------------- writing
@@ -103,18 +115,21 @@ object DebugLog {
     fun decision(ctx: Context?, msg: String) = log(ctx, DEC, msg)
     fun error(where: String, e: Throwable) = log(null, ERR, where + ": " + android.util.Log.getStackTraceString(e).take(1800))
 
-    /** Call from [Net.open]: remembers when the request started. */
+    /** Call from [Net.open], and again once the throttle wait is over: remembers when the network time starts. */
     internal fun started() { startNs.set(System.nanoTime()) }
 
-    /** Call right after `conn.responseCode`: one NET line with method, path, status, time and size. Never headers. */
-    fun net(conn: HttpURLConnection, code: Int) {
+    /**
+     * Call right after `conn.responseCode`: one NET line with method, path, status, time and size. Never headers.
+     * The time is the network time only; a wait for the request throttle is [waitMs] and shown separately ("wait 1500ms").
+     */
+    fun net(conn: HttpURLConnection, code: Int, waitMs: Long = 0L) {
         val c = app
         if (fileOverride == null && !isOn(c)) return
         val ms = startNs.get()?.let { (System.nanoTime() - it) / 1_000_000 } ?: -1
         val u = conn.url
         val q = u.query?.let { "?" + it } ?: ""
         val len = conn.contentLength
-        log(c, NET, "${conn.requestMethod} ${u.host}${u.path}$q -> $code ${ms}ms ${if (len >= 0) sizeText(len.toLong()) else "?"}")
+        log(c, NET, "${conn.requestMethod} ${u.host}${u.path}$q -> $code ${ms}ms${if (waitMs > 0) " wait ${waitMs}ms" else ""} ${if (len >= 0) sizeText(len.toLong()) else "?"}")
     }
 
     fun netError(url: String, e: Throwable) = log(null, NET, "$url failed: ${e.javaClass.simpleName} ${e.message ?: ""}")
