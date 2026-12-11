@@ -254,5 +254,36 @@ object GymLink {
 
     fun hideStravaStubs(s: Snapshot): Snapshot = s.copy(workouts = hideStravaStubs(s.workouts), week = hideStravaStubs(s.week))
 
+    /**
+     * The app's copy of a Strava gym session and its real Strava twin are one session: one row, counted once. The row is the copy (its
+     * activityId opens the detail with the Hevy description, its eventId keeps the plan link) with the Strava twin's heart-rate load
+     * (never the copy's 0 or the plan's) and the name of what was done. One gym activity per day: a day's editable gym rows pair with its
+     * real Strava gym rows in order. Display and counting only; LoadTotals has already given the stub its load, so totals are unchanged.
+     * Apply after [fillStravaFromHevy].
+     */
+    fun mergeTwins(list: List<Workout>): List<Workout> {
+        val removed = HashSet<Int>()
+        val replaced = HashMap<Int, Workout>()
+        val done = list.indices.filter { list[it].status == WorkoutStatus.DONE }
+        for ((_, idx) in done.groupBy { list[it].date }) {
+            val copies = idx.filter { editableGym(list[it]) }
+            val stravas = idx.filter { realStrava(list[it]) }
+            for (k in 0 until minOf(copies.size, stravas.size)) {
+                val c = list[copies[k]]; val s = list[stravas[k]]
+                // a row that starts at its own time (not a planned event's) must start with the Strava one, within a minute
+                val cs = c.startLocal?.take(19); val ss = s.startLocal?.take(19)
+                if (c.eventId == null && cs != null && ss != null && cs != ss) continue
+                // the copy's own name is what was done; a row still named after the plan takes the Strava twin's (Hevy's) name
+                val name = if (c.eventId != null && !isPlaceholder(s)) s.name else c.name
+                replaced[copies[k]] = c.copy(name = name, type = c.type.ifBlank { s.type }, seconds = if (c.seconds > 0) c.seconds else s.seconds, load = s.load)
+                removed += stravas[k]
+            }
+        }
+        if (removed.isEmpty()) return list
+        return list.indices.filter { it !in removed }.map { replaced[it] ?: list[it] }
+    }
+
+    fun mergeTwins(s: Snapshot): Snapshot = s.copy(workouts = mergeTwins(s.workouts), week = mergeTwins(s.week))
+
     private fun fmt(d: Double) = if (d == Math.floor(d)) d.toInt().toString() else String.format(Locale.US, "%.1f", d)
 }

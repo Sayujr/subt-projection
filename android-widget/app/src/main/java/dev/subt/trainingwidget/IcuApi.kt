@@ -931,6 +931,17 @@ class IcuApi(private val creds: Credentials) {
         return render(doc.optJSONArray("steps")).joinToString(" · ")
     }
 
+    /** A done gym row shows what was done: the paired activity's own name when it is a real one and differs from the event's. Runs keep the event name. */
+    private fun doneGymName(e: JSONObject, done: JSONObject?): String? {
+        if (done == null) return null
+        val type = e.optString("type").ifBlank { done.optString("type") }
+        if (!type.contains("Weight", true)) return null
+        val n = done.optString("name").trim()
+        if (n.isBlank() || done.isNull("name") || n.equals(e.optString("name").trim(), true)) return null
+        if (GymLink.isPlaceholder(Workout(n, done.optString("type"), 0, 0, 0.0, WorkoutStatus.DONE))) return null
+        return n
+    }
+
     /** Planned events (marked done when an activity is paired with them) + unplanned completed activities. */
     private fun merge(events: List<JSONObject>, activities: List<JSONObject>): List<Workout> {
         val activityByEvent = activities.mapNotNull { a ->
@@ -943,7 +954,7 @@ class IcuApi(private val creds: Credentials) {
             if (done != null) used += done.optString("id")
             val src = done ?: e
             out += Workout(
-                name = e.optString("name").ifBlank { e.optString("type", "Workout") },
+                name = doneGymName(e, done) ?: e.optString("name").ifBlank { e.optString("type", "Workout") },
                 type = e.optString("type").ifBlank { src.optString("type") },
                 seconds = (src.optNum("moving_time") ?: 0.0).toInt(),
                 load = (src.optNum("icu_training_load") ?: 0.0).toInt(),

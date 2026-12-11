@@ -4192,6 +4192,38 @@ class RulesTest {
         assertTrue(realStrava in GymLink.hideStravaStubs(listOf(realStrava, copy)))
     }
 
+    @Test fun copyAndStravaTwinAreOneSession() {
+        val d = "2026-12-10"
+        // planned event 136501142 merged with the app's copy i221113863 (load 0, plan load 5), and the Strava stub with the heart-rate load
+        val copy = Workout("Gym · Isometric", "WeightTraining", 1425, 0, 0.0, WorkoutStatus.DONE, date = d, plannedLoad = 5,
+            activityId = "i221113863", eventId = 136501142L, startLocal = "2026-12-10T18:10:34", plannedSeconds = 1200)
+        val stub = Workout("Intervals.icu Activity", "", 1425, 10, 0.0, WorkoutStatus.DONE, date = d, activityId = "21302930593", startLocal = "2026-12-10T18:10:34")
+        val run = Workout("Easy run", "Run", 3000, 40, 8000.0, WorkoutStatus.DONE, date = d, activityId = "i1")
+        val hevy = HevyWorkout("h1", "Deadlift day", java.time.Instant.parse("2026-12-10T18:10:34Z"), java.time.Instant.parse("2026-12-10T18:34:19Z"),
+            listOf(HevyExercise("Deadlift (Barbell)", "t1", listOf(HevySet("normal", 100.0, 5, null, null)))))
+        val zone = java.time.ZoneOffset.UTC
+        // the order Prefs.snapshot applies them: hide stubs, fill from Hevy, merge twins
+        val filled = GymLink.fillStravaFromHevy(GymLink.hideStravaStubs(listOf(copy, stub, run)), listOf(hevy), zone)
+        assertEquals(3, filled.size)
+        val one = GymLink.mergeTwins(filled).filter { GymPlan.isGym(it) }.single()
+        assertEquals("Gym · Compound · Deadlift", one.name)
+        assertEquals(1425, one.seconds); assertEquals(10, one.load); assertEquals(5, one.plannedLoad)
+        assertEquals(WorkoutStatus.DONE, one.status)
+        assertEquals("i221113863", one.activityId); assertEquals(136501142L, one.eventId)
+        // the day's done load is the Strava one's, once: totals do not change (copy 0 + stub 10 before, 10 after)
+        assertEquals(LoadFactors.sum(filled.filter { it.status == WorkoutStatus.DONE }), LoadFactors.sum(GymLink.mergeTwins(filled).filter { it.status == WorkoutStatus.DONE }))
+        assertEquals(2, GymLink.mergeTwins(filled).size)
+        // a copy that already carries the activity's own name keeps it; runs and other days are untouched
+        val named = copy.copy(name = "Gym · Compound · Deadlift")
+        assertEquals("Gym · Compound · Deadlift", GymLink.mergeTwins(listOf(named, stub.copy(name = "Gym · Compound · Deadlift", type = "WeightTraining", seconds = 1425))).single().name)
+        assertEquals(listOf(copy, run), GymLink.mergeTwins(listOf(copy, run)))
+        assertEquals("Easy run", GymLink.mergeTwins(filled).first { it.type == "Run" }.name)
+        val other = stub.copy(date = "2026-12-09", name = "Gym · Compound · Squat", type = "WeightTraining", seconds = 1800)
+        assertEquals(3, GymLink.mergeTwins(listOf(copy, other, run)).size)
+        // a Strava session with no load is not a twin (hideStravaStubs handles it)
+        assertEquals(2, GymLink.mergeTwins(listOf(copy, stub.copy(load = 0))).size)
+    }
+
     @Test fun stravaStubIsHiddenOnceTheManualActivityExists() {
         val d = "2026-11-28"
         val strava = Workout("Intervals.icu Activity", "", 0, 0, 0.0, WorkoutStatus.DONE, date = d, activityId = "21159756823")

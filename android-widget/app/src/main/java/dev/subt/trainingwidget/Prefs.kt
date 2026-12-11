@@ -37,7 +37,7 @@ object Prefs {
 
     fun snapshot(ctx: Context): Snapshot? = sp(ctx).getString("snapshot", null)?.let { j -> Snapshot.fromJson(j)?.let { GymLink.hideStravaStubs(it) }?.let { sn ->
         val h = GymStore.hevyCached(ctx); val hid = buildHidden(ctx)
-        sn.copy(workouts = MileageBuild.excludeReplaced(GymLink.fillStravaFromHevy(sn.workouts, h), hid), week = MileageBuild.excludeReplaced(GymLink.fillStravaFromHevy(sn.week, h), hid),
+        sn.copy(workouts = MileageBuild.excludeReplaced(GymLink.mergeTwins(GymLink.fillStravaFromHevy(sn.workouts, h)), hid), week = MileageBuild.excludeReplaced(GymLink.mergeTwins(GymLink.fillStravaFromHevy(sn.week, h)), hid),
             ahead = MileageBuild.excludeReplaced(sn.ahead, hid), days = withForms(ctx, sn.days)) } }
 
     // ---- Build page: settings, and the events the last push created (so Undo and the review know exactly which are the app's)
