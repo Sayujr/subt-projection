@@ -357,7 +357,10 @@ object WhatIf {
         val plan = simulate(s, today, base, horizon) ?: return null
         val alt = simulate(s, today, sc.loads, horizon) ?: return null
         val at = sc.afterDay.let { if (it.isAfter(plan.last)) plan.last else it }
-        fun gapOn(sr: Series, d: LocalDate): Double = (plan.ctlOn(d) ?: return 0.0) - (sr.ctlOn(d) ?: return 0.0)
+        fun gapOn(sr: Series, d: LocalDate): Double {
+            val p = plan.ctlOn(d) ?: return 0.0; val a = sr.ctlOn(d) ?: return 0.0
+            return p - a
+        }
         if (gapOn(alt, at) < SAME) return null
         val all = (s.week + s.ahead).distinctBy { listOf(it.date, it.name, it.load, it.startLocal) }
         val byDate = all.groupBy { it.date }
