@@ -14,7 +14,7 @@ object RepJudge {
     data class Held(val verdict: Verdict, val text: String)
 
     /** A last rep this far under (over) the first half's best counts as faded (built). */
-    const val TOLERANCE = 0.02
+    const val TOLERANCE = 0.03
 
     private fun w(v: Double) = "${v.roundToInt()} W"
     private fun signed(v: Int) = if (v > 0) "+$v" else if (v < 0) "−${-v}" else "0"
@@ -30,8 +30,8 @@ object RepJudge {
     /**
      * Held power over all reps. [powers] = average power of each work rep in order (null = unknown, left out).
      * Verdict: each of the last two reps against the best rep of the first half (with n reps the first half is the
-     * first n / 2; with two reps only the last one is judged). Faded if either is more than 2% under that best,
-     * built if both are more than 2% over, else held. The halves' averages and the best rep are shown for information.
+     * first n / 2; with two reps only the last one is judged). Faded if either is more than 3% under that best,
+     * built if both are more than 3% over, else held. The halves' averages and the best rep are shown for information.
      * Null with fewer than two reps.
      */
     fun held(powers: List<Double?>, noun: String = "rep"): Held? {

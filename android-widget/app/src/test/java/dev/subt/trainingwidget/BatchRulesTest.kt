@@ -286,11 +286,11 @@ class BatchRulesTest {
         // only one of the last two faded: still faded, and only that rep is named
         val one = RepJudge.held(listOf(327.0, 320.0, 325.0, 326.0, 325.0, 317.0))!!
         assertEquals("Faded: rep 6 317 W, 3% under first-half best 327 W", one.text.substringBefore(" · "))
-        // built needs both over +2%; one is not enough
+        // built needs both over +3%; one is not enough
         assertEquals(RepJudge.Verdict.BUILT, RepJudge.held(List(6) { 300.0 } + List(6) { 310.0 })!!.verdict)
         assertEquals(RepJudge.Verdict.HELD, RepJudge.held(listOf(300.0, 300.0, 300.0, 300.0, 310.0, 300.0))!!.verdict)
-        // exactly 2% under is still held; two reps judge the last one only
-        assertEquals(RepJudge.Verdict.HELD, RepJudge.held(listOf(300.0, 294.0))!!.verdict)
+        // exactly 3% under is still held; two reps judge the last one only
+        assertEquals(RepJudge.Verdict.HELD, RepJudge.held(listOf(300.0, 291.0))!!.verdict)
         assertTrue(RepJudge.held(listOf(300.0, 310.0), "step")!!.text.contains("last step 310 W vs best of first half 300 W (+3%) · best step 310 W (step 2)"))
         // the middle rep of an odd count is outside the first half but one of the last two when there are three
         val odd = RepJudge.held(listOf(300.0, 100.0, 320.0))!!
