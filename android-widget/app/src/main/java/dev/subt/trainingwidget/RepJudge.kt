@@ -64,11 +64,11 @@ object RepJudge {
         return Held(verdict, text)
     }
 
-    /** Planned or actual rep length, rounded to the nearest 30 s: the key reps are matched on. */
-    fun lenKey(sec: Int) = (sec + 15) / 30 * 30
+    /** A history rep matches today's rep length when its actual time is within this many seconds of it (6' = 345–375 s). */
+    const val LEN_TOLERANCE = 15
 
     /**
-     * Today's reps against earlier SubT reps of exactly the same length ([lenKey] of today's rep length: the planned
+     * Today's reps against earlier SubT reps of the same length (within ±[LEN_TOLERANCE] s of today's rep length: the planned
      * step time when known, else the actual one), power in W as recorded (reps carry no CP, so changes of CP are not
      * adjusted for). History = reps from [historyFrom] ("yyyy-MM", the 3-6-10 switch month: earlier laps follow another
      * rule) before [date], excluding [activityId]. Needs at least [MIN_SIMILAR] such reps in the last 3 months, else null.
@@ -83,8 +83,8 @@ object RepJudge {
         val tp = todayPower.filterNotNull().filter { it > 0 }
         if (tp.isEmpty() || todaySec.isEmpty()) return null
         val d = runCatching { LocalDate.parse(date) }.getOrNull() ?: return null
-        val key = todaySec.map { lenKey(it) }.sorted().let { it[it.size / 2] }
-        val pool = history.filter { it.watts != null && it.activityId != activityId && it.date < date && it.date.take(7) >= historyFrom && lenKey(it.seconds) == key }
+        val key = todaySec.sorted().let { (it[(it.size - 1) / 2] + it[it.size / 2]) / 2 }
+        val pool = history.filter { it.watts != null && it.activityId != activityId && it.date < date && it.date.take(7) >= historyFrom && abs(it.seconds - key) <= LEN_TOLERANCE }
         val m3 = pool.filter { it.date >= d.minusMonths(3).toString() }.map { it.watts!! }
         if (m3.size < MIN_SIMILAR) return null
         val bestToday = tp.max(); val avgToday = tp.average()

@@ -307,7 +307,7 @@ class BatchRulesTest {
 
     @Test fun trendAgainstSameLengthEarlierReps() {
         val three = listOf(328.0, 300.0, 310.0, 312.0, 314.0, 316.0, 318.0, 314.0).mapIndexed { i, w -> hist("2026-11-${10 + i}", w) }
-        // 600 s and 330 s reps (not exactly 6'), pre-switch reps and today's own reps are left out
+        // 600 s and 330 s reps (outside 345–375 s), pre-switch reps and today's own reps are left out
         val history = three + hist("2026-06-01", 331.0) + hist("2026-11-20", 400.0, sec = 600) + hist("2026-04-01", 500.0) + hist("2026-12-10", 450.0, id = "today") + hist("2026-11-15", 420.0, sec = 330, id = "x")
         val today = listOf(313.0, 320.0, 315.0, 320.0, 319.0, 317.0)
         val base = "vs last 3 months (6' reps): best rep today 320 W vs best 3-month rep 328 W (−8) · today's avg 317 W vs 3-month avg 314 W (+3)"
@@ -317,6 +317,9 @@ class BatchRulesTest {
         assertEquals("$base · best this season 328 W · best in 12 months 331 W", RepJudge.trend(today, List(6) { 360 }, "2026-12-10", "today", history, "2026-07-01", ""))
         // the planned 6' counts even when the reps ran a few seconds off
         assertEquals("$base · best in 12 months 331 W", RepJudge.trend(today, List(6) { 360 }, "2026-12-10", "today", history.map { if (it.seconds == 360) it.copy(seconds = 357) else it }))
+        assertEquals("$base · best in 12 months 331 W", RepJudge.trend(today, List(6) { 360 }, "2026-12-10", "today", history.map { if (it.seconds == 360) it.copy(seconds = 375) else it }))
+        assertNull("390 s is too far", RepJudge.trend(today, List(6) { 360 }, "2026-12-10", "today", history.map { if (it.seconds == 360) it.copy(seconds = 390) else it }))
+        assertNull("330 s is too far", RepJudge.trend(today, List(6) { 360 }, "2026-12-10", "today", history.map { if (it.seconds == 360) it.copy(seconds = 330) else it }))
         // 5' reps match only 5' reps
         assertNull(RepJudge.trend(today, List(6) { 300 }, "2026-12-10", "today", history))
     }
