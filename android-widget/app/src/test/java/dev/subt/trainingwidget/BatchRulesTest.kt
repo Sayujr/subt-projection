@@ -273,4 +273,55 @@ class BatchRulesTest {
         assertTrue(WriteTally.wroteSince(m))
         assertFalse(WriteTally.wrote(5, 5)); assertTrue(WriteTally.wrote(5, 6))
     }
+
+    // ---- RepJudge: held power, trend against earlier reps, HR near 165
+    @Test fun heldPowerUsesHalvesBestRepAndLastTwo() {
+        val h = RepJudge.held(listOf(313.0, 320.0, 315.0, 320.0, 319.0, 317.0))!!
+        assertEquals(RepJudge.Verdict.HELD, h.verdict)
+        assertEquals("Held power: second half 319 W vs first half 316 W (+3 W) · best rep 320 W (rep 2 and 4) · last two 319/317 W, within 3 W of best", h.text)
+        // 12 reps: 1-6 vs 7-12
+        val faded = RepJudge.held(List(6) { 330.0 } + List(6) { 310.0 })!!
+        assertEquals(RepJudge.Verdict.FADED, faded.verdict)
+        assertTrue(faded.text, faded.text.startsWith("Faded: second half 310 W vs first half 330 W (−20 W)"))
+        assertEquals(RepJudge.Verdict.BUILT, RepJudge.held(List(6) { 300.0 } + List(6) { 310.0 })!!.verdict)
+        // exactly 2% is still held; the middle rep of an odd count belongs to neither half
+        assertEquals(RepJudge.Verdict.HELD, RepJudge.held(listOf(300.0, 294.0))!!.verdict)
+        val odd = RepJudge.held(listOf(300.0, 100.0, 320.0))!!
+        assertTrue(odd.text, odd.text.contains("second half 320 W vs first half 300 W (+20 W)") && odd.verdict == RepJudge.Verdict.BUILT)
+        // a best rep that came after the first half is called out, ties of three read "reps 1, 2 and 3"
+        assertTrue(RepJudge.held(listOf(300.0, 305.0, 320.0, 310.0))!!.text.contains("first-half best 305 W"))
+        assertTrue(RepJudge.held(listOf(320.0, 320.0, 320.0, 310.0))!!.text.contains("(reps 1, 2 and 3)"))
+        assertTrue(RepJudge.held(listOf(320.0, 320.0, 320.0, 320.0))!!.text.endsWith("at best"))
+        assertNull(RepJudge.held(listOf(320.0)))
+        assertNull(RepJudge.held(listOf(320.0, null)))
+        assertTrue(RepJudge.held(listOf(300.0, 310.0), "step")!!.text.contains("best step 310 W (step 2)"))
+    }
+
+    private fun hist(date: String, w: Double?, sec: Int = 360, id: String = "h$date$w") = SubtRep(id, date, "6'x6 repeats", 1, sec, 4.3, 160.0, 166.0, w)
+
+    @Test fun trendAgainstSimilarEarlierReps() {
+        val three = listOf(328.0, 300.0, 310.0, 312.0, 314.0, 316.0, 318.0, 314.0).mapIndexed { i, w -> hist("2026-11-${10 + i}", w) }
+        val history = three + hist("2026-06-01", 331.0) + hist("2026-11-20", 400.0, sec = 600) + hist("2026-04-01", 500.0) + hist("2026-12-10", 450.0, id = "today") + hist("2026-11-15", 420.0, sec = 300, id = "x")
+        val today = listOf(313.0, 320.0, 315.0, 320.0, 319.0, 317.0)
+        val line = RepJudge.trend(today, List(6) { 360 }, "2026-12-10", "today", history)!!
+        // 600 s and 300 s reps, pre-switch reps and today's own reps are left out
+        assertEquals("vs last 3 months (6' reps): best rep today 320 W vs best 3-month rep 328 W (−8) · today's avg 317 W vs 3-month avg 314 W (+3) · best since May 331 W", line)
+    }
+
+    @Test fun trendNeedsThreeSimilarRepsAndNamesNewBests() {
+        val two = listOf(hist("2026-11-01", 320.0), hist("2026-11-02", 322.0), hist("2026-11-03", 321.0, sec = 480))
+        assertNull(RepJudge.trend(listOf(320.0), listOf(360), "2026-12-10", "t", two))
+        val enough = two + hist("2026-11-04", 318.0)
+        val line = RepJudge.trend(listOf(330.0, 325.0), listOf(360, 362), "2026-12-10", "t", enough)!!
+        assertTrue(line, line.contains("a new best since May (was 322 W)"))
+        assertNull(RepJudge.trend(listOf(null), listOf(360), "2026-12-10", "t", enough))
+        assertNull(RepJudge.trend(listOf(320.0), listOf(360), "2026-12-10", "t", emptyList()))
+    }
+
+    @Test fun hrNear165Line() {
+        assertEquals("HR vs 165: 62% under 165 · 30% 165–168 · 8% 168–172 · peak 169", RepJudge.hrNear165(listOf(620.0, 300.0, 80.0, 0.0), 169.4))
+        assertEquals("HR vs 165: 50% under 165 · 25% 165–168 · 20% 168–172 · 5% over 172 · peak 175", RepJudge.hrNear165(listOf(500.0, 250.0, 200.0, 50.0), 175.0))
+        assertNull(RepJudge.hrNear165(null, 160.0))
+        assertNull(RepJudge.hrNear165(listOf(0.0, 0.0, 0.0, 0.0), 160.0))
+    }
 }

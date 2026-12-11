@@ -57,6 +57,8 @@ object WorkoutDetail {
         val note: PowerBars.Note? = null, val easyBand: Boolean = false,
         /** The kind was set by hand on the workout page (see [StepMarks]), not worked out. */
         val marked: Boolean = false,
+        /** Seconds with HR under 165, 165–168, 168–172 and 172 or over (all samples of the step), null without HR. */
+        val hrBandSec: List<Double>? = null,
     ) {
         /** The power range is not an intervals.icu target: it comes from a note or the Easy band. */
         val derivedPower get() = note != null || easyBand
@@ -87,6 +89,8 @@ object WorkoutDetail {
         val hr165: Double?, val hr172: Double?,
         val hrA: Cut?, val hrB: Cut?, val hrOver: Cut?,
         val hrTarget: Boolean = false,
+        /** The work steps' [Step.hrBandSec] added up. */
+        val hrBandSec: List<Double>? = null,
     ) {
         val inTarget: Double? get() = inT
         val inOrOver: Double? get() = if (inT != null && over != null) inT + over else null
@@ -623,6 +627,37 @@ object WorkoutDetail {
     fun isStopped(speed: Double?, watts: Double?, ftp: Double?): Boolean =
         (speed != null && speed < STOP_SPEED) || (ftp != null && watts != null && watts < 0.4 * ftp)
 
+    /** A lap at the end shorter than this is a stray press of the lap button, not a step. */
+    const val STRAY_LAP = 30
+
+    /**
+     * Folds a trailing lap shorter than [STRAY_LAP] seconds (e.g. a 1 s lap after the cool-down) into the lap before it:
+     * times, distance and climb add, power / HR / speed / cadence average by time, max / min combine and the lap ends
+     * where the stray one ended. Repeats while the new last lap is still that short. Laps are copied, never changed.
+     */
+    fun mergeTrailingLaps(ivs: List<JSONObject>): List<JSONObject> {
+        fun secs(iv: JSONObject) = iv.num("moving_time") ?: iv.num("elapsed_time") ?: 0.0
+        val out = ivs.toMutableList()
+        while (out.size >= 2 && secs(out.last()) < STRAY_LAP) {
+            val b = out.removeAt(out.lastIndex); val a = JSONObject(out.last().toString())
+            val ta = secs(a); val tb = secs(b); val t = ta + tb
+            fun both(k: String) = a.num(k) != null && b.num(k) != null
+            for (k in listOf("moving_time", "elapsed_time", "distance", "total_elevation_gain")) {
+                if (a.num(k) != null || b.num(k) != null) a.put(k, (a.num(k) ?: 0.0) + (b.num(k) ?: 0.0))
+            }
+            for (k in listOf("average_watts", "weighted_average_watts", "average_heartrate", "average_cadence", "average_speed")) {
+                val x = a.num(k); val y = b.num(k)
+                if (x != null && y != null && t > 0) a.put(k, (x * ta + y * tb) / t) else if (x == null && y != null) a.put(k, y)
+            }
+            val d = a.num("distance"); if (d != null && d > 0 && t > 0 && a.num("average_speed") != null) a.put("average_speed", d / t)
+            for (k in listOf("max_watts", "max_heartrate", "max_speed")) if (a.num(k) != null || b.num(k) != null) a.put(k, maxOf(a.num(k) ?: 0.0, b.num(k) ?: 0.0))
+            for (k in listOf("min_watts", "min_heartrate", "min_speed")) if (both(k)) a.put(k, minOf(a.num(k)!!, b.num(k)!!))
+            if (b.has("end_index") && !b.isNull("end_index")) a.put("end_index", b.get("end_index"))
+            out[out.lastIndex] = a
+        }
+        return out
+    }
+
     fun build(
         activity: JSONObject, intervals: JSONObject?, streams: JSONArray?, event: JSONObject?, fallbackFtp: Double?,
         fallbackMaxHr: Double? = 194.0, fallbackLthr: Double? = 172.0,
@@ -650,7 +685,7 @@ object WorkoutDetail {
                 flattenPlan(doc, ftp, maxHr, lthr, notes = descMatched.map { it?.note }, easyFallback = true,
                     roles = Roles(descMatched, isAllWorkName(activity.optString("name")) || isAllWorkName(event?.optString("name"))))
             }
-        val ivs = intervals?.optJSONArray("icu_intervals")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+        val ivs = mergeTrailingLaps(intervals?.optJSONArray("icu_intervals")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty())
         fun secs(iv: JSONObject) = iv.num("moving_time") ?: iv.num("elapsed_time") ?: 0.0
         val matched = align(plan, ivs.map { secs(it) to (it.num("distance") ?: 0.0) })
         val planTargets = plan.any { it.loW != null }
@@ -710,6 +745,8 @@ object WorkoutDetail {
                 hrInT = if (ht == null || hn2 == null) null else (ht.u + ht.i) / hn2, hrOverT = if (ht == null || hn2 == null) null else ht.o / hn2,
                 note = p?.note, easyBand = p?.easyBand == true,
                 marked = overrides.containsKey(i + 1),
+                hrBandSec = if (has && hn > 0) listOf(cut(heart, vel, from, to, 0.0, 165.0).first, cut(heart, vel, from, to, 165.0, 168.0).first,
+                    cut(heart, vel, from, to, 168.0, 172.0).first, cut(heart, vel, from, to, 172.0, null).first) else null,
             )
         }
         if (powerBars) runCatching {
@@ -758,6 +795,7 @@ object WorkoutDetail {
                 hr165 = wavg { it.hr165 }, hr172 = wavg { it.hr172 },
                 hrA = hsum { it.hrA }, hrB = hsum { it.hrB }, hrOver = hsum { it.hrOver },
                 hrTarget = work.all { it.hrTarget },
+                hrBandSec = work.mapNotNull { it.hrBandSec }.takeIf { it.isNotEmpty() }?.let { l -> List(4) { k -> l.sumOf { it[k] } } },
             )
         }
         // Chart streams, at most ~700 points

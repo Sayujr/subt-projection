@@ -162,7 +162,10 @@ object Coach {
 
     // ---------------------------------------------------------------- WORKOUT
 
-    fun workout(det: WorkoutDetail.Detail, zones: Zones.Run?): Readout {
+    /** Earlier SubT reps (power per rep) for the "vs last 3 months" line; empty when not loaded yet. */
+    fun repHistory(ctx: Context): List<SubtRep> = Prefs.subtReps(ctx)?.second.orEmpty()
+
+    fun workout(det: WorkoutDetail.Detail, zones: Zones.Run?, history: List<SubtRep> = emptyList()): Readout {
         val lines = mutableListOf<Line>()
         val wk = det.work
         val workSteps = det.steps.filter { it.isWork }
@@ -190,13 +193,11 @@ object Coach {
                     if (!st.hrTarget && st.vsTarget == -1 && a != null && l != null) "$noun ${i + 1} averaged ${maxOf(1, (l - a).roundToInt())} W under the target range" else null
                 }
                 if (unders.isNotEmpty()) lines += Line(Level.WATCH, unders.joinToString("; "))
-                if (workSteps.size >= 2) {
-                    val f = workSteps.first().power.avg; val l = workSteps.last().power.avg
-                    if (f != null && l != null && f > 0) {
-                        val drop = (f - l) / f
-                        lines += if (drop > 0.03) Line(Level.WATCH, "Faded: the last ${noun.lowercase()} averaged ${w(l)}, ${(drop * 100).roundToInt()}% below the first (${w(f)})")
-                        else Line(Level.GOOD, "Held power: last ${noun.lowercase()} ${w(l)} against ${w(f)} for the first")
-                    }
+                RepJudge.held(workSteps.map { it.power.avg }, noun.lowercase())?.let {
+                    lines += Line(if (it.verdict == RepJudge.Verdict.FADED) Level.WATCH else Level.GOOD, it.text)
+                }
+                if (SubtWorkouts.isSubtWorkout(det.name)) RepJudge.trend(workSteps.map { it.power.avg }, workSteps.map { it.seconds }, det.date, det.id, history)?.let {
+                    lines += Line(Level.INFO, it)
                 }
                 val over172 = wk.hrOver?.frac ?: wk.hr172?.let { 1 - it }
                 if (over172 != null) lines += when {
@@ -204,6 +205,7 @@ object Coach {
                     over172 >= 0.05 -> Line(Level.WATCH, "HR went over 172 for ${pct(over172)} of the work")
                     else -> Line(Level.GOOD, "HR stayed under 172 (${pct(over172)} over)")
                 }
+                if (over172 != null && over172 < 0.05) RepJudge.hrNear165(wk.hrBandSec, wk.hr.max)?.let { lines += Line(Level.INFO, it) }
             } else {
                 val over = wk.over
                 val what = if (wk.hrTarget) "the HR ceiling" + (hi?.let { " of ${it.roundToInt()} bpm" } ?: "") else "the top of the easy range" + (hi?.let { " (${it.roundToInt()} W)" } ?: "")
@@ -256,7 +258,7 @@ object Coach {
                 appendLine("${st.index}. $label | ${dur(st.seconds)} | ${w(st.power.avg)} | $target | $onOver | ${st.hr.avg?.let { "${it.roundToInt()} bpm" } ?: "–"} | $pc")
             }
         }.trim()
-        return Readout(det.name.take(40), lines.take(5), data, questionsFor(Topic.WORKOUT))
+        return Readout(det.name.take(40), lines.take(7), data, questionsFor(Topic.WORKOUT))
     }
 
     // ---------------------------------------------------------------- WEEK

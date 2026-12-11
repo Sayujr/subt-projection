@@ -56,7 +56,7 @@ object CoachSync {
                 val det = WorkoutDetail.fromRaw(raw, ftp, overrides = marks)
                 if (CoachNotes.eligible(det.type, det.hasTargets)) {
                     val z = if (det.heart.any { it != null }) runCatching { Zones.compute(raw, Prefs.lt1(ctx).toDouble(), ftp, marks) }.getOrNull() else null
-                    val r = Coach.workout(det, z)
+                    val r = Coach.workout(det, z, Coach.repHistory(ctx))
                     val section = CoachNotes.WorkoutNote(id, det.name, r.data, r.lines.map { it.text }, null)
                     val existing = fetched[w.date]
                     val parsed = existing?.second?.takeIf { it.isNotBlank() }?.let { CoachNotes.parse(it) }

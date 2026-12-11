@@ -852,8 +852,9 @@ class RulesTest {
         val work = (0 until ivs.length()).map { ivs.getJSONObject(it) }.filter { it.getString("type") == "WORK" }
         val firstAvg = work.first().getDouble("average_watts")
         val last = work.last()
-        val factor = firstAvg * 0.95 / last.getDouble("average_watts")
-        last.put("average_watts", firstAvg * 0.95)
+        // the last rep 15% under the first: the second half (reps 3-4) ends well below the first half (reps 1-2)
+        val factor = firstAvg * 0.85 / last.getDouble("average_watts")
+        last.put("average_watts", firstAvg * 0.85)
         val streams = raw.getJSONArray("s")
         for (i in 0 until streams.length()) {
             val st = streams.getJSONObject(i)
@@ -865,8 +866,77 @@ class RulesTest {
         val faded = coachLine(r, "faded")
         assertNotNull(r.lines.toString(), faded)
         assertEquals(Coach.Level.WATCH, faded!!.level)
-        // the unmodified fixture's last rep is higher than its first: no fade
-        assertNull(coachLine(Coach.workout(WorkoutDetail.fromRaw(Fixture.workoutRaw(), null), null), "faded"))
+        // the unmodified fixture builds from rep to rep: no fade, and the held line names the halves
+        val fine = Coach.workout(WorkoutDetail.fromRaw(Fixture.workoutRaw(), null), null)
+        assertNull(coachLine(fine, "faded"))
+        assertNotNull(fine.lines.toString(), coachLine(fine, "second half"))
+        assertNull("the old first-vs-last wording is gone", coachLine(fine, "for the first"))
+    }
+
+    @Test fun coachWorkoutHrNear165() {
+        val det = WorkoutDetail.fromRaw(Fixture.workoutRaw(), null)
+        val bands = det.work!!.hrBandSec!!
+        assertEquals(4, bands.size)
+        assertTrue(bands.sum() > 0)
+        val r = Coach.workout(det, null)
+        val line = coachLine(r, "HR vs 165")
+        if (coachLine(r, "HR stayed under 172") != null) assertNotNull(r.lines.toString(), line) else assertNull(line)
+    }
+
+    /** One lap of a made-up run: type, seconds, watts, HR. */
+    private fun lapRaw(laps: List<Triple<String, Int, Double>>): org.json.JSONObject {
+        val watts = org.json.JSONArray(); val hr = org.json.JSONArray(); val vel = org.json.JSONArray(); val time = org.json.JSONArray()
+        val ivs = org.json.JSONArray()
+        var t = 0
+        for ((type, sec, w) in laps) {
+            val start = t
+            repeat(sec) { watts.put(w); hr.put(if (type == "WORK") 160.0 else 130.0); vel.put(w / 350.0 * 3.75); time.put(t); t++ }
+            ivs.put(org.json.JSONObject().put("type", type).put("start_index", start).put("end_index", t).put("moving_time", sec).put("elapsed_time", sec)
+                .put("distance", sec * w / 350.0 * 3.75).put("average_watts", w).put("average_heartrate", if (type == "WORK") 160.0 else 130.0)
+                .put("max_heartrate", 165.0).put("average_speed", w / 350.0 * 3.75))
+        }
+        fun pstep(lo: Int, hi: Int, dur: Int) = org.json.JSONObject().put("duration", dur).put("power", org.json.JSONObject().put("start", lo).put("end", hi).put("units", "%ftp"))
+        val doc = org.json.JSONObject().put("steps", org.json.JSONArray()
+            .put(pstep(55, 68, 900).put("warmup", true))
+            .put(org.json.JSONObject().put("reps", 6).put("steps", org.json.JSONArray().put(pstep(90, 95, 360)).put(pstep(40, 55, 60))))
+            .put(pstep(55, 65, 900).put("cooldown", true)))
+        fun st(type: String, data: org.json.JSONArray) = org.json.JSONObject().put("type", type).put("data", data)
+        return org.json.JSONObject()
+            .put("a", org.json.JSONObject().put("id", "i777").put("name", "6'x6 SubT").put("type", "Run").put("start_date_local", "2026-12-10T07:30:00")
+                .put("moving_time", t).put("distance", 12000.0).put("icu_ftp", 350.0).put("paired_event_id", 9))
+            .put("i", org.json.JSONObject().put("icu_intervals", ivs))
+            .put("s", org.json.JSONArray().put(st("time", time)).put(st("watts", watts)).put(st("heartrate", hr)).put(st("velocity_smooth", vel)))
+            .put("e", org.json.JSONObject().put("id", 9).put("workout_doc", doc))
+    }
+
+    @Test fun strayTrailingLapJoinsTheCooldown() {
+        val laps = mutableListOf(Triple("WARMUP", 900, 215.0))
+        repeat(6) { laps += Triple("WORK", 360, 320.0); laps += Triple("RECOVERY", 60, 170.0) }
+        laps += Triple("COOLDOWN", 652, 200.0)      // 10:52 of the 15:00 cool-down...
+        laps += Triple("RECOVERY", 1, 100.0)        // ...then a 1 s lap
+        val det = WorkoutDetail.fromRaw(lapRaw(laps), null)
+        assertEquals(14, det.steps.size)
+        assertEquals("one cool-down, not two", 1, det.steps.count { it.kind == WorkoutDetail.Kind.COOLDOWN })
+        val cd = det.steps.last()
+        assertEquals(WorkoutDetail.Kind.COOLDOWN, cd.kind)
+        assertEquals(653, cd.seconds)
+        assertEquals("time-weighted power", (200.0 * 652 + 100.0) / 653, cd.power.avg!!, 0.01)
+        assertEquals(6, det.steps.count { it.isWork })
+        assertFalse(Coach.workout(det, null).data.contains("0:01"))
+        // a short lap in the middle is left alone, and so is a long last lap
+        val keep = laps.dropLast(1)
+        assertEquals(14, WorkoutDetail.fromRaw(lapRaw(keep), null).steps.size)
+    }
+
+    @Test fun mergeTrailingLapsOnlyTouchesShortEnds() {
+        fun lap(sec: Int, w: Double) = org.json.JSONObject().put("moving_time", sec).put("distance", sec * 3.0).put("average_watts", w).put("average_heartrate", 100.0 + w / 10).put("end_index", sec)
+        val m = WorkoutDetail.mergeTrailingLaps(listOf(lap(600, 200.0), lap(29, 300.0)))
+        assertEquals(1, m.size)
+        assertEquals(629.0, m[0].getDouble("moving_time"), 1e-9)
+        assertEquals((200.0 * 600 + 300.0 * 29) / 629, m[0].getDouble("average_watts"), 1e-9)
+        assertEquals(29.0, m[0].getDouble("end_index"), 1e-9)
+        assertEquals(2, WorkoutDetail.mergeTrailingLaps(listOf(lap(600, 200.0), lap(30, 300.0))).size)
+        assertEquals(1, WorkoutDetail.mergeTrailingLaps(listOf(lap(5, 200.0))).size)
     }
 
     @Test fun coachLoadLines() {

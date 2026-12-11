@@ -462,7 +462,7 @@ class WorkoutActivity : Activity() {
             text(c, "From your coach notes in intervals.icu", 11.5f, FAINT, top = 6)
         } else {
             text(c, "Draft · full recap arrives after the evening coach run", 12f, DIM, top = 2)
-            for (l in Coach.workout(det, z).lines) {
+            for (l in Coach.workout(det, z, Coach.repHistory(this)).lines) {
                 val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(7), 0, 0) }
                 r.addView(TextView(this).apply { text = "●"; setTextColor(coachLevelColor(l.level)); setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f); setPadding(0, dp(3), dp(8), 0) })
                 r.addView(TextView(this).apply { text = l.text; setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -491,7 +491,7 @@ class WorkoutActivity : Activity() {
                 val creds = Prefs.credentials(this@WorkoutActivity)
                 if (blocked != null || creds == null) { android.widget.Toast.makeText(this@WorkoutActivity, blocked, android.widget.Toast.LENGTH_LONG).show(); return@setOnClickListener }
                 if (q.isEmpty()) return@setOnClickListener
-                val ctxLines = Coach.workout(det, z).lines.joinToString("; ") { it.text }
+                val ctxLines = Coach.workout(det, z, Coach.repHistory(this@WorkoutActivity)).lines.joinToString("; ") { it.text }
                 isEnabled = false
                 Thread {
                     val r = runCatching { CoachSync.sendQuestion(this@WorkoutActivity, creds, det.date, det.name, q, ctxLines) }
@@ -626,8 +626,9 @@ class WorkoutActivity : Activity() {
                     listOf(UNDER_C, HR_LOW, GOOD, BAD), contentW()))
                 c.addView(BandViews.statRow(this, "155–172", wk.hrB.sec, wk.hrB.frac * 100, wk.hrB.m, emphasised = true, decimals = 2, pctColor = hrColor(wk.hrB.frac, wk.hrOver.frac)))
                 c.addView(BandViews.statRow(this, "Over 172", wk.hrOver.sec, wk.hrOver.frac * 100, wk.hrOver.m, decimals = 2, pctColor = if (wk.hrOver.frac > 0.20) BAD else null))
+                if (wk.hrOver.frac < 0.05) RepJudge.hrNear165(wk.hrBandSec, wk.hr.max)?.let { text(c, it, 12.5f, DIM, top = 4) }
             }
-            CoachSheet.attach(this, c) { Coach.workout(detPlain ?: det, z) }
+            CoachSheet.attach(this, c) { Coach.workout(detPlain ?: det, z, Coach.repHistory(this)) }
         }
 
         // Test efforts (long hard steps at or above CP) are kept out of the work numbers
@@ -685,7 +686,7 @@ class WorkoutActivity : Activity() {
                 val no = when { st.isWork -> ++workNo; st.isTest -> ++testNo; else -> 0 }
                 stepRow(c, det, st, no)
             }
-            if (det.work == null) CoachSheet.attach(this, c) { Coach.workout(detPlain ?: det, z) }
+            if (det.work == null) CoachSheet.attach(this, c) { Coach.workout(detPlain ?: det, z, Coach.repHistory(this)) }
         } else text(card(), "intervals.icu has no steps for this activity.", 13f, DIM)
     }
 
