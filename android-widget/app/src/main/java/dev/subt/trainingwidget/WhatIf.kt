@@ -268,15 +268,15 @@ object WhatIf {
      *   "Tue 8 Dec: Fitness 57.1 instead of 57.8 (−0.7)"            the day after the change (+ Form when it moves by 1 or more)
      *   "TT Sat 19 Dec: 58.6 instead of 59.1 (−0.5)"                the next TT / race, else two weeks out
      *   "End of this week (Sun 13 Dec): Fitness 55.6 instead of 57.4 (−1.8)" and "End of next week (Sun 20 Dec): 57.0 instead of 58.6 (−1.6)"
-     *   "Make it up: 2 easy doubles (35m each) — Sat 12 and Tue 15 Dec — back on plan by Sun 20 Dec."   ([makeUp], see [makeUpDoubles])
-     *   or "Partly made up: 1 easy double (35m) on Tue 15 Dec leaves Fitness 0.1 below plan on Sun 20 Dec. No other day is free for a double."
+     *   "One double this week (35m, Sat 12 Dec): Fitness 0.3 below plan by Sun 13 Dec (instead of 0.7)."   ([makeUp], see [makeUpOptions])
+     *   "One double a week for 3 weeks (35m, first Sat 12 Dec): gap under 0.5 from Sun 27 Dec."  or "No need for doubles: the gap fades below 0.5 by Fri 25 Dec on its own."
      *   "Fades below 0.5 by Mon 21 Dec."                            first day the gap is under 0.5 (whole numbers on the chart match)
      *   or "Still −2.4 on Sun 3 Jan."                               when it doesn't within the plan
      * Under [SAME] the only line is "No change you'd see: Fitness stays within 0.1 of plan." [streak] adds "Streak at risk" / "Streak lost".
      */
     fun consequence(
         sc: Scenario, base: Series, alt: Series, today: LocalDate, streak: WeekOutlook.State?,
-        key: LocalDate? = null, keyLabel: String = "", makeUp: MakeUp? = null,
+        key: LocalDate? = null, keyLabel: String = "", makeUp: MakeUpOptions? = null,
     ): String {
         val at = sc.afterDay.let { if (it.isAfter(base.last)) base.last else it }
         val fb = base.ctlOn(at) ?: 0.0; val fa = alt.ctlOn(at) ?: 0.0
@@ -301,7 +301,7 @@ object WhatIf {
             cp(nextSun, "End of next week (${dateLabel(nextSun)})", skipTiny = true)
             if (k != thisSun && k != nextSun) cp(k, "$kLabel${dateLabel(k)}")
             lines += cps.sortedBy { it.first }.map { it.second }
-            if (diff < 0 && makeUp != null) lines += makeUpLine(makeUp)
+            if (diff < 0 && makeUp != null) lines += makeUpLines(makeUp)
             val fade = fadeDate(base, alt, at)
             lines += when {
                 kotlin.math.abs(diff) < FADE -> "Under 0.5 already: the chart's whole numbers barely move."
@@ -328,77 +328,105 @@ object WhatIf {
         return null
     }
 
-    /** Easy doubles that bring Fitness back to the plan: [days] with their [minutes], the Sunday it is back by, and what is left ([residual], what-if minus plan). */
-    class MakeUp(val days: List<LocalDate>, val minutes: List<Int>, val by: LocalDate, val complete: Boolean, val residual: Double)
+    /** One easy double on [day] ([minutes] long): Fitness [gap] below plan (plan minus what-if, negative = above) on [by] (the Sunday), instead of [without]. */
+    class Option(val day: LocalDate, val minutes: Int, val gap: Double, val by: LocalDate, val without: Double)
 
     /**
-     * How many easy doubles (see [SessionRules.canDouble], [Swaps.doubleMinutes]; load as [FitnessPlan.doubleLoad], weighted per sport)
-     * put Fitness back within 0.1 of the plan on this week's Sunday, else on next week's, earliest eligible days first. Null when no
-     * double is needed. A day is eligible when it has one easy or workout run in the plan that the what-if keeps, and no planned double.
-     * [nowMin]: minutes after midnight now.
+     * One double a week for [weeks] weeks, first on [first] ([minutes]: the length of each double). [reached]: the gap vs plan
+     * dropped under [FADE] at [by] (a Sunday), [gap] = plan minus what-if then; else [by] is the last Sunday tried.
      */
-    fun makeUpDoubles(s: Snapshot, today: LocalDate, nowMin: Int, sc: Scenario): MakeUp? {
+    class Weekly(val weeks: Int, val minutes: List<Int>, val first: LocalDate, val gap: Double, val by: LocalDate, val reached: Boolean)
+
+    /** The gentler make-up options; [noNeed]: the date the skip's own gap fades below [FADE] when that is no later than [weekly]'s (then no doubles are needed). */
+    class MakeUpOptions(val thisWeek: Option?, val weekly: Weekly?, val noNeed: LocalDate? = null)
+
+    /**
+     * Two gentle options instead of cramming the whole gap in: (A) one easy double on the earliest eligible day this week, and
+     * (B) one double a week (earliest eligible day of each week from this one, up to 6 weeks and within the planned horizon) until
+     * the Fitness gap vs plan is under [FADE] on a Sunday. A day is eligible per [SessionRules.canDouble], is not the day of a
+     * skipped session or earlier, has no planned double or race; length [Swaps.doubleMinutes], load [FitnessPlan.doubleLoad] weighted
+     * per sport. Null when the what-if costs nothing or nothing can be offered. [nowMin]: minutes after midnight now.
+     */
+    fun makeUpOptions(s: Snapshot, today: LocalDate, nowMin: Int, sc: Scenario): MakeUpOptions? {
         val base = baseLoads(s, today)
         if (base.isEmpty()) return null
-        val thisSun = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY)); val nextSun = thisSun.plusDays(7)
-        val plan = simulate(s, today, base, nextSun) ?: return null
+        val thisSun = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
+        val horizon = planEnd(s, today)
+        val sundays = (0..5).map { thisSun.plusDays(7L * it) }.filter { !it.isAfter(horizon) }
+        if (sundays.isEmpty()) return null
+        val plan = simulate(s, today, base, horizon) ?: return null
+        val alt = simulate(s, today, sc.loads, horizon) ?: return null
+        val at = sc.afterDay.let { if (it.isAfter(plan.last)) plan.last else it }
+        fun gapOn(sr: Series, d: LocalDate): Double = (plan.ctlOn(d) ?: return 0.0) - (sr.ctlOn(d) ?: return 0.0)
+        if (gapOn(alt, at) < SAME) return null
         val all = (s.week + s.ahead).distinctBy { listOf(it.date, it.name, it.load, it.startLocal) }
         val byDate = all.groupBy { it.date }
         val skipped = sc.skipped.map { it.date }.toSet()
+        val firstSkip = skipped.minOrNull()
         val taken = s.doubles.mapNotNull { ld(it.date) }.toSet() + s.races.mapNotNull { ld(it.date) }
         val slots = all.filter { it.status != WorkoutStatus.DONE }
             .mapNotNull { w -> ld(w.date)?.let { Swaps.Slot(it, listOf(SwapFlow.sessionOf(w))) } }
-        val eligible = generateSequence(today) { it.plusDays(1) }.takeWhile { !it.isAfter(nextSun) }.filter { d ->
-            d !in skipped && d !in taken && SessionRules.canDouble(d, today, nowMin, byDate[d.toString()].orEmpty().map { SwapFlow.kindOf(it) })
+        val eligible = generateSequence(today) { it.plusDays(1) }.takeWhile { !it.isAfter(sundays.last()) }.filter { d ->
+            d !in skipped && d !in taken && (firstSkip == null || d.isAfter(firstSkip)) &&
+                SessionRules.canDouble(d, today, nowMin, byDate[d.toString()].orEmpty().map { SwapFlow.kindOf(it) })
         }.toList()
-        val mins = eligible.map { Swaps.doubleMinutes(slots, it) }
-        val fits = eligible.mapIndexed { i, d ->
+        fun minutesOf(d: LocalDate) = Swaps.doubleMinutes(slots, d)
+        fun fitOf(d: LocalDate, mins: Int): Double {
             val mon = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
             val week = all.filter { w -> ld(w.date)?.let { it >= mon && it <= mon.plusDays(6) } ?: false }
-            LoadFactors.fit("Run", FitnessPlan.doubleLoad(mins[i], FitnessPlan.weekEasyRate(week)).toDouble())
+            return LoadFactors.fit("Run", FitnessPlan.doubleLoad(mins, FitnessPlan.weekEasyRate(week)).toDouble())
         }
-        // (days used, what-if minus plan) on [target] with the first [n] eligible days up to it doubled
-        fun diff(n: Int, target: LocalDate): Pair<Int, Double>? {
-            val use = eligible.indices.filter { eligible[it] <= target }.take(n)
+        fun withDoubles(days: List<LocalDate>, until: LocalDate): Series? {
             val m = LinkedHashMap(sc.loads)
-            for (i in use) m[eligible[i]] = (m[eligible[i]] ?: 0.0) + fits[i]
-            val sr = simulate(s, today, m, target) ?: return null
-            return use.size to (sr.ctlOn(target)!! - plan.ctlOn(target)!!)
+            for (d in days) m[d] = (m[d] ?: 0.0) + fitOf(d, minutesOf(d))
+            return simulate(s, today, m, until)
         }
-        for (target in listOf(thisSun, nextSun)) {
-            val avail = eligible.count { it <= target }
-            for (n in 0..avail) {
-                val r = diff(n, target) ?: return null
-                if (kotlin.math.abs(r.second) <= 0.1) {
-                    if (n == 0) return null
-                    return MakeUp(eligible.filter { it <= target }.take(n), mins.take(n), target, true, r.second)
-                }
-            }
+        // the earliest eligible day of each week (this week from today, then Monday to Sunday); null for a week with none
+        val weekDays = sundays.mapIndexed { i, sun -> eligible.firstOrNull { it <= sun && (i == 0 || it > sundays[i - 1]) } }
+
+        val a = weekDays[0]?.let { d ->
+            val sr = withDoubles(listOf(d), thisSun) ?: return@let null
+            Option(d, minutesOf(d), gapOn(sr, thisSun), thisSun, gapOn(alt, thisSun))
         }
-        val avail = eligible.size
-        if (avail == 0) return MakeUp(emptyList(), emptyList(), nextSun, false, diff(0, nextSun)?.second ?: return null)
-        val best = (1..avail).mapNotNull { n -> diff(n, nextSun)?.let { n to it.second } }.minByOrNull { kotlin.math.abs(it.second) } ?: return null
-        return MakeUp(eligible.take(best.first), mins.take(best.first), nextSun, false, best.second)
+        var weekly: Weekly? = null
+        for (w in sundays.indices) {
+            val used = weekDays.take(w + 1).filterNotNull()
+            if (used.isEmpty()) continue
+            val sr = withDoubles(used, sundays[w]) ?: break
+            val hit = sundays.take(w + 1).firstOrNull { kotlin.math.abs(gapOn(sr, it)) < FADE }
+            val mins = used.map { minutesOf(it) }
+            if (hit != null) { weekly = Weekly(w + 1, mins, used.first(), gapOn(sr, hit), hit, true); break }
+            if (w == sundays.lastIndex) weekly = Weekly(w + 1, mins, used.first(), gapOn(sr, sundays[w]), sundays[w], false)
+        }
+        val fade = fadeDate(plan, alt, at)
+        val wk = weekly
+        val noNeed = fade?.takeIf { wk == null || !wk.reached || !it.isAfter(wk.by) }
+        if (a == null && wk == null && noNeed == null) return null
+        return MakeUpOptions(a, wk, noNeed)
     }
 
-    /** "Make it up: 2 easy doubles (35m each) — Sat 12 and Tue 15 Dec — back on plan by Sun 20 Dec." (or the can't-be-made-up line). */
-    fun makeUpLine(m: MakeUp): String {
-        val n = m.days.size
-        if (n == 0) return "No day is free for an easy double before ${dateLabel(m.by)}, so doubles can't make it up."
-        val len = if (m.minutes.distinct().size == 1) "${m.minutes[0]}m${if (n > 1) " each" else ""}" else m.minutes.joinToString(", ") { "${it}m" }
-        val sameMonth = m.days.all { it.month == m.days.last().month }
-        val labels = m.days.mapIndexed { i, d ->
-            if (sameMonth && i < n - 1) d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH) + " " + d.dayOfMonth
-            else dateLabel(d)
+    /** The option lines: A "One double this week (35m, Sat 12 Dec): Fitness 0.3 below plan by Sun 13 Dec (instead of 0.7).", B as in [weeklyLine]. */
+    fun makeUpLines(o: MakeUpOptions): List<String> {
+        val out = ArrayList<String>()
+        o.thisWeek?.let { a ->
+            val tail = if (kotlin.math.abs(a.gap) <= 0.1) "back on plan by ${dateLabel(a.by)}"
+                else "Fitness ${f1(kotlin.math.abs(a.gap))} ${if (a.gap > 0) "below" else "above"} plan by ${dateLabel(a.by)}"
+            out += "One double this week (${a.minutes}m, ${dateLabel(a.day)}): $tail (instead of ${f1(kotlin.math.abs(a.without))})."
         }
-        val where = if (n == 1) labels[0] else labels.dropLast(1).joinToString(", ") + " and " + labels.last()
-        val what = "$n easy double${if (n == 1) "" else "s"} ($len)"
-        if (!m.complete) {
-            val gap = String.format(java.util.Locale.US, "%.1f", kotlin.math.abs(m.residual))
-            return "Partly made up: $what on $where leaves Fitness $gap below plan on ${dateLabel(m.by)}. " +
-                "No other day is free for a double."
-        }
-        return "Make it up: $what \u2014 $where \u2014 back on plan by ${dateLabel(m.by)}."
+        val nn = o.noNeed
+        if (nn != null) out += "No need for doubles: the gap fades below 0.5 by ${dateLabel(nn)} on its own."
+        else o.weekly?.let { w -> weeklyLine(w)?.let { out += it } }
+        return out
+    }
+
+    /** "One double a week for 3 weeks (35m, first Sat 12 Dec): gap under 0.5 from Sun 27 Dec." Null when one double is the whole answer (option A says it). */
+    fun weeklyLine(w: Weekly): String? {
+        if (w.weeks <= 1) return null
+        val lo = w.minutes.minOrNull() ?: 0; val hi = w.minutes.maxOrNull() ?: 0
+        val len = if (lo == hi) "${lo}m" else "$lo\u2013${hi}m"
+        if (!w.reached) return "One double a week for ${w.weeks} weeks still leaves ${f1(kotlin.math.abs(w.gap))} by ${dateLabel(w.by)}."
+        val tail = if (kotlin.math.abs(w.gap) <= 0.1) "back on plan by ${dateLabel(w.by)}" else "gap under 0.5 from ${dateLabel(w.by)}"
+        return "One double a week for ${w.weeks} weeks ($len, first ${dateLabel(w.first)}): $tail."
     }
 
     // ------------------------------------------------------------------ the "Min" line on the Today chart

@@ -12,6 +12,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.exp
@@ -283,25 +284,27 @@ class WhatIfTest {
         val sc = WhatIf.Scenario(WhatIf.Kind.SKIP_TODAY, "t", "s", emptyMap(), emptyList(), emptyMap(), dates[1])
         // a 0.7 dent fading 2.35 % a day
         val dent = WhatIf.Series(dates, dates.indices.map { if (it == 0) 50.0 else 50.0 - 0.7 * exp(-(it - 1) / 42.0) }, List(41) { 50.0 })
-        val made = WhatIf.MakeUp(listOf(today.plusDays(5), today.plusDays(8)), listOf(35, 35), dates[13], true, 0.0)
+        val made = WhatIf.MakeUpOptions(WhatIf.Option(today.plusDays(5), 35, 0.3, today.plusDays(6), 0.7),
+            WhatIf.Weekly(3, listOf(35, 35, 35), today.plusDays(5), 0.4, today.plusDays(20), true))
         val t = WhatIf.consequence(sc, base, dent, today, null, key = dates[12], keyLabel = "TT", makeUp = made)
         val lines = t.split("\n")
         assertEquals("Tue 8 Dec: Fitness 49.3 instead of 50.0 (\u22120.7)", lines[0])
         assertTrue(lines[1], lines[1].startsWith("End of this week (Sun 13 Dec): Fitness 49.") && lines[1].endsWith("instead of 50.0 (\u22120.6)"))
         assertTrue(lines[2], lines[2].startsWith("TT Sat 19 Dec: 49.") && lines[2].endsWith("instead of 50.0 (\u22120.5)"))
         assertTrue(lines[3], lines[3].startsWith("End of next week (Sun 20 Dec): 49.") && !lines[3].contains("Fitness"))
-        assertEquals("Make it up: 2 easy doubles (35m each) \u2014 Sat 12 and Tue 15 Dec \u2014 back on plan by Sun 20 Dec.", lines[4])
-        assertTrue(lines[5], lines[5].startsWith("Fades below 0.5 by "))
+        assertEquals("One double this week (35m, Sat 12 Dec): Fitness 0.3 below plan by Sun 13 Dec (instead of 0.7).", lines[4])
+        assertEquals("One double a week for 3 weeks (35m, first Sat 12 Dec): gap under 0.5 from Sun 27 Dec.", lines[5])
+        assertTrue(lines[6], lines[6].startsWith("Fades below 0.5 by "))
         assertFalse(t.contains("Run it by"))
         // too big to make up with doubles, and never under 0.5 within the plan
         val big = WhatIf.Series(dates, dates.indices.map { if (it == 0) 50.0 else 45.5 + it * 0.02 }, List(41) { 50.0 })
-        val cant = WhatIf.MakeUp(listOf(today.plusDays(1)), listOf(30), dates[13], false, -3.2)
+        val cant = WhatIf.MakeUpOptions(null, WhatIf.Weekly(6, listOf(30), today.plusDays(1), 3.2, today.plusDays(41), false))
         val b = WhatIf.consequence(sc, base, big, today, WeekOutlook.State.AT_RISK, makeUp = cant).split("\n")
         assertTrue(b[0], b[0].startsWith("Tue 8 Dec: Fitness 45.5 instead of 50.0 (\u22124.5)"))
         assertTrue(b[1], b[1].startsWith("End of this week (Sun 13 Dec): Fitness "))
         assertTrue(b[2], b[2].startsWith("End of next week (Sun 20 Dec): "))
         assertTrue(b[3], b[3].startsWith("Tue 22 Dec: "))
-        assertEquals("Partly made up: 1 easy double (30m) on Tue 8 Dec leaves Fitness 3.2 below plan on Sun 20 Dec. No other day is free for a double.", b[4])
+        assertEquals("One double a week for 6 weeks still leaves 3.2 by Sun 17 Jan.", b[4])
         assertTrue(b[5], b[5].startsWith("Still \u2212") && b[5].endsWith(" on Sat 16 Jan."))
         assertEquals("Streak at risk.", b[6])
         // tiny
@@ -346,19 +349,25 @@ class WhatIfTest {
         for (k in WhatIf.Kind.entries) assertTrue(k.name, k.chip.isNotBlank() && k.chip.length <= 12)
     }
 
-    @Test fun makeUpLineReadsPlainly() {
-        val sat = today.plusDays(5); val tue = today.plusDays(8)
-        assertEquals("Make it up: 1 easy double (35m) \u2014 Sat 12 Dec \u2014 back on plan by Sun 13 Dec.",
-            WhatIf.makeUpLine(WhatIf.MakeUp(listOf(sat), listOf(35), today.plusDays(6), true, 0.0)))
-        assertEquals("Make it up: 2 easy doubles (35m, 30m) \u2014 Sat 12 and Tue 15 Dec \u2014 back on plan by Sun 20 Dec.",
-            WhatIf.makeUpLine(WhatIf.MakeUp(listOf(sat, tue), listOf(35, 30), today.plusDays(13), true, 0.0)))
-        assertEquals("Make it up: 2 easy doubles (30m each) \u2014 Mon 28 Dec and Fri 1 Jan \u2014 back on plan by Sun 3 Jan.",
-            WhatIf.makeUpLine(WhatIf.MakeUp(listOf(LocalDate.of(2026, 12, 28), LocalDate.of(2027, 1, 1)), listOf(30, 30), LocalDate.of(2027, 1, 3), true, 0.0)))
-        assertEquals("Partly made up: 2 easy doubles (30m each) on Sat 12 and Tue 15 Dec leaves Fitness 0.4 below plan on Sun 20 Dec. No other day is free for a double.",
-            WhatIf.makeUpLine(WhatIf.MakeUp(listOf(sat, tue), listOf(30, 30), today.plusDays(13), false, -0.4)))
+    @Test fun makeUpLinesReadPlainly() {
+        val sat = today.plusDays(5)
+        fun opt(gap: Double) = WhatIf.Option(sat, 35, gap, today.plusDays(6), 0.7)
+        assertEquals(listOf("One double this week (35m, Sat 12 Dec): Fitness 0.3 below plan by Sun 13 Dec (instead of 0.7)."),
+            WhatIf.makeUpLines(WhatIf.MakeUpOptions(opt(0.3), null)))
+        assertEquals(listOf("One double this week (35m, Sat 12 Dec): back on plan by Sun 13 Dec (instead of 0.7)."),
+            WhatIf.makeUpLines(WhatIf.MakeUpOptions(opt(0.05), null)))
+        assertEquals("One double a week for 3 weeks (35m, first Sat 12 Dec): gap under 0.5 from Sun 27 Dec.",
+            WhatIf.weeklyLine(WhatIf.Weekly(3, listOf(35, 35, 35), sat, 0.4, today.plusDays(20), true)))
+        assertEquals("One double a week for 2 weeks (30\u201335m, first Sat 12 Dec): back on plan by Sun 20 Dec.",
+            WhatIf.weeklyLine(WhatIf.Weekly(2, listOf(30, 35), sat, 0.05, today.plusDays(13), true)))
+        assertEquals("One double a week for 6 weeks still leaves 0.6 by Sun 17 Jan.",
+            WhatIf.weeklyLine(WhatIf.Weekly(6, listOf(35), sat, 0.6, LocalDate.of(2027, 1, 17), false)))
+        assertNull(WhatIf.weeklyLine(WhatIf.Weekly(1, listOf(35), sat, 0.4, today.plusDays(6), true)))
+        assertEquals(listOf("No need for doubles: the gap fades below 0.5 by Fri 25 Dec on its own."),
+            WhatIf.makeUpLines(WhatIf.MakeUpOptions(null, WhatIf.Weekly(3, listOf(35), sat, 0.4, today.plusDays(20), true), LocalDate.of(2026, 12, 25))))
     }
 
-    @Test fun makeUpDoublesPutFitnessBackWithinATenthOnEligibleDays() {
+    @Test fun makeUpOptionsUseEligibleDaysAndTheSameSimulation() {
         val subt = today.plusDays(2)
         val items = listOf(
             run("Easy", 30, today.plusDays(1), 2400), run("SubT 3x10", 80, subt), run("Easy", 38, today.plusDays(3), 3000),
@@ -367,28 +376,27 @@ class WhatIfTest {
         )
         val s = snap(plan(1 to 30.0, 2 to 80.0, 3 to 38.0, 4 to 22.0, 5 to 30.0, 6 to 75.0, 8 to 30.0, 10 to 30.0), items)
         val sc = WhatIf.scenario(WhatIf.Kind.SKIP_SUBT, WhatIf.Input(s, today))!!
-        val m = WhatIf.makeUpDoubles(s, today, 0, sc)!!
-        assertTrue(m.days.isNotEmpty())
-        assertEquals(m.days.distinct(), m.days)
-        assertEquals(m.days.sorted(), m.days)
-        assertFalse(subt in m.days)                       // the skipped session's day has no run left
-        assertFalse(today.plusDays(6) in m.days)          // never the long-run day
-        assertFalse(today in m.days)                      // today has no run
-        // 60% of the week's median easy run (40 min) = 25 min (rounded to 5); its load: minutes x the week's easy rate (0.75/min) = 19
-        assertEquals(List(m.days.size) { 25 }, m.minutes)
-        val loads = LinkedHashMap(sc.loads); for (d in m.days) loads[d] = (loads[d] ?: 0.0) + 19.0
-        val plan = WhatIf.simulate(s, today, WhatIf.baseLoads(s, today), m.by)!!
-        val after = WhatIf.simulate(s, today, loads, m.by)!!
-        val gap = after.ctlOn(m.by)!! - plan.ctlOn(m.by)!!
-        assertEquals(gap, m.residual, 0.01)
-        if (m.complete) assertTrue(abs(gap) <= 0.1) else assertEquals(today.plusDays(13), m.by)
-        // one double fewer would not have been enough
-        if (m.complete && m.days.size > 1) {
-            val l2 = LinkedHashMap(sc.loads); for (d in m.days.dropLast(1)) l2[d] = (l2[d] ?: 0.0) + 19.0
-            assertTrue(abs(WhatIf.simulate(s, today, l2, m.by)!!.ctlOn(m.by)!! - plan.ctlOn(m.by)!!) > 0.1)
+        val o = WhatIf.makeUpOptions(s, today, 0, sc)!!
+        val a = o.thisWeek!!
+        // earliest eligible day this week: not today (no run), nothing on or before the skipped SubT day (Wed 9 Dec), so Thu 10 Dec
+        assertEquals(today.plusDays(3), a.day)
+        assertEquals(today.plusDays(6), a.by)
+        // 60% of the week's median easy run (40 min) = 25 min; load 25 x 0.75 = 19
+        assertEquals(25, a.minutes)
+        val plan = WhatIf.simulate(s, today, WhatIf.baseLoads(s, today), a.by)!!
+        val skip = WhatIf.simulate(s, today, sc.loads, a.by)!!
+        assertEquals(plan.ctlOn(a.by)!! - skip.ctlOn(a.by)!!, a.without, 0.001)
+        val l = LinkedHashMap(sc.loads); l[a.day] = (l[a.day] ?: 0.0) + 19.0
+        assertEquals(plan.ctlOn(a.by)!! - WhatIf.simulate(s, today, l, a.by)!!.ctlOn(a.by)!!, a.gap, 0.01)
+        assertTrue(a.gap < a.without)
+        o.weekly?.let { w ->
+            assertTrue(w.weeks >= 1 && w.weeks <= 6)
+            assertEquals(a.day, w.first)
+            assertEquals(DayOfWeek.SUNDAY, w.by.dayOfWeek)
+            if (w.reached) assertTrue(abs(w.gap) < WhatIf.FADE)
         }
-        // nothing to make up for a session that is hardly there
+        // nothing to offer for a session that is hardly there
         val tiny = WhatIf.Scenario(WhatIf.Kind.SKIP_SUBT, "t", "s", WhatIf.baseLoads(s, today), emptyList(), emptyMap(), today.plusDays(3))
-        assertNull(WhatIf.makeUpDoubles(s, today, 0, tiny))
+        assertNull(WhatIf.makeUpOptions(s, today, 0, tiny))
     }
 }
