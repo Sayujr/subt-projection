@@ -301,7 +301,7 @@ class WhatIfTest {
         assertTrue(b[1], b[1].startsWith("End of this week (Sun 13 Dec): Fitness "))
         assertTrue(b[2], b[2].startsWith("End of next week (Sun 20 Dec): "))
         assertTrue(b[3], b[3].startsWith("Tue 22 Dec: "))
-        assertEquals("Can't be fully made up by Sun 20 Dec with doubles (best: 1 double, \u22123.2).", b[4])
+        assertEquals("Partly made up: 1 easy double (30m) on Tue 8 Dec leaves Fitness 3.2 below plan on Sun 20 Dec. No other day is free for a double.", b[4])
         assertTrue(b[5], b[5].startsWith("Still \u2212") && b[5].endsWith(" on Sat 16 Jan."))
         assertEquals("Streak at risk.", b[6])
         // tiny
@@ -354,8 +354,8 @@ class WhatIfTest {
             WhatIf.makeUpLine(WhatIf.MakeUp(listOf(sat, tue), listOf(35, 30), today.plusDays(13), true, 0.0)))
         assertEquals("Make it up: 2 easy doubles (30m each) \u2014 Mon 28 Dec and Fri 1 Jan \u2014 back on plan by Sun 3 Jan.",
             WhatIf.makeUpLine(WhatIf.MakeUp(listOf(LocalDate.of(2026, 12, 28), LocalDate.of(2027, 1, 1)), listOf(30, 30), LocalDate.of(2027, 1, 3), true, 0.0)))
-        assertEquals("Can't be fully made up by Sun 20 Dec with doubles (best: 3 doubles, \u22120.4).",
-            WhatIf.makeUpLine(WhatIf.MakeUp(listOf(sat, tue, tue), listOf(30, 30, 30), today.plusDays(13), false, -0.4)))
+        assertEquals("Partly made up: 2 easy doubles (30m each) on Sat 12 and Tue 15 Dec leaves Fitness 0.4 below plan on Sun 20 Dec. No other day is free for a double.",
+            WhatIf.makeUpLine(WhatIf.MakeUp(listOf(sat, tue), listOf(30, 30), today.plusDays(13), false, -0.4)))
     }
 
     @Test fun makeUpDoublesPutFitnessBackWithinATenthOnEligibleDays() {

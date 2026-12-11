@@ -269,7 +269,7 @@ object WhatIf {
      *   "TT Sat 19 Dec: 58.6 instead of 59.1 (−0.5)"                the next TT / race, else two weeks out
      *   "End of this week (Sun 13 Dec): Fitness 55.6 instead of 57.4 (−1.8)" and "End of next week (Sun 20 Dec): 57.0 instead of 58.6 (−1.6)"
      *   "Make it up: 2 easy doubles (35m each) — Sat 12 and Tue 15 Dec — back on plan by Sun 20 Dec."   ([makeUp], see [makeUpDoubles])
-     *   or "Can't be fully made up by Sun 20 Dec with doubles (best: 3 doubles, −0.4)."
+     *   or "Partly made up: 1 easy double (35m) on Tue 15 Dec leaves Fitness 0.1 below plan on Sun 20 Dec. No other day is free for a double."
      *   "Fades below 0.5 by Mon 21 Dec."                            first day the gap is under 0.5 (whole numbers on the chart match)
      *   or "Still −2.4 on Sun 3 Jan."                               when it doesn't within the plan
      * Under [SAME] the only line is "No change you'd see: Fitness stays within 0.1 of plan." [streak] adds "Streak at risk" / "Streak lost".
@@ -383,11 +383,8 @@ object WhatIf {
 
     /** "Make it up: 2 easy doubles (35m each) — Sat 12 and Tue 15 Dec — back on plan by Sun 20 Dec." (or the can't-be-made-up line). */
     fun makeUpLine(m: MakeUp): String {
-        if (!m.complete) {
-            val best = if (m.days.isEmpty()) "no day free for a double" else "best: ${m.days.size} double${if (m.days.size == 1) "" else "s"}, ${signed1(m.residual)}"
-            return "Can't be fully made up by ${dateLabel(m.by)} with doubles ($best)."
-        }
         val n = m.days.size
+        if (n == 0) return "No day is free for an easy double before ${dateLabel(m.by)}, so doubles can't make it up."
         val len = if (m.minutes.distinct().size == 1) "${m.minutes[0]}m${if (n > 1) " each" else ""}" else m.minutes.joinToString(", ") { "${it}m" }
         val sameMonth = m.days.all { it.month == m.days.last().month }
         val labels = m.days.mapIndexed { i, d ->
@@ -395,7 +392,13 @@ object WhatIf {
             else dateLabel(d)
         }
         val where = if (n == 1) labels[0] else labels.dropLast(1).joinToString(", ") + " and " + labels.last()
-        return "Make it up: $n easy double${if (n == 1) "" else "s"} ($len) \u2014 $where \u2014 back on plan by ${dateLabel(m.by)}."
+        val what = "$n easy double${if (n == 1) "" else "s"} ($len)"
+        if (!m.complete) {
+            val gap = String.format(java.util.Locale.US, "%.1f", kotlin.math.abs(m.residual))
+            return "Partly made up: $what on $where leaves Fitness $gap below plan on ${dateLabel(m.by)}. " +
+                "No other day is free for a double."
+        }
+        return "Make it up: $what \u2014 $where \u2014 back on plan by ${dateLabel(m.by)}."
     }
 
     // ------------------------------------------------------------------ the "Min" line on the Today chart
