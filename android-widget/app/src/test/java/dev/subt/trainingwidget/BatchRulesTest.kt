@@ -340,4 +340,14 @@ class BatchRulesTest {
         assertNull(RepJudge.hrNear165(null, 160.0))
         assertNull(RepJudge.hrNear165(listOf(0.0, 0.0, 0.0, 0.0), 160.0))
     }
+
+    // ---- Form line: a segment crossing a zone limit is drawn in each zone's colour
+    @Test fun formLineIsCutAtZoneLimits() {
+        val p = FormZone.pieces(12.0, 4.0)
+        assertEquals(listOf(FormZone.FRESH, FormZone.GREY), p.map { it.zone })
+        assertEquals(5.0, p[0].v1, 1e-9); assertEquals(7.0 / 8.0, p[0].t1, 1e-9)
+        assertEquals(listOf(FormZone.GREY), FormZone.pieces(-4.0, 3.0).map { it.zone })
+        assertEquals(listOf(FormZone.FRESH, FormZone.GREY, FormZone.OPTIMAL), FormZone.pieces(8.0, -12.0).map { it.zone })
+        assertEquals(listOf(FormZone.GREY), FormZone.pieces(0.0, 0.0).map { it.zone })
+    }
 }

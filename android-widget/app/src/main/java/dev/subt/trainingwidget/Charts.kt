@@ -120,11 +120,15 @@ object Charts {
         val zy = f.y(0.0)
         c.drawLine(r.left, zy, r.right, zy, zero)
         for (i in 1 until values.size) {
-            val col = FormZone.of(values[i]).color
-            c.drawLine(
-                f.x(i - 1), f.y(values[i - 1]), f.x(i), f.y(values[i]),
-                if (i > split) dashedStroke(withAlpha(col, 0xCC), density) else stroke(col, density)
-            )
+            // each piece of the segment takes the colour of the zone it runs through (as intervals.icu draws it)
+            for (p in FormZone.pieces(values[i - 1], values[i])) {
+                val col = p.zone.color
+                c.drawLine(
+                    f.x(i - 1) + (f.x(i) - f.x(i - 1)) * p.t0.toFloat(), f.y(p.v0),
+                    f.x(i - 1) + (f.x(i) - f.x(i - 1)) * p.t1.toFloat(), f.y(p.v1),
+                    if (i > split) dashedStroke(withAlpha(col, 0xCC), density) else stroke(col, density)
+                )
+            }
         }
         dot(c, f.x(split), f.y(values[split]), FormZone.of(values[split]).color, density, bg)
         if (labels) {

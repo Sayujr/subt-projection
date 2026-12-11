@@ -493,6 +493,21 @@ enum class FormZone(val label: String, val lower: Double, val upper: Double, val
 
     companion object {
         fun of(form: Double): FormZone = entries.first { form < it.upper }
+
+        /** A part of a line from [a] to [b] lying in one zone: t0..t1 is the fraction along the line, v0..v1 the Form values. */
+        data class Piece(val zone: FormZone, val t0: Double, val t1: Double, val v0: Double, val v1: Double)
+
+        /** The line from [a] to [b] cut where it crosses a zone limit, so each part can be drawn in its own zone's colour. */
+        fun pieces(a: Double, b: Double): List<Piece> {
+            if (a == b) return listOf(Piece(of(a), 0.0, 1.0, a, b))
+            val cuts = entries.map { it.lower }.filter { it.isFinite() && it > minOf(a, b) && it < maxOf(a, b) }
+                .map { (it - a) / (b - a) }.sorted()
+            val ts = listOf(0.0) + cuts + listOf(1.0)
+            return ts.zipWithNext().filter { (t0, t1) -> t1 > t0 }.map { (t0, t1) ->
+                val v0 = a + (b - a) * t0; val v1 = a + (b - a) * t1
+                Piece(of((v0 + v1) / 2), t0, t1, v0, v1)
+            }
+        }
     }
 }
 
