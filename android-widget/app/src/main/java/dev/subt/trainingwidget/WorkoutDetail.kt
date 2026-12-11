@@ -635,10 +635,11 @@ object WorkoutDetail {
      * times, distance and climb add, power / HR / speed / cadence average by time, max / min combine and the lap ends
      * where the stray one ended. Repeats while the new last lap is still that short. Laps are copied, never changed.
      */
-    fun mergeTrailingLaps(ivs: List<JSONObject>): List<JSONObject> {
+    fun mergeTrailingLaps(ivs: List<JSONObject>, planSteps: Int = 0): List<JSONObject> {
         fun secs(iv: JSONObject) = iv.num("moving_time") ?: iv.num("elapsed_time") ?: 0.0
         val out = ivs.toMutableList()
-        while (out.size >= 2 && secs(out.last()) < STRAY_LAP) {
+        // only a lap the plan has no step for (more laps than planned steps) is a stray; a planned short last step stays its own
+        while (out.size >= 2 && secs(out.last()) < STRAY_LAP && (planSteps <= 0 || out.size > planSteps)) {
             val b = out.removeAt(out.lastIndex); val a = JSONObject(out.last().toString())
             val ta = secs(a); val tb = secs(b); val t = ta + tb
             fun both(k: String) = a.num(k) != null && b.num(k) != null
@@ -685,7 +686,7 @@ object WorkoutDetail {
                 flattenPlan(doc, ftp, maxHr, lthr, notes = descMatched.map { it?.note }, easyFallback = true,
                     roles = Roles(descMatched, isAllWorkName(activity.optString("name")) || isAllWorkName(event?.optString("name"))))
             }
-        val ivs = mergeTrailingLaps(intervals?.optJSONArray("icu_intervals")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty())
+        val ivs = mergeTrailingLaps(intervals?.optJSONArray("icu_intervals")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty(), plan.size)
         fun secs(iv: JSONObject) = iv.num("moving_time") ?: iv.num("elapsed_time") ?: 0.0
         val matched = align(plan, ivs.map { secs(it) to (it.num("distance") ?: 0.0) })
         val planTargets = plan.any { it.loW != null }

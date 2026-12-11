@@ -937,6 +937,9 @@ class RulesTest {
         assertEquals(29.0, m[0].getDouble("end_index"), 1e-9)
         assertEquals(2, WorkoutDetail.mergeTrailingLaps(listOf(lap(600, 200.0), lap(30, 300.0))).size)
         assertEquals(1, WorkoutDetail.mergeTrailingLaps(listOf(lap(5, 200.0))).size)
+        // a short last lap the plan has a step for (a planned 15 s recovery) stays its own step
+        assertEquals(2, WorkoutDetail.mergeTrailingLaps(listOf(lap(600, 200.0), lap(15, 300.0)), planSteps = 2).size)
+        assertEquals(1, WorkoutDetail.mergeTrailingLaps(listOf(lap(600, 200.0), lap(15, 300.0)), planSteps = 1).size)
     }
 
     @Test fun coachLoadLines() {
