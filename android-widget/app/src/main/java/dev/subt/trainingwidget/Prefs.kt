@@ -298,6 +298,16 @@ object Prefs {
     fun lt1(ctx: Context): Int = sp(ctx).getInt("lt1_hr", 153)
     fun setLt1(ctx: Context, v: Int) = sp(ctx).edit().putInt("lt1_hr", v).apply()
 
+    // ---- intervals.icu seasons (SEASON_START events): (fetched at, [(date, name)])
+    fun seasons(ctx: Context): Pair<Long, List<Pair<String, String>>>? = sp(ctx).getString("seasons", null)?.let {
+        runCatching {
+            val o = org.json.JSONObject(it); val a = o.getJSONArray("s")
+            o.getLong("t") to (0 until a.length()).map { i -> a.getJSONObject(i).let { x -> x.getString("d") to x.optString("n") } }
+        }.getOrNull()
+    }
+    fun saveSeasons(ctx: Context, l: List<Pair<String, String>>) = sp(ctx).edit().putString("seasons", org.json.JSONObject().put("t", System.currentTimeMillis())
+        .put("s", org.json.JSONArray().apply { l.forEach { put(org.json.JSONObject().put("d", it.first).put("n", it.second)) } }).toString()).apply()
+
     // ---- coach: tone of the hand-off prompt (0 direct, 1 encouraging, 2 analytical)
     fun coachTone(ctx: Context): Int = sp(ctx).getInt("coach_tone", 0).coerceIn(0, 2)
     fun setCoachTone(ctx: Context, v: Int) = sp(ctx).edit().putInt("coach_tone", v.coerceIn(0, 2)).apply()

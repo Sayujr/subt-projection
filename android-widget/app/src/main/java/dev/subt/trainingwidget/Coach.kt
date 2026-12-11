@@ -162,10 +162,11 @@ object Coach {
 
     // ---------------------------------------------------------------- WORKOUT
 
-    /** Earlier SubT reps (power per rep) for the "vs last 3 months" line; empty when not loaded yet. */
-    fun repHistory(ctx: Context): List<SubtRep> = Prefs.subtReps(ctx)?.second.orEmpty()
+    /** What the "vs last 3 months" line needs besides the workout: earlier SubT reps and the intervals.icu season starts (date, name). Empty when not loaded yet. */
+    data class RepCtx(val history: List<SubtRep> = emptyList(), val seasons: List<Pair<String, String>> = emptyList())
+    fun repCtx(ctx: Context) = RepCtx(Prefs.subtReps(ctx)?.second.orEmpty(), Prefs.seasons(ctx)?.second.orEmpty())
 
-    fun workout(det: WorkoutDetail.Detail, zones: Zones.Run?, history: List<SubtRep> = emptyList()): Readout {
+    fun workout(det: WorkoutDetail.Detail, zones: Zones.Run?, rep: RepCtx = RepCtx()): Readout {
         val lines = mutableListOf<Line>()
         val wk = det.work
         val workSteps = det.steps.filter { it.isWork }
@@ -196,7 +197,10 @@ object Coach {
                 RepJudge.held(workSteps.map { it.power.avg }, noun.lowercase())?.let {
                     lines += Line(if (it.verdict == RepJudge.Verdict.FADED) Level.WATCH else Level.GOOD, it.text)
                 }
-                if (SubtWorkouts.isSubtWorkout(det.name)) RepJudge.trend(workSteps.map { it.power.avg }, workSteps.map { it.seconds }, det.date, det.id, history)?.let {
+                if (SubtWorkouts.isSubtWorkout(det.name)) RepJudge.trend(
+                    workSteps.map { it.power.avg }, workSteps.map { if (it.plannedSec > 0) it.plannedSec else it.seconds }, det.date, det.id, rep.history,
+                    rep.seasons.filter { it.first <= det.date }.maxByOrNull { it.first }?.first, rep.seasons.filter { it.first <= det.date }.maxByOrNull { it.first }?.second,
+                )?.let {
                     lines += Line(Level.INFO, it)
                 }
                 val over172 = wk.hrOver?.frac ?: wk.hr172?.let { 1 - it }

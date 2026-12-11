@@ -852,9 +852,9 @@ class RulesTest {
         val work = (0 until ivs.length()).map { ivs.getJSONObject(it) }.filter { it.getString("type") == "WORK" }
         val firstAvg = work.first().getDouble("average_watts")
         val last = work.last()
-        // the last rep 15% under the first: the second half (reps 3-4) ends well below the first half (reps 1-2)
-        val factor = firstAvg * 0.85 / last.getDouble("average_watts")
-        last.put("average_watts", firstAvg * 0.85)
+        // the last rep 5% under the first rep (the best of the first half is the second rep, 324 W): more than 2% under it
+        val factor = firstAvg * 0.95 / last.getDouble("average_watts")
+        last.put("average_watts", firstAvg * 0.95)
         val streams = raw.getJSONArray("s")
         for (i in 0 until streams.length()) {
             val st = streams.getJSONObject(i)

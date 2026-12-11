@@ -656,6 +656,14 @@ class IcuApi(private val creds: Credentials) {
         sendJson("PUT", "/athlete/$ath/events/$eventId", JSONObject().put("category", category))
     }
 
+    /** Season starts (calendar events of category SEASON_START) over the last 8 years: (date, name), oldest first. Read-only. */
+    fun fetchSeasons(today: LocalDate = LocalDate.now()): List<Pair<String, String>> {
+        val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        return getArray("/athlete/$ath/events", mapOf("oldest" to today.minusYears(8).toString(), "newest" to today.plusDays(1).toString(), "category" to "SEASON_START"))
+            .objects().filter { it.optString("category") == "SEASON_START" && date(it).isNotEmpty() }
+            .map { date(it) to (if (it.isNull("name")) "" else it.optString("name")) }.sortedBy { it.first }
+    }
+
     /** The "Coach notes" NOTE events in [start]..[end]: date → (event id, description). Read-only. */
     fun fetchCoachNotes(start: LocalDate, end: LocalDate): Map<String, Pair<Long, String>> {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")

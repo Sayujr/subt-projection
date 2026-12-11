@@ -275,45 +275,58 @@ class BatchRulesTest {
     }
 
     // ---- RepJudge: held power, trend against earlier reps, HR near 165
-    @Test fun heldPowerUsesHalvesBestRepAndLastTwo() {
+    @Test fun heldPowerIsJudgedOnTheLastTwoRepsAgainstTheFirstHalfsBest() {
         val h = RepJudge.held(listOf(313.0, 320.0, 315.0, 320.0, 319.0, 317.0))!!
         assertEquals(RepJudge.Verdict.HELD, h.verdict)
-        assertEquals("Held power: second half 319 W vs first half 316 W (+3 W) · best rep 320 W (rep 2 and 4) · last two 319/317 W, within 3 W of best", h.text)
-        // 12 reps: 1-6 vs 7-12
+        assertEquals("Held power: last two 319/317 W vs best of first half 320 W (0%/−1%) · best rep 320 W (rep 2 and 4) · second half avg 319 W vs first half 316 W", h.text)
+        // 12 reps: the first half is reps 1-6, both last reps 6% under its best
         val faded = RepJudge.held(List(6) { 330.0 } + List(6) { 310.0 })!!
         assertEquals(RepJudge.Verdict.FADED, faded.verdict)
-        assertTrue(faded.text, faded.text.startsWith("Faded: second half 310 W vs first half 330 W (−20 W)"))
+        assertTrue(faded.text, faded.text.startsWith("Faded: rep 11 310 W, 6% under first-half best 330 W; rep 12 310 W, 6% under first-half best 330 W · best rep 330 W"))
+        // only one of the last two faded: still faded, and only that rep is named
+        val one = RepJudge.held(listOf(327.0, 320.0, 325.0, 326.0, 325.0, 317.0))!!
+        assertEquals("Faded: rep 6 317 W, 3% under first-half best 327 W", one.text.substringBefore(" · "))
+        // built needs both over +2%; one is not enough
         assertEquals(RepJudge.Verdict.BUILT, RepJudge.held(List(6) { 300.0 } + List(6) { 310.0 })!!.verdict)
-        // exactly 2% is still held; the middle rep of an odd count belongs to neither half
+        assertEquals(RepJudge.Verdict.HELD, RepJudge.held(listOf(300.0, 300.0, 300.0, 300.0, 310.0, 300.0))!!.verdict)
+        // exactly 2% under is still held; two reps judge the last one only
         assertEquals(RepJudge.Verdict.HELD, RepJudge.held(listOf(300.0, 294.0))!!.verdict)
+        assertTrue(RepJudge.held(listOf(300.0, 310.0), "step")!!.text.contains("last step 310 W vs best of first half 300 W (+3%) · best step 310 W (step 2)"))
+        // the middle rep of an odd count is outside the first half but one of the last two when there are three
         val odd = RepJudge.held(listOf(300.0, 100.0, 320.0))!!
-        assertTrue(odd.text, odd.text.contains("second half 320 W vs first half 300 W (+20 W)") && odd.verdict == RepJudge.Verdict.BUILT)
-        // a best rep that came after the first half is called out, ties of three read "reps 1, 2 and 3"
-        assertTrue(RepJudge.held(listOf(300.0, 305.0, 320.0, 310.0))!!.text.contains("first-half best 305 W"))
+        assertEquals(RepJudge.Verdict.FADED, odd.verdict)
+        assertTrue(odd.text, odd.text.startsWith("Faded: rep 2 100 W, 67% under first-half best 300 W"))
+        assertTrue(RepJudge.held(listOf(300.0, 305.0, 320.0, 310.0))!!.text.contains("best of first half 305 W"))
         assertTrue(RepJudge.held(listOf(320.0, 320.0, 320.0, 310.0))!!.text.contains("(reps 1, 2 and 3)"))
-        assertTrue(RepJudge.held(listOf(320.0, 320.0, 320.0, 320.0))!!.text.endsWith("at best"))
+        assertTrue(RepJudge.held(listOf(320.0, 320.0, 320.0, 320.0))!!.text.contains("last two 320/320 W vs best of first half 320 W (0%/0%)"))
         assertNull(RepJudge.held(listOf(320.0)))
         assertNull(RepJudge.held(listOf(320.0, null)))
-        assertTrue(RepJudge.held(listOf(300.0, 310.0), "step")!!.text.contains("best step 310 W (step 2)"))
     }
 
     private fun hist(date: String, w: Double?, sec: Int = 360, id: String = "h$date$w") = SubtRep(id, date, "6'x6 repeats", 1, sec, 4.3, 160.0, 166.0, w)
 
-    @Test fun trendAgainstSimilarEarlierReps() {
+    @Test fun trendAgainstSameLengthEarlierReps() {
         val three = listOf(328.0, 300.0, 310.0, 312.0, 314.0, 316.0, 318.0, 314.0).mapIndexed { i, w -> hist("2026-11-${10 + i}", w) }
-        val history = three + hist("2026-06-01", 331.0) + hist("2026-11-20", 400.0, sec = 600) + hist("2026-04-01", 500.0) + hist("2026-12-10", 450.0, id = "today") + hist("2026-11-15", 420.0, sec = 300, id = "x")
+        // 600 s and 330 s reps (not exactly 6'), pre-switch reps and today's own reps are left out
+        val history = three + hist("2026-06-01", 331.0) + hist("2026-11-20", 400.0, sec = 600) + hist("2026-04-01", 500.0) + hist("2026-12-10", 450.0, id = "today") + hist("2026-11-15", 420.0, sec = 330, id = "x")
         val today = listOf(313.0, 320.0, 315.0, 320.0, 319.0, 317.0)
-        val line = RepJudge.trend(today, List(6) { 360 }, "2026-12-10", "today", history)!!
-        // 600 s and 300 s reps, pre-switch reps and today's own reps are left out
-        assertEquals("vs last 3 months (6' reps): best rep today 320 W vs best 3-month rep 328 W (−8) · today's avg 317 W vs 3-month avg 314 W (+3) · best since May 331 W", line)
+        val base = "vs last 3 months (6' reps): best rep today 320 W vs best 3-month rep 328 W (−8) · today's avg 317 W vs 3-month avg 314 W (+3)"
+        assertEquals("$base · best in 12 months 331 W", RepJudge.trend(today, List(6) { 360 }, "2026-12-10", "today", history))
+        // the latest season start on or before the workout date gives "this season"; a start after it is ignored
+        assertEquals("$base · best this season (2026) 331 W · best in 12 months 331 W", RepJudge.trend(today, List(6) { 360 }, "2026-12-10", "today", history, "2025-11-30", "2026"))
+        assertEquals("$base · best this season 328 W · best in 12 months 331 W", RepJudge.trend(today, List(6) { 360 }, "2026-12-10", "today", history, "2026-07-01", ""))
+        // the planned 6' counts even when the reps ran a few seconds off
+        assertEquals("$base · best in 12 months 331 W", RepJudge.trend(today, List(6) { 360 }, "2026-12-10", "today", history.map { if (it.seconds == 360) it.copy(seconds = 357) else it }))
+        // 5' reps match only 5' reps
+        assertNull(RepJudge.trend(today, List(6) { 300 }, "2026-12-10", "today", history))
     }
 
-    @Test fun trendNeedsThreeSimilarRepsAndNamesNewBests() {
+    @Test fun trendNeedsThreeSameLengthRepsAndNamesNewBests() {
         val two = listOf(hist("2026-11-01", 320.0), hist("2026-11-02", 322.0), hist("2026-11-03", 321.0, sec = 480))
         assertNull(RepJudge.trend(listOf(320.0), listOf(360), "2026-12-10", "t", two))
         val enough = two + hist("2026-11-04", 318.0)
-        val line = RepJudge.trend(listOf(330.0, 325.0), listOf(360, 362), "2026-12-10", "t", enough)!!
-        assertTrue(line, line.contains("a new best since May (was 322 W)"))
+        val line = RepJudge.trend(listOf(330.0, 325.0), listOf(360, 362), "2026-12-10", "t", enough, "2025-11-30", "2026")!!
+        assertTrue(line, line.contains("a new best this season (2026) (was 322 W)") && line.contains("a new best in 12 months (was 322 W)"))
         assertNull(RepJudge.trend(listOf(null), listOf(360), "2026-12-10", "t", enough))
         assertNull(RepJudge.trend(listOf(320.0), listOf(360), "2026-12-10", "t", emptyList()))
     }

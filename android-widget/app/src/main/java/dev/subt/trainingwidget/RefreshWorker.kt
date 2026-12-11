@@ -54,6 +54,13 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                 runCatching { IcuApi(creds).fetchPbs() }.onSuccess { Prefs.savePbs(ctx, it) }
             }
         }
+        // Seasons (SEASON_START events) change rarely: refresh daily
+        if (creds != null) {
+            val se = Prefs.seasons(ctx)
+            if (se == null || System.currentTimeMillis() - se.first > 24 * 3600_000L || inputData.getBoolean(FORCE, false)) {
+                runCatching { IcuApi(creds).fetchSeasons() }.onSuccess { Prefs.saveSeasons(ctx, it) }
+            }
+        }
         // SubT: the original rule (projection page data) before the switch month, your SubT workouts' reps after
         val force = inputData.getBoolean(FORCE, false)
         val page = Prefs.subtPage(ctx)

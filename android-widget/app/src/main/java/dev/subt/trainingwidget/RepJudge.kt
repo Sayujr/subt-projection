@@ -13,11 +13,12 @@ object RepJudge {
     enum class Verdict { FADED, HELD, BUILT }
     data class Held(val verdict: Verdict, val text: String)
 
-    /** Second half this far below / above the first half (as a share of the first half) counts as faded / built. */
-    const val HALF_TOLERANCE = 0.02
+    /** A last rep this far under (over) the first half's best counts as faded (built). */
+    const val TOLERANCE = 0.02
 
     private fun w(v: Double) = "${v.roundToInt()} W"
     private fun signed(v: Int) = if (v > 0) "+$v" else if (v < 0) "−${-v}" else "0"
+    private fun spct(v: Double): String { val r = (v * 100).roundToInt(); return (if (r > 0) "+$r" else if (r < 0) "−${-r}" else "0") + "%" }
 
     /** "rep 2", "rep 2 and 4", "reps 2, 4 and 6". */
     private fun repList(noun: String, nums: List<Int>): String = when (nums.size) {
@@ -27,11 +28,11 @@ object RepJudge {
     }
 
     /**
-     * Held power over all reps. [powers] = average power of each work rep in order (null = unknown, left out; rep
-     * numbers still count the gaps). Halves: with n reps each half is n / 2 reps, the first and the last ones; with an
-     * odd count the middle rep goes to neither half. Faded = second half more than 2% under the first, built = more than
-     * 2% over, else held. Also the best rep (and the first half's best when the best came later) and the last two reps
-     * against the best. Null with fewer than two reps.
+     * Held power over all reps. [powers] = average power of each work rep in order (null = unknown, left out).
+     * Verdict: each of the last two reps against the best rep of the first half (with n reps the first half is the
+     * first n / 2; with two reps only the last one is judged). Faded if either is more than 2% under that best,
+     * built if both are more than 2% over, else held. The halves' averages and the best rep are shown for information.
+     * Null with fewer than two reps.
      */
     fun held(powers: List<Double?>, noun: String = "rep"): Held? {
         val reps = powers.mapIndexedNotNull { i, p -> if (p != null && p > 0) (i + 1) to p else null }
@@ -41,60 +42,66 @@ object RepJudge {
         val first = reps.take(half).map { it.second }
         val second = reps.takeLast(half).map { it.second }
         val fa = first.average(); val sa = second.average()
-        val change = (sa - fa) / fa
-        val verdict = when { change < -HALF_TOLERANCE -> Verdict.FADED; change > HALF_TOLERANCE -> Verdict.BUILT; else -> Verdict.HELD }
-        val diff = sa.roundToInt() - fa.roundToInt()
+        val fb = first.max()
+        val judged = reps.takeLast(if (n >= 3) 2 else 1)
+        val rel = judged.map { (it.second - fb) / fb }
+        val verdict = when {
+            rel.any { it < -TOLERANCE } -> Verdict.FADED
+            rel.all { it > TOLERANCE } -> Verdict.BUILT
+            else -> Verdict.HELD
+        }
         val best = reps.maxOf { it.second }
         val bestNums = reps.filter { it.second.roundToInt() == best.roundToInt() }.map { it.first }
-        val firstBest = first.max()
-        val parts = mutableListOf("second half ${w(sa)} vs first half ${w(fa)} (${signed(diff)} W)")
-        parts += "best $noun ${w(best)} (${repList(noun, bestNums)})"
-        if (best.roundToInt() - firstBest.roundToInt() >= 1) parts += "first-half best ${w(firstBest)}"
-        if (n >= 3) {
-            val last2 = reps.takeLast(2).map { it.second }
-            val gap = best.roundToInt() - last2.min().roundToInt()
-            parts += "last two ${last2.joinToString("/") { it.roundToInt().toString() }} W, " + if (gap <= 0) "at best" else "within $gap W of best"
+        val tail = "best $noun ${w(best)} (${repList(noun, bestNums)}) · second half avg ${w(sa)} vs first half ${w(fa)}"
+        val text = when (verdict) {
+            Verdict.FADED -> "Faded: " + judged.indices.filter { rel[it] < -TOLERANCE }.joinToString("; ") {
+                "$noun ${judged[it].first} ${w(judged[it].second)}, ${(-rel[it] * 100).roundToInt()}% under first-half best ${w(fb)}"
+            } + " · $tail"
+            else -> (if (verdict == Verdict.BUILT) "Built power: " else "Held power: ") +
+                "last ${if (judged.size == 2) "two" else noun} ${judged.joinToString("/") { it.second.roundToInt().toString() }} W vs best of first half ${w(fb)} " +
+                "(${rel.joinToString("/") { spct(it) }}) · $tail"
         }
-        val head = when (verdict) { Verdict.FADED -> "Faded: "; Verdict.HELD -> "Held power: "; Verdict.BUILT -> "Built power: " }
-        return Held(verdict, head + parts.joinToString(" · "))
+        return Held(verdict, text)
     }
 
-    /** Similar reps: same duration within ±10%. */
-    fun similar(sec: Int, ref: Double) = ref > 0 && abs(sec - ref) <= 0.10 * ref
-
-    private fun monthName(month: String): String = runCatching {
-        java.time.Month.of(month.substring(5, 7).toInt()).getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)
-    }.getOrDefault(month)
+    /** Planned or actual rep length, rounded to the nearest 30 s: the key reps are matched on. */
+    fun lenKey(sec: Int) = (sec + 15) / 30 * 30
 
     /**
-     * Today's reps against earlier SubT reps of similar length (±10% of today's median rep time), power in W as recorded
-     * (reps carry no CP, so changes of CP are not adjusted for). History = reps from [seasonStart] ("yyyy-MM", the 3-6-10
-     * switch month: earlier laps follow another rule and are not comparable) before [date], excluding [activityId].
-     * Needs at least [MIN_SIMILAR] similar reps in the last 3 months, else null. The long best covers 12 months or, when the
-     * season began later, since the season start ("best since May").
+     * Today's reps against earlier SubT reps of exactly the same length ([lenKey] of today's rep length: the planned
+     * step time when known, else the actual one), power in W as recorded (reps carry no CP, so changes of CP are not
+     * adjusted for). History = reps from [historyFrom] ("yyyy-MM", the 3-6-10 switch month: earlier laps follow another
+     * rule) before [date], excluding [activityId]. Needs at least [MIN_SIMILAR] such reps in the last 3 months, else null.
+     * Long bests: this season ([seasonStart] "yyyy-MM-dd" with its [seasonName], the latest intervals.icu season start on or
+     * before [date]) when there is one, and the last 12 months.
      */
     const val MIN_SIMILAR = 3
     fun trend(
-        todayPower: List<Double?>, todaySec: List<Int>, date: String, activityId: String, history: List<SubtRep>, seasonStart: String = SubtWorkouts.SWITCH_MONTH,
+        todayPower: List<Double?>, todaySec: List<Int>, date: String, activityId: String, history: List<SubtRep>,
+        seasonStart: String? = null, seasonName: String? = null, historyFrom: String = SubtWorkouts.SWITCH_MONTH,
     ): String? {
         val tp = todayPower.filterNotNull().filter { it > 0 }
         if (tp.isEmpty() || todaySec.isEmpty()) return null
         val d = runCatching { LocalDate.parse(date) }.getOrNull() ?: return null
-        val ref = todaySec.sorted().let { (it[(it.size - 1) / 2] + it[it.size / 2]) / 2.0 }
-        val pool = history.filter { it.watts != null && it.activityId != activityId && it.date < date && it.date.take(7) >= seasonStart && similar(it.seconds, ref) }
+        val key = todaySec.map { lenKey(it) }.sorted().let { it[it.size / 2] }
+        val pool = history.filter { it.watts != null && it.activityId != activityId && it.date < date && it.date.take(7) >= historyFrom && lenKey(it.seconds) == key }
         val m3 = pool.filter { it.date >= d.minusMonths(3).toString() }.map { it.watts!! }
         if (m3.size < MIN_SIMILAR) return null
         val bestToday = tp.max(); val avgToday = tp.average()
         val best3 = m3.max(); val avg3 = m3.average()
-        val yearStart = d.minusMonths(12).toString()
-        val seasonFrom = "$seasonStart-01"
-        val longFrom = if (seasonFrom > yearStart) seasonFrom else yearStart
-        val longLabel = if (seasonFrom > yearStart) "since ${monthName(seasonStart)}" else "in 12 months"
-        val bestLong = pool.filter { it.date >= longFrom }.maxOf { it.watts!! }
-        val mins = (ref / 60).roundToInt()
-        val longText = if (bestToday.roundToInt() > bestLong.roundToInt()) "a new best $longLabel (was ${w(bestLong)})" else "best $longLabel ${w(bestLong)}"
-        return "vs last 3 months ($mins' reps): best rep today ${w(bestToday)} vs best 3-month rep ${w(best3)} (${signed(bestToday.roundToInt() - best3.roundToInt())})" +
-            " · today's avg ${w(avgToday)} vs 3-month avg ${w(avg3)} (${signed(avgToday.roundToInt() - avg3.roundToInt())}) · $longText"
+        fun longBest(label: String, from: String): String? {
+            val b = pool.filter { it.date >= from }.maxOfOrNull { it.watts!! } ?: return null
+            return if (bestToday.roundToInt() > b.roundToInt()) "a new best $label (was ${w(b)})" else "best $label ${w(b)}"
+        }
+        val season = seasonStart?.takeIf { it <= date }?.let { from ->
+            longBest("this season" + (seasonName?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""), from)
+        }
+        val year = longBest("in 12 months", d.minusMonths(12).toString())
+        val mins = key / 60.0
+        val len = if (key % 60 == 0) "${key / 60}'" else "${(mins * 10).roundToInt() / 10.0}'"
+        return "vs last 3 months ($len reps): best rep today ${w(bestToday)} vs best 3-month rep ${w(best3)} (${signed(bestToday.roundToInt() - best3.roundToInt())})" +
+            " · today's avg ${w(avgToday)} vs 3-month avg ${w(avg3)} (${signed(avgToday.roundToInt() - avg3.roundToInt())})" +
+            listOfNotNull(season, year).joinToString("") { " · $it" }
     }
 
     /**
