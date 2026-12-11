@@ -142,7 +142,7 @@ class SessionChartView(ctx: Context, private val stats: List<GymOverload.Session
 }
 
 /** One exercise: the top work-set weight over recent sessions, then today's dot on whiskers showing today's expected range. */
-class ExLineView(ctx: Context, private val points: List<Double>, private val today: Double, private val lo: Double?, private val hi: Double?, private val color: Int) : View(ctx) {
+class ExLineView(ctx: Context, private val points: List<Double>, private val today: Double, private val lo: Double?, private val hi: Double?, private val color: Int, private val valueLabel: String? = null) : View(ctx) {
     private val d = resources.displayMetrics.density
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(getDefaultSize(0, w), (74 * d).roundToInt())
 
@@ -170,6 +170,11 @@ class ExLineView(ctx: Context, private val points: List<Double>, private val tod
         c.drawPath(lp, pt(OverloadColors.LINE).apply { style = Paint.Style.STROKE; strokeWidth = 2 * d; strokeJoin = Paint.Join.ROUND })
         for ((i, v) in points.withIndex()) c.drawCircle(x(i), y(v), 3.5f * d, pt(OverloadColors.LINE))
         c.drawCircle(xw, y(today), 7.5f * d, pt(color))
+        if (valueLabel != null) {
+            val lab = pt(GymColors.DIM, 12f, d)
+            c.drawText(valueLabel, xw + 12 * d, y(today) + 4 * d, lab)
+            c.drawText("lb", xw + 12 * d, y(today) + 18 * d, lab)
+        }
     }
 }
 
@@ -432,6 +437,11 @@ class GymOverloadUi(private val ui: GymUi, private val a: Activity, private val 
         }
         ui.addView(box, TilesView(a, tiles), top = 6)
         ui.text(box, r.text, 14.5f, OverloadColors.text(r.dot), top = 8)
+        for (pr in r.prs) ui.text(box, pr, 12.5f, GymColors.GOOD, top = 3)
+        if (r.volume > 0 && r.volTrend.isNotEmpty()) {
+            ui.text(box, "Work-set volume per session", 12.5f, GymColors.DIM, top = 8)
+            ui.addView(box, ExLineView(a, r.volTrend, r.volume, null, null, color, String.format(Locale.US, "%,d", Math.rint(r.volume).toLong())), top = 2)
+        }
         if (r.compound) {
             val lift = Gym.liftOfExercise(r.title)!!
             for (k in r.cls.filter { it.top }) {

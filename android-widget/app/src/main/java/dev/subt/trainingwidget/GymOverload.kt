@@ -52,6 +52,11 @@ object GymOverload {
         /** Top work weight of each earlier session, oldest first (at most 6). */
         val trend: List<Double>,
     ) {
+        /** Work-set volume of each earlier session of this exercise, oldest first (at most 6), and today's. */
+        var volTrend: List<Double> = emptyList()
+        var volume: Double = 0.0
+        /** Hevy-style PR lines earned today against all earlier history ([prs]). */
+        var prs: List<String> = emptyList()
         val setsLabel: String get() = if (work.isEmpty()) "holds only" else {
             val reps = work.groupingBy { it.reps }.eachCount().entries.maxWithOrNull(compareBy<Map.Entry<Int, Int>>({ it.value }, { it.key }))?.key ?: 0
             "${work.size}×$reps"
@@ -65,6 +70,45 @@ object GymOverload {
      * not logged; grey = held, lighter, or inside the range. Being over target is never bad by itself.
      */
     fun assess(title: String, today: List<Gym.SetLog>, history: List<List<Gym.SetLog>>, planned: Double? = null): ExResult {
+        val r = assessCore(title, today, history, planned)
+        r.volume = volume(today, r.compound)
+        r.volTrend = history.map { volume(it, r.compound) }.filter { it > 0 }.takeLast(6)
+        r.prs = prs(today, history, r.compound)
+        return r
+    }
+
+    /** Epley estimate, for 1..12 reps only (beyond that it is not meaningful). */
+    fun epley(w: Double, reps: Int): Double? = if (reps in 1..12 && w > 0) w * (1 + reps / 30.0) else null
+
+    /**
+     * Hevy-style PRs of [today] against every earlier session in [history] (oldest first), over work sets only (warm-ups and iso holds
+     * left out, as in [volume]). In this order: heaviest weight, best set at a weight used before (most reps there), set volume
+     * (best weight x reps), session volume, est. 1RM (Epley, up to 12 reps). Empty when there is no earlier work.
+     */
+    fun prs(today: List<Gym.SetLog>, history: List<List<Gym.SetLog>>, compound: Boolean): List<String> {
+        fun work(sets: List<Gym.SetLog>): List<Gym.SetLog> {
+            val r = GymRules.roles(sets, compound)
+            return sets.filterIndexed { i, x -> r[i] == GymRules.Role.WORK && x.weightLb > 0 && x.reps > 0 }
+        }
+        val tw = work(today)
+        val prior = history.map { work(it) }.filter { it.isNotEmpty() }
+        if (tw.isEmpty() || prior.isEmpty()) return emptyList()
+        val pw = prior.flatten()
+        val out = ArrayList<String>()
+        if (tw.maxOf { it.weightLb } > pw.maxOf { it.weightLb } + 0.01) out += "PR: heaviest weight"
+        val best = tw.filter { t -> pw.any { abs(it.weightLb - t.weightLb) < 0.25 } }
+            .filter { t -> t.reps > pw.filter { abs(it.weightLb - t.weightLb) < 0.25 }.maxOf { it.reps } }
+            .maxWithOrNull(compareBy<Gym.SetLog>({ it.weightLb }, { it.reps }))
+        if (best != null) out += "PR: best set at ${Gym.n1(Math.rint(best.weightLb))} lb (${best.reps} reps)"
+        if (tw.maxOf { it.weightLb * it.reps } > pw.maxOf { it.weightLb * it.reps } + 0.01) out += "PR: set volume"
+        if (tw.sumOf { it.weightLb * it.reps } > prior.maxOf { s -> s.sumOf { it.weightLb * it.reps } } + 0.01) out += "PR: session volume"
+        val te = tw.mapNotNull { epley(it.weightLb, it.reps) }.maxOrNull()
+        val pe = pw.mapNotNull { epley(it.weightLb, it.reps) }.maxOrNull()
+        if (te != null && (pe == null || te > pe + 0.01)) out += "PR: est. 1RM"
+        return out
+    }
+
+    private fun assessCore(title: String, today: List<Gym.SetLog>, history: List<List<Gym.SetLog>>, planned: Double?): ExResult {
         val kind = GymRules.kindOf(title)
         val compound = kind == GymRules.ExKind.COMPOUND
         val cap = if (compound) MAIN_RPE_CAP else RPE_CAP

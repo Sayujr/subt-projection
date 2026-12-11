@@ -175,10 +175,21 @@ object GymStore {
 }
 
 /** intervals.icu calls the Gym section needs beyond IcuApi (events: read one, edit one, add one; an activity's load and heart rate). */
+/** Counts the writes (POST/PUT/DELETE) made to intervals.icu through [GymIcu], so a run can tell whether it changed anything. */
+object WriteTally {
+    private val n = java.util.concurrent.atomic.AtomicLong()
+    fun note() { n.incrementAndGet() }
+    fun mark(): Long = n.get()
+    /** True when anything was written since [mark] (a value from [mark]). */
+    fun wroteSince(mark: Long): Boolean = wrote(mark, n.get())
+    fun wrote(before: Long, after: Long): Boolean = after != before
+}
+
 class GymIcu(private val creds: Credentials) {
     private val ath get() = URLEncoder.encode(creds.athleteId, "UTF-8")
 
-    private fun call(method: String, path: String, body: JSONObject? = null): String = IcuHttp.request(creds, method, path, body)
+    private fun call(method: String, path: String, body: JSONObject? = null): String =
+        IcuHttp.request(creds, method, path, body).also { if (method != "GET") WriteTally.note() }
 
     fun getEvent(id: Long): JSONObject = JSONObject(call("GET", "/athlete/$ath/events/$id"))
 
@@ -562,6 +573,7 @@ object GymSync {
     fun refresh(ctx: Context) = IcuWriteLock.hold { refreshLocked(ctx) }
 
     private fun refreshLocked(ctx: Context) {
+        val mark = WriteTally.mark()
         var problem: String? = null
         val creds = Prefs.credentials(ctx)
         if (creds != null) {
@@ -588,6 +600,14 @@ object GymSync {
         if (creds != null && problem == null) runCatching { RunTargetsRun.auto(ctx, creds) }.onFailure { DebugLog.error("run targets auto", it) }
         if (creds != null) runCatching { RunRating.rateRecent(ctx, creds) }.onFailure { DebugLog.error("run rating", it) }
         runCatching { refreshDescriptions(ctx, creds) }.onFailure { DebugLog.error("training-max descriptions", it) }
+        // Something was written to intervals.icu (created / paired / renamed / deleted / load): the snapshot fetched earlier is stale, so Today
+        // would show the old state. Fetch it again and re-render; allowed in quiet hours, as it follows a write that already happened.
+        if (creds != null && WriteTally.wroteSince(mark)) runCatching {
+            val history = Prefs.historyNeeded(ctx)
+            Prefs.saveSnapshot(ctx, IcuApi(creds).fetchSnapshot(historyDays = history.toLong(), knownForms = Prefs.formCache(ctx)), history)
+            WidgetRenderer.renderAll(ctx)
+            DebugLog.decision(ctx, "gym sync: wrote to intervals.icu → snapshot fetched again")
+        }.onFailure { DebugLog.error("gym sync: snapshot refetch after writes", it) }
         if (problem != null) throw IOException(problem)
     }
 

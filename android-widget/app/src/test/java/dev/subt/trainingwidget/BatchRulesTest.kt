@@ -233,4 +233,44 @@ class BatchRulesTest {
         val byDate = mapOf(d to Gym.DayIn(d, Gym.RunKind.SUBT, true), d.plusDays(5) to Gym.DayIn(d.plusDays(5), Gym.RunKind.RACE, false))
         assertEquals(listOf(SessionRules.BREAKS_RACE_RULE), SessionRules.gymSwitchWarnings(d, true, byDate))
     }
+
+    // ---------------------------------------------------------------- gym PRs and write tally
+
+    private fun sl(w: Double, r: Int) = Gym.SetLog("normal", w, r, null)
+
+    private val calfHistory = listOf(
+        listOf(sl(85.0, 10), sl(85.0, 10), sl(85.0, 15)),
+        listOf(sl(105.0, 10), sl(105.0, 5), sl(85.0, 5)),
+        listOf(sl(95.0, 8), sl(95.0, 5)),
+    )
+
+    @Test fun calfRaiseOnlyBestSetAt95Is12Reps() {
+        assertEquals(listOf("PR: best set at 95 lb (12 reps)"), GymOverload.prs(listOf(sl(95.0, 10), sl(95.0, 12)), calfHistory, false))
+    }
+
+    @Test fun heavierWeightAndEstimatedOneRepMaxArePrs() {
+        val p = GymOverload.prs(listOf(sl(110.0, 10), sl(110.0, 8)), calfHistory, false)
+        assertTrue(p.toString(), "PR: heaviest weight" in p)
+        assertTrue(p.toString(), "PR: est. 1RM" in p)
+        assertTrue(p.toString(), "PR: session volume" !in p)
+    }
+
+    @Test fun sessionAndSetVolumePrs() {
+        val p = GymOverload.prs(listOf(sl(85.0, 20), sl(85.0, 20), sl(85.0, 20)), calfHistory, false)
+        assertTrue(p.toString(), "PR: set volume" in p)
+        assertTrue(p.toString(), "PR: session volume" in p)
+    }
+
+    @Test fun noHistoryAndWarmupsGiveNoPr() {
+        assertTrue(GymOverload.prs(listOf(sl(95.0, 12)), emptyList(), false).isEmpty())
+        assertTrue(GymOverload.prs(listOf(Gym.SetLog("warmup", 200.0, 20, null)), calfHistory, false).isEmpty())
+    }
+
+    @Test fun writeTallyReportsWritesOnly() {
+        val m = WriteTally.mark()
+        assertFalse(WriteTally.wroteSince(m))
+        WriteTally.note()
+        assertTrue(WriteTally.wroteSince(m))
+        assertFalse(WriteTally.wrote(5, 5)); assertTrue(WriteTally.wrote(5, 6))
+    }
 }
