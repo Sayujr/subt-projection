@@ -67,7 +67,7 @@ object CoachSheet {
             val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(9), 0, 0) }
             row.addView(TextView(a).apply { text = "●"; setTextColor(levelColor(line.level)); setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f); setPadding(0, dp(4), dp(9), 0) })
             row.addView(TextView(a).apply {
-                text = line.text; setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setLineSpacing(dp(2).toFloat(), 1f)
+                LinkUi.set(this, line.linked, LINK); setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setLineSpacing(dp(2).toFloat(), 1f)
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             col.addView(row)
         }

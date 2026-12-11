@@ -1168,7 +1168,10 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         val ls = card(col)
         val ld = date(latest.first().date)
         label(ls, "Latest session · ${ld?.format(edm) ?: latest.first().date}")
-        text(ls, latest.first().activityName, 17f, bold = true, top = 2)
+        text(ls, latest.first().activityName, 17f, bold = true, top = 2).also { tv ->
+            val id = latest.first().activityId; val nm = latest.first().activityName
+            LinkUi.set(tv, Linked(nm, listOf(Link(0, nm.length, id)))) { WorkoutActivity.open(a, it, nm) }
+        }
         val totalMin = latest.sumOf { it.seconds } / 60.0
         val avgPace = latest.sumOf { it.pace * it.seconds } / latest.sumOf { it.seconds }
         val avgHr = latest.sumOf { it.avgHr * it.seconds } / latest.sumOf { it.seconds }

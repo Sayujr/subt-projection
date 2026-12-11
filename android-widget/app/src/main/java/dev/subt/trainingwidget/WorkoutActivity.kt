@@ -448,14 +448,16 @@ class WorkoutActivity : Activity() {
         label(c, "Coach's recap", GOOD)
         val recap = section?.recap
         if (recap != null) {
-            val lines = recap.split("\n")
-            val tv = text(c, lines.take(4).joinToString("\n"), 14f, TEXT, top = 4)
+            // the note is plain text: dated bests are tappable when the app's own line says the same thing
+            val lines = Linked.relink(recap.split("\n"), Coach.workout(det, z, Coach.repCtx(this)).lines.map { it.linked })
+            val tv = text(c, "", 14f, TEXT, top = 4)
+            LinkUi.set(tv, Linked.join(lines.take(4)), OVER_C)
             if (lines.size > 4) {
                 var open = false
                 val more = text(c, "More", 13f, OVER_C, top = 4)
                 more.setOnClickListener {
                     open = !open
-                    tv.text = if (open) recap else lines.take(4).joinToString("\n")
+                    LinkUi.set(tv, Linked.join(if (open) lines else lines.take(4)), OVER_C)
                     more.text = if (open) "Less" else "More"
                 }
             }
@@ -465,7 +467,7 @@ class WorkoutActivity : Activity() {
             for (l in Coach.workout(det, z, Coach.repCtx(this)).lines) {
                 val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(7), 0, 0) }
                 r.addView(TextView(this).apply { text = "●"; setTextColor(coachLevelColor(l.level)); setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f); setPadding(0, dp(3), dp(8), 0) })
-                r.addView(TextView(this).apply { text = l.text; setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                r.addView(TextView(this).apply { LinkUi.set(this, l.linked, OVER_C); setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 c.addView(r)
             }
         }

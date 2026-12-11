@@ -16,7 +16,9 @@ import kotlin.math.roundToInt
 object Coach {
     enum class Topic { TODAY, LOAD, WORKOUT, WEEK, SUBT, RACE }
     enum class Level { GOOD, WATCH, ACT, INFO }
-    data class Line(val level: Level, val text: String)
+    data class Line(val level: Level, val text: String, val links: List<Link> = emptyList()) {
+        val linked: Linked get() = Linked(text, links)
+    }
     /** [data] is a plain-text dump of the facts used, for the hand-off prompt. */
     data class Readout(val title: String, val lines: List<Line>, val data: String, val questions: List<String>)
 
@@ -197,11 +199,11 @@ object Coach {
                 RepJudge.held(workSteps.map { it.power.avg }, noun.lowercase())?.let {
                     lines += Line(if (it.verdict == RepJudge.Verdict.FADED) Level.WATCH else Level.GOOD, it.text)
                 }
-                if (SubtWorkouts.isSubtWorkout(det.name)) RepJudge.trend(
+                if (SubtWorkouts.isSubtWorkout(det.name)) RepJudge.trendLinked(
                     workSteps.map { it.power.avg }, workSteps.map { if (it.plannedSec > 0) it.plannedSec else it.seconds }, det.date, det.id, rep.history,
                     rep.seasons.filter { it.first <= det.date }.maxByOrNull { it.first }?.first, rep.seasons.filter { it.first <= det.date }.maxByOrNull { it.first }?.second,
                 )?.let {
-                    lines += Line(Level.INFO, it)
+                    lines += Line(Level.INFO, it.text, it.links)
                 }
                 val over172 = wk.hrOver?.frac ?: wk.hr172?.let { 1 - it }
                 if (over172 != null) lines += when {

@@ -76,32 +76,100 @@ object RepJudge {
      * before [date]) when there is one, and the last 12 months.
      */
     const val MIN_SIMILAR = 3
+
+    /** The best earlier rep of a set: its power, day, workout and rep number within that workout (null when unknown). */
+    data class Best(val watts: Double, val date: String, val activityId: String, val rep: Int?)
+
+    private val DAY_FMT = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.ENGLISH)
+
+    /** "Tue 18 Nov". */
+    fun dayLabel(date: String): String = runCatching { LocalDate.parse(date).format(DAY_FMT) }.getOrDefault(date)
+
+    /** "Tue 18 Nov, rep 4" (just the day when the rep number is unknown). */
+    fun bestLabel(b: Best): String = dayLabel(b.date) + (b.rep?.let { ", rep $it" } ?: "")
+
+    /** 1-based number of [r] among the reps [all] holds for its workout, in lap order; null when it is not in [all]. */
+    fun repNumber(r: SubtRep, all: List<SubtRep>): Int? {
+        val mine = all.filter { it.activityId == r.activityId }.sortedBy { it.index }
+        val i = mine.indexOfFirst { it.index == r.index }
+        return if (i < 0) null else i + 1
+    }
+
+    /**
+     * The strongest rep of [pool] on or after [from] ("yyyy-MM-dd"), with its day and rep number (counted in [all]).
+     * Equal watts (to the whole watt) go to the more recent rep. Null when there is none.
+     */
+    fun bestOf(pool: List<SubtRep>, from: String, all: List<SubtRep> = pool): Best? =
+        pool.filter { it.watts != null && it.date >= from }
+            .maxWithOrNull(compareBy<SubtRep>({ it.watts!!.roundToInt() }, { it.date }, { it.activityId }, { it.index }))
+            ?.let { Best(it.watts!!, it.date, it.activityId, repNumber(it, all)) }
+
+    private enum class Kind { EXISTING, NEW, TODAY }
+
+    /**
+     * One long-best clause for [label] ("this season (2026)", "in 12 months", or both joined by "and"):
+     * "best in 12 months 326 W (Tue 18 Nov, rep 4)", "a new best in 12 months (was 326 W, Tue 18 Nov, rep 4)",
+     * or, when nothing earlier is in the window, "best this season (2026) 320 W (today, rep 3)".
+     */
+    private fun longClause(out: LinkedBuilder, label: String, kind: Kind, b: Best?, today: Double, todayRep: Int?) {
+        when (kind) {
+            Kind.TODAY -> out.add("best $label ${w(today)} (today" + (todayRep?.let { ", rep $it" } ?: "") + ")")
+            Kind.NEW -> { out.add("a new best $label (was ${w(b!!.watts)}, "); out.link(bestLabel(b), b.activityId); out.add(")") }
+            Kind.EXISTING -> { out.add("best $label ${w(b!!.watts)} ("); out.link(bestLabel(b), b.activityId); out.add(")") }
+        }
+    }
+
     fun trend(
         todayPower: List<Double?>, todaySec: List<Int>, date: String, activityId: String, history: List<SubtRep>,
         seasonStart: String? = null, seasonName: String? = null, historyFrom: String = SubtWorkouts.SWITCH_MONTH,
-    ): String? {
+    ): String? = trendLinked(todayPower, todaySec, date, activityId, history, seasonStart, seasonName, historyFrom)?.text
+
+    /**
+     * [trend] with the dated bests as tappable links to their workouts. The season and 12-month bests count today's own
+     * reps too, so a season that began after the last similar rep still shows (with today as its best); when both long
+     * bests are the same rep they are one clause ("best this season (2026) and in 12 months 326 W (Tue 18 Nov, rep 4)").
+     */
+    fun trendLinked(
+        todayPower: List<Double?>, todaySec: List<Int>, date: String, activityId: String, history: List<SubtRep>,
+        seasonStart: String? = null, seasonName: String? = null, historyFrom: String = SubtWorkouts.SWITCH_MONTH,
+    ): Linked? {
         val tp = todayPower.filterNotNull().filter { it > 0 }
         if (tp.isEmpty() || todaySec.isEmpty()) return null
         val d = runCatching { LocalDate.parse(date) }.getOrNull() ?: return null
         val key = todaySec.sorted().let { (it[(it.size - 1) / 2] + it[it.size / 2]) / 2 }
         val pool = history.filter { it.watts != null && it.activityId != activityId && it.date < date && it.date.take(7) >= historyFrom && abs(it.seconds - key) <= LEN_TOLERANCE }
-        val m3 = pool.filter { it.date >= d.minusMonths(3).toString() }.map { it.watts!! }
+        val from3 = d.minusMonths(3).toString()
+        val m3 = pool.filter { it.date >= from3 }.map { it.watts!! }
         if (m3.size < MIN_SIMILAR) return null
         val bestToday = tp.max(); val avgToday = tp.average()
-        val best3 = m3.max(); val avg3 = m3.average()
-        fun longBest(label: String, from: String): String? {
-            val b = pool.filter { it.date >= from }.maxOfOrNull { it.watts!! } ?: return null
-            return if (bestToday.roundToInt() > b.roundToInt()) "a new best $label (was ${w(b)})" else "best $label ${w(b)}"
-        }
-        val season = seasonStart?.takeIf { it <= date }?.let { from ->
-            longBest("this season" + (seasonName?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""), from)
-        }
-        val year = longBest("in 12 months", d.minusMonths(12).toString())
+        val todayRep = todayPower.indexOfFirst { it != null && it > 0 && it.roundToInt() == bestToday.roundToInt() }.takeIf { it >= 0 }?.let { it + 1 }
+        val best3 = bestOf(pool, from3, history)!!
+        val avg3 = m3.average()
         val mins = key / 60.0
         val len = if (key % 60 == 0) "${key / 60}'" else "${(mins * 10).roundToInt() / 10.0}'"
-        return "vs last 3 months ($len reps): best rep today ${w(bestToday)} vs best 3-month rep ${w(best3)} (${signed(bestToday.roundToInt() - best3.roundToInt())})" +
-            " · today's avg ${w(avgToday)} vs 3-month avg ${w(avg3)} (${signed(avgToday.roundToInt() - avg3.roundToInt())})" +
-            listOfNotNull(season, year).joinToString("") { " · $it" }
+        val out = LinkedBuilder()
+        out.add("vs last 3 months ($len reps): best rep today ${w(bestToday)} vs best 3-month rep ${w(best3.watts)} (")
+        out.link(bestLabel(best3), best3.activityId)
+        out.add("; ${signed(bestToday.roundToInt() - best3.watts.roundToInt())})")
+        out.add(" · today's avg ${w(avgToday)} vs 3-month avg ${w(avg3)} (${signed(avgToday.roundToInt() - avg3.roundToInt())})")
+
+        fun kindOf(b: Best?) = when {
+            b == null -> Kind.TODAY
+            bestToday.roundToInt() > b.watts.roundToInt() -> Kind.NEW
+            else -> Kind.EXISTING
+        }
+        val seasonLabel = "this season" + (seasonName?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")
+        val yearB = bestOf(pool, d.minusMonths(12).toString(), history)
+        val seasonFrom = seasonStart?.takeIf { it <= date }
+        val seasonShown = seasonFrom != null
+        val sb = seasonFrom?.let { bestOf(pool, it, history) }
+        if (seasonShown && kindOf(sb) == kindOf(yearB) && sb == yearB) {
+            out.add(" · "); longClause(out, "$seasonLabel and in 12 months", kindOf(yearB), yearB, bestToday, todayRep)
+        } else {
+            if (seasonShown) { out.add(" · "); longClause(out, seasonLabel, kindOf(sb), sb, bestToday, todayRep) }
+            out.add(" · "); longClause(out, "in 12 months", kindOf(yearB), yearB, bestToday, todayRep)
+        }
+        return out.build()
     }
 
     /**

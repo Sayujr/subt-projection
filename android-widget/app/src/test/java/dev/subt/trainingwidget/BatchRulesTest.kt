@@ -310,14 +310,14 @@ class BatchRulesTest {
         // 600 s and 330 s reps (outside 345–375 s), pre-switch reps and today's own reps are left out
         val history = three + hist("2026-06-01", 331.0) + hist("2026-11-20", 400.0, sec = 600) + hist("2026-04-01", 500.0) + hist("2026-12-10", 450.0, id = "today") + hist("2026-11-15", 420.0, sec = 330, id = "x")
         val today = listOf(313.0, 320.0, 315.0, 320.0, 319.0, 317.0)
-        val base = "vs last 3 months (6' reps): best rep today 320 W vs best 3-month rep 328 W (−8) · today's avg 317 W vs 3-month avg 314 W (+3)"
-        assertEquals("$base · best in 12 months 331 W", RepJudge.trend(today, List(6) { 360 }, "2026-12-10", "today", history))
+        val base = "vs last 3 months (6' reps): best rep today 320 W vs best 3-month rep 328 W (Tue 10 Nov, rep 1; −8) · today's avg 317 W vs 3-month avg 314 W (+3)"
+        assertEquals("$base · best in 12 months 331 W (Mon 1 Jun, rep 1)", RepJudge.trend(today, List(6) { 360 }, "2026-12-10", "today", history))
         // the latest season start on or before the workout date gives "this season"; a start after it is ignored
-        assertEquals("$base · best this season (2026) 331 W · best in 12 months 331 W", RepJudge.trend(today, List(6) { 360 }, "2026-12-10", "today", history, "2025-11-30", "2026"))
-        assertEquals("$base · best this season 328 W · best in 12 months 331 W", RepJudge.trend(today, List(6) { 360 }, "2026-12-10", "today", history, "2026-07-01", ""))
+        assertEquals("$base · best this season (2026) and in 12 months 331 W (Mon 1 Jun, rep 1)", RepJudge.trend(today, List(6) { 360 }, "2026-12-10", "today", history, "2025-11-30", "2026"))
+        assertEquals("$base · best this season 328 W (Tue 10 Nov, rep 1) · best in 12 months 331 W (Mon 1 Jun, rep 1)", RepJudge.trend(today, List(6) { 360 }, "2026-12-10", "today", history, "2026-07-01", ""))
         // the planned 6' counts even when the reps ran a few seconds off
-        assertEquals("$base · best in 12 months 331 W", RepJudge.trend(today, List(6) { 360 }, "2026-12-10", "today", history.map { if (it.seconds == 360) it.copy(seconds = 357) else it }))
-        assertEquals("$base · best in 12 months 331 W", RepJudge.trend(today, List(6) { 360 }, "2026-12-10", "today", history.map { if (it.seconds == 360) it.copy(seconds = 375) else it }))
+        assertEquals("$base · best in 12 months 331 W (Mon 1 Jun, rep 1)", RepJudge.trend(today, List(6) { 360 }, "2026-12-10", "today", history.map { if (it.seconds == 360) it.copy(seconds = 357) else it }))
+        assertEquals("$base · best in 12 months 331 W (Mon 1 Jun, rep 1)", RepJudge.trend(today, List(6) { 360 }, "2026-12-10", "today", history.map { if (it.seconds == 360) it.copy(seconds = 375) else it }))
         assertNull("390 s is too far", RepJudge.trend(today, List(6) { 360 }, "2026-12-10", "today", history.map { if (it.seconds == 360) it.copy(seconds = 390) else it }))
         assertNull("330 s is too far", RepJudge.trend(today, List(6) { 360 }, "2026-12-10", "today", history.map { if (it.seconds == 360) it.copy(seconds = 330) else it }))
         // 5' reps match only 5' reps
@@ -329,9 +329,55 @@ class BatchRulesTest {
         assertNull(RepJudge.trend(listOf(320.0), listOf(360), "2026-12-10", "t", two))
         val enough = two + hist("2026-11-04", 318.0)
         val line = RepJudge.trend(listOf(330.0, 325.0), listOf(360, 362), "2026-12-10", "t", enough, "2025-11-30", "2026")!!
-        assertTrue(line, line.contains("a new best this season (2026) (was 322 W)") && line.contains("a new best in 12 months (was 322 W)"))
+        assertTrue(line, line.contains("a new best this season (2026) and in 12 months (was 322 W, Mon 2 Nov, rep 1)"))
         assertNull(RepJudge.trend(listOf(null), listOf(360), "2026-12-10", "t", enough))
         assertNull(RepJudge.trend(listOf(320.0), listOf(360), "2026-12-10", "t", emptyList()))
+    }
+
+    @Test fun trendShowsTheSeasonBestEvenWhenNoSimilarRepIsInTheSeasonYet() {
+        // season started after the last similar rep: today's own reps are the season's reps (this was hidden before)
+        val h = listOf(hist("2026-11-10", 328.0), hist("2026-11-11", 300.0), hist("2026-11-12", 310.0), hist("2026-06-01", 331.0))
+        val today = listOf(313.0, 320.0, 315.0)
+        val line = RepJudge.trendLinked(today, List(3) { 360 }, "2026-12-10", "today", h, "2026-12-01", "2027")!!
+        assertTrue(line.text, line.text.contains(" · best this season (2027) 320 W (today, rep 2) · best in 12 months 331 W (Mon 1 Jun, rep 1)"))
+        // a season with an earlier rep that today beats: "a new best", and still a separate 12-month clause
+        val l2 = RepJudge.trendLinked(today, List(3) { 360 }, "2026-12-10", "today", h, "2026-11-11", "2027")!!
+        assertTrue(l2.text, l2.text.endsWith(" · a new best this season (2027) (was 310 W, Thu 12 Nov, rep 1) · best in 12 months 331 W (Mon 1 Jun, rep 1)"))
+        // no season at all: only the 12-month clause
+        assertTrue(RepJudge.trend(today, List(3) { 360 }, "2026-12-10", "today", h)!!.endsWith(" · best in 12 months 331 W (Mon 1 Jun, rep 1)"))
+    }
+
+    @Test fun trendLinksPointAtTheDatedBestsWorkouts() {
+        val h = listOf(hist("2026-11-10", 328.0, id = "a1"), hist("2026-11-11", 300.0, id = "a2"), hist("2026-11-12", 310.0, id = "a3"), hist("2026-06-01", 331.0, id = "old"))
+        val l = RepJudge.trendLinked(listOf(313.0, 320.0, 315.0), List(3) { 360 }, "2026-12-10", "today", h, "2025-11-30", "2026")!!
+        assertEquals(listOf("a1", "old"), l.links.map { it.activityId })
+        assertEquals(listOf("Tue 10 Nov, rep 1", "Mon 1 Jun, rep 1"), l.links.map { l.text.substring(it.start, it.end) })
+        // the note text is plain: same words, no link data needed
+        assertEquals(l.text, RepJudge.trend(listOf(313.0, 320.0, 315.0), List(3) { 360 }, "2026-12-10", "today", h, "2025-11-30", "2026"))
+    }
+
+    @Test fun bestOfPicksPowerThenLatestDayAndNumbersTheRep() {
+        val a = listOf(SubtRep("x", "2026-11-01", "n", 3, 360, 4.3, 160.0, 166.0, 320.0), SubtRep("x", "2026-11-01", "n", 5, 360, 4.3, 160.0, 166.0, 326.0), SubtRep("x", "2026-11-01", "n", 7, 360, 4.3, 160.0, 166.0, 310.0))
+        val b = RepJudge.bestOf(a, "2026-01-01")!!
+        assertEquals(RepJudge.Best(326.0, "2026-11-01", "x", 2), b)
+        assertEquals("Sun 1 Nov, rep 2", RepJudge.bestLabel(b))
+        // equal to the whole watt: the more recent day wins
+        val tie = a + SubtRep("y", "2026-11-20", "n", 1, 360, 4.3, 160.0, 166.0, 326.4)
+        assertEquals("y", RepJudge.bestOf(tie, "2026-01-01")!!.activityId)
+        assertNull(RepJudge.bestOf(a, "2026-12-01"))
+        assertEquals("Sun 1 Nov", RepJudge.bestLabel(RepJudge.Best(1.0, "2026-11-01", "x", null)))
+    }
+
+    @Test fun linkedTextJoinsAndRelinksRecapLines() {
+        val own = listOf(Linked("plain"), LinkedBuilder().add("best ").link("Tue 10 Nov", "a1").add(" ok").build())
+        val j = Linked.join(own)
+        assertEquals("plain\nbest Tue 10 Nov ok", j.text)
+        assertEquals(listOf(Link(11, 21, "a1")), j.links)
+        // a recap read back from the note keeps links only for lines the app still words identically
+        val back = Linked.relink(listOf("plain", "best Tue 10 Nov ok", "best Wed 11 Nov ok"), own)
+        assertEquals(emptyList<Link>(), back[0].links); assertEquals(1, back[1].links.size); assertEquals(emptyList<Link>(), back[2].links)
+        assertEquals(Link(11, 21, "a1"), Linked.join(back).links.single())
+        assertEquals("", LinkedBuilder().link("", "a1").build().links.joinToString())
     }
 
     @Test fun hrNear165Line() {

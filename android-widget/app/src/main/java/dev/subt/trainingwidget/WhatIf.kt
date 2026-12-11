@@ -44,6 +44,8 @@ object WhatIf {
     class Scenario(
         val kind: Kind, val title: String, val subtitle: String, val loads: Map<LocalDate, Double>,
         val skipped: List<Skipped>, val added: Map<LocalDate, Double>, val afterDay: LocalDate,
+        /** The planned session a skip scenario drops (its title opens the session sheet), when there is exactly one. */
+        val workout: Workout? = null,
     ) {
         val loadDelta: Double get() = added.values.sum() - skipped.sumOf { it.load }
     }
@@ -192,7 +194,7 @@ object WhatIf {
             Kind.SKIP_TODAY -> {
                 val w = open.firstOrNull { isRun(it) && it.load > 0 } ?: return null
                 val sk = skip(w) ?: return null
-                Scenario(kind, "Skip ${w.name}", countsLine(listOf(sk), emptyMap()), remove(listOf(sk)), listOf(sk), emptyMap(), sk.date.plusDays(1))
+                Scenario(kind, "Skip ${w.name}", countsLine(listOf(sk), emptyMap()), remove(listOf(sk)), listOf(sk), emptyMap(), sk.date.plusDays(1), w)
             }
             Kind.MISS_DAYS -> {
                 val first = open.firstOrNull { (ld(it.date) ?: today) == today }?.let { today } ?: today.plusDays(1)
@@ -211,12 +213,12 @@ object WhatIf {
             Kind.SKIP_LONG -> {
                 val w = open.firstOrNull { isLong(it) && ld(it.date)?.isAfter(sunday) == false } ?: return null
                 val sk = skip(w) ?: return null
-                Scenario(kind, "Skip the long run", countsLine(listOf(sk), emptyMap()), remove(listOf(sk)), listOf(sk), emptyMap(), sk.date.plusDays(1))
+                Scenario(kind, "Skip the long run", countsLine(listOf(sk), emptyMap()), remove(listOf(sk)), listOf(sk), emptyMap(), sk.date.plusDays(1), w)
             }
             Kind.SKIP_SUBT -> {
                 val w = open.firstOrNull { isRun(it) && it.name.contains("subt", true) && it.load > 0 } ?: return null
                 val sk = skip(w) ?: return null
-                Scenario(kind, "Skip ${w.name}", countsLine(listOf(sk), emptyMap()), remove(listOf(sk)), listOf(sk), emptyMap(), sk.date.plusDays(1))
+                Scenario(kind, "Skip ${w.name}", countsLine(listOf(sk), emptyMap()), remove(listOf(sk)), listOf(sk), emptyMap(), sk.date.plusDays(1), w)
             }
             Kind.ADD_EASY -> {
                 val raceDays = open.filter { isLong(it) }.map { it.date }.toSet() + s.races.map { it.date }

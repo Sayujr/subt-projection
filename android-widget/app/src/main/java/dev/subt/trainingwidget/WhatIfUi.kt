@@ -253,7 +253,11 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
         // ---- chart card: title, subtitle, the one-line consequence, then the readout and the chart
         val c1 = card(root)
         label(c1, if (asPlanned) "AS PLANNED · TO ${raceName.uppercase(loc)}" else "WHAT IF")
-        tv(c1, sc.title, TITLE_SP, TEXT, true, 2)
+        val titleTv = tv(c1, sc.title, TITLE_SP, TEXT, true, 2)
+        sc.workout?.takeIf { sc.title.startsWith("Skip ") }?.let { w ->
+            // the dropped session is tappable: its sheet (time, targets, switch / double / shorten / remove)
+            LinkUi.set(titleTv, Linked(sc.title, listOf(Link(5, sc.title.length, "session"))), LinkUi.ACCENT) { SessionSheet.show(a, w) { onPage(current) } }
+        }
         tv(c1, sc.subtitle, META_SP, DIM)
         val taperA = alt.ctlOn(taperDate); val taperB = base.ctlOn(taperDate)
         val consequence = if (asPlanned && taperA != null && taperB != null) WhatIf.doublesLine(taperB - taperA, dl(taperDate), snap.doubleHistory)
