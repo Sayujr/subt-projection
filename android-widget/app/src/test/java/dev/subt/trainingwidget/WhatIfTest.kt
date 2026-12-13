@@ -243,6 +243,18 @@ class WhatIfTest {
         assertEquals("1 run + 1 gym · \u221250 load", sc.subtitle)
     }
 
+    @Test fun skippingARunSkipsThatDaysGym() {
+        val items = listOf(run("60m Easy", 29, today.plusDays(1)), gym("Gym · Isometric", 5, today.plusDays(1)), gym("Gym · Isometric", 5, today.plusDays(2)))
+        val s = snap(plan(1 to 34.0, 2 to 5.0), items)
+        val sc = WhatIf.scenario(WhatIf.Kind.SKIP_TODAY, WhatIf.Input(s, today))!!
+        assertEquals("Skip 60m Easy + gym", sc.title)
+        assertEquals("1 run + 1 gym · \u221234 load", sc.subtitle)
+        assertEquals(2, sc.skipped.size)
+        // a run day without gym keeps the plain title
+        val sc2 = WhatIf.scenario(WhatIf.Kind.SKIP_TODAY, WhatIf.Input(snap(plan(1 to 29.0), listOf(run("60m Easy", 29, today.plusDays(1)))), today))!!
+        assertEquals("Skip 60m Easy", sc2.title)
+    }
+
     @Test fun consequenceIsOnePlainLine() {
         val s = snap(plan(0 to 0.0), listOf(run("60m E-Steady", 50, today.plusDays(1))))
         val sc = WhatIf.scenario(WhatIf.Kind.SKIP_TODAY, WhatIf.Input(s, today))!!

@@ -256,7 +256,7 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
         val titleTv = tv(c1, sc.title, TITLE_SP, TEXT, true, 2)
         sc.workout?.takeIf { sc.title.startsWith("Skip ") }?.let { w ->
             // the dropped session is tappable: its sheet (time, targets, switch / double / shorten / remove)
-            LinkUi.set(titleTv, Linked(sc.title, listOf(Link(5, sc.title.length, "session"))), LinkUi.ACCENT) { SessionSheet.show(a, w) { onPage(current) } }
+            LinkUi.set(titleTv, Linked(sc.title, listOf(Link(5, sc.title.removeSuffix(" + gym").length, "session"))), LinkUi.ACCENT) { SessionSheet.show(a, w) { onPage(current) } }
         }
         tv(c1, sc.subtitle, META_SP, DIM)
         val taperA = alt.ctlOn(taperDate); val taperB = base.ctlOn(taperDate)
