@@ -210,6 +210,35 @@ object GymHours {
         return if (runWindow != null) "$head · run $runWindow window, then gym by $by" else "$head · gym by $by"
     }
 
+    // ---------------------------------------------------------------- run, then gym (stacked)
+
+    /** Minutes between finishing the run and leaving for the gym (change, drink). */
+    const val STACK_GAP_MIN = 10
+
+    /** Latest time to start today's run and still fit the gym after it before closing. */
+    fun stackStartBy(close: Int, travel: Int, runMin: Int, session: Int = SESSION_MIN) = close - session - travel - STACK_GAP_MIN - runMin
+
+    enum class Stack { NONE, HEADS_UP, MISSED }
+
+    /** HEADS_UP from 45 min before [stackStartBy] until it; MISSED once it has passed and the gym is still open; else NONE. */
+    fun stackState(nowMin: Int, open: Int, close: Int, travel: Int, runMin: Int, session: Int = SESSION_MIN): Stack {
+        val by = stackStartBy(close, travel, runMin, session)
+        return when {
+            nowMin >= close -> Stack.NONE
+            nowMin > by -> Stack.MISSED
+            nowMin >= by - 45 && by + runMin >= open -> Stack.HEADS_UP
+            else -> Stack.NONE
+        }
+    }
+
+    /** "Start your 1h03 run by 17:52 and you still make Pottruck after (closes 20:00)". */
+    fun stackText(gym: String, close: Int, travel: Int, runMin: Int, session: Int = SESSION_MIN) =
+        "Start your ${Fmt.dur(runMin)} run by ${hhmm(stackStartBy(close, travel, runMin, session))} and you still make ${title(gym)} after " +
+            "(closes ${hhmm(close)} · $STACK_GAP_MIN min change + $travel min there + $session min session)"
+
+    fun stackMissedText(gym: String, close: Int, session: Int = SESSION_MIN) =
+        "${title(gym)} closes ${hhmm(close)}, so it won't fit after the run. Run first anyway, then $session min of holds at home, or move gym to tomorrow"
+
     // ---------------------------------------------------------------- the run-first rule
 
     /**

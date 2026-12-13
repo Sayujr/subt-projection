@@ -183,6 +183,8 @@ object RunWindows {
      * [RwText.windowChange]), never while you are inside an open window, plus one "You missed today's window" when the
      * last window has closed with the run not done, and the 1h30 heads-up.
      */
+    private val GYM_HOLDS_LINE = "${GymHours.SESSION_MIN} min of holds at home after"
+
     private fun checkWindows(ctx: Context, notify: Boolean) {
         val zone = ZoneId.systemDefault()
         val nowSec = System.currentTimeMillis() / 1000
@@ -202,6 +204,23 @@ object RunWindows {
         val p0 = plans.firstOrNull() ?: return
         if (!notify || p0.noData || !p0.run.planned || p0.run.done) return
         val spans = RwText.spans(p0.windows)
+        if (NotifySettings.isOn(ctx, NotifySettings.cat("rw_missed")) && p0.date == today) {
+            val nowMin0 = java.time.LocalTime.now().let { it.hour * 60 + it.minute }
+            if (RwText.lateNudgeDue(spans, nowSec, nowMin0)) {
+                val gymLine = runCatching {
+                    if (!GymDay.isGymDay(ctx)) null else {
+                        val cfg = GymHours.Store.config(ctx)
+                        val gym = GymHours.effectiveGym(cfg, GymStore.defaultGym(ctx), today)
+                        val h = GymHours.hoursFor(cfg, gym, today)
+                        if (h.isClosed || nowMin0 >= h.close) "Gym: $GYM_HOLDS_LINE"
+                        else if (GymHours.stackStartBy(h.close, cfg.travelMin(gym), p0.run.minutes) >= nowMin0) "Then gym: ${GymHours.title(gym)} till ${GymHours.hhmm(h.close)}"
+                        else "Gym: $GYM_HOLDS_LINE"
+                    }
+                }.getOrNull()
+                val n = RwText.lateNudge(p0.run.name, p0.run.minutes, gymLine)
+                Notifier.windowMissed(ctx, n, today, "$today|late")
+            }
+        }
         if (NotifySettings.isOn(ctx, NotifySettings.cat("rw_missed"))) {
             val closed = RwText.justClosed(spans, nowSec, p0.run.planned, p0.run.done, graceSec = 24 * 3600L)
             val nowMin = java.time.LocalTime.now().let { it.hour * 60 + it.minute }

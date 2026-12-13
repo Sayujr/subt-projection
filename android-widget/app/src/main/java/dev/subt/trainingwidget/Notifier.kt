@@ -155,6 +155,7 @@ object Notifier {
             when (cand.trigger) {
                 Swaps.Trigger.MISSED_YESTERDAY, Swaps.Trigger.MISSED_PASSED, Swaps.Trigger.MISSED_LATE -> {
                     if (!N.isOn(ctx, N.cat("swap_missed"))) continue
+                    if (cand.date == today && now.hour * 60 + now.minute < RwText.MISSED_CUTOFF_MIN) continue
                     once(ctx, "swap_$id", "missed") {
                         post(ctx, ALERTS, 22, "Missed $name? Options to fit it in", "See 1–3 ways to fit it back into your week. Nothing changes until you pick one.", "SWAP:${cand.date}:$id:${cand.trigger.name}")
                     }

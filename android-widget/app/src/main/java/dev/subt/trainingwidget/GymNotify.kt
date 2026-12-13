@@ -24,7 +24,7 @@ object GymDay {
         val run = Weather.runOf(RunWindows.weekRuns(ctx), today.toString())
         val p0 = runCatching { RunWindows.plan(ctx, today) }.getOrNull()
         val impossible = run.planned && !run.done && (
-            if (p0 != null && !p0.noData) Swaps.isMissedNow(p0, nowMin) || (p0.windows.isEmpty() && p0.split == null) else nowMin >= 21 * 60)
+            nowMin >= 21 * 60 || (p0 != null && !p0.noData && p0.windows.isEmpty() && p0.split == null && !p0.passed))
         return State(b, s, gymDay, done, run.planned, run.done, impossible, p0)
     }
 
@@ -72,7 +72,22 @@ object GymNotify {
             val text = GymHours.specialNotice(gym, h, travel, runWin)
             Notifier.once(ctx, "gym_special", today) { Notifier.post(ctx, Notifier.DAILY, 60, if (h.isClosed) "${GymHours.title(gym)} closed today" else "Special gym hours today", text, "GYM") }
         }
-        if (h.isClosed || !st.nudgesOpen) return
+        if (h.isClosed) return
+        // Run still to do: one "run, then gym" notice with the latest run start that still fits the gym
+        if (!st.nudgesOpen) {
+            val runMin = st.plan?.run?.minutes ?: return
+            if (!N.isOn(ctx, N.cat("gym_closing"))) return
+            when (GymHours.stackState(nowMin, h.open, h.close, travel, runMin)) {
+                GymHours.Stack.HEADS_UP -> Notifier.once(ctx, "gym_stack", today) {
+                    Notifier.post(ctx, Notifier.ALERTS, 62, "Run, then gym", GymHours.stackText(gym, h.close, travel, runMin), "GYM")
+                }
+                GymHours.Stack.MISSED -> Notifier.once(ctx, "gym_stack_late", today) {
+                    Notifier.post(ctx, Notifier.ALERTS, 63, "Gym won't fit after the run today", GymHours.stackMissedText(gym, h.close), "GYM")
+                }
+                GymHours.Stack.NONE -> Unit
+            }
+            return
+        }
         if (nowMin < h.open) return
         // after-run nudge (also on a day with no run planned, from the "alerts from" time)
         val late = GymHours.closingState(nowMin, h.open, h.close, travel) == GymHours.Closing.TOO_LATE

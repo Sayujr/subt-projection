@@ -404,4 +404,22 @@ class BatchRulesTest {
         assertTrue(RwText.missedDue(w[0], w, 39_600L, 11 * 60))            // 11:00, later window still to come
         assertFalse(RwText.missedDue(w[0], w, 50_400L, 14 * 60))           // >3 h after the close
     }
+
+    @Test fun runThenGymStack() {
+        // Pottruck 06:00–20:00, 20 min there, 63 min run: start by 20:00 − 25 − 20 − 10 − 63 = 18:22
+        assertEquals(18 * 60 + 22, GymHours.stackStartBy(20 * 60, 20, 63))
+        assertEquals(GymHours.Stack.NONE, GymHours.stackState(17 * 60, 360, 1200, 20, 63))
+        assertEquals(GymHours.Stack.HEADS_UP, GymHours.stackState(17 * 60 + 50, 360, 1200, 20, 63))
+        assertEquals(GymHours.Stack.MISSED, GymHours.stackState(18 * 60 + 30, 360, 1200, 20, 63))
+        assertEquals(GymHours.Stack.NONE, GymHours.stackState(20 * 60 + 5, 360, 1200, 20, 63))
+    }
+
+    @Test fun lateNudgeFrom19Till21() {
+        val w = listOf(25_200L to 36_000L)
+        assertFalse(RwText.lateNudgeDue(w, 64_800L, 18 * 60))
+        assertTrue(RwText.lateNudgeDue(w, 70_000L, 19 * 60 + 30))
+        assertFalse(RwText.lateNudgeDue(w, 76_000L, 21 * 60 + 5))
+        assertFalse(RwText.lateNudgeDue(listOf(68_000L to 72_000L), 70_000L, 19 * 60 + 30))
+        assertTrue(RwText.lateNudge("SubT", 63, null).body.contains("start by 19:57"))
+    }
 }

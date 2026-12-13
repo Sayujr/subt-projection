@@ -35,7 +35,7 @@ object NotifySettings {
             example = "Today: 07:00–14:00 · best for SubT 08:00–10:00"),
         Cat("rw_shift", "Run window changed", "Only when a window shrinks or grows by 30 min or more, splits, closes or a new one opens. Never while you're inside an open window", true, null, group = G_RW,
             example = "Window changed: now 08:00–12:00\nit now ends earlier (was 07:00–15:00)"),
-        Cat("rw_missed", "Window closed, run not done", "One notice when a window closes with the run still to do (the last one: from 21:00): next option and tomorrow", true, null, group = G_RW,
+        Cat("rw_missed", "Window closed, run not done", "One notice when a window closes with the run still to do (the last one: from 21:00; from 19:00 a "hope you're out running" nudge instead): next option and tomorrow", true, null, group = G_RW,
             example = "You missed today's window (07:00–14:00)\nNext option: 17:30–19:00 · or tomorrow 07:00–15:00"),
         // key kept from the old "45 min left" switch so saved choices carry over; now on by default
         Cat("rw_left", "Heads-up: 1h30 left in today's window", "Once per window, when 1h30 or less is left and today's run isn't done. Says when to start by (end − run − ready time)", true, null, group = G_RW,
