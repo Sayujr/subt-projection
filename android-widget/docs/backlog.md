@@ -552,3 +552,4 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - Run, then gym: while the run is pending, gym reminders are one "Run, then gym" notice (latest run start that still fits the gym before closing: run + 10 min change + travel + 25 min), or "Gym won't fit after the run" with the home-holds option. A passed run window no longer opens the gym nudges before 21:00.
 - 19:00–21:00 with no window left and the run pending: "Hope you're out running" nudge (latest start, gym line). "Missed X?" swap notice for today waits till 21:00.
 - Blank gym entries: a gym-day Strava stub with no time, no Hevy workout that day and no app copy shows as "Gym logged but empty: no Hevy workout. Done?" (display only).
+- What-if Form numbers use the whole-number Fitness/Fatigue rounding that intervals.icu and the Today readout use (were from decimals, up to ~1% off).

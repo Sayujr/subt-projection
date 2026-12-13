@@ -436,4 +436,15 @@ class BatchRulesTest {
         val hevyToday = HevyWorkout("h1", "Fb", java.time.Instant.parse("2026-12-12T19:24:18Z"), java.time.Instant.parse("2026-12-12T19:37:46Z"), emptyList())
         assertFalse(GymLink.fillStravaFromHevy(listOf(plan, stub), listOf(hevyOld, hevyToday), zone)[1].name == GymLink.BLANK_NAME)
     }
+
+    @Test fun whatIfFormMatchesTodayRounding() {
+        val d = LocalDate.of(2026, 12, 12)
+        val sr = WhatIf.Series(listOf(d), listOf(56.699078), listOf(54.277485))
+        val was = FormCalc.percent
+        try {
+            FormCalc.percent = true
+            assertEquals(5, Math.round(sr.formShownOn(d)!!).toInt())     // (57 − 54) / 57, as intervals.icu shows it
+            assertEquals(4, Math.round(sr.formOn(d)!!).toInt())          // from the decimals
+        } finally { FormCalc.percent = was }
+    }
 }

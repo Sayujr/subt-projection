@@ -372,7 +372,7 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
             val ttDay = cp.tt ?: today.plusDays(14)
             val ttLabel = if (cp.tt != null) "on ${dl(cp.tt)} (${cp.ttLabel})" else "on ${dl(ttDay)}"
             val mornA = WhatIf.morning(alt, ttDay) { s, dt -> s.ctlOn(dt) }; val mornB = WhatIf.morning(base, ttDay) { s, dt -> s.ctlOn(dt) }
-            val formA = WhatIf.morning(alt, ttDay) { s, dt -> s.formOn(dt) }; val formB = WhatIf.morning(base, ttDay) { s, dt -> s.formOn(dt) }
+            val formA = WhatIf.morning(alt, ttDay) { s, dt -> s.formShownOn(dt) }; val formB = WhatIf.morning(base, ttDay) { s, dt -> s.formShownOn(dt) }
             fun pair(label: String, a1: Double?, b1: Double?, form: Boolean): View {
                 if (a1 == null || b1 == null) return box(label, spans(big("–")))
                 val fmt = { v: Double -> if (form) FormCalc.fmt(v) else WhatIf.f1(v) }
@@ -403,7 +403,7 @@ class WhatIfUi(private val a: Activity, private val onPage: (Int) -> Unit) {
             row("Fatigue $dayWord", alt.atlOn(after), base.atlOn(after), up = false)
             val sun = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY)); val sun2 = sun.plusDays(7)
             fun formPair(dt: LocalDate): CharSequence {
-                val v = alt.formOn(dt); val b = base.formOn(dt)
+                val v = alt.formShownOn(dt); val b = base.formShownOn(dt)
                 if (v == null || b == null) return spans(big("–"))
                 return spans(big(FormCalc.fmt(v)), small(" (${FormCalc.fmt(v - b)})", if (abs(v - b) < 0.5) DIM else WARN))
             }

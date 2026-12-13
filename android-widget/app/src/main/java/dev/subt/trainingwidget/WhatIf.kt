@@ -34,6 +34,8 @@ object WhatIf {
         fun ctlOn(d: LocalDate): Double? = index(d).takeIf { it >= 0 }?.let { ctl[it] }
         fun atlOn(d: LocalDate): Double? = index(d).takeIf { it >= 0 }?.let { atl[it] }
         fun formOn(d: LocalDate): Double? = index(d).takeIf { it >= 0 }?.let { FormCalc.of(ctl[it], atl[it]) }
+        /** Form as intervals.icu and the Today readout show it (percent from the whole-number Fitness and Fatigue). */
+        fun formShownOn(d: LocalDate): Double? = index(d).takeIf { it >= 0 }?.let { FormCalc.shown(ctl[it], atl[it], ctl[it] - atl[it]) }
         val last: LocalDate get() = dates.last()
     }
 
@@ -287,7 +289,7 @@ object WhatIf {
         if (kotlin.math.abs(diff) < SAME) lines += "No change you'd see: Fitness stays within 0.1 of plan."
         else {
             var l1 = "${dateLabel(at)}: Fitness ${f1(fa)} instead of ${f1(fb)} (${signed1(diff)})"
-            val ob = base.formOn(at); val oa = alt.formOn(at)
+            val ob = base.formShownOn(at); val oa = alt.formShownOn(at)
             if (ob != null && oa != null && kotlin.math.abs(oa - ob) >= 1.0) l1 += " · Form ${FormCalc.fmt(oa)} instead of ${FormCalc.fmt(ob)}"
             lines += l1
             // more checkpoints, in date order: end of this week, the next TT / race (else two weeks out), end of next week
