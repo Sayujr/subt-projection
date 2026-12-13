@@ -246,11 +246,25 @@ object GymLink {
     fun fillStravaFromHevy(list: List<Workout>, hevy: List<HevyWorkout>, zone: ZoneId = ZoneId.systemDefault()): List<Workout> {
         if (hevy.isEmpty()) return list
         val byDay = hevy.filter { it.start != null }.groupBy { it.date(zone)!!.toString() }
+        val oldest = byDay.keys.minOrNull()
+        val copyDays = list.filter { it.status == WorkoutStatus.DONE && editableGym(it) }.map { it.date }.toSet()
+        val gymDays = list.filter { it.status != WorkoutStatus.DONE && GymPlan.isGym(it) || it.eventId != null && GymPlan.isGym(it) }.map { it.date }.toSet()
         return list.map { w ->
-            val h = if (w.status == WorkoutStatus.DONE && isStravaId(w.activityId) && gymish(w)) byDay[w.date]?.maxByOrNull { dur(it) ?: 0 } else null
-            if (h == null) w else w.copy(name = hevyLift(h)?.eventName ?: Gym.ISO_NAME, type = "WeightTraining", seconds = if (w.seconds > 0) w.seconds else dur(h) ?: 0)
+            val stub = w.status == WorkoutStatus.DONE && isStravaId(w.activityId) && gymish(w)
+            val h = if (stub) byDay[w.date]?.maxByOrNull { dur(it) ?: 0 } else null
+            if (h == null && stub && (weights(w) || w.date in gymDays) && isBlank(w, oldest, copyDays)) w.copy(name = BLANK_NAME, type = "WeightTraining")
+            else if (h == null) w else w.copy(name = hevyLift(h)?.eventName ?: Gym.ISO_NAME, type = "WeightTraining", seconds = if (w.seconds > 0) w.seconds else dur(h) ?: 0)
         }
     }
+
+    const val BLANK_NAME = "Gym logged but empty: no Hevy workout. Done?"
+
+    /**
+     * A gym stub with no time, no Hevy workout that day (within the days the Hevy cache covers) and no app copy: logged, but nothing
+     * shows it was done. Display only; nothing is changed or deleted.
+     */
+    fun isBlank(w: Workout, hevyOldest: String?, copyDays: Set<String>): Boolean =
+        w.seconds <= 0 && hevyOldest != null && w.date >= hevyOldest && w.date !in copyDays
 
     fun hideStravaStubs(s: Snapshot): Snapshot = s.copy(workouts = hideStravaStubs(s.workouts), week = hideStravaStubs(s.week))
 
