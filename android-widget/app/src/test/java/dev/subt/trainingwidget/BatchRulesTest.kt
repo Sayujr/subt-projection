@@ -396,4 +396,12 @@ class BatchRulesTest {
         assertEquals(listOf(FormZone.FRESH, FormZone.GREY, FormZone.OPTIMAL), FormZone.pieces(8.0, -12.0).map { it.zone })
         assertEquals(listOf(FormZone.GREY), FormZone.pieces(0.0, 0.0).map { it.zone })
     }
+
+    @Test fun missedWaitsTill21WhenNoWindowLeft() {
+        val w = listOf(25_200L to 36_000L, 63_000L to 72_000L)   // 07–10, 17:30–20:00 (seconds of the day)
+        assertFalse(RwText.missedDue(w[1], w, 72_300L, 20 * 60 + 5))       // 20:05, last window just closed
+        assertTrue(RwText.missedDue(w[1], w, 75_700L, 21 * 60 + 2))        // 21:02
+        assertTrue(RwText.missedDue(w[0], w, 39_600L, 11 * 60))            // 11:00, later window still to come
+        assertFalse(RwText.missedDue(w[0], w, 50_400L, 14 * 60))           // >3 h after the close
+    }
 }

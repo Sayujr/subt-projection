@@ -548,3 +548,4 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - Tappable now: dated bests in the trend line (recap draft, recap from note, coach sheet) → WorkoutActivity; What-if "Skip <session>" / "Skip the long run" title → SessionSheet (then the page redraws); SubT tab "Latest session" name → WorkoutActivity. Already tappable before: Week list, Done this week, Plan day rows, Zones calendar.
 - Left: Streaks and Fitness-page texts (they name races / taper targets or suggestion sessions without a stable id on that screen; suggestion rows are applied through their own flow), widgets (RemoteViews cannot hold spans).
 - Tests in `BatchRulesTest` (trend text, season-without-earlier-reps, links, `bestOf`, join/relink). Not run here: no Android SDK; CI compiles and runs them.
+- "You missed today's window": with no window left today it now waits till 21:00 (a late run or one still syncing isn't called missed).

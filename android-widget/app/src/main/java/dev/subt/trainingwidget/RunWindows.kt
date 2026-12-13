@@ -203,8 +203,9 @@ object RunWindows {
         if (!notify || p0.noData || !p0.run.planned || p0.run.done) return
         val spans = RwText.spans(p0.windows)
         if (NotifySettings.isOn(ctx, NotifySettings.cat("rw_missed"))) {
-            val closed = RwText.justClosed(spans, nowSec, p0.run.planned, p0.run.done)
-            if (closed != null) {
+            val closed = RwText.justClosed(spans, nowSec, p0.run.planned, p0.run.done, graceSec = 24 * 3600L)
+            val nowMin = java.time.LocalTime.now().let { it.hour * 60 + it.minute }
+            if (closed != null && RwText.missedDue(closed, spans, nowSec, nowMin)) {
                 val tomorrow = plans.getOrNull(1)?.takeIf { !it.noData }?.let { RwText.spans(it.windows) }.orEmpty()
                 val note0 = RwText.missedNote(closed, spans, tomorrow, nowSec, zone)
                 val fb = runCatching { fallbackLines(ctx, p0) }.getOrDefault(emptyList())

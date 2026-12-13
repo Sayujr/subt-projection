@@ -276,6 +276,18 @@ object RwText {
         return wins.filter { it.second <= nowSec && nowSec - it.second <= graceSec }.maxByOrNull { it.second }
     }
 
+    /** You can still run until this time even with no window left: "missed" waits till then. */
+    const val MISSED_CUTOFF_MIN = 21 * 60
+
+    /**
+     * Whether to send "You missed today's window" now: with another window still to come today, within 3 h of the close
+     * (as before); with no window left today, only from 21:00, so a late run (or one still syncing) isn't called missed.
+     */
+    fun missedDue(closed: Pair<Long, Long>, wins: List<Pair<Long, Long>>, nowSec: Long, nowMin: Int): Boolean {
+        val laterToday = wins.any { it.second > nowSec }
+        return if (laterToday) nowSec - closed.second <= 3 * 3600L else nowMin >= MISSED_CUTOFF_MIN
+    }
+
     /** "You missed today's window (A–B)" with the next option today and tomorrow's first window. */
     fun missedNote(closed: Pair<Long, Long>, wins: List<Pair<Long, Long>>, tomorrow: List<Pair<Long, Long>>, nowSec: Long, zone: ZoneId): Note {
         val later = wins.filter { it.first > nowSec || it.second > nowSec }
