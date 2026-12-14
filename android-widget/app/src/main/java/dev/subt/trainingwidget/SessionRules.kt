@@ -48,10 +48,11 @@ object SessionRules {
     val ADD_RUN_MINUTES = listOf(30, 45, 60)
 
     /** Lengths offered for an indoor ride. */
-    val ADD_BIKE_MINUTES = listOf(10, 20, 30, 40, 60)
+    /** 5-min steps up to 30, then 10-min steps up to 1h. */
+    val ADD_BIKE_MINUTES = listOf(10, 15, 20, 25, 30, 40, 50, 60)
 
-    /** Indoor bike as repeats, like the library's Easy Bike templates: 10 min = 5'x2, else 10' blocks (20 = 10'x2 … 60 = 10'x6). */
-    fun bikeReps(minutes: Int): Pair<Int, Int> = if (minutes <= 10) 5 to (minutes / 5).coerceAtLeast(1) else 10 to (minutes / 10)
+    /** Indoor bike as repeats, like the library's Easy Bike templates: 5' blocks up to 30 min (25 = 5'x5), 10' blocks above (40 = 10'x4). */
+    fun bikeReps(minutes: Int): Pair<Int, Int> = if (minutes <= 30) 5 to (minutes / 5).coerceAtLeast(1) else 10 to (minutes / 10)
 
     /** "10'x3 Easy Bike @74-125BPM", the library template's name pattern. */
     fun bikeName(minutes: Int): String = bikeReps(minutes).let { (len, n) -> "$len'x$n Easy Bike @74-125BPM" }
