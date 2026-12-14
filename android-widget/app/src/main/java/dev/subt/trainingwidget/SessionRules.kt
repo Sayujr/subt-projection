@@ -48,10 +48,17 @@ object SessionRules {
     val ADD_RUN_MINUTES = listOf(30, 45, 60)
 
     /** Lengths offered for an indoor ride. */
-    val ADD_BIKE_MINUTES = listOf(30, 45, 60)
+    val ADD_BIKE_MINUTES = listOf(10, 20, 30, 40, 60)
+
+    /** Indoor bike as repeats, like the library's Easy Bike templates: 10 min = 5'x2, else 10' blocks (20 = 10'x2 … 60 = 10'x6). */
+    fun bikeReps(minutes: Int): Pair<Int, Int> = if (minutes <= 10) 5 to (minutes / 5).coerceAtLeast(1) else 10 to (minutes / 10)
+
+    /** "10'x3 Easy Bike @74-125BPM", the library template's name pattern. */
+    fun bikeName(minutes: Int): String = bikeReps(minutes).let { (len, n) -> "$len'x$n Easy Bike @74-125BPM" }
 
     /** Workout text of an added indoor ride: one step at the easy ride range (what makes intervals.icu count load), then the note. */
-    fun bikeDoc(minutes: Int, note: String) = "- ${minutes}m 55-65%\n\n$note"
+    /** The library template's steps, by heart rate: "3x\n- 10m 38-65% HR". */
+    fun bikeDoc(minutes: Int, note: String) = bikeReps(minutes).let { (len, n) -> "${n}x\n- ${len}m 38-65% HR\n\n$note" }
 
     /** "Opens 06:00" while [nowMin] is before an open gym's opening time ([open] = minutes after midnight), else null. */
     fun opensText(nowMin: Int, open: Int, closed: Boolean): String? =

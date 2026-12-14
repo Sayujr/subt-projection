@@ -7,8 +7,11 @@ import org.junit.Test
 /** Plain JUnit: the pure rules behind the Today tab's add actions and the gym card's opening time. */
 class AddTodayTest {
     @Test fun bikeOptionsAndText() {
-        assertEquals(listOf(30, 45, 60), SessionRules.ADD_BIKE_MINUTES)
-        assertEquals("- 45m 55-65%\n\nnote", SessionRules.bikeDoc(45, "note"))
+        assertEquals(listOf(10, 20, 30, 40, 60), SessionRules.ADD_BIKE_MINUTES)
+        assertEquals("3x\n- 10m 38-65% HR\n\nnote", SessionRules.bikeDoc(30, "note"))
+        assertEquals("2x\n- 5m 38-65% HR\n\nnote", SessionRules.bikeDoc(10, "note"))
+        assertEquals("10'x6 Easy Bike @74-125BPM", SessionRules.bikeName(60))
+        assertEquals("10'x2 Easy Bike @74-125BPM", SessionRules.bikeName(20))
         assertEquals("1h00", Fmt.dur(60))
         assertEquals("45m", Fmt.dur(45))
     }

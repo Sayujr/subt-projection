@@ -18,7 +18,7 @@ object AddToday {
     /** Today's targets: an easy run of 30 / 45 / 60 min, or gym. */
     fun addWorkout(a: Activity, onChange: () -> Unit) {
         val opts = SessionRules.ADD_RUN_MINUTES.map { "Easy run, ${Fmt.dur(it)}" } +
-            SessionRules.ADD_BIKE_MINUTES.map { "Indoor bike, ${Fmt.dur(it)}" } + "Gym"
+            SessionRules.ADD_BIKE_MINUTES.map { "Indoor bike, ${Fmt.dur(it)} (${SessionRules.bikeReps(it).let { (l, n) -> "$l'x$n" }})" } + "Gym"
         AlertDialog.Builder(a).setTitle("Add a workout").setItems(opts.toTypedArray()) { _, i ->
             val nr = SessionRules.ADD_RUN_MINUTES.size
             when {
@@ -151,8 +151,8 @@ object AddToday {
         val now = LocalTime.now()
         val start = SessionRules.addRunStartMin(now.hour * 60 + now.minute)
         AlertDialog.Builder(a).setTitle("Add an indoor ride?")
-            .setMessage("An indoor ride, ${Fmt.dur(minutes)}, at ${Swaps.hhmm(start)} today (${Gym.dayLabel(date)}).\n\n" +
-                "Target: easy, 55–65% FTP.\n\nNothing else is changed. Undo takes it off again.")
+            .setMessage("${SessionRules.bikeName(minutes)}, indoor, at ${Swaps.hhmm(start)} today (${Gym.dayLabel(date)}).\n\n" +
+                "Target: 38–65% HR (74–125 bpm), as your Easy Bike templates.\n\nNothing else is changed. Undo takes it off again.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Add") { _, _ -> createBike(a, date, start, minutes, onChange) }.show()
     }
@@ -162,7 +162,7 @@ object AddToday {
         Thread {
             try {
                 val api = IcuApi(Prefs.credentials(app) ?: throw IllegalStateException("Connect intervals.icu first"))
-                val name = "Indoor ride"
+                val name = SessionRules.bikeName(minutes)
                 val text = SessionRules.bikeDoc(minutes, "Added by Training Today (indoor ride for today, added by you)")
                 val rec = IcuWriteLock.hold {
                     val rides = api.fetchBuildEvents(date, date).filter { it.optString("type").contains("Ride", ignoreCase = true) && it.optString("start_date_local").startsWith(date.toString()) }
