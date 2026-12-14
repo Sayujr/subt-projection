@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "updated": "2026-12-14",
+  "min_app": 254,
+  "rules": {
+    "gym.min_session_min": 15,
+    "gym.run_tail_min": 12,
+    "gym.travel_default_min": 20,
+    "gym.heads_up_spare_min": 15,
+    "gym.last_call_grace_min": 10,
+
+    "run.missed_cutoff": "21:00",
+    "run.late_nudge_from": "19:00",
+    "run.window_heads_up_min": 90,
+    "run.long_cap_min": 140,
+    "run.double_start": "18:00",
+
+    "quiet.from": "23:00",
+    "quiet.to": "06:00",
+
+    "add.run_minutes": [30, 45, 60],
+    "add.bike_minutes": [10, 15, 20, 25, 30, 40, 50, 60],
+    "add.bike_block_small_min": 5,
+    "add.bike_block_large_min": 10,
+    "add.bike_small_blocks_up_to_min": 30,
+    "add.bike_hr_pct": [38, 65],
+    "add.latest_start": "22:00",
+
+    "load.easy_bike_per_min": 0.26,
+
+    "reps.fade_tolerance_pct": 3,
+    "reps.similar_length_sec": 15,
+    "reps.min_similar": 3,
+    "reps.stray_lap_sec": 30,
+
+    "hr.near": 165,
+    "hr.cap": 172,
+
+    "bike.undone_delete_hour": 19,
+
+    "gym.copy_delay_hours": 3
+  }
+}
