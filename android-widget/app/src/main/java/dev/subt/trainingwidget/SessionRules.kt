@@ -42,6 +42,34 @@ object SessionRules {
     /** The workout text of an added easy run: one step at the easy range ("- 35m 61-65%", which is what makes intervals.icu count load), then the note. */
     fun easyDoc(minutes: Int, pct: String, note: String) = "- ${minutes}m $pct\n\n$note"
 
+    // ---------------------------------------------------------------- add a session from the Today tab
+
+    /** Lengths offered for an easy run added on a day with nothing planned. */
+    val ADD_RUN_MINUTES = listOf(30, 45, 60)
+
+    /** The gym kinds offered by "Add gym today". */
+    fun addGymKinds(): List<Gym.Kind> = listOf(Gym.Kind.ISO, Gym.Kind.COMPOUND)
+
+    /** "+ Add gym today" shows when the plan has no gym for the day and none is on the calendar or logged. */
+    fun offerAddGym(planned: Gym.Kind?, gymOnCalendarOrLogged: Boolean): Boolean =
+        (planned == null || planned == Gym.Kind.NONE) && !gymOnCalendarOrLogged
+
+    /** "+ Add a workout" shows on Today's targets only when the day has no workout at all (planned or done). */
+    fun offerAddWorkout(workoutsToday: Int): Boolean = workoutsToday == 0
+
+    /** The lift proposed for an added compound day: the one the plan has next, else the one the planner would pick. */
+    fun defaultAddLift(nextPlanned: Gym.Lift?, picked: Gym.Lift?): Gym.Lift? = nextPlanned ?: picked
+
+    /** Warnings before adding a compound day (the same as switching to Compound). */
+    fun addGymWarnings(date: LocalDate, byDate: Map<LocalDate, Gym.DayIn>): List<String> = gymSwitchWarnings(date, true, byDate)
+
+    /** Start of an easy run added today: the next half hour at least 15 minutes away, no later than 22:00. */
+    fun addRunStartMin(nowMin: Int): Int = (((nowMin + 15) / 30 + 1) * 30).coerceAtMost(22 * 60)
+
+    /** The one-line preview of a gym session: "Back squat 3×5 @ 145 lb · technique". */
+    fun compoundPreview(main: String, planText: String, technique: Boolean, capRpe8: Boolean): String =
+        "$main $planText" + (if (technique) " · technique" else "") + (if (capRpe8) " · cap RPE 8" else "")
+
     // ---------------------------------------------------------------- shorten
 
     /** The shortened workout text and what changed. [note] reads "3× → 2×" or "35m → 30m". */

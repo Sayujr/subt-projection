@@ -52,9 +52,9 @@ object SessionFlow {
 
     private fun loadOf(ev: JSONObject): Int? = if (ev.has("icu_training_load") && !ev.isNull("icu_training_load")) ev.optDouble("icu_training_load").let { Math.round(it).toInt() } else null
 
-    private fun gone(a: Activity) = a.isFinishing || a.isDestroyed
+    internal fun gone(a: Activity) = a.isFinishing || a.isDestroyed
 
-    private fun fail(a: Activity, e: Throwable) {
+    internal fun fail(a: Activity, e: Throwable) {
         a.runOnUiThread {
             if (!gone(a)) AlertDialog.Builder(a).setMessage("Couldn't do it: ${e.message ?: e.javaClass.simpleName}").setPositiveButton("OK", null).show()
         }
@@ -65,7 +65,7 @@ object SessionFlow {
     }
 
     /** Right after a change: what happened, with Undo (runs on a background thread and returns the message to show). */
-    private fun done(a: Activity, msg: String, undo: () -> String, onChange: () -> Unit) {
+    internal fun done(a: Activity, msg: String, undo: () -> String, onChange: () -> Unit) {
         val app = a.applicationContext
         a.runOnUiThread {
             Refresh.now(app, replace = true)

@@ -1629,7 +1629,19 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
     fun todayPowerCard(col: LinearLayout) {
         val s = Prefs.snapshot(a) ?: return
         val todo = s.workouts.filter { it.status != WorkoutStatus.DONE }
-        if (todo.isEmpty()) return
+        if (todo.isEmpty()) {
+            if (SessionRules.offerAddWorkout(s.workouts.size) && s.today == LocalDate.now().toString() && Prefs.credentials(a) != null) {
+                val c = card(col)
+                label(c, "Today's targets")
+                text(c, "Nothing planned today", 15f, DIM, top = 8)
+                c.addView(TextView(a).apply {
+                    text = "+ Add a workout ›"
+                    setTextColor(0xFF4EA1FF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setPadding(0, dp(10), 0, 0)
+                    setOnClickListener { AddToday.addWorkout(a, onChange) }
+                })
+            }
+            return
+        }
         val c = card(col)
         label(c, "Today's targets")
         val cp = PowerModel.now(a)?.cp

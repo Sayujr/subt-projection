@@ -447,4 +447,42 @@ class BatchRulesTest {
             assertEquals(4, Math.round(sr.formOn(d)!!).toInt())          // from the decimals
         } finally { FormCalc.percent = was }
     }
+
+    // ---- add a session from the Today tab
+    @Test fun addGymOffersIsometricAndCompound() {
+        assertEquals(listOf(Gym.Kind.ISO, Gym.Kind.COMPOUND), SessionRules.addGymKinds())
+        assertEquals(listOf(30, 45, 60), SessionRules.ADD_RUN_MINUTES)
+        assertEquals("1h00", Fmt.dur(60))
+    }
+
+    @Test fun addActionsOnlyOnEmptyDays() {
+        assertTrue(SessionRules.offerAddGym(null, false))
+        assertTrue(SessionRules.offerAddGym(Gym.Kind.NONE, false))
+        assertFalse(SessionRules.offerAddGym(Gym.Kind.ISO, false))
+        assertFalse(SessionRules.offerAddGym(Gym.Kind.NONE, true))
+        assertTrue(SessionRules.offerAddWorkout(0))
+        assertFalse(SessionRules.offerAddWorkout(1))
+    }
+
+    @Test fun addCompoundDefaultsToThePlansNextLift() {
+        assertEquals(Gym.Lift.SQUAT, SessionRules.defaultAddLift(Gym.Lift.SQUAT, Gym.Lift.BENCH))
+        assertEquals(Gym.Lift.BENCH, SessionRules.defaultAddLift(null, Gym.Lift.BENCH))
+        assertNull(SessionRules.defaultAddLift(null, null))
+    }
+
+    @Test fun addCompoundWarnsOffRunTypeDays() {
+        val d = LocalDate.of(2026, 12, 14)
+        val easy = mapOf(d to Gym.DayIn(d, Gym.RunKind.EASY, true))
+        assertTrue(SessionRules.addGymWarnings(d, easy).contains(SessionRules.BREAKS_RULE))
+        val subt = mapOf(d to Gym.DayIn(d, Gym.RunKind.SUBT, true))
+        assertFalse(SessionRules.addGymWarnings(d, subt).contains(SessionRules.BREAKS_RULE))
+    }
+
+    @Test fun addRunStartAndPreviewText() {
+        assertEquals(10 * 60 + 30, SessionRules.addRunStartMin(9 * 60 + 40))
+        assertEquals(11 * 60, SessionRules.addRunStartMin(10 * 60 + 15))
+        assertEquals(22 * 60, SessionRules.addRunStartMin(23 * 60))
+        assertEquals("Back squat 3×5 @ 145 lb · technique", SessionRules.compoundPreview("Back squat", "3×5 @ 145 lb", true, false))
+        assertEquals("Deadlift 3×5 @ 200 lb", SessionRules.compoundPreview("Deadlift", "3×5 @ 200 lb", false, false))
+    }
 }

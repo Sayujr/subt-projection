@@ -54,6 +54,12 @@ object GymFlow {
         return out
     }
 
+    /** A new gym event for [s] (Isometric or Compound) on its date, after that day's run; what "Add gym today" writes. */
+    fun createFor(b: GymPlan.Built, s: Gym.Session): Change.Create {
+        val med = Gym.medianLoad(b.items.filter { GymPlan.isGym(it) && it.plannedLoad > 0 }.map { it.plannedLoad }).takeIf { it > 0 } ?: 30
+        return Change.Create(s.date, GymPlan.afterRunMin(b, s.date) ?: typicalStart(b), s.eventName, GymPlan.describe(b, s), Gym.loadFor(s, med))
+    }
+
     /** The one-time conversion: every planned day in the horizon as the plan has it. */
     fun conversion(b: GymPlan.Built): List<Change> = diff(b, b.sessions.filterKeys { !it.isBefore(b.today) })
 
