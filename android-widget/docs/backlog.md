@@ -554,3 +554,4 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - Blank gym entries: a gym-day Strava stub with no time, no Hevy workout that day and no app copy shows as "Gym logged but empty: no Hevy workout. Done?" (display only).
 - What-if Form numbers use the whole-number Fitness/Fatigue rounding that intervals.icu and the Today readout use (were from decimals, up to ~1% off).
 - What-if: skipping a run (next run, SubT, long run) also skips that day's gym (gym comes after the run); title reads "Skip X + gym".
+- Gym reminders go out even while the run is pending, with a run-first line ("Run first: start by HH:MM to fit both" / "Out running? Head over straight after"); the "Gym won't fit" notice is gone: gym is only missed once the run is logged and no gym is.
