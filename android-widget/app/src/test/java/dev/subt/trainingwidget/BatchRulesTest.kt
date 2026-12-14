@@ -406,11 +406,13 @@ class BatchRulesTest {
     }
 
     @Test fun runThenGymStack() {
-        // Pottruck 06:00–20:00, 20 min there, 63 min run: start by 20:00 − 25 − 20 − 10 − 63 = 18:22
-        assertEquals(18 * 60 + 22, GymHours.stackStartBy(20 * 60, 20, 63))
+        // Pottruck 06:00–20:00, gym mid-run: 63 min run reaches the gym at 51 min, 15 min gym: start by 20:00 − 15 − 51 = 18:54
+        assertEquals(18 * 60 + 54, GymHours.stackStartBy(20 * 60, 20, 63))
         assertEquals(GymHours.Stack.NONE, GymHours.stackState(17 * 60, 360, 1200, 20, 63))
-        assertEquals(GymHours.Stack.HEADS_UP, GymHours.stackState(17 * 60 + 50, 360, 1200, 20, 63))
-        assertEquals(GymHours.Stack.MISSED, GymHours.stackState(18 * 60 + 30, 360, 1200, 20, 63))
+        assertEquals(GymHours.Stack.HEADS_UP, GymHours.stackState(18 * 60 + 20, 360, 1200, 20, 63))
+        assertEquals(GymHours.Stack.MISSED, GymHours.stackState(19 * 60, 360, 1200, 20, 63))
+        assertEquals("Start your 1h03 run by 18:54: run to Pottruck, 15 min gym before it closes at 20:00, last 12 min after",
+            GymHours.stackText(GymHours.POTROCK, 1200, 20, 63))
         assertEquals(GymHours.Stack.NONE, GymHours.stackState(20 * 60 + 5, 360, 1200, 20, 63))
     }
 

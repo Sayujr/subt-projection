@@ -213,7 +213,7 @@ object RunWindows {
                         val gym = GymHours.effectiveGym(cfg, GymStore.defaultGym(ctx), today)
                         val h = GymHours.hoursFor(cfg, gym, today)
                         if (h.isClosed || nowMin0 >= h.close) "Gym: $GYM_HOLDS_LINE"
-                        else if (GymHours.stackStartBy(h.close, cfg.travelMin(gym), p0.run.minutes) >= nowMin0) "Then gym: ${GymHours.title(gym)} till ${GymHours.hhmm(h.close)}"
+                        else if (GymHours.stackStartBy(h.close, cfg.travelMin(gym), p0.run.minutes) >= nowMin0) "Gym mid-run: ${GymHours.title(gym)} till ${GymHours.hhmm(h.close)}"
                         else "Gym: $GYM_HOLDS_LINE"
                     }
                 }.getOrNull()

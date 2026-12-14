@@ -4358,14 +4358,14 @@ class RulesTest {
 
     @Test fun gymLeaveByMaths() {
         val close = 21 * 60
-        assertEquals("21:00 − 20 − 25", 20 * 60 + 15, GymHours.leaveBy(close, 20))
-        assertEquals("heads-up at session + travel + 15 before closing", 20 * 60, GymHours.headsUpAt(close, 20))
-        assertEquals("Pottruck closes 21:00 · leave by 20:15 (20 min there + 25 min session)", GymHours.closingText(GymHours.POTROCK, close, 20))
-        assertEquals(GymHours.Closing.NONE, GymHours.closingState(19 * 60 + 59, 6 * 60, close, 20))
-        assertEquals(GymHours.Closing.HEADS_UP, GymHours.closingState(20 * 60, 6 * 60, close, 20))
-        assertEquals(GymHours.Closing.LAST_CALL, GymHours.closingState(20 * 60 + 15, 6 * 60, close, 20))
-        assertEquals(GymHours.Closing.TOO_LATE, GymHours.closingState(20 * 60 + 30, 6 * 60, close, 20))
-        assertEquals("a longer trip moves it earlier", 19 * 60 + 45, GymHours.leaveBy(close, 50))
+        assertEquals("21:00 − 20 − 15", 20 * 60 + 25, GymHours.leaveBy(close, 20))
+        assertEquals("heads-up at session + travel + 15 before closing", 20 * 60 + 10, GymHours.headsUpAt(close, 20))
+        assertEquals("Pottruck closes 21:00 · leave by 20:25 (20 min there + 15 min session)", GymHours.closingText(GymHours.POTROCK, close, 20))
+        assertEquals(GymHours.Closing.NONE, GymHours.closingState(20 * 60 + 9, 6 * 60, close, 20))
+        assertEquals(GymHours.Closing.HEADS_UP, GymHours.closingState(20 * 60 + 10, 6 * 60, close, 20))
+        assertEquals(GymHours.Closing.LAST_CALL, GymHours.closingState(20 * 60 + 25, 6 * 60, close, 20))
+        assertEquals(GymHours.Closing.TOO_LATE, GymHours.closingState(20 * 60 + 36, 6 * 60, close, 20))
+        assertEquals("a longer trip moves it earlier", 19 * 60 + 55, GymHours.leaveBy(close, 50))
     }
 
     @Test fun runFirstGatesTheGymNudges() {
@@ -4377,9 +4377,9 @@ class RulesTest {
 
     @Test fun specialDayEarlyNotice() {
         val h = GymHours.hoursFor(gh, GymHours.POTROCK, gd(2026, 12, 22))
-        assertEquals("Pottruck closes 16:00 today (holiday hours) · run 11:00–12:00 window, then gym by 15:15",
+        assertEquals("Pottruck open ${GymHours.hhmm(h.open)}–16:00 today (holiday hours) · run 11:00–12:00 window, then gym by 15:25",
             GymHours.specialNotice(GymHours.POTROCK, h, 20, "11:00–12:00"))
-        assertEquals("Pottruck closes 16:00 today (holiday hours) · gym by 15:15", GymHours.specialNotice(GymHours.POTROCK, h, 20, null))
+        assertEquals("Pottruck open ${GymHours.hhmm(h.open)}–16:00 today (holiday hours) · gym by 15:25", GymHours.specialNotice(GymHours.POTROCK, h, 20, null))
         assertEquals("Pottruck closed today. Iso session at home, or move gym to tomorrow?",
             GymHours.specialNotice(GymHours.POTROCK, GymHours.hoursFor(gh, GymHours.POTROCK, gd(2026, 12, 25)), 20, "08:00–09:00"))
     }
