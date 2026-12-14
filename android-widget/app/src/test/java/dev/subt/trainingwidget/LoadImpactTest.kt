@@ -97,4 +97,10 @@ class LoadImpactTest {
         assertTrue(LoadImpact.skip(planned("x", 0, today)).changes.isEmpty())
         assertEquals(-60.0, LoadImpact.skip(planned("SubT", 60, today.plusDays(1))).changes.single().load, 1e-9)
     }
+
+    @Test fun bikeLoadIsNeverOverestimated() {
+        assertEquals(5.0, LoadImpact.rideLoad(20), 0.0)    // intervals.icu plans 6 for 10'x2
+        assertEquals(7.0, LoadImpact.rideLoad(30), 0.0)    // and 8 for 15'x2
+        assertEquals(15.0, LoadImpact.rideLoad(60), 0.0)
+    }
 }

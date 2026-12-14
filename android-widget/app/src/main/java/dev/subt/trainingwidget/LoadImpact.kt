@@ -124,10 +124,16 @@ object LoadImpact {
      * An easy run of [minutes], as the app estimates an added easy run or double: minutes × the median load per minute of this week's
      * easy runs ([FitnessPlan.doubleLoad]); the default rate when the week has none.
      */
-    fun easyRunLoad(s: Snapshot?, minutes: Int): Double = FitnessPlan.doubleLoad(minutes, FitnessPlan.weekEasyRate(s?.week.orEmpty())).toDouble()
+    fun easyRunLoad(s: Snapshot?, minutes: Int): Double = Math.floor(minutes * FitnessPlan.weekEasyRate(s?.week.orEmpty()))
 
-    /** An easy indoor ride of [minutes]: the app's easy-ride rate ([Weather.RIDE_LOAD_PER_MIN]), a Ride's own factor applied by [compute]. */
-    fun rideLoad(minutes: Int): Double = minutes * Weather.RIDE_LOAD_PER_MIN
+    /**
+     * Load per minute of an easy indoor ride (38–65% HR), never overestimated: intervals.icu's own planned load for your library's
+     * "15'x2 Easy Bike @74-125BPM" (8 for 30 min) and "10'x2" (6 for 20 min), and your last logged ride (8 for 31 min): the lowest, 0.26.
+     */
+    const val EASY_BIKE_PER_MIN = 0.26
+
+    /** An easy indoor ride of [minutes], rounded down; a Ride's own factor is applied by [compute]. */
+    fun rideLoad(minutes: Int): Double = Math.floor(minutes * EASY_BIKE_PER_MIN)
 
     /** A swap option's changes. [missedLoad]: the load of the session being fitted back in (for a copy). Adds are estimates; moves use the event's own load. */
     fun fromSwaps(s: Snapshot?, changes: List<Swaps.Change>, missedLoad: Double? = null): Plan {
