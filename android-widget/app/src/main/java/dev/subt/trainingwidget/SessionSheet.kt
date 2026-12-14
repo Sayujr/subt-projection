@@ -80,15 +80,26 @@ object SessionSheet {
             setOnClickListener { onClick() }
         }
         // Switch Isometric / Compound, Add a double, Shorten: each asks first, writes to intervals.icu and offers Undo (see SessionFlow)
-        val actions = ArrayList<Pair<String, () -> Unit>>()
+        val actions = ArrayList<Triple<String, String?, () -> Unit>>()
+        val wDate = runCatching { java.time.LocalDate.parse(w.date) }.getOrNull()
         SessionFlow.gymSwitchToCompound(w)?.let { toCompound ->
-            actions += (if (toCompound) "Switch to Compound" else "Switch to Isometric") to { SessionFlow.switchGym(a, w, onChange) }
+            // estimate from the event's own planned load: compound is double the isometric load, back is half
+            val old = LoadImpact.loadOf(w)
+            val imp = if (wDate != null && old != null) LoadImpactUi.line(a, LoadImpact.add(wDate, if (toCompound) old else -old / 2, "WeightTraining", true)) else null
+            actions += Triple(if (toCompound) "Switch to Compound" else "Switch to Isometric", imp) { SessionFlow.switchGym(a, w, onChange) }
         }
-        if (SessionFlow.canDouble(a, w)) actions += "Add a double" to { SessionFlow.addDouble(a, w, onChange) }
-        if (SessionFlow.canShorten(w)) actions += "Shorten" to { SessionFlow.shorten(a, w, onChange) }
+        if (SessionFlow.canDouble(a, w)) {
+            val imp = wDate?.let { d ->
+                val mins = Swaps.doubleMinutes(SwapFlow.slots(a), d)
+                LoadImpactUi.line(a, LoadImpact.add(d, LoadImpact.easyRunLoad(LoadImpactUi.snapshot(a), mins), "Run", true))
+            }
+            actions += Triple("Add a double", imp) { SessionFlow.addDouble(a, w, onChange) }
+        }
+        if (SessionFlow.canShorten(w)) actions += Triple("Shorten", null as String?) { SessionFlow.shorten(a, w, onChange) }
         for ((i, act) in actions.withIndex()) {
-            col.addView(button(act.first, ACCENT) { dialog.dismiss(); act.second() },
+            col.addView(button(act.first, ACCENT) { dialog.dismiss(); act.third() },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(if (i == 0) 16 else 8) })
+            act.second?.let { l -> col.addView(TextView(a).apply { text = l; setTextColor(DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, Ui.SMALL); gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0) }) }
         }
         if (actions.isNotEmpty()) col.addView(TextView(a).apply {
             text = "Each one asks first and has Undo."; setTextColor(FAINT); setTextSize(TypedValue.COMPLEX_UNIT_SP, Ui.SMALL); setPadding(0, dp(6), 0, 0)
@@ -96,6 +107,7 @@ object SessionSheet {
         if (DayRemove.removable(w)) {
             col.addView(button("Remove from intervals.icu", BAD) { dialog.dismiss(); DayRemove.ask(a, w, onChange) },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
+            LoadImpactUi.line(a, LoadImpact.skip(w))?.let { l -> col.addView(TextView(a).apply { text = l; setTextColor(DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, Ui.SMALL); gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0) }) }
             col.addView(TextView(a).apply {
                 text = "Asked first; Undo puts it back."; setTextColor(FAINT); setTextSize(TypedValue.COMPLEX_UNIT_SP, Ui.SMALL); setPadding(0, dp(6), 0, 0)
             })

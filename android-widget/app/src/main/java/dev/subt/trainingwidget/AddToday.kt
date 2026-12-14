@@ -17,8 +17,10 @@ object AddToday {
 
     /** Today's targets: an easy run of 30 / 45 / 60 min, or gym. */
     fun addWorkout(a: Activity, onChange: () -> Unit) {
-        val opts = SessionRules.ADD_RUN_MINUTES.map { "Easy run, ${Fmt.dur(it)}" } +
-            SessionRules.ADD_BIKE_MINUTES.map { "Indoor bike, ${Fmt.dur(it)} (${SessionRules.bikeReps(it).let { (l, n) -> "$l'x$n" }})" } + "Gym"
+        val today = LocalDate.now()
+        val runOpts = SessionRules.ADD_RUN_MINUTES.map { LoadImpactUi.item(a, "Easy run, ${Fmt.dur(it)}", LoadImpact.add(today, LoadImpact.easyRunLoad(LoadImpactUi.snapshot(a), it), "Run", true)) }
+        val bikeOpts = SessionRules.ADD_BIKE_MINUTES.map { LoadImpactUi.item(a, "Indoor bike, ${Fmt.dur(it)} (${SessionRules.bikeReps(it).let { (l, n) -> "$l'x$n" }})", LoadImpact.add(today, LoadImpact.rideLoad(it), "Ride", true)) }
+        val opts: List<CharSequence> = runOpts + bikeOpts + ("Gym" as CharSequence)
         AlertDialog.Builder(a).setTitle("Add a workout").setItems(opts.toTypedArray()) { _, i ->
             val nr = SessionRules.ADD_RUN_MINUTES.size
             when {
@@ -35,8 +37,26 @@ object AddToday {
     fun addGym(a: Activity, onChange: () -> Unit) {
         val kinds = SessionRules.addGymKinds()
         val names = kinds.map { if (it == Gym.Kind.COMPOUND) "Compound" else "Isometric" }
-        AlertDialog.Builder(a).setTitle("Add gym today").setItems(names.toTypedArray()) { _, i -> prepareGym(a, kinds[i], onChange) }
-            .setNegativeButton("Cancel", null).show()
+        val app = a.applicationContext
+        Thread {
+            // planned load of each kind as the plan would write it (the median gym load, double for compound); no impact line when the plan can't be read
+            val impacts: List<String?> = try {
+                val b = GymPlan.build(app)
+                val med = Gym.medianLoad(b.items.filter { GymPlan.isGym(it) && it.plannedLoad > 0 }.map { it.plannedLoad }).takeIf { it > 0 } ?: 30
+                val lw = GymStore.lightWeek(app)
+                val light = lw != null && !b.today.isBefore(lw.first) && !b.today.isAfter(lw.second)
+                kinds.map { k ->
+                    val l = Gym.loadFor(Gym.Session(b.today, k).copy(light = light), med)
+                    LoadImpactUi.line(app, LoadImpact.add(b.today, l.toDouble(), "WeightTraining"))
+                }
+            } catch (e: Exception) { kinds.map { null } }
+            a.runOnUiThread {
+                if (gone(a)) return@runOnUiThread
+                val items: List<CharSequence> = names.mapIndexed { i, n -> LoadImpactUi.item(n, impacts[i]) }
+                AlertDialog.Builder(a).setTitle("Add gym today").setItems(items.toTypedArray()) { _, i -> prepareGym(a, kinds[i], onChange) }
+                    .setNegativeButton("Cancel", null).show()
+            }
+        }.start()
     }
 
     private fun prepareGym(a: Activity, kind: Gym.Kind, onChange: () -> Unit) {
@@ -68,9 +88,10 @@ object AddToday {
                 val msg = "Adds “${ch.name}” today at ${GymPlan.hhmm(ch.startMin)} (25 min, planned load ${ch.load}) to your intervals.icu calendar.\n\n" +
                     (if (warns.isEmpty()) "" else warns.joinToString("\n") { "⚠ $it" } + "\nIt is allowed; the warning is only a reminder.\n\n") +
                     "What the session contains:\n${ch.desc}\n\nNothing else is changed. Undo takes it off again."
+                val impact = LoadImpactUi.line(app, LoadImpact.add(date, ch.load.toDouble(), "WeightTraining"))
                 a.runOnUiThread {
                     if (gone(a)) return@runOnUiThread
-                    AlertDialog.Builder(a).setTitle("Add $target today?").setMessage(msg).setNegativeButton("Cancel", null)
+                    AlertDialog.Builder(a).setTitle("Add $target today?").setMessage(LoadImpactUi.message(msg, impact)).setNegativeButton("Cancel", null)
                         .setPositiveButton("Add") { _, _ -> applyGym(a, "Add gym ${Gym.dayLabel(date)}: ${target.lowercase()}", ch, onChange) }.show()
                 }
             } catch (e: Exception) { SessionFlow.fail(a, e) }
@@ -106,11 +127,12 @@ object AddToday {
                 val start = SessionRules.addRunStartMin(now.hour * 60 + now.minute)
                 val pct = SwapFlow.weekEasyPct(app, api)
                 val text = SwapFlow.easyDocText(minutes, pct, "Added by Training Today (easy run for today, added by you)")
+                val impact = LoadImpactUi.line(app, LoadImpact.add(date, LoadImpact.easyRunLoad(LoadImpactUi.snapshot(app), minutes), "Run", true))
                 a.runOnUiThread {
                     if (gone(a)) return@runOnUiThread
                     AlertDialog.Builder(a).setTitle("Add an easy run?")
-                        .setMessage("An easy run, ${Fmt.dur(minutes)}, at ${Swaps.hhmm(start)} today (${Gym.dayLabel(date)}).\n\n" +
-                            "Power: $pct, the same easy range as this week's easy run.\n\nNothing else is changed. Undo takes it off again.")
+                        .setMessage(LoadImpactUi.message("An easy run, ${Fmt.dur(minutes)}, at ${Swaps.hhmm(start)} today (${Gym.dayLabel(date)}).\n\n" +
+                            "Power: $pct, the same easy range as this week's easy run.\n\nNothing else is changed. Undo takes it off again.", impact))
                         .setNegativeButton("Cancel", null)
                         .setPositiveButton("Add") { _, _ -> createRun(a, date, start, minutes, text, onChange) }.show()
                 }
@@ -151,8 +173,9 @@ object AddToday {
         val now = LocalTime.now()
         val start = SessionRules.addRunStartMin(now.hour * 60 + now.minute)
         AlertDialog.Builder(a).setTitle("Add an indoor ride?")
-            .setMessage("${SessionRules.bikeName(minutes)}, indoor, at ${Swaps.hhmm(start)} today (${Gym.dayLabel(date)}).\n\n" +
-                "Target: 38–65% HR (74–125 bpm), as your Easy Bike templates.\n\nNothing else is changed. Undo takes it off again.")
+            .setMessage(LoadImpactUi.message("${SessionRules.bikeName(minutes)}, indoor, at ${Swaps.hhmm(start)} today (${Gym.dayLabel(date)}).\n\n" +
+                "Target: 38–65% HR (74–125 bpm), as your Easy Bike templates.\n\nNothing else is changed. Undo takes it off again.",
+                LoadImpactUi.line(a, LoadImpact.add(date, LoadImpact.rideLoad(minutes), "Ride", true))))
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Add") { _, _ -> createBike(a, date, start, minutes, onChange) }.show()
     }

@@ -20,6 +20,9 @@ object RwBike {
 
     fun keep(ctx: Context, date: LocalDate) = RwStore.putStr(ctx, key(date), "kept")
 
+    /** The ride's load is the run's (≈ b.load), as a Ride; the planned run stays, so it all comes on top. */
+    fun bikeImpact(ctx: Context, date: LocalDate, b: Weather.BikeSwap): String? = LoadImpactUi.line(ctx, LoadImpact.add(date, b.load.toDouble(), "Ride", true))
+
     fun rideName() = "Easy ride (indoor, for double)"
 
     /** Asks first, then creates the ride event off the main thread. [onDone] runs on the main thread. */
@@ -27,7 +30,7 @@ object RwBike {
         val day = date.format(java.time.format.DateTimeFormatter.ofPattern("EEE d", java.util.Locale.getDefault()))
         AlertDialog.Builder(a)
             .setTitle("Add an indoor ride?")
-            .setMessage("Adds a ${b.minutes}′ easy ride (55–65% FTP, ≈ the same load as the ${b.runMinutes}′ run) to intervals.icu on $day at 17:00.\n\nThe planned run stays; nothing is deleted.")
+            .setMessage(LoadImpactUi.message("Adds a ${b.minutes}′ easy ride (55–65% FTP, ≈ the same load as the ${b.runMinutes}′ run) to intervals.icu on $day at 17:00.\n\nThe planned run stays; nothing is deleted.", bikeImpact(a, date, b)))
             .setPositiveButton("Add to intervals.icu") { _, _ ->
                 val creds = Prefs.credentials(a)
                 if (creds == null) { Toast.makeText(a, "Connect intervals.icu first", Toast.LENGTH_SHORT).show(); return@setPositiveButton }

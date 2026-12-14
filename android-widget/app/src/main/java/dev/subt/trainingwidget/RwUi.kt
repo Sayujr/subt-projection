@@ -101,6 +101,7 @@ object RwUi {
             return
         } else {
             box.addView(TextView(a).apply { text = RwText.bikeLine(b); setTextColor(DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); setPadding(0, dp(2), 0, 0) })
+            RwBike.bikeImpact(a, p.date, b)?.let { l -> box.addView(TextView(a).apply { text = l; setTextColor(DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); setPadding(0, dp(2), 0, 0) }) }
             val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
             fun btn(t: String, color: Int, click: () -> Unit) = TextView(a).apply {
                 text = t; setTextColor(color); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); gravity = Gravity.CENTER

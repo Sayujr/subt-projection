@@ -410,8 +410,8 @@ object GymCards {
         if (changes.isEmpty()) { ui.toast("Nothing needs to change in intervals.icu"); done(false); return }
         AlertDialog.Builder(a)
             .setTitle("Apply in intervals.icu?")
-            .setMessage("These changes will be made in your intervals.icu calendar:\n\n" + changes.joinToString("\n") { "• " + GymFlow.describe(it) } +
-                "\n\nNothing is deleted. Undo puts renamed events back as they were.")
+            .setMessage(LoadImpactUi.message("These changes will be made in your intervals.icu calendar:\n\n" + changes.joinToString("\n") { "• " + GymFlow.describe(it) } +
+                "\n\nNothing is deleted. Undo puts renamed events back as they were.", LoadImpactUi.line(a, LoadImpact.fromGym(LoadImpactUi.snapshot(a), changes))))
             .setPositiveButton("Apply") { _, _ ->
                 Thread {
                     var ok = true

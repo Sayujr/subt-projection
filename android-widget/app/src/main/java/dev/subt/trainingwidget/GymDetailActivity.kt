@@ -160,7 +160,10 @@ class GymDetailActivity : Activity() {
     private fun chooseLift(b: GymPlan.Built, s: Gym.Session) {
         val lifts = Gym.Lift.entries.filter { it != s.lift }
         AlertDialog.Builder(this).setTitle("Lift for ${Gym.dayLabel(date)}")
-            .setItems(lifts.map { it.label }.toTypedArray()) { _, i ->
+            .setItems(lifts.map { l ->
+                val d = LinkedHashMap(b.sessions); d[date] = Gym.compoundSession(date, l, b.byDate)
+                LoadImpactUi.item(this, l.label, LoadImpact.fromGym(LoadImpactUi.snapshot(this), GymFlow.diff(b, d, setOf(date))))
+            }.toTypedArray()) { _, i ->
                 val desired = LinkedHashMap(b.sessions)
                 desired[date] = Gym.compoundSession(date, lifts[i], b.byDate)
                 GymCards.runApply(ui, "${Gym.dayLabel(date)}: ${lifts[i].label}", GymFlow.diff(b, desired, setOf(date))) { render() }

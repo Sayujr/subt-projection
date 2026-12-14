@@ -137,9 +137,10 @@ object SessionFlow {
                 val msg = "“${w.name}” on ${Gym.dayLabel(date)} becomes “${ch.newName}”: the same way the app builds that session (its own workout text), planned load ${if (oldLoad > 0) "$oldLoad → " else ""}${ch.newLoad}.\n\n" +
                     (if (warns.isEmpty()) "" else warns.joinToString("\n") { "⚠ $it" } + "\nIt is allowed; the warning is only a reminder.\n\n") +
                     "Nothing is deleted. Undo puts the name, text and load back as they were."
+                val impact = LoadImpactUi.line(app, LoadImpact.add(date, (ch.newLoad - oldLoad).toDouble(), "WeightTraining"))
                 a.runOnUiThread {
                     if (gone(a)) return@runOnUiThread
-                    AlertDialog.Builder(a).setTitle("Switch to $target?").setMessage(msg).setNegativeButton("Cancel", null)
+                    AlertDialog.Builder(a).setTitle("Switch to $target?").setMessage(LoadImpactUi.message(msg, impact)).setNegativeButton("Cancel", null)
                         .setPositiveButton("Switch") { _, _ -> applyGym(a, "Switch ${Gym.dayLabel(date)} to ${target.lowercase()}", ch, onChange) }.show()
                 }
             } catch (e: Exception) { fail(a, e) }
@@ -173,11 +174,12 @@ object SessionFlow {
                 val minutes = Swaps.doubleMinutes(SwapFlow.slots(app), date)
                 val pct = SwapFlow.weekEasyPct(app, api)
                 val text = SwapFlow.easyDocText(minutes, pct, "Added by Training Today (double for ${w.name}, added by you)")
+                val impact = LoadImpactUi.line(app, LoadImpact.add(date, LoadImpact.easyRunLoad(LoadImpactUi.snapshot(app), minutes), "Run", true))
                 a.runOnUiThread {
                     if (gone(a)) return@runOnUiThread
                     AlertDialog.Builder(a).setTitle("Add a double?")
-                        .setMessage("An easy run (double), $minutes min, at ${Swaps.hhmm(SessionRules.DOUBLE_START_MIN)} on ${Gym.dayLabel(date)}.\n\n" +
-                            "Length: 60% of this week's median easy run, to 5 min.\nPower: $pct, the same easy range as this week's easy run.\n\nUndo takes it off again.")
+                        .setMessage(LoadImpactUi.message("An easy run (double), $minutes min, at ${Swaps.hhmm(SessionRules.DOUBLE_START_MIN)} on ${Gym.dayLabel(date)}.\n\n" +
+                            "Length: 60% of this week's median easy run, to 5 min.\nPower: $pct, the same easy range as this week's easy run.\n\nUndo takes it off again.", impact))
                         .setNegativeButton("Cancel", null)
                         .setPositiveButton("Add") { _, _ -> createDouble(a, w, date, minutes, text, onChange) }.show()
                 }
@@ -231,7 +233,7 @@ object SessionFlow {
                         AlertDialog.Builder(a).setMessage("This one can't be shortened here: its steps are too short, have too few reps, or aren't a single main step or a repeat set.").setPositiveButton("OK", null).show()
                         return@runOnUiThread
                     }
-                    val labels = options.map { (p, s) -> "−$p% · ${Fmt.durSec(s.oldSeconds)} → ${Fmt.durSec(s.newSeconds)} (${s.note})" }.toTypedArray()
+                    val labels = options.map { (p, s) -> LoadImpactUi.item("−$p% · ${Fmt.durSec(s.oldSeconds)} → ${Fmt.durSec(s.newSeconds)} (${s.note})", shortenImpact(app, w, ev, s)) }.toTypedArray()
                     AlertDialog.Builder(a).setTitle("Shorten “${w.name}”").setItems(labels) { _, i -> confirmShorten(a, w, ev, options[i].first, options[i].second, onChange) }
                         .setNegativeButton("Cancel", null).show()
                 }
@@ -239,12 +241,21 @@ object SessionFlow {
         }.start()
     }
 
+    /** Shortening keeps the targets, so the load falls about with the time: the planned load × (new ÷ old time), an estimate. */
+    private fun shortenImpact(ctx: Context, w: Workout, ev: JSONObject, s: SessionRules.Shortened): String? {
+        val before = (loadOf(ev) ?: w.plannedLoad.takeIf { it > 0 } ?: w.load.takeIf { it > 0 })?.toDouble() ?: return null
+        val date = dateOf(w) ?: return null
+        if (s.oldSeconds <= 0) return null
+        val delta = before * (s.newSeconds.toDouble() / s.oldSeconds - 1.0)
+        return LoadImpactUi.line(ctx, LoadImpact.add(date, delta, LoadFactors.typeOf(w), true))
+    }
+
     private fun confirmShorten(a: Activity, w: Workout, ev: JSONObject, pct: Int, s: SessionRules.Shortened, onChange: () -> Unit) {
         val before = loadOf(ev) ?: w.plannedLoad.takeIf { it > 0 } ?: w.load.takeIf { it > 0 }
         AlertDialog.Builder(a).setTitle("Shorten by $pct%?")
-            .setMessage("“${w.name}” on ${Gym.dayLabel(dateOf(w) ?: LocalDate.now())}: ${Fmt.durSec(s.oldSeconds)} → ${Fmt.durSec(s.newSeconds)} (${s.note}).\n\n" +
+            .setMessage(LoadImpactUi.message("“${w.name}” on ${Gym.dayLabel(dateOf(w) ?: LocalDate.now())}: ${Fmt.durSec(s.oldSeconds)} → ${Fmt.durSec(s.newSeconds)} (${s.note}).\n\n" +
                 "Power targets stay exactly as they are; only the time or the number of reps changes. " +
-                "Planned load is ${before?.toString() ?: "not set"} now; intervals.icu works out the new one from the shortened workout and it is shown right after.\n\nUndo puts the original back.")
+                "Planned load is ${before?.toString() ?: "not set"} now; intervals.icu works out the new one from the shortened workout and it is shown right after.\n\nUndo puts the original back.", shortenImpact(a, w, ev, s)))
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Shorten") { _, _ -> applyShorten(a, w, pct, before, onChange) }.show()
     }

@@ -1564,7 +1564,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
                 if (!p.date.isBefore(LocalDate.now())) row.setOnLongClickListener {
                     AlertDialog.Builder(a)
                         .setTitle(pw.name)
-                        .setItems(arrayOf("Can't make " + pw.name + " ›")) { _, _ -> SwapActivity.open(a, p.date, pwId, Swaps.Trigger.MANUAL) }
+                        .setItems(arrayOf<CharSequence>(LoadImpactUi.item("Can't make " + pw.name + " ›", LoadImpactUi.line(a, LoadImpact.skip(pw))))) { _, _ -> SwapActivity.open(a, p.date, pwId, Swaps.Trigger.MANUAL) }
                         .setNegativeButton("Cancel", null)
                         .show()
                     true
@@ -1784,7 +1784,8 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
                 val what = fix.adds.joinToString(" and ") { "a ${it.minutes} min ${if (it.hike) "hike" else "walk"} on ${it.date}" }
                 AlertDialog.Builder(a)
                     .setTitle("Add " + fix.adds.joinToString(" + ") { "${it.minutes} min ${if (it.hike) "hike" else "walk"}" } + "?")
-                    .setMessage("Adds $what to your intervals.icu calendar, written as heart-rate steps so its load counts. Undo removes it.")
+                    .setMessage(LoadImpactUi.message("Adds $what to your intervals.icu calendar, written as heart-rate steps so its load counts. Undo removes it.",
+                        LoadImpactUi.line(a, LoadImpact.Plan(fix.adds.map { LoadImpact.Change(it.date, it.minutes * WeekOutlook.rateOf(it.hike), if (it.hike) "Hike" else "Walk") }, true))))
                     .setPositiveButton("Add") { _, _ ->
                         val opt = Swaps.Option("week-save-walk", "Walk or hike to save the week", emptyList(),
                             fix.adds.map { Swaps.Change.AddWalk(it.date, it.minutes, it.hike) }, emptyList(), 0, 0.0)
@@ -1804,7 +1805,8 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
                 }
                 AlertDialog.Builder(a)
                     .setTitle("Add ${fix.addMinutes} min easy run?")
-                    .setMessage("Adds an easy run on ${fix.addDate} to your intervals.icu calendar, written as a workout step so its load counts. Undo removes it.")
+                    .setMessage(LoadImpactUi.message("Adds an easy run on ${fix.addDate} to your intervals.icu calendar, written as a workout step so its load counts. Undo removes it.",
+                        LoadImpactUi.line(a, LoadImpact.add(fix.addDate, LoadImpact.easyRunLoad(LoadImpactUi.snapshot(a), fix.addMinutes), "Run", true))))
                     .setPositiveButton("Add") { _, _ ->
                         val opt = Swaps.Option("week-save", "Easy run to save the week", emptyList(),
                             listOf(Swaps.Change.AddEasy(fix.addDate, fix.addMinutes, name = "Easy run (save the week)")), emptyList(), 0, 0.0)

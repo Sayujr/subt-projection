@@ -258,6 +258,7 @@ class SwapActivity : Activity() {
             text(c, "Option ${i + 1} · ${o.title}", 15f, TEXT, bold = true)
             c.addView(grid(o))
             for (line in o.summary) text(c, "• $line", 12.5f, DIM, top = 3)
+            impactLine(o)?.let { text(c, it, 12f, DIM, top = 3) }
             if (o.summary.isNotEmpty()) text(c, if (i == selected) "Selected" else "Tap to select", 12f, if (i == selected) GOOD else FAINT, top = 6)
             c.setOnClickListener { selected = i; render() }
         }
@@ -288,11 +289,15 @@ class SwapActivity : Activity() {
         button(c, "Undo", enabled = !busy) { doUndo() }
     }
 
+    /** Load today and the Sunday exit for this option's changes (moves use the event's own load, added runs the app's easy estimate). */
+    private fun impactLine(o: Swaps.Option): String? =
+        LoadImpactUi.line(this, LoadImpact.fromSwaps(LoadImpactUi.snapshot(this), o.changes, missed?.workout?.let { LoadImpact.loadOf(it) }))
+
     private fun confirm(o: Swaps.Option) {
         val body = o.changes.joinToString("\n") { "• " + Swaps.describe(it) }
         AlertDialog.Builder(this)
             .setTitle("Apply in intervals.icu?")
-            .setMessage("These changes will be made in your intervals.icu calendar:\n\n$body\n\nMoved sessions keep their time and power targets. You can undo today.")
+            .setMessage(LoadImpactUi.message("These changes will be made in your intervals.icu calendar:\n\n$body\n\nMoved sessions keep their time and power targets. You can undo today.", impactLine(o)))
             .setPositiveButton("Apply") { _, _ -> doApply(o) }
             .setNegativeButton("Cancel", null)
             .show()

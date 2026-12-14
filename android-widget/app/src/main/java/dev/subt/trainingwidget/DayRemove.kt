@@ -21,7 +21,8 @@ object DayRemove {
         val id = w.eventId ?: return
         AlertDialog.Builder(a)
             .setTitle("Remove from intervals.icu?")
-            .setMessage("“${w.name}” comes off ${if (w.date.isBlank() || w.date == java.time.LocalDate.now().toString()) "today's" else "the ${w.date}"} calendar in intervals.icu. You can undo it.")
+            .setMessage(LoadImpactUi.message("“${w.name}” comes off ${if (w.date.isBlank() || w.date == java.time.LocalDate.now().toString()) "today's" else "the ${w.date}"} calendar in intervals.icu. You can undo it.",
+                LoadImpactUi.line(a, LoadImpact.skip(w))))
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Remove") { _, _ ->
                 Thread {

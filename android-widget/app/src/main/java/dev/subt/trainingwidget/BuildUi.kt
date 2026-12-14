@@ -773,11 +773,22 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
         val creds = Prefs.credentials(a) ?: return
         val first = events.minOf { it.date }; val last = events.maxOf { it.date }
         AlertDialog.Builder(a).setTitle("Add ${events.size} planned session${if (events.size == 1) "" else "s"} to intervals.icu?")
-            .setMessage("${step.label}: new planned runs from $first to $last, each a copy of a session on your plan with easy time added (or the rep change you tuned)." +
+            .setMessage(LoadImpactUi.message("${step.label}: new planned runs from $first to $last, each a copy of a session on your plan with easy time added (or the rep change you tuned)." +
                 (if (events.any { it.replaces == null }) " A second or added easy run is its own new session (evening start for a second run)." else "") + "\n\n" +
-                "Nothing on intervals.icu is changed or removed. The old sessions stay until you remove them in the review that follows; you can undo the push there.")
+                "Nothing on intervals.icu is changed or removed. The old sessions stay until you remove them in the review that follows; you can undo the push there.",
+                pushImpact(events)))
             .setPositiveButton("Add ${events.size}") { _, _ -> doPush(creds, step, events) }
             .setNegativeButton("Cancel", null).show()
+    }
+
+    /** Sessions of the push that land this week, at the easy-run rate (they sit beside the old ones until the review removes those): an estimate. */
+    private fun pushImpact(events: List<MileageBuild.NewEvent>): String? {
+        val snap = LoadImpactUi.snapshot(a)
+        val plan = LoadImpact.Plan(events.mapNotNull { e ->
+            val d = runCatching { LocalDate.parse(e.date) }.getOrNull() ?: return@mapNotNull null
+            LoadImpact.Change(d, LoadImpact.easyRunLoad(snap, e.movingSec / 60))
+        }, true)
+        return LoadImpactUi.line(a, plan)
     }
 
     private fun doPush(creds: Credentials, step: Step, events: List<MileageBuild.NewEvent>) {

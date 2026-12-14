@@ -231,6 +231,7 @@ class FitnessActivity : Activity() {
             for (sg in ws) {
                 text(c, sg.title, 15f, TEXT, bold = true, top = 8)
                 text(c, sg.detail, 13f, DIM)
+                if (sg.applicable) LoadImpactUi.line(this, LoadImpact.fromSuggestion(sg.changes))?.let { text(c, it, 12f, DIM, top = 2) }
                 if (sg.applicable) button(c, "Apply in intervals.icu", enabled = canWrite && !busy) { confirm(sg) }
             }
         }
@@ -249,7 +250,7 @@ class FitnessActivity : Activity() {
         val body = sg.changes.joinToString("\n") { "• " + FitnessPlan.describe(it) }
         AlertDialog.Builder(this)
             .setTitle("Apply in intervals.icu?")
-            .setMessage("These changes will be made in your intervals.icu calendar:\n\n$body\n\nNo events are deleted. You can undo today.")
+            .setMessage(LoadImpactUi.message(this, "These changes will be made in your intervals.icu calendar:\n\n$body\n\nNo events are deleted. You can undo today.", LoadImpact.fromSuggestion(sg.changes)))
             .setPositiveButton("Apply") { _, _ -> doApply(sg) }
             .setNegativeButton("Cancel", null)
             .show()
