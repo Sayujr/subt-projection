@@ -82,7 +82,7 @@ object SessionRules {
     fun addGymWarnings(date: LocalDate, byDate: Map<LocalDate, Gym.DayIn>): List<String> = gymSwitchWarnings(date, true, byDate)
 
     /** Start of an easy run added today: the next half hour at least 15 minutes away, no later than 22:00. */
-    fun addRunStartMin(nowMin: Int): Int = (((nowMin + 15) / 30 + 1) * 30).coerceAtMost(22 * 60)
+    fun addRunStartMin(nowMin: Int): Int = (((nowMin + 15 + 29) / 30) * 30).coerceAtMost(22 * 60)
 
     /** The one-line preview of a gym session: "Back squat 3×5 @ 145 lb · technique". */
     fun compoundPreview(main: String, planText: String, technique: Boolean, capRpe8: Boolean): String =

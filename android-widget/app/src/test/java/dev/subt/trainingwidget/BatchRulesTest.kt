@@ -482,8 +482,8 @@ class BatchRulesTest {
     }
 
     @Test fun addRunStartAndPreviewText() {
-        assertEquals(10 * 60 + 30, SessionRules.addRunStartMin(9 * 60 + 40))
-        assertEquals(11 * 60, SessionRules.addRunStartMin(10 * 60 + 15))
+        assertEquals(10 * 60, SessionRules.addRunStartMin(9 * 60 + 40))
+        assertEquals(10 * 60 + 30, SessionRules.addRunStartMin(10 * 60 + 15))
         assertEquals(22 * 60, SessionRules.addRunStartMin(23 * 60))
         assertEquals("Back squat 3×5 @ 145 lb · technique", SessionRules.compoundPreview("Back squat", "3×5 @ 145 lb", true, false))
         assertEquals("Deadlift 3×5 @ 200 lb", SessionRules.compoundPreview("Deadlift", "3×5 @ 200 lb", false, false))
