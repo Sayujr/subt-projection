@@ -295,8 +295,11 @@ object RwText {
         nowMin in LATE_NUDGE_MIN until MISSED_CUTOFF_MIN && wins.none { it.second > nowSec }
 
     /** "Hope you're out running" · "SubT 1h03 · still counts till 21:00" (+ the gym line when given). */
-    fun lateNudge(runName: String, runMin: Int, gymLine: String?): Note =
-        Note("Hope you're out running 🏃", listOfNotNull("$runName · ${Fmt.dur(runMin)} · still counts if you start by ${GymHours.hhmm((MISSED_CUTOFF_MIN - runMin).coerceAtLeast(LATE_NUDGE_MIN))}", gymLine).joinToString("\n"))
+    fun lateNudge(runName: String, runMin: Int, gymLine: String?, nowMin: Int = LATE_NUDGE_MIN): Note {
+        val by = MISSED_CUTOFF_MIN - runMin
+        val when_ = if (by >= nowMin) "still counts if you start by ${GymHours.hhmm(by)}" else "even a shorter run still counts today"
+        return Note("Hope you're out running 🏃", listOfNotNull("$runName · ${Fmt.dur(runMin)} · $when_", gymLine).joinToString("\n"))
+    }
 
     /** "You missed today's window (A–B)" with the next option today and tomorrow's first window. */
     fun missedNote(closed: Pair<Long, Long>, wins: List<Pair<Long, Long>>, tomorrow: List<Pair<Long, Long>>, nowSec: Long, zone: ZoneId): Note {

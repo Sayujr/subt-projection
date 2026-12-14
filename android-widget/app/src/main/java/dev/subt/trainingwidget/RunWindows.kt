@@ -217,7 +217,7 @@ object RunWindows {
                         else "Gym: $GYM_HOLDS_LINE"
                     }
                 }.getOrNull()
-                val n = RwText.lateNudge(p0.run.name, p0.run.minutes, gymLine)
+                val n = RwText.lateNudge(p0.run.name, p0.run.minutes, gymLine, nowMin0)
                 Notifier.windowMissed(ctx, n, today, "$today|late")
             }
         }

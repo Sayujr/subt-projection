@@ -423,6 +423,7 @@ class BatchRulesTest {
         assertFalse(RwText.lateNudgeDue(w, 76_000L, 21 * 60 + 5))
         assertFalse(RwText.lateNudgeDue(listOf(68_000L to 72_000L), 70_000L, 19 * 60 + 30))
         assertTrue(RwText.lateNudge("SubT", 63, null).body.contains("start by 19:57"))
+        assertTrue(RwText.lateNudge("120m E-Steady", 140, null, 19 * 60 + 30).body.contains("even a shorter run still counts today"))
     }
 
     @Test fun blankGymStubIsFlagged() {
