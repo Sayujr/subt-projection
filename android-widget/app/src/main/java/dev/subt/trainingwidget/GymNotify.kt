@@ -77,7 +77,7 @@ object GymNotify {
         val runMin = st.plan?.run?.minutes
         val runFirst: String? = if (!pending || runMin == null) null else
             if (GymHours.stackStartBy(h.close, travel, runMin) >= nowMin) "Run first: start by ${GymHours.hhmm(GymHours.stackStartBy(h.close, travel, runMin))} to fit both"
-            else "Out running? Head over straight after"
+            else "Out running? Head over straight after · ${GymHours.title(gym)} open till ${GymHours.hhmm(h.close)}"
         if (pending && runMin != null && N.isOn(ctx, N.cat("gym_closing")) &&
             GymHours.stackState(nowMin, h.open, h.close, travel, runMin) == GymHours.Stack.HEADS_UP) Notifier.once(ctx, "gym_stack", today) {
             Notifier.post(ctx, Notifier.ALERTS, 65, "Run, then gym", GymHours.stackText(gym, h.close, travel, runMin), "GYM")
