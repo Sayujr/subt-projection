@@ -17,9 +17,15 @@ object AddToday {
 
     /** Today's targets: an easy run of 30 / 45 / 60 min, or gym. */
     fun addWorkout(a: Activity, onChange: () -> Unit) {
-        val opts = SessionRules.ADD_RUN_MINUTES.map { "Easy run, ${Fmt.dur(it)}" } + "Gym"
+        val opts = SessionRules.ADD_RUN_MINUTES.map { "Easy run, ${Fmt.dur(it)}" } +
+            SessionRules.ADD_BIKE_MINUTES.map { "Indoor bike, ${Fmt.dur(it)}" } + "Gym"
         AlertDialog.Builder(a).setTitle("Add a workout").setItems(opts.toTypedArray()) { _, i ->
-            if (i < SessionRules.ADD_RUN_MINUTES.size) addRun(a, SessionRules.ADD_RUN_MINUTES[i], onChange) else addGym(a, onChange)
+            val nr = SessionRules.ADD_RUN_MINUTES.size
+            when {
+                i < nr -> addRun(a, SessionRules.ADD_RUN_MINUTES[i], onChange)
+                i < nr + SessionRules.ADD_BIKE_MINUTES.size -> addBike(a, SessionRules.ADD_BIKE_MINUTES[i - nr], onChange)
+                else -> addGym(a, onChange)
+            }
         }.setNegativeButton("Cancel", null).show()
     }
 
@@ -132,6 +138,45 @@ object AddToday {
                 SessionFlow.done(a, "Added “$name”: ${Fmt.dur(minutes)} at ${Swaps.hhmm(start)} today (${Gym.dayLabel(date)}).", {
                     FixLog.undo(app, rec)
                     "Undone: the run is off the calendar"
+                }, onChange)
+            } catch (e: Exception) { SessionFlow.fail(a, e) }
+        }.start()
+    }
+
+    // ---------------------------------------------------------------- indoor bike
+
+    /** An indoor ride of [minutes] today (the event the app writes for an indoor ride, flagged indoor). */
+    fun addBike(a: Activity, minutes: Int, onChange: () -> Unit) {
+        val date = LocalDate.now()
+        val now = LocalTime.now()
+        val start = SessionRules.addRunStartMin(now.hour * 60 + now.minute)
+        AlertDialog.Builder(a).setTitle("Add an indoor ride?")
+            .setMessage("An indoor ride, ${Fmt.dur(minutes)}, at ${Swaps.hhmm(start)} today (${Gym.dayLabel(date)}).\n\n" +
+                "Target: easy, 55–65% FTP.\n\nNothing else is changed. Undo takes it off again.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Add") { _, _ -> createBike(a, date, start, minutes, onChange) }.show()
+    }
+
+    private fun createBike(a: Activity, date: LocalDate, start: Int, minutes: Int, onChange: () -> Unit) {
+        val app = a.applicationContext
+        Thread {
+            try {
+                val api = IcuApi(Prefs.credentials(app) ?: throw IllegalStateException("Connect intervals.icu first"))
+                val name = "Indoor ride"
+                val text = SessionRules.bikeDoc(minutes, "Added by Training Today (indoor ride for today, added by you)")
+                val rec = IcuWriteLock.hold {
+                    val rides = api.fetchBuildEvents(date, date).filter { it.optString("type").contains("Ride", ignoreCase = true) && it.optString("start_date_local").startsWith(date.toString()) }
+                    if (rides.isNotEmpty()) throw IllegalStateException("Today already has a ride on the calendar")
+                    val id = api.createRideEvent(date.toString(), start, name, minutes, text, "Ride", true)
+                    val r = FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), date.toString(), FixLog.Why.PLAN_CHANGE, FixLog.Kind.EVENT_CREATED, id.toString(),
+                        "Added on ${Gym.dayLabel(date)}: $name", null, JSONObject().put("name", name))
+                    FixLog.add(app, r)
+                    r
+                }
+                DebugLog.decision(app, "add workout today: indoor ride ${rec.target} on $date ($minutes min)")
+                SessionFlow.done(a, "Added “$name”: ${Fmt.dur(minutes)} at ${Swaps.hhmm(start)} today (${Gym.dayLabel(date)}).", {
+                    FixLog.undo(app, rec)
+                    "Undone: the ride is off the calendar"
                 }, onChange)
             } catch (e: Exception) { SessionFlow.fail(a, e) }
         }.start()

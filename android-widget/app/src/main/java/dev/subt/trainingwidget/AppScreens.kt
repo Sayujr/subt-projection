@@ -1629,21 +1629,28 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
     fun todayPowerCard(col: LinearLayout) {
         val s = Prefs.snapshot(a) ?: return
         val todo = s.workouts.filter { it.status != WorkoutStatus.DONE }
+        val canAdd = s.today == LocalDate.now().toString() && Prefs.credentials(a) != null
+        if (todo.isEmpty() && !(canAdd && SessionRules.offerAddWorkout(s.workouts.size)) && !(canAdd && s.workouts.isNotEmpty())) return
+        val c = card(col)
+        val head = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        label(head, "Today's targets").apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
+        if (canAdd) head.addView(TextView(a).apply {
+            text = "＋"; setTextColor(DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f); setPadding(dp(10), 0, 0, 0)
+            contentDescription = "Add a workout"
+            setOnClickListener { AddToday.addWorkout(a, onChange) }
+        })
+        c.addView(head)
         if (todo.isEmpty()) {
-            if (SessionRules.offerAddWorkout(s.workouts.size) && s.today == LocalDate.now().toString() && Prefs.credentials(a) != null) {
-                val c = card(col)
-                label(c, "Today's targets")
+            if (s.workouts.isEmpty()) {
                 text(c, "Nothing planned today", 15f, DIM, top = 8)
                 c.addView(TextView(a).apply {
                     text = "+ Add a workout ›"
                     setTextColor(0xFF4EA1FF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setPadding(0, dp(10), 0, 0)
                     setOnClickListener { AddToday.addWorkout(a, onChange) }
                 })
-            }
+            } else text(c, "All done today", 15f, DIM, top = 8)
             return
         }
-        val c = card(col)
-        label(c, "Today's targets")
         val cp = PowerModel.now(a)?.cp
         for (w in todo) {
             text(c, spans(WidgetRenderer.sportIcon(w.type) + "  " to TEXT, w.name to TEXT, "   " + WidgetRenderer.meta(w) to FAINT), 15f, top = 8)

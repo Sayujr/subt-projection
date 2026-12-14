@@ -483,20 +483,24 @@ object GymCards {
         for (g in listOf("Potrock", "Fox")) head.addView(ui.chip(g, GymStore.defaultGym(a) == g) { GymStore.setDefaultGym(a, g); onChange() }.apply { setPadding(ui.dp(10), ui.dp(5), ui.dp(10), ui.dp(5)); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(6) })
         c.addView(head)
+        runCatching {
+            val cfg = GymHours.Store.config(a)
+            val gym = GymHours.effectiveGym(cfg, GymStore.defaultGym(a), b.today)
+            val h = GymHours.hoursFor(cfg, gym, b.today)
+            val now = java.time.LocalTime.now()
+            val opens = SessionRules.opensText(now.hour * 60 + now.minute, h.open, h.isClosed)
+            ui.text(c, GymHours.title(gym) + " " + h.text() + (opens?.let { " · $it" } ?: ""), 12.5f, GymColors.FAINT, top = 4)
+        }
         if (s == null || s.kind == Gym.Kind.NONE) {
             ui.text(c, "No gym today", 22f, GymColors.TEXT, bold = true, top = 4)
+            if (SessionRules.offerAddGym(s?.kind, b.gymItems(b.today).isNotEmpty() || b.logged.contains(b.today)))
+                ui.button(c, "+ Add gym today") { AddToday.addGym(a, onChange) }
             GymPlan.nextCompound(b)?.let { ui.text(c, it, 13f, GymColors.DIM, top = 2) }
             b.sessions.values.filter { it.kind == Gym.Kind.COMPOUND && it.date.isAfter(b.today) }.minByOrNull { it.date }?.let { n ->
                 val p = GymPlan.workPlanFor(b, n).let { if (n.technique) Gym.techniquePlan(it) else it }
                 ui.text(c, SessionRules.compoundPreview(n.lift!!.main, p.text, n.technique, n.capRpe8), 12.5f, GymColors.FAINT, top = 2)
             }
             ui.text(c, Gym.streakText(thisWeekCount(b), Gym.streakWeeks(GymPlan.doneDates(b), b.today)), 12f, GymColors.FAINT, top = 4)
-            if (SessionRules.offerAddGym(s?.kind, b.gymItems(b.today).isNotEmpty() || b.logged.contains(b.today)))
-                c.addView(TextView(a).apply {
-                    text = "+ Add gym today ›"
-                    setTextColor(GymColors.LINK); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setPadding(0, ui.dp(10), 0, 0)
-                    setOnClickListener { AddToday.addGym(a, onChange) }
-                })
             return
         }
         val done = GymStore.isDone(a, b.today) || b.logged.contains(b.today)

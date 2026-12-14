@@ -729,11 +729,12 @@ class IcuApi(private val creds: Credentials) {
      * Adds a planned ride (an indoor easy ride standing in for a double with no run window). Only called after you tap
      * "Add to intervals.icu" and confirm. [type] is "Ride" or "VirtualRide". Returns the new event's id.
      */
-    fun createRideEvent(date: String, startMin: Int, name: String, minutes: Int, description: String, type: String = "Ride"): Long {
+    fun createRideEvent(date: String, startMin: Int, name: String, minutes: Int, description: String, type: String = "Ride", indoor: Boolean = false): Long {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
         val start = String.format(java.util.Locale.US, "%sT%02d:%02d:00", date, startMin / 60, startMin % 60)
         val body = JSONObject().put("category", "WORKOUT").put("type", type).put("start_date_local", start)
             .put("name", name).put("moving_time", minutes * 60).put("description", description)
+        if (indoor) body.put("indoor", true)
         return JSONObject(sendJson("POST", "/athlete/$ath/events", body)).getLong("id")
     }
 

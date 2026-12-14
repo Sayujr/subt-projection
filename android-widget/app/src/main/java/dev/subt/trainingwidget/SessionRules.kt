@@ -47,6 +47,16 @@ object SessionRules {
     /** Lengths offered for an easy run added on a day with nothing planned. */
     val ADD_RUN_MINUTES = listOf(30, 45, 60)
 
+    /** Lengths offered for an indoor ride. */
+    val ADD_BIKE_MINUTES = listOf(30, 45, 60)
+
+    /** Workout text of an added indoor ride: one step at the easy ride range (what makes intervals.icu count load), then the note. */
+    fun bikeDoc(minutes: Int, note: String) = "- ${minutes}m 55-65%\n\n$note"
+
+    /** "Opens 06:00" while [nowMin] is before an open gym's opening time ([open] = minutes after midnight), else null. */
+    fun opensText(nowMin: Int, open: Int, closed: Boolean): String? =
+        if (!closed && nowMin < open) "Opens ${String.format(java.util.Locale.US, "%02d:%02d", open / 60, open % 60)}" else null
+
     /** The gym kinds offered by "Add gym today". */
     fun addGymKinds(): List<Gym.Kind> = listOf(Gym.Kind.ISO, Gym.Kind.COMPOUND)
 
