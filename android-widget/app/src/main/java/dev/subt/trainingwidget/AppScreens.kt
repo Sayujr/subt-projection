@@ -1397,6 +1397,11 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             setPadding(0, dp(4), 0, 0); visibility = if ("rwinfo" in openInfo) View.VISIBLE else View.GONE
         }
         row.addView(TextView(a).apply {
+            text = "⟳"; setTextColor(0xFF4EA1FF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f); setPadding(dp(10), 0, dp(4), 0)
+            contentDescription = "Refresh forecast"
+            setOnClickListener { text = "…"; isEnabled = false; RunWindows.refreshAsync(a, manual = true) { onChange() } }
+        })
+        row.addView(TextView(a).apply {
             text = "ⓘ"; setTextColor(FAINT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setPadding(dp(10), 0, 0, 0)
             setOnClickListener {
                 val o = body.visibility != View.VISIBLE
