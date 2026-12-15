@@ -5,6 +5,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
+import dev.subt.trainingwidget.TravelPlan.Sec as S
+import dev.subt.trainingwidget.TravelPlan.Use as U
 
 /** Plan ahead: the typed-summary parser and the suggestion order (long run, SubT, any run, gym). Plain JUnit. */
 class TravelPlanTest {
@@ -12,8 +14,6 @@ class TravelPlanTest {
     private val sat = fri.plusDays(1)
     private val sun = fri.plusDays(2)
     private val mon = fri.plusDays(3)
-    private val S = TravelPlan.Sec
-    private val U = TravelPlan.Use
 
     @Test fun readsATypedSummary() {
         val r = TravelPlan.parseQuick("Sat theme park 9 to 5, lots of walking. Sun beach after lunch, free morning", listOf(sat, sun), today = fri)
