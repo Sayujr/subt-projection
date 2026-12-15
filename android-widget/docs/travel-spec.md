@@ -53,3 +53,17 @@
   - More warm-up and cool-down on SubT days.
   - Long runs are mostly left alone.
   - Each suggestion shows its load impact, and the Form guard applies.
+
+## Phases (build-in → travel → build-out; race mode later)
+- **Defaults:** 14 days of build-in before the trip and 14 days of build-out after it, adjustable to 7, 14 or 21 days.
+- **Build-in and build-out keep the normal Today screen,** with three small additions:
+  - A ticker at the top ("✈ Travel in 6 days · build-in day 9 of 14" / "🏠 Back home · build-out day 2 of 14").
+  - Tags on the changed workouts.
+  - A "Changes" page listing every change from the phase with its load, a per-item Undo and Undo all. It also shows more ideas, each with its load impact.
+- **Build-out** adds a "Refill the valley" card: Fitness now → the pre-trip value.
+- **Only the travel days themselves** use the focus mode, and it has a toggle.
+- **Streaks:**
+  - Going above the zone during build-in or build-out doesn't break a streak.
+  - Travel days don't break streaks.
+  - Dropping below the zone breaks a streak as usual.
+- **Race mode** will get the same phase structure later (ideas to come).
