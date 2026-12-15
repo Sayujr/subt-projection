@@ -1,0 +1,22 @@
+# Travel mode (spec; mockups shown, awaiting OK)
+
+- **Trip planner:** dated stops (city; type: family / hotel / road day / flight), each geocoded on the device to an approximate lat/lon and time zone. Edit, add and delete stops.
+  - "Paste / share itinerary": the app takes plain text through the Android share sheet or a paste box, one line per stop. Format: `YYYY-MM-DD..YYYY-MM-DD <city> family|hotel`, `YYYY-MM-DD road <city>`, `YYYY-MM-DD flight <home city> arrive HH:MM`.
+  - The itinerary is stored on the device only, never in the repo.
+- **While travelling:** run windows, weather, UV, AQI and the radar follow the current stop. Early and late limits are relaxed to 05:00–23:00. A gym is assumed available (holds at the stay, or the hotel gym), and the Pottruck rules are off.
+- **Today:** a travel header (stop, time zone, day N of M), plus a Tomorrow card with a "Plan tomorrow" button.
+- **Plan tomorrow sheet:**
+  - Morning and Evening slots, each with run and gym options.
+  - Walking: none / 1h / 2h / 3h+.
+  - A free-text note.
+  - Every option shows its load impact as the actual value with the change in brackets.
+  - Walk load uses intervals.icu's planned "40m Walk" (6): floor(min × 0.15).
+  - The sheet shows where the week lands against the normal planned week, against holding Fitness (about 7 × Fitness) and against half of that.
+- **Travel notifications:**
+  - Around 20:00 local: "What's the plan for tomorrow?", with Plan and Same as today. Tapping it opens the sheet.
+  - Run-window nudges based on the stop's weather.
+  - Hotel-gym nudges for early morning or late evening.
+  - Suggestions to run to the hotel gym.
+  - Special-day motivation, e.g. holidays.
+  - On the last day, "Home again?" confirms before travel mode ends. Travel mode never ends without that confirmation.
+- **No intervals.icu writes** except user taps (existing rules).

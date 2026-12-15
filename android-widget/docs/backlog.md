@@ -569,3 +569,4 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - LATER (not in the next build; only when asked): rules.json (draft in android-widget/config/rules.json; explainer artifact). App reads it daily + on refresh, ranges built into the app, phone settings win, last good copy kept. Needs one build to wire up.
 - LATER (not in the next build; only when asked): move repo to private. Order: (1) build with GitHub token support (Keystore, API release-asset downloads for version.json/APK/rules/data.json, public fallback), (2) user creates fine-grained read-only token for this repo, (3) install + verify, (4) decide Pages site (Pro, separate public repo, or drop), (5) flip visibility, (6) verify updates, data, CI minutes (~700/month vs 2000 free).
 - Run window card: ⟳ refresh in header (next to ⓘ).
+- Travel mode: see docs/travel-spec.md (mockups shown, awaiting OK).
