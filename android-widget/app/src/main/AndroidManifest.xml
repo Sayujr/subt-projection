@@ -97,6 +97,18 @@
             android:name=".FixedActivity"
             android:exported="false" />
 
+        <!-- Travel mode: trip, changes, plan ahead; itinerary text can be shared here from any app -->
+        <activity
+            android:name=".TravelActivity"
+            android:exported="true"
+            android:label="Training Today trip">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".YearsActivity"
             android:exported="false" />

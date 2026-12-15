@@ -94,9 +94,23 @@ object NotifySettings {
         Cat("taper", "Taper off target", "Race-morning Fatigue projected above your range (last 7 days)", true, null, group = G_OTHER, example = "Taper off target for the 10K"),
         Cat("streak", "Weekly streak result", "Mondays", true, null, group = G_OTHER, example = "Week passed: streak now 6 weeks."),
         Cat("update", "App update ready", "A new version is ready in Settings → App updates", true, null, group = G_OTHER, example = "Training Today 1.200 is ready"),
+        // ---- Travel mode (only while a trip is on) and steps
+        Cat("travel_plan", "Travel: plan for tomorrow", "The evening before each travel day: mark the busy parts, get run suggestions (nothing is written until you tap Save)", true, 20 * 60,
+            group = G_OTHER, example = "What's the plan for tomorrow?"),
+        Cat("travel_long", "Travel: long run due", "No run of 90 min or more in 5+ days while travelling", true, 7 * 60, group = G_OTHER,
+            example = "Time for a long run\nNo run of 90 min or more in 6 days."),
+        Cat("travel_steps", "Travel: steps to 20k", "Evening nudge on travel days while you're under 20,000 steps", true, 19 * 60, group = G_OTHER,
+            example = "6,200 steps to 20k"),
+        Cat("travel_home", "Travel: home again?", "On the trip's last day (and after, until you answer): ends travel mode and starts build-out", true, 17 * 60, group = G_OTHER,
+            example = "Home again?"),
+        Cat("travel_upnext", "Travel: up next", "A run or session from your saved travel plan, up to an hour before it", true, null, group = G_OTHER,
+            example = "Up next: Easy run 30m\nEarly · from 05:30"),
+        Cat("steps_risk", "10k steps week at risk", "Evening, in the last days of a week whose average is under 10,000 steps", true, 19 * 60, group = G_OTHER,
+            example = "10k steps week at risk\n11,800 a day for the rest of the week keeps it."),
     )
     private val NEW_KEYS = setOf("load_wed", "load_gap", "load_trend", "load_outlook", "gym_after", "gym_closing", "gym_last", "gym_special", "gym_roll",
-        "mot_streak", "mot_lift", "mot_why", "mot_wins", "mot_recap", "mot_missed", "mot_usual")
+        "mot_streak", "mot_lift", "mot_why", "mot_wins", "mot_recap", "mot_missed", "mot_usual",
+        "travel_plan", "travel_long", "travel_steps", "travel_home", "travel_upnext", "steps_risk")
 
     const val ALERTS_FROM_DEFAULT = 9 * 60
 

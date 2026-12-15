@@ -113,7 +113,7 @@ object TravelStore {
      * On refresh: reads the "Travel itinerary" note from intervals.icu (when it changed) unless you pasted a trip since, looks up new places,
      * and points run windows at the current stop (or back home). Read-only on intervals.icu.
      */
-    fun sync(ctx: Context, creds: Credentials?, force: Boolean = false) {
+    fun sync(ctx: Context, creds: Credentials?, force: Boolean = false, takeNote: Boolean = false) {
         if (creds != null) {
             val last = sp(ctx).getLong(K_NOTE_AT, 0L)
             if (force || System.currentTimeMillis() - last > 3 * 3600_000L) {
@@ -124,7 +124,7 @@ object TravelStore {
                     // the note whose trip is current or next: the last one dated on or before 30 days from now, else the first upcoming
                     val pick = notes.lastOrNull { it.first <= today.plusDays(30).toString() } ?: notes.firstOrNull()
                     val cur = trip(ctx)
-                    if (pick != null && pick.third.isNotBlank() && (cur == null || cur.source == "note") && (cur?.raw != pick.third || sp(ctx).getLong(K_NOTE_ID, 0L) != pick.second)) {
+                    if (pick != null && pick.third.isNotBlank() && (cur == null || cur.source == "note" || takeNote) && (takeNote || cur?.raw != pick.third || sp(ctx).getLong(K_NOTE_ID, 0L) != pick.second)) {
                         val p = applyText(ctx, pick.third, "note")
                         sp(ctx).edit().putLong(K_NOTE_ID, pick.second).apply()
                         DebugLog.decision(ctx, "travel: itinerary note read (${p.stops.size} stops, ${p.errors.size} lines not read)")

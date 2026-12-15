@@ -102,6 +102,7 @@ class MainActivity : Activity() {
 
     // Streak calendar
     private var calendarOpen = false
+    private var stepsOpen = false
     private var calendarMulti = true
     private var calendarYear = LocalDate.now().year
     private var histLongLoading = false
@@ -160,6 +161,7 @@ class MainActivity : Activity() {
         tab = t
         pendingScroll = intent?.getStringExtra(EXTRA_SCROLL)
         if (t == Tab.WEEK && pendingScroll != null) { mode = RangeMode.WEEK; offset = 0; buildOpen = false }
+        if (t == Tab.STREAKS && pendingScroll == SCROLL_STEPS) { stepsOpen = true; calendarOpen = false; pendingScroll = null }
         return true
     }
 
@@ -168,6 +170,8 @@ class MainActivity : Activity() {
         /** With EXTRA_TAB = "WEEK": "rw7" scrolls to the "Run windows · 7 days" card. */
         const val EXTRA_SCROLL = "scroll"
         const val SCROLL_RW7 = "rw7"
+        /** With EXTRA_TAB = "STREAKS": opens Streaks › Steps. */
+        const val SCROLL_STEPS = "steps"
     }
 
     private var pendingScroll: String? = null
@@ -375,8 +379,10 @@ class MainActivity : Activity() {
             }
             Tab.STREAKS -> {
                 controls.visibility = View.VISIBLE
-                if (!calendarOpen) chips.addView(chip("▦ Calendar", false) { calendarOpen = true; show() })
-                else {
+                if (!calendarOpen) {
+                    chips.addView(chip("▦ Calendar", false) { calendarOpen = true; stepsOpen = false; show() })
+                    chips.addView(chip("👟 Steps", stepsOpen) { stepsOpen = !stepsOpen; show() })
+                } else {
                     chips.addView(chip("‹ Streaks", false) { calendarOpen = false; show() })
                     chips.addView(chip("Multi-year", calendarMulti) { calendarMulti = true; show() })
                     chips.addView(chip("Year", !calendarMulti) { calendarMulti = false; show() })
@@ -1150,8 +1156,15 @@ class MainActivity : Activity() {
                 Tab.HOME -> content.addView(scrollPage("home") { col ->
                     // Verdict, the full view (chart scrubbable), today's power targets, the week checklist, streak
                     val screens = AppScreens(this, wDp) { drawContent() }
+                    // Travel mode: on travel days with Focus on, the focus view replaces the cards; otherwise the ticker, steps pill and walk card on top
+                    val focus = TravelUi.focusActive(this)
+                    if (focus) runCatching { TravelUi.focus(this, col, wDp) { content.post { drawContent() } } }.onFailure { DebugLog.error("travel focus view", it) }
+                    else {
+                        runCatching { TravelUi.travelBar(this, col) { content.post { drawContent() } } }
+                        runCatching { TravelUi.homeTop(this, col) { content.post { drawContent() } } }
+                    }
                     // Cards in the order set in Settings → Home screen
-                    for (key in HomeOrder.load(this)) when (key) {
+                    if (!focus) for (key in HomeOrder.load(this)) when (key) {
                         "verdict" -> screens.verdictCard(col)
                         "window" -> runCatching { screens.runWindowCard(col) }
                         "coach" -> screens.coachRepliedCard(col)
@@ -1203,7 +1216,10 @@ class MainActivity : Activity() {
                         AppScreens(this, wDp) { drawContent() }.streakCalendar(it, Prefs.longHistory(this)?.second, histLongLoading, histLongError,
                             calendarMulti, calendarYear) { loadLongHistory(force = true); drawContent() }
                     }, full)
-                } else content.addView(scrollPage("streaks") { AppScreens(this, wDp) { drawContent() }.streaks(it) }, full)
+                } else if (stepsOpen) content.addView(scrollPage("steps") { col ->
+                    StepsUi.section(this, col, wDp) { Prefs.credentials(this)?.let { cr -> Thread { runCatching { StepsStore.sync(this, cr, force = true) }; runOnUiThread { drawContent() } }.start() } }
+                }, full)
+                else content.addView(scrollPage("streaks") { AppScreens(this, wDp) { drawContent() }.streaks(it) }, full)
                 Tab.POWER -> content.addView(scrollPage("power$powerView") { AppScreens(this, wDp) { drawContent() }.power(it, powerView) }, full)
                 Tab.RACE -> {
                     loadHistory(force = false)

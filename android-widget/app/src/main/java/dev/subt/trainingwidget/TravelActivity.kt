@@ -1,0 +1,486 @@
+package dev.subt.trainingwidget
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.text.InputType
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDate
+import java.time.format.TextStyle
+import java.util.Locale
+
+/**
+ * Travel mode screens: the trip (itinerary from the intervals.icu note, a paste or the share sheet; phase lengths; Focus; Home again),
+ * the changes made in the build-in / travel / build-out window (each with Undo, and Undo all), and the plan-ahead flow.
+ */
+class TravelActivity : Activity() {
+    companion object {
+        const val EXTRA_MODE = "mode"
+        const val MODE_TRIP = "trip"
+        const val MODE_CHANGES = "changes"
+        const val MODE_PLAN = "plan"
+
+        fun intent(ctx: Context, mode: String): Intent = Intent(ctx, TravelActivity::class.java).putExtra(EXTRA_MODE, mode)
+
+        /** Phrases that mark events another planner added for the build-in / build-out (their Undo removes only those events). */
+        val BUILD_MARKS = listOf("pre-travel build-in", "post-travel build-out", "travel build-out")
+        fun isBuildEvent(description: String?) = description != null && BUILD_MARKS.any { description.contains(it, ignoreCase = true) }
+    }
+
+    private lateinit var ui: GymUi
+    private lateinit var col: LinearLayout
+    private var mode = MODE_TRIP
+    private var pasted: String? = null
+    private var preview: Travel.Parsed? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        ui = GymUi(this)
+        val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false; fitsSystemWindows = true }
+        col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(24)) }
+        sv.addView(col)
+        setContentView(sv)
+        mode = intent?.getStringExtra(EXTRA_MODE) ?: MODE_TRIP
+        if (intent?.action == Intent.ACTION_SEND) {
+            mode = MODE_TRIP
+            pasted = intent.getStringExtra(Intent.EXTRA_TEXT)?.take(20_000)
+            pasted?.let { preview = Travel.parse(it) }
+        }
+        if (mode == MODE_CHANGES) loadExternal()
+        render()
+    }
+
+    private fun render() {
+        if (isFinishing || isDestroyed) return
+        col.removeAllViews()
+        runCatching {
+            when (mode) {
+                MODE_CHANGES -> changes()
+                MODE_PLAN -> plan()
+                else -> trip()
+            }
+        }.onFailure { DebugLog.error("travel screen", it); ui.text(col, "Couldn't draw this screen: ${it.message}", 14f, GymColors.BAD) }
+    }
+
+    private fun bg(work: () -> String?, after: () -> Unit = {}) {
+        Thread {
+            val msg = runCatching { work() }.getOrElse { "Couldn't do it: ${it.message ?: it.javaClass.simpleName}" }
+            runOnUiThread { if (msg != null) ui.toast(msg); after(); render() }
+        }.start()
+    }
+
+    private fun dayLabel(d: LocalDate) = "${d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)} ${d.month.getDisplayName(TextStyle.SHORT, Locale.US)} ${d.dayOfMonth}"
+
+    // ================================================================ trip
+
+    private fun trip() {
+        val trip = TravelStore.trip(this)
+        val info = TravelStore.phase(this)
+        val sub = when (info.phase) {
+            TravelPhases.Phase.TRAVEL -> "Travelling · day ${info.day} of ${info.length}"
+            TravelPhases.Phase.NONE -> if (trip == null) "No trip yet" else "Trip ${dayLabel(trip.start)} – ${dayLabel(trip.end)}"
+            else -> TravelPhases.ticker(info) ?: ""
+        }
+        ui.header(col, "Travel mode", sub)
+
+        if (trip != null) {
+            val c = ui.card(col)
+            ui.label(c, "Trip", "From ${if (trip.source == "note") "the \"${TravelStore.NOTE_NAME}\" note in intervals.icu" else "your paste"}. " +
+                "Places are approximate (city level); run windows and weather follow the stop you're at and go back home after.",
+                right = if (trip.source == "note") "intervals.icu note" else "pasted")
+            val today = LocalDate.now()
+            for (s in trip.stops) {
+                val range = if (s.from == s.to) dayLabel(s.from) else "${dayLabel(s.from)} – ${dayLabel(s.to)}"
+                val times = listOfNotNull(s.depart?.let { "depart $it" }, s.arrive?.let { "arrive $it" }).joinToString(" · ")
+                val where = if (s.located) TravelStore.zoneLabel(s) else "looking up the place…"
+                ui.row(c, "${s.kind.icon} ${s.city}", range, if (s.contains(today)) GymColors.GOOD else GymColors.DIM,
+                    listOf(s.kind.label, times, where).filter { it.isNotBlank() }.joinToString(" · "))
+            }
+            if (trip.stops.any { !it.located }) ui.button(c, "Look up places again") { bg({ "Found ${TravelStore.geocodeMissing(this)} place(s)".also { TravelStore.syncLocation(this) } }) }
+        }
+
+        // phases
+        val ph = ui.card(col)
+        ui.label(ph, "Build-in and build-out", "Build-in: the days before the trip, banking load (more than usual is fine). Build-out: the days after, getting back to normal. " +
+            "Normal Today shows only a one-line ticker with Changes ›; the streak rules below apply.")
+        ui.text(ph, "Build-in (days before)", 12.5f, GymColors.FAINT, top = 4)
+        ui.chipRow(ph, TravelPhases.LENGTHS.map { n -> ui.chip("$n days", TravelStore.buildIn(this) == n) { TravelStore.setBuildIn(this, n); render() } })
+        ui.text(ph, "Build-out (days after)", 12.5f, GymColors.FAINT, top = 8)
+        ui.chipRow(ph, TravelPhases.LENGTHS.map { n -> ui.chip("$n days", TravelStore.buildOut(this) == n) { TravelStore.setBuildOut(this, n); render() } })
+        if (trip != null) ui.button(ph, "Changes in this window ›") { startActivity(intent(this, MODE_CHANGES)) }
+
+        if (info.phase == TravelPhases.Phase.TRAVEL) {
+            val f = ui.card(col)
+            ui.label(f, "While travelling")
+            val on = TravelStore.focusOn(this)
+            ui.chipRow(f, listOf(
+                ui.chip("Focus on", on) { TravelStore.setFocus(this, true); render() },
+                ui.chip("Off (normal app here)", !on) { TravelStore.setFocus(this, false); render() },
+            ))
+            ui.text(f, "Off shows the normal app at your travel location; Focus comes back on at 06:00 tomorrow.", 12f, GymColors.FAINT, top = 4)
+            ui.button(f, "Plan ahead ›", primary = true) { startActivity(intent(this, MODE_PLAN)) }
+            ui.button(f, "I'm home again") {
+                AlertDialog.Builder(this).setTitle("Home again?").setMessage("Travel mode ends today: run windows go back home and build-out starts.")
+                    .setPositiveButton("Yes, I'm home") { _, _ -> TravelStore.confirmHome(this); render() }.setNegativeButton("Not yet", null).show()
+            }
+        }
+
+        // paste / share
+        val p = ui.card(col)
+        ui.label(p, "Itinerary", "One line per stop: YYYY-MM-DD[..YYYY-MM-DD] [flight|road] City, ST [family|hotel] [depart HH:MM] [arrive HH:MM]. " +
+            "Lines starting with # are skipped. You can also share text to Training Today from any app. Kept on this phone only.")
+        val et = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 4; gravity = Gravity.TOP or Gravity.START
+            hint = "2026-01-10..2026-01-12 Springfield, IL family\n2026-01-13 road Riverton, WY"
+            setTextColor(GymColors.TEXT); setHintTextColor(GymColors.FAINT); textSize = 13.5f
+            setBackgroundResource(R.drawable.input_bg); setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10))
+            setText(pasted ?: "")
+        }
+        ui.addView(p, et, top = 6)
+        preview?.let { pr ->
+            ui.text(p, "${pr.stops.size} stop${if (pr.stops.size == 1) "" else "s"} read" + if (pr.errors.isNotEmpty()) " · ${pr.errors.size} line(s) not read" else "", 13f,
+                if (pr.errors.isEmpty() && pr.stops.isNotEmpty()) GymColors.GOOD else GymColors.WARN, top = 6)
+            for (s in pr.stops.take(12)) ui.text(p, "${s.kind.icon} ${s.from}${if (s.to != s.from) "..${s.to}" else ""}  ${s.city}", 12.5f, GymColors.DIM, top = 2)
+            for (e in pr.errors.take(5)) ui.text(p, "✗ $e", 12f, GymColors.BAD, top = 2)
+        }
+        ui.button(p, "Preview") { pasted = et.text.toString(); preview = Travel.parse(pasted ?: ""); render() }
+        ui.button(p, "Use this trip", primary = true, enabled = preview?.stops?.isNotEmpty() == true) {
+            val text = et.text.toString()
+            val r = TravelStore.applyText(this, text, "paste")
+            pasted = null; preview = null
+            ui.toast("Trip saved: ${r.stops.size} stops")
+            bg({ TravelStore.geocodeMissing(this); TravelStore.syncLocation(this); null })
+        }
+        ui.button(p, "Read the \"${TravelStore.NOTE_NAME}\" note") {
+            val creds = Prefs.credentials(this) ?: run { ui.toast("Connect intervals.icu first"); return@button }
+            bg({ TravelStore.sync(this, creds, force = true, takeNote = true); if (TravelStore.trip(this)?.source == "note") "Trip read from intervals.icu" else "No \"${TravelStore.NOTE_NAME}\" note found" })
+        }
+
+        // streak rules
+        val r = ui.card(col)
+        ui.label(r, "Streaks while away")
+        for (line in listOf(
+            "Build-in and build-out: more load than usual (Form below the zone) doesn't break a streak.",
+            "Travel days don't count and don't break a streak.",
+            "Too little load (above the zone) breaks it as usual.",
+            "Outside these windows nothing changes.",
+        )) ui.text(r, "• $line", 13f, GymColors.DIM, top = 3)
+
+        if (trip != null) ui.button(col, "Clear the trip") {
+            AlertDialog.Builder(this).setMessage("Remove the trip from this phone? Nothing in intervals.icu changes.")
+                .setPositiveButton("Clear") { _, _ -> TravelStore.clear(this); render() }.setNegativeButton("Cancel", null).show()
+        }
+    }
+
+    // ================================================================ changes
+
+    private var external: List<JSONObject>? = null
+    private var externalError: String? = null
+
+    private fun removedSp() = getSharedPreferences("travel_removed", MODE_PRIVATE)
+    private fun removed(): List<JSONObject> = runCatching { JSONArray(removedSp().getString("list", "[]")).let { a -> (0 until a.length()).map { a.getJSONObject(it) } } }.getOrDefault(emptyList())
+    private fun saveRemoved(l: List<JSONObject>) { removedSp().edit().putString("list", JSONArray().apply { l.forEach { put(it) } }.toString()).commit() }
+
+    private fun window(): Pair<LocalDate, LocalDate>? {
+        val t = TravelStore.trip(this) ?: return null
+        return TravelPhases.window(t, LocalDate.now(), TravelStore.buildIn(this), TravelStore.buildOut(this), TravelStore.homeOn(this))
+    }
+
+    private fun loadExternal() {
+        val w = window() ?: return
+        val creds = Prefs.credentials(this) ?: return
+        Thread {
+            val r = runCatching { IcuApi(creds).fetchBuildEvents(w.first, w.second).filter { isBuildEvent(it.optString("description")) } }
+            runOnUiThread { external = r.getOrNull(); externalError = r.exceptionOrNull()?.message; render() }
+        }.start()
+    }
+
+    private val CHANGE_WHYS = setOf(FixLog.Why.PLAN_CHANGE, FixLog.Why.TRAVEL_PLAN, FixLog.Why.PROXY_WALK, FixLog.Why.GYM_ROLL)
+    private val CHANGE_KINDS = setOf(FixLog.Kind.EVENT, FixLog.Kind.EVENT_CREATED, FixLog.Kind.ACTIVITY_CREATED)
+
+    private fun changes() {
+        val w = window()
+        ui.header(col, "Changes", w?.let { "${dayLabel(it.first)} – ${dayLabel(it.second)} · build-in, travel, build-out" } ?: "No trip")
+        if (w == null) { ui.text(ui.card(col), "Add a trip first (Travel mode).", 14f, GymColors.DIM); return }
+        val recs = FixLog.newestFirst(this).filter { it.date >= w.first.toString() && it.date <= w.second.toString() && it.why in CHANGE_WHYS && it.kind in CHANGE_KINDS }
+        val open = recs.filter { it.undoable }
+        val ext = external.orEmpty()
+        val intro = ui.card(col)
+        ui.text(intro, "What the app changed in intervals.icu in this window, and the events marked \"pre-travel build-in\" (or build-out). Undo puts back or removes only those; nothing else is touched.", 12.5f, GymColors.DIM)
+        if (open.isNotEmpty() || ext.isNotEmpty()) ui.button(intro, "Undo all (${open.size + ext.size})") {
+            AlertDialog.Builder(this).setTitle("Undo all ${open.size + ext.size}?")
+                .setMessage("Puts back the app's changes and removes the build-in / build-out events (they can be restored here).")
+                .setPositiveButton("Undo all") { _, _ -> bg({ undoAll(open, ext) }) { loadExternal() } }.setNegativeButton("Cancel", null).show()
+        }
+
+        // events another planner marked as build-in / build-out
+        val ec = ui.card(col)
+        ui.label(ec, "Build-in / build-out events")
+        when {
+            external == null && externalError == null -> ui.text(ec, if (Prefs.credentials(this) == null) "Connect intervals.icu first." else "Loading…", 13f, GymColors.FAINT, top = 4)
+            externalError != null -> ui.text(ec, "Couldn't load: $externalError", 13f, GymColors.BAD, top = 4)
+            ext.isEmpty() -> ui.text(ec, "None in this window.", 13f, GymColors.FAINT, top = 4)
+        }
+        for (e in ext) {
+            val load = e.optDouble("icu_training_load", 0.0)
+            ui.row(ec, e.optString("name").ifBlank { "Workout" }, e.optString("start_date_local").take(10), GymColors.DIM, if (load > 0) "load ${load.toInt()}" else null)
+            ui.text(ec, "Remove", 13f, GymColors.LINK).apply {
+                setPadding(0, ui.dp(2), 0, ui.dp(6))
+                setOnClickListener {
+                    val date = runCatching { LocalDate.parse(e.optString("start_date_local").take(10)) }.getOrNull()
+                    val msg = "Removes \"${e.optString("name")}\" from intervals.icu. You can restore it here."
+                    AlertDialog.Builder(this@TravelActivity).setTitle("Remove this event?")
+                        .setMessage(if (date != null && load > 0) LoadImpactUi.message(this@TravelActivity, msg, LoadImpact.add(date, -load, e.optString("type", "Run"))) else msg)
+                        .setPositiveButton("Remove") { _, _ -> bg({ removeExternal(listOf(e)); "Removed" }) { loadExternal() } }.setNegativeButton("Cancel", null).show()
+                }
+            }
+        }
+        val gone = removed().filter { it.optString("start_date_local").take(10).let { d -> d >= w.first.toString() && d <= w.second.toString() } }
+        for (e in gone) {
+            ui.row(ec, e.optString("name"), "removed", GymColors.FAINT, e.optString("start_date_local").take(10))
+            ui.text(ec, "Restore", 13f, GymColors.LINK).apply {
+                setPadding(0, ui.dp(2), 0, ui.dp(6))
+                setOnClickListener { bg({ restoreExternal(e); "Restored" }) { loadExternal() } }
+            }
+        }
+
+        // the app's own changes
+        val ac = ui.card(col)
+        ui.label(ac, "The app's changes")
+        if (recs.isEmpty()) ui.text(ac, "None in this window.", 13f, GymColors.FAINT, top = 4)
+        for (r in recs) {
+            ui.row(ac, r.title.ifBlank { r.why.label }, "${r.date.takeLast(5)} · ${r.why.label}", GymColors.DIM, FixLog.describe(r))
+            if (r.undone) ui.text(ac, "Undone ✓", 12.5f, GymColors.GOOD, top = 2)
+            else if (r.undoable) ui.text(ac, "Undo", 13f, GymColors.LINK).apply {
+                setPadding(0, ui.dp(2), 0, ui.dp(6))
+                setOnClickListener { bg({ FixLog.undo(this@TravelActivity, r); Refresh.now(applicationContext, replace = true); "Undone" }) }
+            }
+        }
+        ui.button(col, "All the app's changes ›") { startActivity(Intent(this, FixedActivity::class.java)) }
+    }
+
+    /** Removes build-in / build-out events, saving each one's full JSON first so Restore can put it back. */
+    private fun removeExternal(events: List<JSONObject>) {
+        val creds = Prefs.credentials(this) ?: throw IllegalStateException("Connect intervals.icu first")
+        val api = IcuApi(creds)
+        for (e in events) {
+            val id = e.optLong("id")
+            if (id == 0L) continue
+            saveRemoved(removed().filter { it.optLong("id") != id } + e)   // saved before the delete
+            api.deleteEvent(id)
+            DebugLog.decision(this, "travel: build event removed by tap (${e.optString("start_date_local").take(10)})")
+        }
+    }
+
+    private fun restoreExternal(e: JSONObject) {
+        val creds = Prefs.credentials(this) ?: throw IllegalStateException("Connect intervals.icu first")
+        IcuApi(creds).restoreEvent(e)
+        saveRemoved(removed().filter { it.optLong("id") != e.optLong("id") })
+    }
+
+    private fun undoAll(open: List<FixLog.Rec>, ext: List<JSONObject>): String {
+        var n = 0; var failed = 0
+        IcuWriteLock.hold {
+            for (r in open) runCatching { FixLog.undo(this, r); n++ }.onFailure { failed++ }
+            runCatching { removeExternal(ext); n += ext.size }.onFailure { failed++ }
+        }
+        Refresh.now(applicationContext, replace = true)
+        return if (failed == 0) "Undone: $n" else "Undone $n; $failed couldn't be undone (try again)"
+    }
+
+    // ================================================================ plan ahead
+
+    private var step = 1
+    private var range = 0
+    private var quick = ""
+    private var gymOk = true
+    private var days: List<TravelPlan.Day> = emptyList()
+    private var planCtx: TravelPlan.Ctx? = null
+
+    private fun planDates(): List<LocalDate> {
+        val today = LocalDate.now()
+        val trip = TravelStore.trip(this)
+        val end = trip?.let { TravelPhases.travelEnd(it, today, TravelStore.homeOn(this)).let { e -> maxOf(e, it.end) } } ?: today.plusDays(2)
+        val first = if (trip != null && today.plusDays(1).isBefore(trip.start)) trip.start else today.plusDays(1)
+        return when (range) {
+            0 -> listOf(first)
+            1 -> listOf(first, first.plusDays(1))
+            else -> generateSequence(first) { it.plusDays(1) }.takeWhile { !it.isAfter(end) }.take(14).toList().ifEmpty { listOf(first) }
+        }
+    }
+
+    private fun plan() {
+        val s = Prefs.snapshot(this)
+        ui.header(col, "Plan ahead", "Step $step of 3 · ${listOf("your days", "the sections", "review and save")[step - 1]}", onBack = { if (step > 1) { step--; render() } else finish() })
+        if (s == null) { ui.text(ui.card(col), "Loading your week from intervals.icu… open this again in a moment.", 14f, GymColors.DIM); return }
+        when (step) {
+            1 -> planStep1(s)
+            2 -> planStep2()
+            else -> planStep3()
+        }
+    }
+
+    private fun planStep1(s: Snapshot) {
+        val c = ui.card(col)
+        ui.label(c, "Which days")
+        ui.chipRow(c, listOf("Tomorrow", "Next 2 days", "Rest of trip").mapIndexed { i, l -> ui.chip(l, range == i) { range = i; render() } })
+        val dates = planDates()
+        ui.text(c, dates.joinToString(" · ") { dayLabel(it) }.take(160), 12.5f, GymColors.FAINT, top = 6)
+
+        val q = ui.card(col)
+        ui.label(q, "What's on (optional)", "Type it like you'd say it: \"Sat theme park 9 to 5, lots of walking. Sun beach after lunch, free morning, hotel gym.\" " +
+            "Busy times are left alone; walks count as walks; the free parts get suggestions. You can change every section next.")
+        val et = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            minLines = 3; gravity = Gravity.TOP or Gravity.START
+            hint = "Sat museum 10 to 4. Sun free morning, dinner 6 to 9"
+            setTextColor(GymColors.TEXT); setHintTextColor(GymColors.FAINT); textSize = 14f
+            setBackgroundResource(R.drawable.input_bg); setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(10))
+            setText(quick)
+        }
+        ui.addView(q, et, top = 6)
+        ui.chipRow(q, listOf(ui.chip("Gym nearby", gymOk) { quick = et.text.toString(); gymOk = true; render() }, ui.chip("No gym", !gymOk) { quick = et.text.toString(); gymOk = false; render() }))
+
+        val c0 = TravelWrites.ctx(this, s, LocalDate.now(), gymOk)
+        ui.text(col, TravelPlan.whereText(c0), 12.5f, GymColors.DIM).apply { setPadding(ui.dp(4), 0, 0, 0) }
+        ui.button(col, "Next ›", primary = true) {
+            quick = et.text.toString()
+            if (TravelPlan.mentionsGym(quick)) gymOk = true
+            val ctx = TravelWrites.ctx(this, s, LocalDate.now(), gymOk)
+            val parsed = TravelPlan.parseQuick(quick, dates)
+            val saved = TravelWrites.savedPlan(this).associateBy { it.date }
+            val base = dates.map { d -> parsed[d]?.let { TravelPlan.Day(d, it) } ?: saved[d]?.let { sd -> TravelPlan.Day(d, sd.slots.mapValues { (_, sl) -> sl.copy(pick = null) }) } ?: TravelPlan.Day(d, emptyMap()) }
+            planCtx = ctx
+            days = TravelPlan.suggest(base, ctx)
+            step = 2; render()
+        }
+    }
+
+    private fun sectionText(sl: TravelPlan.Slot): Pair<String, Int> {
+        val pk = sl.pick
+        return when {
+        pk != null -> (pk.title + (if (pk.kind == TravelPlan.Kind.PLANNED) " · planned" else "")) to when (pk.kind) {
+            TravelPlan.Kind.PLANNED -> GymColors.DIM; TravelPlan.Kind.LONG -> GymColors.GOOD; TravelPlan.Kind.SUBT -> GymColors.WARN; TravelPlan.Kind.GYM -> GymColors.ORANGE; else -> GymColors.LINK
+        }
+        sl.use == TravelPlan.Use.BUSY -> ("busy" + sl.note.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()) to GymColors.FAINT
+        sl.use == TravelPlan.Use.WALK -> ("${if (sl.hike) "hike" else "walk"} ${Fmt.dur(sl.walkMin)}" + sl.note.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()) to GymColors.TEXT
+        else -> "free" to GymColors.FAINT
+        }
+    }
+
+    private fun planStep2() {
+        val c = planCtx ?: run { step = 1; render(); return }
+        ui.text(col, "Tap a section to change it. Suggestions: long run first, then SubT minutes, then any run, then gym.", 12.5f, GymColors.DIM).apply { setPadding(ui.dp(4), 0, 0, ui.dp(8)) }
+        for ((i, d) in days.withIndex()) {
+            val card = ui.card(col)
+            ui.label(card, dayLabel(d.date), right = if (d.addedLoad > 0) "adds load ${d.addedLoad.toInt()}" else null)
+            for (sec in TravelPlan.Sec.entries) {
+                val sl = d.slot(sec)
+                val (t, color) = sectionText(sl)
+                val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, ui.dp(8), 0, ui.dp(8)) }
+                r.addView(TextView(this).apply { text = "${sec.label} ${sec.range}"; textSize = 13f; setTextColor(GymColors.DIM) }, LinearLayout.LayoutParams(ui.dp(118), ViewGroup.LayoutParams.WRAP_CONTENT))
+                r.addView(TextView(this).apply { text = t; textSize = 14f; setTextColor(color) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                r.addView(TextView(this).apply { text = "›"; textSize = 16f; setTextColor(GymColors.FAINT) })
+                r.setOnClickListener { editSection(i, sec, c) }
+                card.addView(r)
+            }
+        }
+        ui.button(col, "Review ›", primary = true) { step = 3; render() }
+    }
+
+    private fun editSection(dayIdx: Int, sec: TravelPlan.Sec, c: TravelPlan.Ctx) {
+        val d = days[dayIdx]
+        val sl = d.slot(sec)
+        val current = sl.pick
+        if (current != null && current.kind == TravelPlan.Kind.PLANNED) {
+            AlertDialog.Builder(this).setTitle(current.title).setMessage("Planned in intervals.icu. The travel plan shows it here and never changes it.").setPositiveButton("OK", null).show()
+            return
+        }
+        val opts = TravelPlan.options(sec, d, days, c)
+        val walkMin = (sec.hours * 60 / 2 / 15) * 15
+        val labels = ArrayList<CharSequence>()
+        val acts = ArrayList<() -> TravelPlan.Slot>()
+        labels += "Busy"; acts += { TravelPlan.Slot(TravelPlan.Use.BUSY, sl.note) }
+        labels += "Free (nothing planned)"; acts += { TravelPlan.Slot(TravelPlan.Use.FREE, sl.note) }
+        labels += LoadImpactUi.item(this, "Walk ${Fmt.dur(walkMin)}", LoadImpact.add(d.date, TravelPlan.walkLoad(walkMin), "Walk", approx = true))
+        acts += { TravelPlan.Slot(TravelPlan.Use.WALK, sl.note, walkMin = walkMin) }
+        for (p in opts) {
+            val tag = when (p.kind) { TravelPlan.Kind.SUBT -> " · reminder"; TravelPlan.Kind.GYM -> " · reminder"; else -> "" }
+            labels += LoadImpactUi.item(this, "${p.title}$tag", LoadImpact.add(d.date, p.load, p.type, approx = true))
+            acts += { TravelPlan.Slot(TravelPlan.Use.FREE, sl.note, pick = p) }
+        }
+        AlertDialog.Builder(this).setTitle("${dayLabel(d.date)} · ${sec.label} ${sec.range}")
+            .setItems(labels.toTypedArray()) { _, which ->
+                val ns = acts[which]()
+                days = days.mapIndexed { i, x -> if (i == dayIdx) TravelPlan.Day(x.date, LinkedHashMap(x.slots).apply { put(sec, ns) }) else x }
+                render()
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun fullPlan(): LoadImpact.Plan = LoadImpact.Plan(days.flatMap { d ->
+        d.picks.filter { it.kind != TravelPlan.Kind.PLANNED }.map { LoadImpact.Change(d.date, it.load, it.type) } +
+            (if (d.walkMin > 0) listOf(LoadImpact.Change(d.date, TravelPlan.walkLoad(d.walkMin), "Walk")) else emptyList())
+    }, approx = true)
+
+    private fun planStep3() {
+        val c = planCtx ?: run { step = 1; render(); return }
+        val rv = ui.card(col)
+        ui.label(rv, "Your plan", "Loads are estimates from this week's own load per minute (never overestimated); intervals.icu works out the real ones.")
+        var writes = 0; var walks = 0
+        for (d in days) {
+            ui.text(rv, dayLabel(d.date) + if (d.addedLoad > 0) " · adds load ${d.addedLoad.toInt()}" else "", 14f, GymColors.TEXT, bold = true, top = 8)
+            var any = false
+            for (sec in TravelPlan.Sec.entries) {
+                val sl = d.slot(sec)
+                val p = sl.pick
+                if (p != null) {
+                    any = true
+                    val how = when { p.kind == TravelPlan.Kind.PLANNED -> "already planned"; p.write -> "added to intervals.icu"; else -> "reminder only" }
+                    if (p.write) writes++
+                    ui.text(rv, "${sec.label}: ${p.title} · $how", 13f, GymColors.DIM, top = 2)
+                }
+                if (sl.use == TravelPlan.Use.WALK && sl.walkMin > 0) {
+                    any = true
+                    if (sl.walkMin >= 20) walks++
+                    ui.text(rv, "${sec.label}: ${if (sl.hike) "Hike" else "Walk"} ${Fmt.dur(sl.walkMin)}" + if (sl.walkMin >= 20) " · added to intervals.icu" else "", 13f, GymColors.DIM, top = 2)
+                }
+            }
+            if (!any) ui.text(rv, "Nothing planned", 13f, GymColors.FAINT, top = 2)
+        }
+        val wk = ui.card(col)
+        ui.label(wk, "Where the week lands")
+        val lands = TravelPlan.weekLands(c, days)
+        ui.text(wk, "${lands.toInt()} · floor ${c.floor.toInt()} · normal ${c.weekPlanned.toInt()}", 16f, if (lands >= c.floor) GymColors.GOOD else GymColors.WARN, top = 4)
+        LoadImpactUi.line(this, fullPlan())?.let { ui.text(wk, it, 12.5f, GymColors.DIM, top = 4) }
+
+        val n = writes + walks
+        ui.text(col, if (n > 0) "Save keeps the plan on this phone (reminders at the times) and adds $n session${if (n == 1) "" else "s"} to intervals.icu. Nothing existing is changed. Undo takes them all off."
+            else "Save keeps the plan on this phone for reminders. Nothing is written to intervals.icu.", 12.5f, GymColors.DIM).apply { setPadding(ui.dp(4), ui.dp(4), 0, 0) }
+        ui.button(col, "Save", primary = true) {
+            val toSave = days
+            Thread {
+                runCatching { TravelWrites.savePlan(this, toSave) }
+                    .onSuccess { recs ->
+                        if (recs.isEmpty()) runOnUiThread { ui.toast("Plan saved on this phone"); finish() }
+                        else SessionFlow.done(this, "Plan saved: ${recs.size} session${if (recs.size == 1) "" else "s"} added to intervals.icu", {
+                            var k = 0
+                            for (r in recs) runCatching { FixLog.undo(this, r); k++ }
+                            "Undone: $k removed"
+                        }) { if (!isFinishing) { step = 1; render() } }
+                    }
+                    .onFailure { SessionFlow.fail(this, it) }
+            }.start()
+        }
+        ui.button(col, "‹ Back to sections") { step = 2; render() }
+    }
+}
