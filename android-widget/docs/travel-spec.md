@@ -79,3 +79,11 @@
    - Save applies the moves and planned walks to intervals.icu (all undoable) and schedules reminders at the chosen times.
    - Steps fill in any walks that weren't logged.
    - Reopening the flow re-plans from the current time onward.
+
+## Steps in travel mode
+- **Target:** 20k steps a day, and a 20k weekly average. The focus view shows today's steps against 20k and this week's average against 20k.
+- **Nudges:** "steps to 20k" prompts (e.g. a 10-min walk) join the travel notifications.
+- **Normal mode:** step targets are unchanged (the 10k weekly pill).
+
+## Scope guard
+- **Run windows in normal mode are unchanged.** The only change there is the ⟳ refresh button, which is already queued. Travel mode only changes the location and the 05–23 range while travelling.
