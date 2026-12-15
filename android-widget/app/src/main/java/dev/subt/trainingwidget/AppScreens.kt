@@ -1762,7 +1762,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             WeekOutlook.State.ON_TRACK -> "On track" to GOOD
             WeekOutlook.State.AT_RISK -> "At risk" to WARN
             WeekOutlook.State.LOST -> "Won't pass" to BAD
-            WeekOutlook.State.RECOVERY -> "Recovery week · streak safe" to 0xFF5EC8FF.toInt()
+            WeekOutlook.State.RECOVERY -> (if (o.why == WeekOutlook.TRAVEL_KIND) "Travel week · streak safe" else "Recovery week · streak safe") to 0xFF5EC8FF.toInt()
         }
         text(c, spans("This week: " to DIM, word to col), 14f, top = 10)
         o.why?.let { text(c, it, 12.5f, DIM, top = 2) }

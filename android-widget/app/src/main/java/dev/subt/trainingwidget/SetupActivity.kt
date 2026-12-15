@@ -890,7 +890,7 @@ class SetupActivity : Activity() {
     }
 
     private fun rwLocText(): String {
-        val s = RwStore.load(this)
+        val s = RwStore.loadHome(this)
         val lat = s.lat; val lon = s.lon
         if (lat == null || lon == null) return "No location set yet."
         return (s.place.ifBlank { "Location" }) + String.format(java.util.Locale.US, " (%.3f, %.3f)", lat, lon)
@@ -1049,7 +1049,7 @@ class SetupActivity : Activity() {
         customBox.addView(hoursRow("Summer (Apr–Oct)", RwStore.K_S_FROM, dflt.summerFrom, RwStore.K_S_TO, dflt.summerTo))
         customBox.addView(hoursRow("Winter (Nov–Mar)", RwStore.K_W_FROM, dflt.winterFrom, RwStore.K_W_TO, dflt.winterTo))
         fun paintMode() {
-            val auto = RwStore.load(this).auto
+            val auto = RwStore.loadHome(this).auto
             modeChips.forEachIndexed { i, tv ->
                 val sel = (i == 0) == auto
                 tv.setBackgroundResource(if (sel) R.drawable.chip_on else R.drawable.chip_off)

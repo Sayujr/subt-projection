@@ -220,6 +220,19 @@ class GymIcu(private val creds: Credentials) {
         return id
     }
 
+    /**
+     * A manual Walk activity (travel mode's walk from steps, see [ProxyWalk]): its time and its load as given (never more than the step count
+     * supports). Only after your tap, or in travel mode after 21:00 with an Undo card; logged in the change log. Returns the new id.
+     */
+    fun createManualWalk(name: String, startLocal: String, seconds: Int, load: Int, description: String): String {
+        val b = JSONObject().put("name", name).put("type", "Walk").put("start_date_local", startLocal)
+            .put("moving_time", seconds).put("elapsed_time", seconds).put("icu_training_load", load).put("description", description)
+        val r = JSONObject(call("POST", "/athlete/$ath/activities/manual", b))
+        val id = r.opt("id")?.toString().orEmpty()
+        if (id.isBlank()) throw IOException("intervals.icu created the activity but returned no id")
+        return id
+    }
+
     fun getActivity(id: String): JSONObject = JSONObject(call("GET", "/activity/" + URLEncoder.encode(id, "UTF-8")))
 
     /** Writes the given fields (JSON nulls allowed) onto a completed activity. */

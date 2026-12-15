@@ -93,6 +93,8 @@ object LocPrompt {
     fun onOpen(a: Activity, redrawHome: () -> Unit) {
         if (Net.offline || a.isFinishing) return
         if (Prefs.credentials(a) == null || !RunWindows.hasLocation(a)) return
+        // travelling: run windows follow the trip's stop, and your home location stays as it is
+        if (runCatching { TravelStore.activeStop(a) }.getOrNull() != null) return
         val now = System.currentTimeMillis()
         if (now - lastRun < 30 * 60_000L) return
         if (!LocState.due(a)) return

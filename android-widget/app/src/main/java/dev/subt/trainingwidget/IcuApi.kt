@@ -638,6 +638,28 @@ class IcuApi(private val creds: Credentials) {
             }.sortedBy { it.date }
     }
 
+    /** Daily steps from intervals.icu wellness (synced from the watch): date → steps; days without a count are left out. Read-only. */
+    fun fetchSteps(oldest: LocalDate, newest: LocalDate): Map<String, Int> {
+        val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        val out = sortedMapOf<String, Int>()
+        for (o in getArray("/athlete/$ath/wellness", mapOf("oldest" to oldest.toString(), "newest" to newest.toString(), "cols" to "id,steps")).objects()) {
+            val d = o.optString("id")
+            val st = o.optNum("steps")?.takeIf { it > 0 } ?: continue
+            if (d.length == 10) out[d] = st.roundToInt()
+        }
+        return out
+    }
+
+    /** The "Travel itinerary" NOTE events from [start] to [end]: (date, event id, description), oldest first. Read-only. */
+    fun fetchItineraryNotes(start: LocalDate, end: LocalDate): List<Triple<String, Long, String>> {
+        val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        val arr = runCatching { getArray("/athlete/$ath/events", mapOf("oldest" to start.toString(), "newest" to end.toString(), "category" to "NOTE")) }
+            .getOrElse { if (it is AuthException) throw it; getArray("/athlete/$ath/events", mapOf("oldest" to start.toString(), "newest" to end.toString())) }
+        return arr.objects().filter { it.optString("category") == "NOTE" && it.optString("name").trim().equals(TravelStore.NOTE_NAME, ignoreCase = true) && it.has("id") && !it.isNull("id") }
+            .map { Triple(date(it), it.getLong("id"), if (it.isNull("description")) "" else it.optString("description")) }
+            .sortedBy { it.first }
+    }
+
     /** Sets the run FTP in intervals.icu sport settings (only when you tap "Send" in Settings). */
     fun updateRunFtp(ftp: Int) {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")

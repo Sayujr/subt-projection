@@ -25,15 +25,20 @@ object WeekOutlook {
     data class Result(val state: State, val why: String?, val fix: Fix?, val projForm: Double?)
 
     /** [formHi] / [mustExceedCtl]: the 2nd week after an A race (Form up to +12, Fitness above last Sunday's), else Grey's +5 and no rise needed. */
-    data class Rules(val floor: Double, val fatMin: Double, val tolPct: Int, val formHi: Double = 5.0, val mustExceedCtl: Double? = null)
+    /** [aboveOk]: a travel build-in / build-out week, where going above the zone (Form below −10) doesn't fail it ([PhaseStreaks]). */
+    data class Rules(val floor: Double, val fatMin: Double, val tolPct: Int, val formHi: Double = 5.0, val mustExceedCtl: Double? = null, val aboveOk: Boolean = false)
 
     /** The rules this week is judged on, the relaxed ones when it is the 2nd week after an A race (the same as [Streaks]). */
     fun rulesFor(ctx: Context, tw: Streaks.WeekResult?, s: Snapshot): Rules {
         val tol = Prefs.planTolerance(ctx)
         val floor = tw?.floor ?: 0.0
-        if (tw == null || !tw.relaxed) return Rules(floor, Prefs.fatigueMin(ctx) / 100.0, tol)
+        if (tw == null || !tw.relaxed) return Rules(floor, Prefs.fatigueMin(ctx) / 100.0, tol, aboveOk = tw?.kind == BUILD_KIND)
         return Rules(floor, Streaks.RELAXED_FATIGUE_MIN, tol, Streaks.RELAXED_FORM_MAX, s.days.firstOrNull { it.date == tw.monday.minusDays(1).toString() }?.ctl)
     }
+
+    /** [Streaks] week kinds of the travel phases. */
+    const val TRAVEL_KIND = "Travel week"
+    const val BUILD_KIND = "travel build-in / build-out week"
 
     const val WALK_PER_MIN = 0.3
     const val HIKE_PER_MIN = 0.5
@@ -77,8 +82,8 @@ object WeekOutlook {
             if (exit.first < rules.floor) return "Fitness would end at ${exit.first.toInt()}, below ${rules.floor.toInt()}"
             val onPlan = weekPlanned >= 50 && Charts.planMark(load, weekPlanned, rules.tolPct) == 0 && avgForm >= -30
             if (onPlan) return null
-            if (exitForm !in -10.0..5.0) return "Form would end at ${exitForm.toInt()}${FormCalc.unit}" + if (exitForm > 5) ": too fresh" else ": too tired"
-            if (days.size >= 3 && avgForm !in -10.0..rules.formHi) return "Form would average ${avgForm.toInt()}${FormCalc.unit}" + if (avgForm > rules.formHi) ": too fresh" else ": too tired"
+            if (exitForm !in -10.0..5.0 && !(rules.aboveOk && exitForm < -10.0)) return "Form would end at ${exitForm.toInt()}${FormCalc.unit}" + if (exitForm > 5) ": too fresh" else ": too tired"
+            if (days.size >= 3 && avgForm !in -10.0..rules.formHi && !(rules.aboveOk && avgForm < -10.0)) return "Form would average ${avgForm.toInt()}${FormCalc.unit}" + if (avgForm > rules.formHi) ": too fresh" else ": too tired"
             if (rules.mustExceedCtl != null && exit.first <= rules.mustExceedCtl) return "Fitness would end at ${exit.first.toInt()}, not above last Sunday's ${rules.mustExceedCtl.toInt()}"
             if (days.size >= 3 && ratio < rules.fatMin) return "Fatigue would average ${(ratio * 100).toInt()}% of Fitness: too little load"
             return null
@@ -151,6 +156,7 @@ object WeekOutlook {
         val s = Prefs.snapshot(ctx) ?: return null
         val tw = st.thisWeek ?: return null
         if (tw.kind.contains("taper") && !tw.kind.startsWith("Recovery")) return null
+        if (tw.kind == TRAVEL_KIND) return Result(State.RECOVERY, "Travel week", Fix("Travel days don't count and don't break the streak"), null)
         val floor = tw.floor ?: return null
         val today = LocalDate.now()
         val mon = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))

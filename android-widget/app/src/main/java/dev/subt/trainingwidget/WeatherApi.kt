@@ -29,7 +29,11 @@ object RwStore {
     /** Floats come back with noise (0.6 → 0.6000000238); settings have two decimals at most. */
     private fun r2(v: Double) = Math.round(v * 100.0) / 100.0
 
-    fun load(ctx: Context): RwSettings {
+    /** Your settings, with the current trip stop's place and the 05:00-23:00 travel hours while you're travelling ([TravelStore.overlay]). */
+    fun load(ctx: Context): RwSettings = loadHome(ctx).let { home -> runCatching { TravelStore.overlay(ctx, home) }.getOrDefault(home) }
+
+    /** Your own settings and home location, never changed by travel mode. */
+    fun loadHome(ctx: Context): RwSettings {
         val p = sp(ctx)
         val d = RwSettings()
         return RwSettings(
@@ -336,6 +340,20 @@ object WeatherApi {
             val o = a.optJSONObject(i) ?: return@mapNotNull null
             val label = listOf(o.optString("name"), o.optString("admin1"), o.optString("country_code")).filter { it.isNotBlank() }.joinToString(", ")
             LocPrompt.Place(o.getDouble("latitude"), o.getDouble("longitude"), label)
+        }
+    }
+
+    /** One Open-Meteo place-search hit with its region, country code and time zone (travel stops). */
+    data class GeoHit(val lat: Double, val lon: Double, val name: String, val admin1: String, val country: String, val zone: String?)
+
+    fun geocodeZoned(name: String): List<GeoHit> {
+        val r = http("https://geocoding-api.open-meteo.com/v1/search?name=${URLEncoder.encode(name.trim(), "UTF-8")}&count=10&language=en&format=json")
+        if (r.code != 200) throw IOException("HTTP ${r.code}")
+        val a = JSONObject(r.body).optJSONArray("results") ?: return emptyList()
+        return (0 until a.length()).mapNotNull { i ->
+            val o = a.optJSONObject(i) ?: return@mapNotNull null
+            GeoHit(o.getDouble("latitude"), o.getDouble("longitude"), o.optString("name"), o.optString("admin1"), o.optString("country_code"),
+                o.optString("timezone").ifBlank { null })
         }
     }
 

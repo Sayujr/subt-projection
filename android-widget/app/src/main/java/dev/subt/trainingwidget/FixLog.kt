@@ -17,7 +17,8 @@ object FixLog {
 
     enum class Why(val label: String) {
         GYM_FIX("Gym fix"), PAIRING("Paired with plan"), LOAD_FILL("Load fill"), RUN_RATING("Run rating"), DUPLICATE("Duplicate removed"),
-        PLANNED_LOAD("Planned load copied"), TM_UPDATE("Training max"), PLAN_CHANGE("Plan change"), HEVY("Hevy"), MANUAL_GYM("Gym from Strava"), GYM_ROLL("Gym moved"), RUN_TARGETS("Run targets"), OTHER("Change")
+        PLANNED_LOAD("Planned load copied"), TM_UPDATE("Training max"), PLAN_CHANGE("Plan change"), HEVY("Hevy"), MANUAL_GYM("Gym from Strava"), GYM_ROLL("Gym moved"), RUN_TARGETS("Run targets"),
+        TRAVEL_PLAN("Travel plan"), PROXY_WALK("Walk from steps"), OTHER("Change")
     }
 
     /**
@@ -91,6 +92,9 @@ object FixLog {
             val had = listOfNotNull(b?.optString("name")?.ifBlank { null }, b?.optInt("moving_time")?.takeIf { it > 0 }?.let { "${it / 60} min" }).joinToString(", ")
             return "removed duplicate" + (if (had.isNotEmpty()) " ($had)" else "") + (if (r.recreatable) " (Undo adds it back as a manual activity)" else " (can't be undone)")
         }
+        if (r.kind == Kind.ACTIVITY_CREATED && r.why == Why.PROXY_WALK) return "added walk from steps" +
+            (r.after?.optInt("moving_time")?.takeIf { it > 0 }?.let { " (${it / 60} min" } ?: " (") +
+            (r.after?.optInt("icu_training_load")?.let { ", load $it)" } ?: ")")
         if (r.kind == Kind.ACTIVITY_CREATED) return "added gym activity ${r.after?.optString("name")?.ifBlank { null } ?: r.title}" +
             (r.after?.optInt("moving_time")?.takeIf { it > 0 }?.let { " (${it / 60} min)" } ?: "") +
             (r.after?.optInt("icu_training_load")?.takeIf { it > 0 }?.let { ", load $it" } ?: "") + " (the Strava copy is read-only)"

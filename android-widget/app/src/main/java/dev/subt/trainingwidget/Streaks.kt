@@ -98,6 +98,11 @@ object Streaks {
     fun secondWeekRace(races: List<RaceRef>, from: LocalDate, to: LocalDate): RaceRef? =
         races.filter { r -> r.category == "RACE_A" && !r.date.plusDays(14).isBefore(from) && !r.date.plusDays(8).isAfter(to) }.maxByOrNull { it.date }
 
+    /** Day notes that mark the travel phases (read back by the week rules and the day streak). */
+    const val TRAVEL_NOTE = "Travel day"
+    const val BUILD_IN_NOTE = "Build-in (before travel)"
+    const val BUILD_OUT_NOTE = "Build-out (after travel)"
+
     // 2nd week after an A race: fresh but building, so a little more Form is fine, Fatigue may be lower, and Fitness must rise
     const val RELAXED_FORM_MAX = 12.0
     const val RELAXED_FATIGUE_MIN = 0.87
@@ -110,6 +115,8 @@ object Streaks {
     /** [longSeries]: optional multi-year Fitness history (for the calendar view); defaults to the cached 12 months. */
     fun compute(ctx: Context, longSeries: List<Day>? = null): Summary? {
         val s = Prefs.snapshot(ctx) ?: return null
+        // Travel phases ([PhaseStreaks]): travel days don't count or break; above the zone in build-in / build-out doesn't break. No trip: no change.
+        val phaseOf: (LocalDate) -> TravelPhases.Phase = runCatching { TravelStore.phaseOf(ctx) }.getOrDefault { _: LocalDate -> TravelPhases.Phase.NONE }
         val band = Prefs.fitnessBand(ctx) / 100.0
         val fatMin = Prefs.fatigueMin(ctx) / 100.0
         // Merge long history with the fresh snapshot (snapshot wins on overlapping days)
@@ -150,8 +157,10 @@ object Streaks {
             val mini = ttDates.any { tt -> ChronoUnit.DAYS.between(d, tt) in -1L..2L }
             val floorOk = day.ctl >= (1 - band) * ref
             val notes = mutableListOf<String>()
+            val phase = phaseOf(d)
             val status = when {
                 after != null -> { notes += "Race / recovery (${after.name.take(24)})"; Status.EXEMPT }
+                phase == TravelPhases.Phase.TRAVEL -> { notes += TRAVEL_NOTE; Status.EXEMPT }
                 inTaper -> {
                     val ok = day.ctl >= 0.88 * ref
                     notes += "Taper for ${ahead!!.name.take(24)}"
@@ -164,14 +173,15 @@ object Streaks {
                 }
                 else -> {
                     val fatOk = day.atl >= fatMin * day.ctl
-                    val formOk = day.form in -10.0..5.0
+                    val formOk = PhaseStreaks.formOk(phase, day.form)
                     // Day streak: 3-day average Form, so a single rest or recovery day doesn't break it
                     val f3 = (idx[d.toString()]!!).let { i -> (maxOf(0, i - 2)..i).map { series[it].form } }.average()
-                    val dailyOk = floorOk && f3 in -15.0..8.0
+                    val dailyOk = PhaseStreaks.dayOk(phase, floorOk, f3, floorOk && f3 in -15.0..8.0)
                     if (!floorOk) notes += "Fitness below floor"
                     if (floorOk && !dailyOk) notes += "3-day Form ${FormCalc.fmt(f3)} (limit −15${FormCalc.unit} to +8${FormCalc.unit})"
                     if (!fatOk) notes += "Fatigue low"
                     if (!formOk) notes += "Form outside Grey"
+                    if (PhaseStreaks.isBuild(phase)) notes += if (phase == TravelPhases.Phase.BUILD_IN) BUILD_IN_NOTE else BUILD_OUT_NOTE
                     when { !dailyOk -> Status.RED; fatOk && formOk -> Status.GREEN; else -> Status.AMBER }
                 }
             }
@@ -210,11 +220,18 @@ object Streaks {
             val withData = ds.filter { it.day != null }
             val normal = withData.filter { it.status == Status.GREEN || it.status == Status.AMBER || it.status == Status.RED }
             val taperish = withData.count { it.status == Status.TAPER_OK || it.status == Status.TAPER_MISS || it.status == Status.EXEMPT }
+            val travelDays = withData.count { TRAVEL_NOTE in it.notes }
+            val buildWeek = ds.any { BUILD_IN_NOTE in it.notes || BUILD_OUT_NOTE in it.notes }
             val exit = withData.lastOrNull()
             val reasons = mutableListOf<String>()
             val green = ds.count { it.status == Status.GREEN }
             if (exit == null) return@map WeekResult(mon, ds, null, green, complete, null, null, null, null, null, "no data", emptyList())
             val exitDay = exit.day!!; val ref = exit.ref ?: exitDay.ctl
+            // a week that is mostly travel doesn't count and doesn't break the streak
+            if (taperish >= 4 && travelDays * 2 >= taperish) {
+                return@map WeekResult(mon, ds, null, green, complete, null, null, exitDay.ctl, exitDay.form, null, WeekOutlook.TRAVEL_KIND,
+                    listOf("Travel week: doesn't count, doesn't break the streak"))
+            }
             if (taperish >= 4) {
                 if (withData.any { it.status == Status.TAPER_MISS }) reasons += "Fitness dipped below the race floor (noted, not counted)"
                 return@map WeekResult(mon, ds, true, green, complete, null, null, exitDay.ctl, exitDay.form, 0.88 * ref, "taper / race week", reasons)
@@ -227,7 +244,7 @@ object Streaks {
             val exitFloorOk = exitDay.ctl >= floor
             // Exit Form must be in Grey too, unless the week ends in a TT mini-taper / race window
             val exitNormal = exit.status == Status.GREEN || exit.status == Status.AMBER || exit.status == Status.RED
-            val exitFormOk = !exitNormal || exitDay.form in -10.0..5.0
+            val exitFormOk = !exitNormal || exitDay.form in -10.0..5.0 || (buildWeek && exitDay.form < -10.0)
             val u = FormCalc.unit
             val rec = recoveryRace(races, mon, mon.plusDays(6))
             val second = if (rec == null) secondWeekRace(races, mon, mon.plusDays(6)) else null
@@ -239,7 +256,7 @@ object Streaks {
             var passed = exitFloorOk && exitFormOk
             var borderline = false
             if (normal.size >= 3) {
-                if (avgForm != null && avgForm !in -10.0..formHi) {
+                if (avgForm != null && avgForm !in -10.0..formHi && !(buildWeek && avgForm < -10.0)) {
                     passed = false
                     reasons += if (relaxed) "Average Form ${FormCalc.fmt(avgForm)} (limit −10$u to +${formHi.toInt()}$u in the 2nd week)"
                         else "Average Form ${FormCalc.fmt(avgForm)} (Grey zone is −10$u to +5$u)"
@@ -267,6 +284,10 @@ object Streaks {
                 reasons.add(0, "Relaxed limits: Form −10$u to +${formHi.toInt()}$u, Fatigue at least ${(ratioMin * 100).roundToInt()}% of Fitness, Fitness rising")
             }
             var kind = if (relaxed) "2nd week after ${second!!.name.take(30)} (relaxed)" else if (ds.any { it.status == Status.MINI }) "TT mini-taper week" else "build week"
+            if (buildWeek && !relaxed) {
+                kind = WeekOutlook.BUILD_KIND
+                reasons.add(0, "Build-in / build-out: above the zone doesn't break the streak; below it does")
+            }
             // Plan adherence: a week run as planned counts, even if Form was deliberately below Grey (a build block)
             val (pl, ac) = loads(mon, minOf(mon.plusDays(6), today))
             if (!passed && tol > 0 && pl != null && ac != null && pl >= 50 && Charts.planMark(ac, pl, tolPct) == 0 &&
@@ -309,7 +330,8 @@ object Streaks {
         // Day streak (consecutive passing days up to the latest day with data)
         // Taper / race / recovery days always count as passed
         fun dayPass(r: DayResult): Boolean? = when (r.status) {
-            Status.TAPER_OK, Status.TAPER_MISS, Status.EXEMPT -> true
+            Status.EXEMPT -> if (TRAVEL_NOTE in r.notes) null else true
+            Status.TAPER_OK, Status.TAPER_MISS -> true
             Status.RED -> false
             else -> true
         }
