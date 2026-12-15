@@ -47,3 +47,9 @@
   - Normal mode: "Tap to add".
   - Travel mode: added automatically, with a prominent "Added: walk 58m · load 8 · Undo" card in the app.
 - **Build-in before travel:** mostly doubles (40m easy) plus small extensions. Long runs are not extended much.
+- **Build in / build out toolkit:**
+  - More easy doubles.
+  - Longer easy runs (60 → 75m).
+  - More warm-up and cool-down on SubT days.
+  - Long runs are mostly left alone.
+  - Each suggestion shows its load impact, and the Form guard applies.
