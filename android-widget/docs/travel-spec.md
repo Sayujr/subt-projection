@@ -67,3 +67,15 @@
   - Travel days don't break streaks.
   - Dropping below the zone breaks a streak as usual.
 - **Race mode** will get the same phase structure later (ideas to come).
+
+## Plan ahead flow (travel)
+1. **Pick the days:** Tomorrow, Next 2 days or Rest of trip. Optionally type or speak a quick summary. The on-device parser reads times like "9 to 5", "after lunch", "morning" and words like "walking", "hike", "beach", "gym" and "treadmill", then fills the sections. The user corrects anything after.
+2. **Go through each day section by section:** Early 05–08, Morning 08–12, Midday 12–14, Afternoon 14–17, Evening 17–21, Night 21–23.
+   - Each section is busy, free, run, gym or walk/hike.
+   - In free sections the app suggests workouts in priority order: long run first, then SubT minutes, then any run, then gym.
+   - Each suggestion shows its load impact and the weather or treadmill option.
+   - Tap a section to edit it with chips, options ranked by load, or free text.
+3. **Review:** the per-day load, where the week lands against the floor and the normal week, and Form and Fitness on Sunday (intervals.icu values).
+   - Save applies the moves and planned walks to intervals.icu (all undoable) and schedules reminders at the chosen times.
+   - Steps fill in any walks that weren't logged.
+   - Reopening the flow re-plans from the current time onward.
