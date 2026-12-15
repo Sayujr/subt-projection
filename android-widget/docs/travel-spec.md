@@ -34,3 +34,16 @@
   - Before the trip: small safe additions to bank load. The TT and long run are never touched.
   - After the trip: about 10 days to refill the valley, with long-run extensions (cap) and extra SubT minutes first.
   - Guard: Form stays above −20% (intervals value). Every move needs the user's confirmation.
+
+## v3 decisions
+- **Itinerary sources (both always work):**
+  - A NOTE on intervals.icu named "Travel itinerary" (the description uses the line format above). The app reads it on refresh.
+  - Or paste / share into the app.
+- **SubT catch-up order:**
+  1. Existing workouts and bands first (3'x10 @15KW, 6'x6 @21KW', 10'x4 @30KW, with more or fewer reps).
+  2. Then 15–20' reps.
+  3. Then tempo runs.
+- **Proxy walks from steps:** first check whether intervals.icu already has a walk covering them.
+  - Normal mode: "Tap to add".
+  - Travel mode: added automatically, with a prominent "Added: walk 58m · load 8 · Undo" card in the app.
+- **Build-in before travel:** mostly doubles (40m easy) plus small extensions. Long runs are not extended much.

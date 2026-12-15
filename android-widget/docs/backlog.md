@@ -570,3 +570,4 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - LATER (not in the next build; only when asked): move repo to private. Order: (1) build with GitHub token support (Keystore, API release-asset downloads for version.json/APK/rules/data.json, public fallback), (2) user creates fine-grained read-only token for this repo, (3) install + verify, (4) decide Pages site (Pro, separate public repo, or drop), (5) flip visibility, (6) verify updates, data, CI minutes (~700/month vs 2000 free).
 - Run window card: ⟳ refresh in header (next to ⓘ).
 - Travel mode: see docs/travel-spec.md (mockups shown, awaiting OK).
+- Plan-vs-done trends (normal mode only; travel and race periods excluded): after 2–3 weeks of a workout being done shorter or differently than planned (e.g. a long run planned 2h20 but done 2h), show the trend and offer options.
