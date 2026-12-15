@@ -571,5 +571,5 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - Run window card: ⟳ refresh in header (next to ⓘ).
 - Travel mode: see docs/travel-spec.md (mockups shown, awaiting OK).
 - Plan-vs-done trends (normal mode only; travel and race periods excluded): after 2–3 weeks of a workout being done shorter or differently than planned (e.g. a long run planned 2h20 but done 2h), show the trend and offer options.
-- Race mode: build-in / race / build-out phases like travel (ideas later).
+- Race mode (NEXT, after travel build): build-in and build-out around a race, same structure as travel: a phase ticker on Today, a single Changes page with per-item Undo and Undo all, adjustable phase lengths (default 14d in / 14d out), streak rules (build-in/out above the zone doesn't break; race days don't break). Build-in = taper toward the race; build-out = recovery, then refill the valley. Details and mockups to agree first.
 - Steps: 5k/10k/20k streaks, steps page, Today card (docs/steps-spec.md).
