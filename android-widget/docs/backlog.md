@@ -572,3 +572,4 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - Travel mode: see docs/travel-spec.md (mockups shown, awaiting OK).
 - Plan-vs-done trends (normal mode only; travel and race periods excluded): after 2–3 weeks of a workout being done shorter or differently than planned (e.g. a long run planned 2h20 but done 2h), show the trend and offer options.
 - Race mode: build-in / race / build-out phases like travel (ideas later).
+- Steps: 5k/10k/20k streaks, steps page, Today card (docs/steps-spec.md).
