@@ -21,3 +21,14 @@
 **Notifications:** "start or keep the 10k streak" with the steps to go and the walk minutes that covers, plus a reminder at a chosen time, streak milestones, and "20k day likely" from the travel plan.
 
 **Steps never add training load by themselves.** Proxy walks are separate (see the travel spec).
+
+## v2 (after feedback)
+- **Main streaks are weekly averages:** the Mon–Sun average steps per day reaching 5k, 10k or 20k. Day streaks stay, but as small chips.
+- **Today screen:** one small pill only, "👟 10k · N wk". It is blue when on pace, amber with "at risk" when behind pace, and red with "ended" when the week is missed. Tapping it opens Streaks tab › Steps. Nothing else about steps goes on Today.
+- **Streaks tab › Steps** (new segment alongside the existing streak views):
+  - This week's average so far, plus the per-day average still needed for each line.
+  - The three weekly streak tiles, with 10k emphasised.
+  - Weekly-average bars for 12 weeks with the 5k, 10k and 20k lines.
+  - The day-streak chips.
+  - Scrolling down: the last 14 days, monthly bars and the 10-week calendar.
+- **The earlier Today steps card is dropped.** Step notifications stay limited to the 10k week streak: at-risk pace and milestones.
