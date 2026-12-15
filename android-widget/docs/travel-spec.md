@@ -20,3 +20,17 @@
   - Special-day motivation, e.g. holidays.
   - On the last day, "Home again?" confirms before travel mode ends. Travel mode never ends without that confirmation.
 - **No intervals.icu writes** except user taps (existing rules).
+
+## v2 (after feedback)
+- **Goal during travel:** keep load at or above the floor, which is half the normal planned week. Recovery matters less. The focus view shows the week's load so far, the floor, the projection, and green when everything is on track.
+- **Long run comes first:** if there has been no run of 90 min or more in the last 5–7 days, push a long run on any day that has a window (outside or treadmill). It's capped at the usual long-run cap.
+- **SubT minutes:** track the week's planned SubT minutes against what's done and projected. Easy runs give way to SubT. Show ways to fit SubT minutes in with longer reps or splits, using the existing bands only.
+- **Any run counts:** offer 20/30/40-min singles or doubles. Options are ranked by load and show the week and floor impact.
+- **Walking, hiking and trek days** go in the day plan and count toward the load.
+- **Steps from Health Connect** (new READ_STEPS permission): steps above baseline with no logged walk → offer a proxy walk in intervals.icu (manual activity, user tap, undoable). Never overestimate.
+- **Focus toggle:** off shows the normal app at the travel location. Focus comes back on the next morning.
+- **Run windows** cover 05–23 while travelling. A treadmill chip (any time) ignores the weather.
+- **Build in / build out**, treated like a race in reverse:
+  - Before the trip: small safe additions to bank load. The TT and long run are never touched.
+  - After the trip: about 10 days to refill the valley, with long-run extensions (cap) and extra SubT minutes first.
+  - Guard: Form stays above −20% (intervals value). Every move needs the user's confirmation.
