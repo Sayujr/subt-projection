@@ -42,17 +42,43 @@ object RouteApis {
 
     // ================================================================ Overpass (OpenStreetMap)
 
-    /** Runs an Overpass query (POST), on the main server then the fallback. Blocking. */
-    fun overpass(query: String): String {
+    /** Thrown when no map data server answered in time; [message] is shown on the screen. */
+    class MapDataException(message: String, cause: Throwable? = null) : IOException(message, cause)
+
+    /**
+     * Runs an Overpass query (POST) on the main server, then the fallbacks ([RouteReq.OVERPASS_SERVERS]). Each try has a short client
+     * timeout (the query itself is limited to [RouteReq.OVERPASS_TIMEOUT_S] s on the server), and the whole fetch stops at [deadlineMs]:
+     * it always ends, with the data or a [MapDataException]. A busy server (429 / 504) moves straight on to the next. Blocking.
+     */
+    fun overpass(query: String, deadlineMs: Long = 75_000L): String {
+        val t0 = System.currentTimeMillis()
         var last: Exception? = null
-        for (server in listOf(RouteReq.OVERPASS, RouteReq.OVERPASS_FALLBACK)) {
+        var busy = false
+        for (server in RouteReq.OVERPASS_SERVERS) {
+            val left = deadlineMs - (System.currentTimeMillis() - t0)
+            if (left < 5_000) break
             try {
-                val r = http(server, "POST", form("data" to query), "application/x-www-form-urlencoded", connectMs = 15_000, readMs = 100_000)
-                if (r.code == 200 && r.body.trimStart().startsWith("{")) return r.body
+                val r = http(server, "POST", form("data" to query), "application/x-www-form-urlencoded",
+                    connectMs = 6_000, readMs = minOf((RouteReq.OVERPASS_TIMEOUT_S + 8) * 1000L, left).toInt())
+                if (r.code == 200 && r.body.trimStart().startsWith("{")) {
+                    // Overpass answers 200 with a "remark" when the query ran out of time or memory: treat as a failure
+                    val remark = runCatching { JSONObject(r.body).optString("remark") }.getOrDefault("")
+                    if (remark.contains("runtime error", true) || remark.contains("timed out", true) || remark.contains("out of memory", true)) {
+                        last = IOException("map data server gave up (${remark.take(60)})"); busy = true
+                        DebugLog.log(null, "NET", "routes: overpass remark from ${java.net.URL(server).host}: ${remark.take(120)}")
+                        continue
+                    }
+                    return r.body
+                }
+                if (r.code == 429 || r.code == 504 || r.code == 503) busy = true
                 last = IOException("map data server answered ${r.code}")
+                DebugLog.log(null, "NET", "routes: overpass ${java.net.URL(server).host} answered ${r.code}")
             } catch (e: Exception) { last = e; DebugLog.netError(server, e) }
         }
-        throw last ?: IOException("map data not loaded")
+        val secs = (System.currentTimeMillis() - t0) / 1000
+        throw MapDataException(
+            if (busy) "The map data servers are busy right now (tried ${RouteReq.OVERPASS_SERVERS.size}, ${secs}s). Try again in a minute."
+            else "Couldn't reach the map data servers (${last?.javaClass?.simpleName ?: "no answer"}, ${secs}s). Check the connection and try again.", last)
     }
 
     private fun tags(o: JSONObject?): Map<String, String> {

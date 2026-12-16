@@ -47,10 +47,30 @@ object RouteStore {
 
     val CHOICES = listOf(5, 10, 15, 20, 25, 30, 40)
 
-    private fun defOf(l: Lim) = when (l) { Lim.RUN -> 15; Lim.WALK -> 10; Lim.DRIVE -> 15 }
+    /** The minutes offered for [l]: walking 5 / 10 / 15 / 20, run in and drive up to 40. */
+    fun choices(l: Lim): List<Int> = if (l == Lim.WALK) RouteFinder.Limits.WALK_CHOICES else CHOICES
+
+    /** Defaults: walk ≤ 10 min only; run in and drive off until you switch them on. */
+    private fun defOf(l: Lim) = when (l) { Lim.RUN -> 0; Lim.WALK -> 10; Lim.DRIVE -> 0 }
 
     /** Default minutes for [l], or null when off. */
-    fun defaultLimit(ctx: Context, l: Lim): Int? = sp(ctx).getInt("lim_${l.key}", defOf(l)).takeIf { it > 0 }
+    fun defaultLimit(ctx: Context, l: Lim): Int? { migrate(ctx); return sp(ctx).getInt("lim_${l.key}", defOf(l)).takeIf { it > 0 } }
+
+    /**
+     * Once: the old defaults (run in 15, drive 15, as stored by Settings when untouched) become the new ones (off), and a default walk
+     * outside 5–20 min snaps to the nearest offered. A choice made for one day ("limd_…") is never changed.
+     */
+    @Synchronized private fun migrate(ctx: Context) {
+        val p = sp(ctx)
+        if (p.getBoolean("lim_v2", false)) return
+        val e = p.edit()
+        for (k in listOf("lim_run", "lim_drive")) if (p.contains(k) && p.getInt(k, 0) == 15) e.remove(k)
+        if (p.contains("lim_walk")) {
+            val w = p.getInt("lim_walk", 10)
+            if (w > 0 && w !in RouteFinder.Limits.WALK_CHOICES) e.putInt("lim_walk", RouteFinder.Limits.WALK_CHOICES.minBy { kotlin.math.abs(it - w) })
+        }
+        e.putBoolean("lim_v2", true).apply()
+    }
 
     fun setDefaultLimit(ctx: Context, l: Lim, min: Int?) = sp(ctx).edit().putInt("lim_${l.key}", min ?: 0).apply()
 
@@ -158,6 +178,8 @@ object RouteStore {
         if (!f.isFile || System.currentTimeMillis() - f.lastModified() > maxAgeMs) return null
         return runCatching { f.readText() }.getOrNull()
     }
+
+    fun cacheDrop(ctx: Context, key: String) { runCatching { File(dir(ctx), name(key)).delete() } }
 
     fun cacheAge(ctx: Context, key: String): Long? = File(dir(ctx), name(key)).takeIf { it.isFile }?.let { System.currentTimeMillis() - it.lastModified() }
 

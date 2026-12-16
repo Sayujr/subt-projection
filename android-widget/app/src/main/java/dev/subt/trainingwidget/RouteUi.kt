@@ -50,7 +50,7 @@ object RouteInputs {
      * The run [place] plans for: that day's planned run (else 45 min, said so), its run window from the cached forecast (else a 07:00
      * stand-in) and the hourly cloud cover. Null when there's nowhere to start from.
      */
-    fun build(ctx: Context, place: Place, live: LL?, nightOverride: Boolean?, runMinOverride: Int?): RouteEngine.Input? {
+    fun build(ctx: Context, place: Place, live: LL?, nightOverride: Boolean?, runMinOverride: Int?, allTimes: Boolean = false): RouteEngine.Input? {
         val zone = ZoneId.systemDefault()
         val stop = place.stop
         val saved = if (stop != null) RouteStore.stay(ctx, place.key) else null
@@ -78,7 +78,7 @@ object RouteInputs {
         val endMs = w?.end?.let { it * 1000 } ?: (startMs + runMin * 60_000L)
         val cloud = plan?.hours.orEmpty().mapNotNull { h -> h.cloud?.let { h.t to it } }.toMap()
         val name = if (planned) pr.name else "Easy run"
-        return RouteEngine.Input(place.key, place.label, from, stay, exact, place.date, runMin, planned, name, startMs, endMs, w != null, cloud, nightOverride)
+        return RouteEngine.Input(place.key, place.label, from, stay, exact, place.date, runMin, planned, name, startMs, endMs, w != null, cloud, nightOverride, allTimes)
     }
 }
 
@@ -100,18 +100,34 @@ object RouteUi {
     fun open(a: Activity, key: String? = null) = a.startActivity(RoutesActivity.intent(a, key))
 
     private val running = HashSet<String>()
+    /** The last failure per place (this session), so a card says what went wrong instead of "Finding routes…" for ever. */
+    private val failed = HashMap<String, String>()
 
-    /** Works the routes out in the background for [place] (at most every 3 hours per place, never in tests), then [after] on the main thread. */
-    fun refreshAsync(a: Activity, place: RouteInputs.Place, after: () -> Unit) {
-        if (Net.offline || !RouteStore.due("home|${place.key}|${place.date}", 3 * 3600_000L)) return
-        synchronized(running) { if (!running.add(place.key)) return }
+    fun isRunning(key: String) = synchronized(running) { key in running }
+    fun failure(key: String): String? = synchronized(running) { failed[key] }
+
+    /**
+     * Works the routes out in the background for [place] (at most every 3 hours per place unless [force], never in tests), then [after]
+     * on the main thread. "All times" ranking (the travel default). The easy-pace fallback (intervals.icu, read-only) is fetched after
+     * the routes, never before them; when it gives a pace that wasn't known, the routes are worked out again from the cached map data.
+     */
+    fun refreshAsync(a: Activity, place: RouteInputs.Place, after: () -> Unit, force: Boolean = false) {
+        if (Net.offline) return
+        if (!force && !RouteStore.due("home|${place.key}|${place.date}", 3 * 3600_000L)) return
+        synchronized(running) { if (!running.add(place.key)) return; failed.remove(place.key) }
         val ctx = a.applicationContext
         Thread {
             runCatching {
-                runCatching { RoutePace.fetchFallback(ctx) }
-                val input = RouteInputs.build(ctx, place, null, null, null) ?: return@runCatching
-                RouteEngine.run(ctx, input)
-            }.onFailure { DebugLog.error("routes: background", it) }
+                val input = RouteInputs.build(ctx, place, null, null, null, allTimes = true) ?: return@runCatching
+                val out = RouteEngine.run(ctx, input)
+                if (out.speed == null) {
+                    runCatching { RoutePace.fetchFallback(ctx) }
+                    if (RoutePace.speed(ctx) != null) RouteInputs.build(ctx, place, null, null, null, allTimes = true)?.let { RouteEngine.run(ctx, it) }
+                }
+            }.onFailure { e ->
+                DebugLog.error("routes: background", e)
+                synchronized(running) { failed[place.key] = e.message ?: e.javaClass.simpleName }
+            }
             synchronized(running) { running.remove(place.key) }
             a.runOnUiThread { if (!a.isFinishing) after() }
         }.start()
@@ -155,12 +171,23 @@ object RouteUi {
         c.getChildAt(0).setOnClickListener { open(a, place.key) }
         val sum = RouteStore.summary(a, place.key)?.takeIf { it.date == place.date }
         if (sum == null) {
-            ui.text(c, "Finding routes around ${place.label}…", 13f, GymColors.DIM, top = 6)
             refreshAsync(a, place, onChange)
+            val err = failure(place.key)
+            when {
+                isRunning(place.key) -> ui.text(c, "Finding routes around ${place.label}…", 13f, GymColors.DIM, top = 6)
+                err != null -> {
+                    ui.text(c, "Couldn't load routes: $err", 13f, GymColors.WARN, top = 6)
+                    ui.button(c, "Retry") { refreshAsync(a, place, onChange, force = true); onChange() }
+                }
+                else -> {
+                    ui.text(c, "Routes around ${place.label} aren't worked out yet.", 13f, GymColors.DIM, top = 6)
+                    ui.button(c, "Find routes") { refreshAsync(a, place, onChange, force = true); onChange() }
+                }
+            }
             c.setOnClickListener { open(a, place.key) }
             return
         }
-        if (sum.picks.isEmpty()) ui.text(c, "Nothing within your getting-there limits. Tap to change them.", 13f, GymColors.DIM, top = 6)
+        if (sum.picks.isEmpty()) ui.text(c, RouteFinder.emptyMessage(RouteStore.limits(a, place.date)) + ". Tap to change it.", 13f, GymColors.DIM, top = 6)
         val dots = listOf(GymColors.GOOD, GymColors.WARN, RouteColors.WATER)
         for ((i, p) in sum.picks.withIndex()) {
             val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(8), 0, 0) }
@@ -290,12 +317,13 @@ object RouteUi {
                 text = when (l) { RouteStore.Lim.RUN -> "Run in (counts in the run)"; RouteStore.Lim.WALK -> "Walk to the start"; RouteStore.Lim.DRIVE -> "Drive to the start" }
                 setTextColor(GymColors.TEXT); textSize = 14f; setPadding(0, dp(10), 0, 0)
             }
-            val items = listOf("Off") + RouteStore.CHOICES.map { "≤$it min" }
-            out += chipRow(items, { RouteStore.defaultLimit(a, l)?.let { RouteStore.CHOICES.indexOf(it) + 1 } ?: 0 }) { i ->
-                RouteStore.setDefaultLimit(a, l, if (i == 0) null else RouteStore.CHOICES[i - 1])
+            val ch = RouteStore.choices(l)
+            val items = listOf("Off") + ch.map { "≤$it min" }
+            out += chipRow(items, { RouteStore.defaultLimit(a, l)?.let { ch.indexOf(it) + 1 } ?: 0 }) { i ->
+                RouteStore.setDefaultLimit(a, l, if (i == 0) null else ch[i - 1])
             }
         }
-        out += note("Change them for one day on the Where to run page. Without an OpenRouteService key, driving time is the road distance at 35 km/h.")
+        out += note("Default: walk ≤ 10 min; run in and drive are off until you switch them on. Change them for one day on the Where to run page. Without an OpenRouteService key, driving time is the road distance at 35 km/h.")
 
         // ---- ranking orders
         for (night in listOf(false, true)) {

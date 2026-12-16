@@ -22,6 +22,8 @@ object RouteEngine {
         val cloud: Map<Long, Double>,
         /** null = day or night from the sun at the start; true / false = your switch. */
         val nightOverride: Boolean?,
+        /** "All times" (the travel default): ranked on day and night together, each pick tagged with when it is best. */
+        val allTimes: Boolean = false,
     )
 
     class Output(
@@ -40,6 +42,10 @@ object RouteEngine {
         val popularityKnown: Boolean,
         val orsUsed: Boolean,
         val radiusM: Double,
+        /** True until building shade, Strava and OpenRouteService are added: the picks are ranked on tree shade only so far. */
+        val partial: Boolean,
+        /** All times: when each pick is best (pick id → tags). */
+        val whenTags: Map<String, List<String>>,
         val data: Osm.Data,
         val model: ShadeModel,
         val dayStartMs: Long,
@@ -48,6 +54,7 @@ object RouteEngine {
         val at: Long = System.currentTimeMillis(),
     ) {
         val heavyCloud get() = (cloudPct ?: 0) >= 80
+        val allTimes get() = input.allTimes
         val startMin: Int get() = Instant.ofEpochMilli(input.startMs).atZone(ZoneId.systemDefault()).toLocalTime().let { it.hour * 60 + it.minute }
     }
 
@@ -55,23 +62,43 @@ object RouteEngine {
 
     private val zone: ZoneId get() = ZoneId.systemDefault()
 
-    /** The area's map data: cached 14 days per stop (the box), else fetched from Overpass. */
+    private val locks = HashMap<String, Any>()
+    private fun lockFor(key: String): Any = synchronized(locks) { locks.getOrPut(key) { Any() } }
+
+    /**
+     * The area's map data: cached 14 days per stop (the box), else fetched from Overpass. Small boxes matched to the getting-there limits
+     * (walk 10 min: every street within ~1.1 km, paths and parks within ~2 km). One fetch per box at a time: a second caller (the Focus
+     * view and this screen together, or a quick tap on another chip) waits for it and reads the cache instead of asking the server again.
+     */
     fun area(ctx: Context, stay: LL, limits: RouteFinder.Limits, speed: Double?, allowNet: Boolean): Pair<Osm.Data, Double>? {
         val radius = RouteFinder.radius(limits, speed)
-        val reach = RouteFinder.reach(limits, speed)
-        val innerR = minOf(3000.0, maxOf(reach[RouteFinder.Mode.RUN] ?: 0.0, reach[RouteFinder.Mode.WALK] ?: 0.0, 1500.0) + 500)
+        val innerR = minOf(radius, RouteFinder.streetRadius(limits, speed))
         // coarse boxes (2 decimals, about 1 km): the stay can't be read back from them, and nearby spots share one cache
         val outer = RGeo.BBox.around(stay.lat, stay.lon, radius).outward(2)
         val inner = RGeo.BBox.around(stay.lat, stay.lon, innerR).outward(2)
         val key = "osm|" + outer.key + "|" + inner.key
-        val text = RouteStore.cacheGet(ctx, key) ?: run {
-            if (!allowNet) return null
-            RouteApis.overpass(RouteReq.overpassArea(inner, outer)).also { RouteStore.cachePut(ctx, key, it) }
+        val text = RouteStore.cacheGet(ctx, key) ?: synchronized(lockFor(key)) {
+            RouteStore.cacheGet(ctx, key) ?: run {
+                if (!allowNet) return null
+                val t0 = System.currentTimeMillis()
+                RouteApis.overpass(RouteReq.overpassArea(inner, outer)).also {
+                    RouteStore.cachePut(ctx, key, it)
+                    DebugLog.log(null, "NET", "routes: map data ${it.length / 1024} KB in ${(System.currentTimeMillis() - t0) / 1000}s (radius ${radius.roundToInt()} m)")
+                }
+            }
         }
-        return RouteApis.parse(text) to radius
+        val data = try { RouteApis.parse(text) } catch (e: Exception) {
+            RouteStore.cacheDrop(ctx, key)   // a broken answer must not stick for 14 days
+            throw RouteApis.MapDataException("The map data couldn't be read (${e.javaClass.simpleName}). Try again.", e)
+        }
+        return data to radius
     }
 
-    fun run(ctx: Context, input: Input, allowNet: Boolean = true): Output {
+    /**
+     * Works the routes out. [onPicks] (on this thread) gets the first answer as soon as the candidates are ranked on tree shade, before
+     * building shade, Strava and OpenRouteService are added; the returned [Output] is the full one. Blocking; run it off the main thread.
+     */
+    fun run(ctx: Context, input: Input, allowNet: Boolean = true, onPicks: ((Output) -> Unit)? = null): Output {
         val pace = RoutePace.speed(ctx)
         val speed = pace?.first
         val limits = RouteStore.limits(ctx, input.date)
@@ -85,7 +112,7 @@ object RouteEngine {
         val proj = RGeo.Proj(input.stay.lat, input.stay.lon)
         val model = baseModel(data, proj)
         val autoNight = RouteFinder.isNight(input.startMs, input.stay.lat, input.stay.lon)
-        val night = input.nightOverride ?: autoNight
+        val night = if (input.allTimes) false else input.nightOverride ?: autoNight
         val hour = input.startMs / 1000 / 3600 * 3600
         val cloud = input.cloud[hour] ?: input.cloud.entries.minByOrNull { kotlin.math.abs(it.key - hour) }?.takeIf { kotlin.math.abs(it.key - hour) <= 3600 }?.value
         val cloudy = (cloud ?: 0.0) >= 80
@@ -94,15 +121,29 @@ object RouteEngine {
             val acc = if (p.access.mode == RouteFinder.Mode.RUN || p.access.mode == RouteFinder.Mode.DOOR) p.access.path.map { proj.x(it.lon) to proj.y(it.lat) } else emptyList()
             return RouteShade.visits(acc, p.trail.map { proj.x(it.lon) to proj.y(it.lat) }, sp, loop = p.kind == RouteFinder.Kind.LOOP)
         }
+        // the ranking: day, night, or all times (both, blended); the other list feeds the dawn / night box
+        fun ranking(popKnown: Boolean): Triple<RouteFinder.Ranked<RouteFinder.Pick>, RouteFinder.Ranked<RouteFinder.Pick>, Map<String, List<String>>> {
+            val other = RouteFinder.rank(found.picks, { it.metrics() }, RouteStore.order(ctx, !night), !night, cloudy, popKnown)
+            if (!input.allTimes) return Triple(RouteFinder.rank(found.picks, { it.metrics() }, RouteStore.order(ctx, night), night, cloudy, popKnown), other, emptyMap())
+            val b = RouteFinder.blend(found.picks, { it.metrics() }, RouteStore.order(ctx, false), RouteStore.order(ctx, true), cloudy, popKnown)
+            val tags = b.associate { x -> x.item.id to RouteFinder.whenTags(x, x.item.litFrac, x.item.shade?.byHour) }
+            return Triple(RouteFinder.Ranked(b.map { it.item }, emptyList()), other, tags)
+        }
+        fun output(r: Triple<RouteFinder.Ranked<RouteFinder.Pick>, RouteFinder.Ranked<RouteFinder.Pick>, Map<String, List<String>>>, popKnown: Boolean, orsUsed: Boolean, partial: Boolean) =
+            Output(input, r.first.picks, r.first.excluded, r.second.picks, r.second.excluded, night, autoNight, cloud?.roundToInt(), found.note,
+                speed, pace?.second, popKnown, orsUsed, radius, partial, r.third, data, model, dayStart, rise, set)
+
         // first pass: trees and woods only, at the planned start
         for (p in found.picks) p.shadeAt = RouteShade.fraction(model, visits(p), input.startMs, p.join.lat, p.join.lon).first
-        val order = RouteStore.order(ctx, night)
-        val pre = RouteFinder.rank(found.picks, { it.metrics() }, order, night, cloudy, false).picks.take(5)
+        val first = ranking(false)
+        // progressive: the picks show now; building shade, Strava and OpenRouteService fill in after
+        if (onPicks != null) runCatching { onPicks(output(first, false, false, partial = true)) }.onFailure { DebugLog.error("routes: first picks", it) }
+        val pre = first.first.picks.take(5)
         // buildings and trees in tight boxes around the top routes
         if (pre.isNotEmpty()) runCatching {
             val boxes = pre.map { it.bbox.pad(80.0).outward(3) }
             val key = "bld|" + boxes.joinToString(";") { it.key }
-            val text = RouteStore.cacheGet(ctx, key) ?: if (allowNet) RouteApis.overpass(RouteReq.overpassBuildings(boxes)).also { RouteStore.cachePut(ctx, key, it) } else null
+            val text = RouteStore.cacheGet(ctx, key) ?: if (allowNet) RouteApis.overpass(RouteReq.overpassBuildings(boxes), deadlineMs = 45_000L).also { RouteStore.cachePut(ctx, key, it) } else null
             if (text != null) addBuildings(model, RouteApis.parse(text), proj)
         }.onFailure { DebugLog.error("routes: buildings", it) }
         for (p in pre) {
@@ -116,11 +157,10 @@ object RouteEngine {
             val area = found.picks.map { it.bbox }.reduceOrNull { a, b -> a.union(b) }
             if (area != null) RouteApis.stravaSegments(ctx, area, pre.map { it.join })?.let { segs -> RouteFinder.popularity(found.picks, segs); popKnown = true }
         }.onFailure { DebugLog.error("routes: strava", it) }
-        val ranked = RouteFinder.rank(found.picks, { it.metrics() }, order, night, cloudy, popKnown)
-        val other = RouteFinder.rank(found.picks, { it.metrics() }, RouteStore.order(ctx, !night), !night, cloudy, popKnown)
+        val ranked = ranking(popKnown)
         // OpenRouteService for the top three (optional): green and quiet on foot, driving-car
         var orsUsed = false
-        if (allowNet && RouteKeys.has(ctx, RouteKeys.ORS)) for (p in ranked.picks.take(3)) runCatching {
+        if (allowNet && RouteKeys.has(ctx, RouteKeys.ORS)) for (p in ranked.first.picks.take(3)) runCatching {
             if (p.access.mode == RouteFinder.Mode.DOOR) return@runCatching
             val foot = p.access.mode != RouteFinder.Mode.DRIVE
             val d = RouteApis.ors(ctx, input.stay, p.join, foot) ?: return@runCatching
@@ -131,8 +171,7 @@ object RouteEngine {
             }
             p.access = RouteFinder.Access(p.access.mode, min, d.meters, listOf(input.stay) + d.path + p.join)
         }.onFailure { DebugLog.error("routes: openrouteservice", it) }
-        val out = Output(input, ranked.picks, ranked.excluded, other.picks, other.excluded, night, autoNight, cloud?.roundToInt(), found.note,
-            speed, pace?.second, popKnown, orsUsed, radius, data, model, dayStart, rise, set)
+        val out = output(ranked, popKnown, orsUsed, partial = false)
         last = out
         runCatching { RouteStore.saveSummary(ctx, summarize(out)) }
         return out
@@ -171,6 +210,7 @@ object RouteEngine {
 
     fun tags(p: RouteFinder.Pick, o: Output?): List<Pair<String, Int>> {
         val out = ArrayList<Pair<String, Int>>()
+        o?.whenTags?.get(p.id)?.forEach { t -> out += t to if (t.startsWith("day only")) GymColors.WARN else if (t.contains("night")) RouteColors.PURPLE else GymColors.GOOD }
         val hr = o?.let { (it.startMin / 60) }
         shadePct(p)?.let { s -> if (o?.night != true) out += ("shade $s%" + (hr?.let { " @" + RGeo.hourWord(it) } ?: "")) to tone(s / 100.0) }
         p.water?.let { out += it to RouteColors.WATER }
@@ -189,7 +229,7 @@ object RouteEngine {
         }
         p.popularity?.let { a -> if (a >= 500) out += "very popular" to GymColors.GOOD else if (a >= 50) out += "popular" to GymColors.GOOD }
         p.gainM?.takeIf { it >= 15 }?.let { out += "hills ${RGeo.ftM(it)}" to GymColors.WARN }
-        if (o != null && !o.night && o.otherPicks.any { it.id == p.id }) out += "night OK" to RouteColors.WATER
+        if (o != null && !o.night && !o.allTimes && o.otherPicks.any { it.id == p.id }) out += "night OK" to RouteColors.WATER
         return out
     }
 
@@ -252,7 +292,7 @@ object RouteEngine {
                 (6..18).map { h -> p.shade?.byHour?.get(h)?.let { (it * 100).roundToInt() } ?: -1 }, o.night,
                 if (p.kind == RouteFinder.Kind.LOOP) "loop" else if (p.kind == RouteFinder.Kind.DOOR) "from the door" else "out & back")
         }
-        val nightLine = if (!o.night) o.otherPicks.take(2).joinToString(" or ") { it.name }.ifBlank { null }?.let { "Dawn / night: $it" } else null
+        val nightLine = if (!o.night && !o.allTimes) o.otherPicks.take(2).joinToString(" or ") { it.name }.ifBlank { null }?.let { "Dawn / night: $it" } else null
         return RouteStore.Summary(o.input.key, o.input.date, o.at, if (o.input.windowKnown) window(o) else null, o.startMin, o.night, briefs, shadeTip(o), nightLine)
     }
 }

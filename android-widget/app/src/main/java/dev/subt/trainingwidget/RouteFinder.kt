@@ -22,8 +22,13 @@ object RouteFinder {
     enum class Kind { OUT_BACK, LOOP, DOOR }
 
     /** Getting-there limits in minutes (null = off). Run-in counts in the run. */
-    data class Limits(val runIn: Int? = 15, val walk: Int? = 10, val drive: Int? = 15) {
-        companion object { val DEFAULT = Limits() }
+    /** Default: walk up to 10 min only; run in and drive are off until you switch them on. */
+    data class Limits(val runIn: Int? = null, val walk: Int? = 10, val drive: Int? = null) {
+        companion object {
+            val DEFAULT = Limits()
+            /** Walking limits offered (minutes). */
+            val WALK_CHOICES = listOf(5, 10, 15, 20)
+        }
     }
 
     class Params(
@@ -112,8 +117,34 @@ object RouteFinder {
         if (limits.drive != null) put(Mode.DRIVE, limits.drive * 60.0 * DRIVE_MS)
     }
 
-    /** Radius of the area to fetch: the farthest you may get to, plus room for the corridor, at most 8 km. */
-    fun radius(limits: Limits, speed: Double?): Double = min(MAX_RADIUS_M, (reach(limits, speed).values.maxOrNull() ?: 1200.0) + 1500.0)
+    /** Room beyond the access limit for the corridor itself (a runnable path of [MIN_CORRIDOR_M] that starts within reach). */
+    const val CORRIDOR_ROOM_M = 1200.0
+
+    /** Radius of the area to fetch: the farthest you may get to, plus room for the corridor, at most 8 km (walk 10 min ≈ 800 m + 1.2 km). */
+    fun radius(limits: Limits, speed: Double?): Double = min(MAX_RADIUS_M, (reach(limits, speed).values.maxOrNull() ?: 800.0) + CORRIDOR_ROOM_M)
+
+    /** Radius of the box where every street is fetched (the walk graph to the paths): what you may reach on foot plus 300 m, 900 m–3 km. */
+    fun streetRadius(limits: Limits, speed: Double?): Double {
+        val r = reach(limits, speed)
+        return (max(r[Mode.RUN] ?: 0.0, r[Mode.WALK] ?: 0.0) + 300.0).coerceIn(900.0, 3000.0)
+    }
+
+    /**
+     * What to say when nothing fits the getting-there limits, with what to try: "Nothing within a 10-min walk — try 15 min or turn on Drive".
+     */
+    fun emptyMessage(limits: Limits): String {
+        val w = limits.walk
+        val nextWalk = w?.let { cur -> Limits.WALK_CHOICES.firstOrNull { it > cur } }
+        val reach = listOfNotNull(
+            w?.let { "a $it-min walk" }, limits.runIn?.let { "a $it-min run in" }, limits.drive?.let { "a $it-min drive" },
+        )
+        val tries = listOfNotNull(
+            nextWalk?.let { "try $it min" } ?: if (w == null) "turn on Walk (10 min)" else null,
+            if (limits.drive == null) "turn on Drive" else if (limits.drive < 30) "allow a longer drive" else null,
+        )
+        val head = if (reach.isEmpty()) "Nothing fits: every way of getting there is off" else "Nothing within " + reach.joinToString(" or ")
+        return head + (if (tries.isEmpty()) "" else " — " + tries.joinToString(" or "))
+    }
 
     /**
      * Which way you get to a join point that is [walkM] along the walk graph and [driveM] along the road graph from the stay: run in when
@@ -350,7 +381,7 @@ object RouteFinder {
         runCatching { doorPick(walk, start, snapM, f, p, tags, startMin, sunrise, sunset) }.getOrNull()?.let { picks += it }
         // one per name: the nearer join wins
         val best = picks.groupBy { it.name.lowercase() }.values.map { l -> l.minBy { it.access.minutes * 10 - it.availM / 1000 } }
-        return Found(best, all.size, if (all.isEmpty()) "No runnable path of 1.5 km or more within your limits" else null)
+        return Found(best, all.size, if (best.isEmpty()) emptyMessage(p.limits) else null)
     }
 
     private fun corridorPick(
@@ -565,22 +596,29 @@ object RouteFinder {
     fun <T> rank(items: List<T>, metrics: (T) -> Metrics, order: List<Crit>, night: Boolean, cloudy: Boolean, popularityKnown: Boolean): Ranked<T> {
         val excluded = ArrayList<Pair<T, String>>()
         val keep = items.filter { t ->
-            val m = metrics(t)
-            val why = when {
-                !night -> null
-                m.closed -> "closed after dark"
-                m.lit < 0.5 -> "unlit"
-                popularityKnown && (m.popularity ?: 0) == 0 -> "no recent runners"
-                else -> null
-            }
+            val why = if (night) nightWhy(metrics(t), popularityKnown) else null
             if (why != null) excluded += t to why
             why == null
         }
+        val score = scorer(keep, metrics, order, cloudy, popularityKnown)
+        return Ranked(keep.sortedByDescending { score(metrics(it)) }, excluded)
+    }
+
+    /** Why a route is left out in the dark (closed, unlit, nobody runs it), or null. */
+    fun nightWhy(m: Metrics, popularityKnown: Boolean): String? = when {
+        m.closed -> "closed after dark"
+        m.lit < 0.5 -> "unlit"
+        popularityKnown && (m.popularity ?: 0) == 0 -> "no recent runners"
+        else -> null
+    }
+
+    /** The score of [order] (40 / 30 / 20 / 10 %) over [keep], 0..1 less a little per minute of access. */
+    private fun <T> scorer(keep: List<T>, metrics: (T) -> Metrics, order: List<Crit>, cloudy: Boolean, popularityKnown: Boolean): (Metrics) -> Double {
         val maxPop = keep.maxOfOrNull { metrics(it).popularity ?: 0 }?.coerceAtLeast(1) ?: 1
         val crits = order.filter { it != Crit.POPULAR || popularityKnown }
-        val w = crits.mapIndexed { i, c -> c to (WEIGHTS.getOrElse(order.indexOf(c)) { 0.05 } * if (c == Crit.SHADE && cloudy) 0.3 else 1.0) }.toMap()
+        val w = crits.mapIndexed { _, c -> c to (WEIGHTS.getOrElse(order.indexOf(c)) { 0.05 } * if (c == Crit.SHADE && cloudy) 0.3 else 1.0) }.toMap()
         val wsum = w.values.sum().coerceAtLeast(1e-9)
-        fun score(m: Metrics): Double {
+        return { m ->
             var s = 0.0
             for ((c, wt) in w) s += wt * when (c) {
                 Crit.SHADE -> m.shade
@@ -591,9 +629,57 @@ object RouteFinder {
                 Crit.POPULAR -> (m.popularity ?: 0).toDouble() / maxPop
                 Crit.TRAFFIC -> 1.0 - m.traffic
             }
-            return s / wsum - 0.002 * m.accessMin
+            s / wsum - 0.002 * m.accessMin
         }
-        return Ranked(keep.sortedByDescending { score(metrics(it)) }, excluded)
+    }
+
+    /** A pick ranked for any time of day: its day score, its night score (null when it is left out in the dark, with why). */
+    class Blended<T>(val item: T, val day: Double, val night: Double?, val nightWhy: String?) {
+        val score: Double get() = 0.5 * day + 0.5 * (night ?: 0.0)
+    }
+
+    /**
+     * "All times": every pick scored by the day order and the night order and ranked on the average, so the top ones are good whenever
+     * you go; a route left out at night (closed, unlit) scores 0 for the night half.
+     */
+    fun <T> blend(items: List<T>, metrics: (T) -> Metrics, dayOrder: List<Crit>, nightOrder: List<Crit>, cloudy: Boolean, popularityKnown: Boolean): List<Blended<T>> {
+        val dayF = scorer(items, metrics, dayOrder, cloudy, popularityKnown)
+        val nightKeep = items.filter { nightWhy(metrics(it), popularityKnown) == null }
+        val nightF = scorer(nightKeep, metrics, nightOrder, false, popularityKnown)
+        return items.map { t ->
+            val m = metrics(t)
+            val why = nightWhy(m, popularityKnown)
+            Blended(t, dayF(m), if (why == null) nightF(m) else null, why)
+        }.sortedByDescending { it.score }
+    }
+
+    /** "shaded until 10:00", "shaded from 15:00", "shaded all day" or "little shade" from shade by start hour (06–18); null when unknown. */
+    fun shadeSpan(byHour: Map<Int, Double>?): String? {
+        val hours = (6..18).filter { byHour?.get(it) != null }
+        if (hours.isEmpty()) return null
+        val shaded = hours.filter { (byHour!![it] ?: 0.0) >= 0.6 }
+        if (shaded.isEmpty()) return "little shade"
+        if (shaded.size == hours.size) return "shaded all day"
+        val first = shaded.first()
+        if (first <= hours.first() + 2) {
+            var end = first
+            while (end + 1 in shaded) end++
+            return "shaded until ${RGeo.hhmm((end + 1) * 60)}"
+        }
+        return "shaded from ${RGeo.hhmm(first * 60)}"
+    }
+
+    /** The "when" tags of an All-times pick: "best by day · shaded until 10:00", "OK at night · lit" or "day only · unlit". */
+    fun whenTags(b: Blended<*>, litFrac: Double, byHour: Map<Int, Double>?): List<String> {
+        val out = ArrayList<String>()
+        val span = shadeSpan(byHour)
+        val dayBest = b.night == null || b.day >= b.night - 0.02
+        if (dayBest) out += "best by day" + (span?.let { " · $it" } ?: "")
+        else out += "best at night"
+        if (b.night != null) out += "OK at night · " + if (litFrac >= 0.8) "lit" else "partly lit"
+        else out += "day only · ${b.nightWhy ?: "dark"}"
+        if (!dayBest && span != null) out += "by day: $span"
+        return out
     }
 
     /** Day or night for a run starting at [startMs]: dark (before sunrise or after sunset) at the start. */

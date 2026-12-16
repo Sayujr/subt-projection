@@ -252,7 +252,12 @@ object SolarPos {
  */
 object RouteReq {
     const val OVERPASS = "https://overpass-api.de/api/interpreter"
-    const val OVERPASS_FALLBACK = "https://overpass.kumi.systems/api/interpreter"
+    const val OVERPASS_FALLBACK = "https://overpass.private.coffee/api/interpreter"
+    const val OVERPASS_FALLBACK2 = "https://overpass.kumi.systems/api/interpreter"
+    /** Tried in order; each gets a short client timeout and the whole fetch has a deadline ([RouteApis.overpass]). */
+    val OVERPASS_SERVERS = listOf(OVERPASS, OVERPASS_FALLBACK, OVERPASS_FALLBACK2)
+    /** Server-side limit for every query, seconds: small areas answer in a few seconds; a busy server gives up instead of queueing. */
+    const val OVERPASS_TIMEOUT_S = 25
     const val ORS = "https://api.openrouteservice.org/v2/directions/"
     const val STRAVA_API = "https://www.strava.com/api/v3/"
     const val STRAVA_TOKEN = "https://www.strava.com/oauth/token"
@@ -265,7 +270,7 @@ object RouteReq {
      */
     fun overpassArea(inner: RGeo.BBox, outer: RGeo.BBox): String {
         val i = inner.overpass(); val o = outer.overpass()
-        return "[out:json][timeout:90];(" +
+        return "[out:json][timeout:$OVERPASS_TIMEOUT_S];(" +
             "way[\"highway\"]($i);" +
             "way[\"highway\"~\"^(path|footway|cycleway|track|pedestrian|bridleway|steps|living_street|motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified)$\"]($o);" +
             "way[\"waterway\"~\"^(river|stream|canal)$\"]($o);" +
@@ -281,7 +286,7 @@ object RouteReq {
     }
 
     /** Buildings (height, levels) and trees in tight boxes around the top routes only. */
-    fun overpassBuildings(boxes: List<RGeo.BBox>): String = "[out:json][timeout:60];(" +
+    fun overpassBuildings(boxes: List<RGeo.BBox>): String = "[out:json][timeout:$OVERPASS_TIMEOUT_S];(" +
         boxes.joinToString("") { b -> val s = b.overpass(); "way[\"building\"]($s);node[\"natural\"=\"tree\"]($s);way[\"natural\"=\"tree_row\"]($s);" } +
         ");out body geom qt;"
 

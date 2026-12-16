@@ -27,7 +27,7 @@ import java.time.LocalDate
 import kotlin.math.roundToInt
 
 /**
- * Where to run (travel mode): stop chips and Live ◎, getting there, Day / Dawn-night, the top three picks with tags, and per pick the
+ * Where to run (travel mode): stop chips and Live ◎, getting there, All times / Day / Night, the top three picks with tags, and per pick the
  * detail (a map drawn from the OSM data, shade by start hour with confidence, Make it fit, Directions, GPX → watch, Save for trip,
  * Heatmap ›). Also receives Strava's OAuth callback (trainingtoday://localhost/strava).
  */
@@ -35,6 +35,7 @@ class RoutesActivity : Activity() {
     companion object {
         const val EXTRA_KEY = "place"
         private const val REQ_LOC = 0x5251
+        private const val WATCHDOG_MS = 90_000L
         fun intent(ctx: Context, key: String? = null): Intent = Intent(ctx, RoutesActivity::class.java).apply { if (key != null) putExtra(EXTRA_KEY, key) }
 
         /** Live location for this session only (never stored). */
@@ -46,7 +47,13 @@ class RoutesActivity : Activity() {
     private lateinit var scroll: ScrollView
     private var places: List<RouteInputs.Place> = emptyList()
     private var sel: String? = null
-    private var nightOverride: Boolean? = null
+    /** All times (the travel default), Day or Night. */
+    private var timeMode = TimeMode.ALL
+    private enum class TimeMode(val label: String) { ALL("All times"), DAY("Day"), NIGHT("Night") }
+    private val nightOverride: Boolean? get() = when (timeMode) { TimeMode.ALL -> null; TimeMode.DAY -> false; TimeMode.NIGHT -> true }
+    /** True while building shade, Strava and OpenRouteService are still being added to picks already shown. */
+    private var refining = false
+    private val handler = Handler(Looper.getMainLooper())
     private var runMin: Int? = null
     private var out: RouteEngine.Output? = null
     private var loading = false
@@ -99,24 +106,53 @@ class RoutesActivity : Activity() {
         else -> places.firstOrNull { it.key == s }
     }
 
-    /** Works it out again (a new place, limits, day / night or run length): the answer shows when it's ready. */
+    /**
+     * Works it out again (a new place, limits, time of day or run length). The picks show as soon as they are ranked; shade from
+     * buildings and the rest fill in after. It always ends in picks or a message with Try again: a watchdog stops the spinner after
+     * [WATCHDOG_MS] even if a server never answers.
+     */
     private fun compute() {
         val p = place() ?: run { render(); return }
-        val input = RouteInputs.build(this, p, liveFix, nightOverride, runMin) ?: run { error = "This stop has no place yet"; render(); return }
+        val input = RouteInputs.build(this, p, liveFix, nightOverride, runMin, allTimes = timeMode == TimeMode.ALL) ?: run { error = "This stop has no place yet"; render(); return }
         val my = ++gen
-        loading = true; error = null
+        loading = true; refining = false; error = null
         render()
+        handler.postDelayed({
+            if (my == gen && loading && !isFinishing) {
+                loading = false
+                error = "No answer from the map data servers after ${WATCHDOG_MS / 1000}s. They may be busy; try again in a minute."
+                DebugLog.log(null, "ERR", "routes: watchdog stopped the spinner after ${WATCHDOG_MS / 1000}s")
+                render()
+            }
+        }, WATCHDOG_MS)
         Thread {
-            runCatching { RoutePace.fetchFallback(applicationContext) }
-            val r = runCatching { RouteEngine.run(applicationContext, input) }
+            val r = runCatching {
+                val o = RouteEngine.run(applicationContext, input) { first ->
+                    runOnUiThread { if (my == gen && !isFinishing) { out = first; loading = false; refining = true; error = null; render() } }
+                }
+                // the easy-pace fallback (read-only) after the routes, never before: with a new pace, again from the cached map data
+                if (o.speed == null) {
+                    runCatching { RoutePace.fetchFallback(applicationContext) }
+                    if (RoutePace.speed(applicationContext) != null)
+                        RouteInputs.build(applicationContext, p, liveFix, nightOverride, runMin, allTimes = timeMode == TimeMode.ALL)?.let { RouteEngine.run(applicationContext, it) } ?: o
+                    else o
+                } else o
+            }
             runOnUiThread {
                 if (my != gen || isFinishing) return@runOnUiThread
-                loading = false
-                r.onSuccess { out = it }.onFailure { error = (it.message ?: it.javaClass.simpleName); DebugLog.error("routes", it) }
+                loading = false; refining = false
+                r.onSuccess { out = it; error = null }.onFailure {
+                    DebugLog.error("routes", it)
+                    // picks already shown: keep them, say the extras didn't load
+                    if (out?.input?.key == input.key && out?.partial == true) ui.toast("Shade from buildings couldn't be added: ${it.message ?: it.javaClass.simpleName}")
+                    else error = it.message ?: it.javaClass.simpleName
+                }
                 render()
             }
         }.start()
     }
+
+    override fun onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy() }
 
     private fun render() {
         if (isFinishing || isDestroyed) return
@@ -160,7 +196,7 @@ class RoutesActivity : Activity() {
             ui.text(ui.card(col), if (places.isEmpty()) "No trip stop with a place yet. Tap Live ◎ to use where you are now." else "Pick a stop above.", 14f, GymColors.DIM)
             return
         }
-        val input = o?.input ?: RouteInputs.build(this, p, liveFix, nightOverride, runMin)
+        val input = o?.input ?: RouteInputs.build(this, p, liveFix, nightOverride, runMin, allTimes = timeMode == TimeMode.ALL)
         if (input != null) {
             val win = if (input.windowKnown) RGeo.hhmm(minOfDay(input.startMs)) + "–" + RGeo.hhmm(minOfDay(input.endMs)) else "no window yet (07:00 shown)"
             val cloud = o?.cloudPct?.let { if (it >= 80) "cloudy $it%" else if (it <= 25) "clear" else "cloud $it%" }
@@ -176,8 +212,9 @@ class RoutesActivity : Activity() {
         fb.addView(fr)
         if (sel != RouteInputs.LIVE) ui.text(fb, "use live location ›", 13f, GymColors.LINK, top = 4).setOnClickListener { useLive() }
         val status = when {
-            loading -> "Finding routes… (OpenStreetMap data, cached for 14 days)"
+            loading -> "Finding routes… (OpenStreetMap data near ${input?.place ?: p.label}, cached for 14 days)"
             error != null -> "Couldn't work it out: $error"
+            o != null && refining -> "Picks ready · adding shade from buildings…"
             o != null -> "Updated ${ago(o.at)} for this spot · area data for ${RGeo.mi(o.radiusM)} around" + if (input?.exact == false) " · set your stay for better picks" else ""
             else -> ""
         }
@@ -186,37 +223,44 @@ class RoutesActivity : Activity() {
 
         gettingThere(p)
 
-        // ranking line + day / night
+        // time of day: All times (default), Day, Night
         val night = o?.night ?: false
-        val order = RouteStore.order(this, night)
         val rk = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        rk.addView(ui.chip("Day", nightOverride == false || (nightOverride == null && !night)) { nightOverride = false; compute() })
-        rk.addView(View(this), LinearLayout.LayoutParams(ui.dp(6), 1))
-        rk.addView(ui.chip("Dawn / night", nightOverride == true || (nightOverride == null && night)) { nightOverride = true; compute() })
-        if (nightOverride != null) { rk.addView(View(this), LinearLayout.LayoutParams(ui.dp(6), 1)); rk.addView(ui.chip("Auto", false) { nightOverride = null; compute() }) }
+        for (m in TimeMode.entries) {
+            rk.addView(ui.chip(m.label, timeMode == m) { if (timeMode != m) { timeMode = m; compute() } })
+            rk.addView(View(this), LinearLayout.LayoutParams(ui.dp(6), 1))
+        }
         col.addView(rk)
-        ui.text(col, "Ranking: ${if (night) "Dawn / night" else "Day"} — " + order.joinToString(" ▸ ") { it.word } +
-            (if (o?.heavyCloud == true && !night) " · clouds: shade matters less" else "") + "  (i)", 12.5f, GymColors.DIM, top = 6).apply {
+        val dayOrder = RouteStore.order(this, false).joinToString(" ▸ ") { it.word }
+        val nightOrder = RouteStore.order(this, true).joinToString(" ▸ ") { it.word }
+        val rankText = when (timeMode) {
+            TimeMode.ALL -> "Ranking: All times — good by day ($dayOrder) and at night ($nightOrder), each tagged with when it's best"
+            TimeMode.DAY -> "Ranking: Day — $dayOrder" + if (o?.heavyCloud == true && !night) " · clouds: shade matters less" else ""
+            TimeMode.NIGHT -> "Ranking: Night — $nightOrder"
+        }
+        ui.text(col, "$rankText  (i)", 12.5f, GymColors.DIM, top = 6).apply {
             setPadding(ui.dp(4), ui.dp(6), 0, ui.dp(8))
             setOnClickListener { AlertDialog.Builder(this@RoutesActivity).setTitle("How routes are ranked").setMessage(
-                "Day: shade at your start time ▸ nature (near water, woods, parks) ▸ out & back that fits ▸ few road crossings.\n\n" +
-                    "Dawn / night (start before sunrise or after sunset): lit ▸ popular (Strava, when connected) ▸ crossings ▸ traffic beside it. " +
+                "All times (default while travelling): each route is scored for the day and for the night and ranked on both, so the top picks work " +
+                    "whenever you go. Tags say when each is best: \"best by day · shaded until 10:00\", \"OK at night · lit\", or \"day only · unlit\".\n\n" +
+                    "Day: shade at your start time ▸ nature (near water, woods, parks) ▸ out & back that fits ▸ few road crossings.\n\n" +
+                    "Night: lit ▸ popular (Strava, when connected) ▸ crossings ▸ traffic beside it. " +
                     "Parks closed at night, unlit trails and routes nobody runs are left out.\n\nChange the order in Settings → Routes.").setPositiveButton("OK", null).show() }
         }
 
         if (o == null) return
-        o.note?.let { ui.text(ui.card(col), it, 13.5f, GymColors.DIM) }
+        o.note?.takeIf { o.picks.isNotEmpty() }?.let { ui.text(ui.card(col), it, 13.5f, GymColors.DIM) }
         if (o.speed == null) ui.text(col, "Easy pace unknown: no recent easy runs in intervals.icu, so turn distances and run-in aren't shown.", 12.5f, GymColors.WARN).apply { setPadding(ui.dp(4), 0, 0, ui.dp(8)) }
-        if (o.picks.isEmpty()) ui.text(ui.card(col), "No route fits your getting-there limits here. Raise one above (or switch Drive on).", 14f, GymColors.DIM)
+        if (o.picks.isEmpty()) emptyCard(p)
         for ((i, pk) in o.picks.take(3).withIndex()) pickCard(o, pk, i + 1)
 
-        // dawn / night box
-        if (!o.night && o.otherPicks.isNotEmpty()) {
+        // dawn / night box (Day only: All times already counts the night)
+        if (!o.night && !o.allTimes && o.otherPicks.isNotEmpty()) {
             val b = box(col, RouteColors.PURPLE_BG)
             ui.text(b, "Dawn / night", 14.5f, RouteColors.PURPLE, bold = true)
             val closed = o.otherExcluded.filter { it.second == "closed after dark" }.map { it.first.name }
             ui.text(b, "In the dark: " + o.otherPicks.take(2).joinToString(" or ") { it.name } + (if (closed.isNotEmpty()) " · ${closed.take(2).joinToString(", ")} close${if (closed.size == 1) "s" else ""} at night" else ""), 13f, GymColors.TEXT, top = 2)
-            b.setOnClickListener { nightOverride = true; compute() }
+            b.setOnClickListener { timeMode = TimeMode.NIGHT; compute() }
         }
         if (o.night && o.excluded.isNotEmpty()) {
             val b = box(col, RouteColors.RED_BG)
@@ -226,6 +270,19 @@ class RoutesActivity : Activity() {
         ui.text(col, "Map data © OpenStreetMap contributors" + (if (o.popularityKnown) " · popularity: Strava segments" else "") + (if (o.orsUsed) " · access: openrouteservice.org" else "") +
             (o.paceFrom?.let { " · pace: $it" } ?: ""), 11.5f, GymColors.FAINT, top = 4).apply { setPadding(ui.dp(4), 0, 0, 0) }
     }
+
+    /** Nothing within the limits: what to try, with one-tap fixes for this day. */
+    private fun emptyCard(p: RouteInputs.Place) {
+        val c = ui.card(col)
+        val lim = RouteStore.limits(this, p.date)
+        ui.text(c, RouteFinder.emptyMessage(lim), 14f, GymColors.TEXT)
+        val next = lim.walk?.let { w -> RouteFinder.Limits.WALK_CHOICES.firstOrNull { it > w } } ?: if (lim.walk == null) 10 else null
+        if (next != null) ui.button(c, "Walk ≤ $next min ${dayWord(p)}") { RouteStore.setDayLimit(this, p.date, RouteStore.Lim.WALK, next); compute() }
+        if (lim.drive == null) ui.button(c, "Turn on Drive (≤ 15 min) ${dayWord(p)}") { RouteStore.setDayLimit(this, p.date, RouteStore.Lim.DRIVE, 15); compute() }
+        ui.button(c, "Try again") { compute() }
+    }
+
+    private fun dayWord(p: RouteInputs.Place) = if (p.date == LocalDate.now()) "today" else "on ${Gym.dayLabel(p.date)}"
 
     private fun minOfDay(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalTime().let { it.hour * 60 + it.minute }
 
@@ -253,9 +310,10 @@ class RoutesActivity : Activity() {
     }
 
     private fun pickLimit(p: RouteInputs.Place, l: RouteStore.Lim) {
-        val items = listOf("Off") + RouteStore.CHOICES.map { "≤ $it min" }
+        val ch = RouteStore.choices(l)
+        val items = listOf("Off") + ch.map { "≤ $it min" }
         AlertDialog.Builder(this).setTitle("${l.label} · ${if (p.date == LocalDate.now()) "today" else Gym.dayLabel(p.date)}")
-            .setItems(items.toTypedArray()) { _, i -> RouteStore.setDayLimit(this, p.date, l, if (i == 0) null else RouteStore.CHOICES[i - 1]); compute() }
+            .setItems(items.toTypedArray()) { _, i -> RouteStore.setDayLimit(this, p.date, l, if (i == 0) null else ch[i - 1]); compute() }
             .setNegativeButton("Cancel", null).show()
     }
 
@@ -292,9 +350,10 @@ class RoutesActivity : Activity() {
         val ch = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, ui.dp(8)) }
         ch.addView(ui.chip("‹ Where to run", false) { detail = null; render() })
         ch.addView(View(this), LinearLayout.LayoutParams(ui.dp(6), 1))
-        ch.addView(ui.chip("Day", !o.night) { if (o.night) { nightOverride = false; compute() } })
-        ch.addView(View(this), LinearLayout.LayoutParams(ui.dp(6), 1))
-        ch.addView(ui.chip("Dawn / night", o.night) { if (!o.night) { nightOverride = true; compute() } })
+        for (m in TimeMode.entries) {
+            ch.addView(ui.chip(m.label, timeMode == m) { if (timeMode != m) { timeMode = m; compute() } })
+            ch.addView(View(this), LinearLayout.LayoutParams(ui.dp(6), 1))
+        }
         col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(ch) })
         ui.addView(col, RouteMapView(this, o, pk), top = 0)
 
