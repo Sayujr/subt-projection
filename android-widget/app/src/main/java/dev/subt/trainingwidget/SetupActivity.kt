@@ -248,7 +248,7 @@ class SetupActivity : Activity() {
         section("gym", "Gym", gymSub(), intent?.getStringExtra(EXTRA_OPEN) == "gym", gymViews())
         section("whatif", "What-if pages", "Swipe the Today chart: skip a run, miss days, doubles", false, whatIfViews())
         section("home", "Home screen", "Order of the cards on Today", false, homeOrderViews())
-        section("wid", "Widgets", if (widgetMode) "This widget's graphs and period" else "Long-press a widget to change it", widgetMode, groups["wid"]!!)
+        section("wid", "Widgets", if (widgetMode) "This widget's graphs and period" else "Long-press a widget to change it", widgetMode, groups["wid"]!! + planWidgetViews())
         section("coach", "Coach", "Tone of the read-out you take to the Claude app", false, coachViews())
         section("backup", "Backup", "Save or restore your settings and numbers", false, backupViews())
         val crashes = CrashLog.count(this)
@@ -303,6 +303,15 @@ class SetupActivity : Activity() {
         out += nums
         out += note("Projection only: nothing here writes to intervals.icu. Swipe left on the Today chart; the dots under it show the pages.")
         return out
+    }
+
+    /** Settings → Widgets: what the plan and travel widgets (A–H) show. All on by default; a change redraws them at once. */
+    private fun planWidgetViews(): List<View> {
+        val d = resources.displayMetrics.density
+        val box = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        box.addView(TextView(this).apply { text = "Plan & travel widgets (A–H)"; setTextColor(0xFFF2F4F8.toInt()); textSize = 14f; setPadding(0, (14 * d).toInt(), 0, 0) })
+        for ((key, label) in PlanHistory.TOGGLES) row2(box, label, PlanHistory.TOGGLE_HELP[key].orEmpty(), PlanHistory.isOn(this, key)) { PlanHistory.set(this, key, it) }
+        return listOf(box, note("Turned-off parts are removed from the widget, not left blank. Add the widgets from your launcher's widget list (Training Today · A … H)."))
     }
 
     /** Settings → Home screen: the Today cards with ↑ / ↓ to reorder, saved at once. */

@@ -132,8 +132,10 @@ class TravelActivity : Activity() {
             ))
             ui.text(f, "Off shows the normal app at your travel location; Focus comes back on at 06:00 tomorrow.", 12f, GymColors.FAINT, top = 4)
             ui.button(f, "Plan ahead ›", primary = true) { startActivity(intent(this, MODE_PLAN)) }
+            TravelUi.addWidgetButton(this, f, primary = false)
             ui.button(f, "I'm home again") {
-                AlertDialog.Builder(this).setTitle("Home again?").setMessage("Travel mode ends today: run windows go back home and build-out starts.")
+                AlertDialog.Builder(this).setTitle("Home again?").setMessage("Travel mode ends today: run windows go back home and build-out starts." +
+                    if (PlanWidgets.ids(this).any { it.first.travel }) " Travel widgets then read \"Trip over\": long-press each to remove it." else "")
                     .setPositiveButton("Yes, I'm home") { _, _ -> TravelStore.confirmHome(this); render() }.setNegativeButton("Not yet", null).show()
             }
         }

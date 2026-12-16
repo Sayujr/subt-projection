@@ -38,7 +38,11 @@ object TravelStore {
 
     fun saveTrip(ctx: Context, t: Travel.Trip?) {
         if (t == null) sp(ctx).edit().remove(K_TRIP).remove(K_HOME).apply() else sp(ctx).edit().putString(K_TRIP, t.toJson()).apply()
+        widgets(ctx)
     }
+
+    /** Travel widgets follow travel mode at once (on / off / trip over). */
+    private fun widgets(ctx: Context) { runCatching { PlanWidgets.renderAll(ctx) } }
 
     fun buildIn(ctx: Context): Int = sp(ctx).getInt(K_IN, TravelPhases.DEFAULT_LENGTH)
     fun buildOut(ctx: Context): Int = sp(ctx).getInt(K_OUT, TravelPhases.DEFAULT_LENGTH)
@@ -263,6 +267,7 @@ object TravelStore {
         ignoreCurrentNote(ctx)
         sp(ctx).edit().putString(K_HOME, day.toString()).putLong(K_FOCUS_OFF, 0L).apply()
         syncLocation(ctx)
+        widgets(ctx)
     }
 
     /** Whether to ask "Home again?": the trip's last day and after it, until answered (also after travel ended on its own). */
@@ -285,6 +290,7 @@ object TravelStore {
     fun clear(ctx: Context) {
         ignoreCurrentNote(ctx)
         sp(ctx).edit().remove(K_TRIP).remove(K_HOME).remove(K_NOTE_ID).remove(K_NOTE_VER).remove(K_FOCUS_OFF).remove(K_OFFER).apply()
+        widgets(ctx)
         syncLocation(ctx)
     }
 

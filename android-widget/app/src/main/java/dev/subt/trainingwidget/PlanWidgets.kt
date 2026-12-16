@@ -236,7 +236,11 @@ object PlanWidgets {
         val msg = when {
             d.creds == null -> "Tap to connect intervals.icu"
             d.snap == null -> "Loading…"
-            kind.travel && !d.travelling -> if (d.trip != null && d.today.isAfter(d.trip.end)) "Trip over — long-press to remove" else "Travel mode off · tap to open the app"
+            kind.travel && !d.travelling -> when {
+                d.trip != null && !d.today.isBefore(d.trip.start) -> "Trip over — long-press to remove"
+                d.trip != null -> "Travel mode off · trip starts ${d.trip.start.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)} ${d.trip.start.dayOfMonth}"
+                else -> "Travel mode off · tap to open the app"
+            }
             !d.fresh -> "Updating for today…"
             else -> null
         }
@@ -581,7 +585,7 @@ object PlanWidgets {
         set(v, R.id.pw_title, "Today: ${origin?.city ?: "Home"} → ${dest.city}" + " (${dest.kind.label}${if (times.isNotBlank()) " $times" else ""})", TEXT)
         set(v, R.id.pw_status, null)
         val leaveMin = Travel.minuteOf(dest.depart) ?: Travel.minuteOf(dest.arrive) ?: 12 * 60
-        val before = if (d.mode == PlanCalc.Mode.DONE) emptyList() else d.ahead.filter { dayMin(it.start) < leaveMin }
+        val before = if (d.mode == PlanCalc.Mode.DONE) emptyList<Pair<Weather.Window, Int>>() else d.ahead.filter { dayMin(it.start) < leaveMin }
             .map { w -> val endMin = minOf(dayMin(w.end), leaveMin); w to endMin }
         when {
             d.mode == PlanCalc.Mode.DONE -> set(v, R.id.pw_big, "✓ ${runLabel(d.run)} done", GREEN)

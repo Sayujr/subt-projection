@@ -92,6 +92,7 @@ object RwWidgets {
     fun renderAll(ctx: Context) {
         val mgr = AppWidgetManager.getInstance(ctx)
         mgr.getAppWidgetIds(ComponentName(ctx, RunWindowsWidgetProvider::class.java)).forEach { render(ctx, mgr, it) }
+        runCatching { PlanWidgets.renderAll(ctx) }   // the plan widgets show the same windows
     }
 
     private fun dayLabel(offset: Int, p: Weather.DayPlan): String {
