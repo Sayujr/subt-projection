@@ -18,4 +18,20 @@
     <string name="subt_widget_description">Monthly SubT pace and trend from your projection page</string>
     <string name="runwindows_widget_label">Training Today · Run windows</string>
     <string name="runwindows_widget_description">Today and tomorrow: the best time to run, with the weather strip for each day</string>
+    <string name="plan_countdown_widget_label">Training Today · A · Countdown</string>
+    <string name="plan_countdown_widget_description">Start by HH:MM to be done by 18:00, the best window now, the day bar and the risk of no run today</string>
+    <string name="plan_fallback_widget_label">Training Today · B · Plan &amp; fallback</string>
+    <string name="plan_fallback_widget_description">Next window and the backup; after 18:00 the night run or treadmill</string>
+    <string name="plan_ring_widget_label">Training Today · C · Small ring</string>
+    <string name="plan_ring_widget_description">Time left to start today\'s run, with the risk word</string>
+    <string name="plan_risk_widget_label">Training Today · D · Risk tile</string>
+    <string name="plan_risk_widget_description">Risk of no run today from your own history, and the next slot</string>
+    <string name="travel_focus_widget_label">Training Today · E · Travel focus</string>
+    <string name="travel_focus_widget_description">Travel mode: stop, today\'s run and window, week load, steps, long run, Map / Heatmap / Plan tomorrow</string>
+    <string name="travel_move_widget_label">Training Today · F · Move day</string>
+    <string name="travel_move_widget_description">Travel mode: run before you leave and a backup where you arrive</string>
+    <string name="travel_small_widget_label">Training Today · G · Small travel</string>
+    <string name="travel_small_widget_description">Travel mode: stop, next run time, steps and the load floor</string>
+    <string name="travel_steps_widget_label">Training Today · H · Steps &amp; floor</string>
+    <string name="travel_steps_widget_description">Travel mode: steps against 20k and week load against the floor</string>
 </resources>

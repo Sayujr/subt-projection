@@ -239,6 +239,102 @@
         </receiver>
 
         <receiver
+            android:name=".PlanCountdownWidgetProvider"
+            android:exported="true"
+            android:label="@string/plan_countdown_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/plan_countdown_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".PlanFallbackWidgetProvider"
+            android:exported="true"
+            android:label="@string/plan_fallback_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/plan_fallback_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".PlanRingWidgetProvider"
+            android:exported="true"
+            android:label="@string/plan_ring_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/plan_ring_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".PlanRiskWidgetProvider"
+            android:exported="true"
+            android:label="@string/plan_risk_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/plan_risk_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".TravelFocusWidgetProvider"
+            android:exported="true"
+            android:label="@string/travel_focus_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/travel_focus_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".TravelMoveWidgetProvider"
+            android:exported="true"
+            android:label="@string/travel_move_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/travel_move_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".TravelSmallWidgetProvider"
+            android:exported="true"
+            android:label="@string/travel_small_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/travel_small_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".TravelStepsWidgetProvider"
+            android:exported="true"
+            android:label="@string/travel_steps_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/travel_steps_widget_info" />
+        </receiver>
+
+        <receiver
             android:name=".DailyRefreshReceiver"
             android:exported="false">
             <intent-filter>
