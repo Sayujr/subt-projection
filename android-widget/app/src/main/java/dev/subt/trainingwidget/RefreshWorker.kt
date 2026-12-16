@@ -57,6 +57,8 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                 runCatching { IcuApi(creds).fetchPbs() }.onSuccess { Prefs.savePbs(ctx, it) }
             }
         }
+        // Plan widgets' risk line: planned runs and run start times over the last 120 days, read-only, daily
+        if (creds != null) runCatching { PlanHistory.syncIfDue(ctx, creds, inputData.getBoolean(FORCE, false)) }.onFailure { DebugLog.error("plan widgets: run history not read", it) }
         // Seasons (SEASON_START events) change rarely: refresh daily
         if (creds != null) {
             val se = Prefs.seasons(ctx)

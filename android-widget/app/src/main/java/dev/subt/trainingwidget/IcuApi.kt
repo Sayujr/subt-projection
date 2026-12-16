@@ -665,6 +665,23 @@ class IcuApi(private val creds: Credentials) {
             .sortedBy { it.date }
     }
 
+    /**
+     * Plan widgets' risk line: the days from [start] to [end] with a planned Run workout, and the local start of every run activity
+     * ("yyyy-MM-ddTHH:mm:ss"). Read-only (two GETs).
+     */
+    fun fetchRunDays(start: LocalDate, end: LocalDate): List<PlanCalc.DayRec> {
+        val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        val p = mapOf("oldest" to start.toString(), "newest" to end.plusDays(1).toString())
+        val planned = getArray("/athlete/$ath/events", p).objects()
+            .filter { it.optString("category") == "WORKOUT" && it.optString("type").contains("Run", ignoreCase = true) }
+            .mapNotNull { runCatching { LocalDate.parse(date(it)) }.getOrNull() }
+            .filter { !it.isBefore(start) && !it.isAfter(end) }
+        val starts = getArray("/athlete/$ath/activities", p).objects()
+            .filter { it.optString("type").contains("Run", ignoreCase = true) }
+            .mapNotNull { it.optString("start_date_local").takeIf { s -> s.length >= 10 } }
+        return PlanCalc.days(planned, starts)
+    }
+
     /** Sets the run FTP in intervals.icu sport settings (only when you tap "Send" in Settings). */
     fun updateRunFtp(ftp: Int) {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
