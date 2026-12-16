@@ -195,15 +195,32 @@ object Prefs {
     fun setLastNotified(ctx: Context, key: String, v: String) = sp(ctx).edit().putString("notified_$key", v).apply()
 
     // ---- multi-year Fitness history for the streak calendar (refreshed daily)
-    fun longHistory(ctx: Context): Pair<Long, List<Day>>? = sp(ctx).getString("long_history", null)?.let {
-        runCatching {
-            val o = org.json.JSONObject(it); val a = o.getJSONArray("d")
-            o.getLong("t") to withForms(ctx, (0 until a.length()).map { i -> val x = a.getJSONArray(i); Day(x.getString(0), x.getDouble(1), x.getDouble(2)) })
-        }.getOrNull()
+    // Kept in its own file (rows of [date, ctl, atl], ~40 bytes a day: 15+ years is a few hundred KB), not in the shared preferences,
+    // which are read whole on every start; the fetch time stays a preference. Parsed once and kept in memory until the next save.
+    private fun longFile(ctx: Context) = java.io.File(ctx.filesDir, "long_history.json")
+    @Volatile private var longMem: Pair<String, List<Day>>? = null
+    private fun longRows(a: org.json.JSONArray): List<Day> = (0 until a.length()).map { i -> val x = a.getJSONArray(i); Day(x.getString(0), x.getDouble(1), x.getDouble(2)) }
+    fun longHistory(ctx: Context): Pair<Long, List<Day>>? {
+        val f = longFile(ctx)
+        if (!f.exists() && !java.io.File(f.path + ".bak").exists()) return sp(ctx).getString("long_history", null)?.let {
+            // stored by an older version in the preferences
+            runCatching { val o = org.json.JSONObject(it); o.getLong("t") to withForms(ctx, longRows(o.getJSONArray("d"))) }.getOrNull()
+        }
+        val t = sp(ctx).getLong("long_history_t", 0L)
+        val key = "${f.path}:${f.lastModified()}:${f.length()}"
+        val days = longMem?.takeIf { it.first == key }?.second ?: run {
+            val a = SafeFile.read(f).array ?: return null
+            runCatching { longRows(a) }.getOrNull()?.also { longMem = key to it } ?: return null
+        }
+        return t to withForms(ctx, days)
     }
-    fun saveLongHistory(ctx: Context, days: List<Day>) {
+    /** [at]: the fetch time; an older one makes the next opening of the calendar try again sooner (some years couldn't be read). */
+    fun saveLongHistory(ctx: Context, days: List<Day>, at: Long = System.currentTimeMillis()) {
         val a = org.json.JSONArray(); days.forEach { a.put(org.json.JSONArray().put(it.date).put(it.ctl).put(it.atl)) }
-        sp(ctx).edit().putString("long_history", org.json.JSONObject().put("t", System.currentTimeMillis()).put("d", a).toString()).apply()
+        val f = longFile(ctx)
+        if (runCatching { SafeFile.write(f, a) }.isFailure) return
+        longMem = "${f.path}:${f.lastModified()}:${f.length()}" to days.map { Day(it.date, it.ctl, it.atl) }
+        sp(ctx).edit().putLong("long_history_t", at).remove("long_history").apply()
     }
 
     /**

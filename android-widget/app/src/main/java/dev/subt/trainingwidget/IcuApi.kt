@@ -588,7 +588,7 @@ class IcuApi(private val creds: Credentials) {
      * TT / race / CP-test dates plus the actual load, from [oldest] to today (a year at a time). The load is intervals.icu's own week
      * Load (its week row, Strava sessions included), keyed by the week's Monday; [Streaks] sums it for a week or a month.
      */
-    fun fetchActivityIndex(oldest: LocalDate, today: LocalDate = LocalDate.now()): Pair<List<String>, Map<String, Int>> {
+    fun fetchActivityIndex(oldest: LocalDate, today: LocalDate = LocalDate.now(), failed: MutableList<Pair<LocalDate, LocalDate>>? = null): Pair<List<String>, Map<String, Int>> {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
         val tts = mutableListOf<String>()
         val loads = mutableMapOf<String, Int>()
@@ -597,14 +597,15 @@ class IcuApi(private val creds: Credentials) {
             val to = minOf(from.plusYears(1).minusDays(1), today)
             val wk = runCatching { fetchWeekTotals(from, to) }.getOrNull()
             wk?.forEach { (mon, t) -> loads[mon] = t.load }
-            runCatching {
+            // [failed]: chunks whose activities couldn't be read, so the caller can keep what it had cached for them
+            if (runCatching {
                 getArray("/athlete/$ath/activities", mapOf("oldest" to from.toString(), "newest" to to.plusDays(1).toString()))
                     .objects().forEach {
                         val d = date(it)
                         if (Streaks.isTtName(it.optString("name"))) tts += d
                         if (wk == null) loads[d] = (loads[d] ?: 0) + (it.optNum("icu_training_load") ?: 0.0).toInt()
                     }
-            }
+            }.isFailure) failed?.add(from to to)
             from = to.plusDays(1)
         }
         return tts.distinct().sorted() to loads

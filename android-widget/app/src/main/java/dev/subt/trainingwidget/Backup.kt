@@ -11,7 +11,7 @@ object Backup {
     private const val PREFS = "training_widget"
     /** Cached or per-device keys left out of a backup. */
     private val SKIP_EXACT = setOf(
-        "api_key", "form_miss", "day_totals", "snapshot", "long_history", "load_index", "subt", "subt_reps", "race_history", "pbs", "tt_dates",
+        "api_key", "form_miss", "day_totals", "snapshot", "long_history", "long_history_t", "load_index", "subt", "subt_reps", "race_history", "pbs", "tt_dates",
         "error", "refreshing_since", "history_fetched", "update_info", "update_checked", "update_dl_id", "update_dl_code", "seen_version",
     )
     private fun skip(k: String) = k in SKIP_EXACT || k.startsWith("notified_") ||

@@ -107,6 +107,8 @@ class MainActivity : Activity() {
     private var calendarYear = LocalDate.now().year
     private var histLongLoading = false
     private var histLongError: String? = null
+    /** Years the last full-history load couldn't read (their cached days are kept). */
+    private var histLongUnread: List<Int> = emptyList()
     private var repsLoading = false
     private var repsError: String? = null
 
@@ -452,19 +454,33 @@ class MainActivity : Activity() {
         // also rebuilt when the load index is missing (it is versioned: intervals.icu's own week Load replaced the old activity sums)
         if (!force && cached != null && System.currentTimeMillis() - cached.first < 24 * 3600_000L && Prefs.loadIndex(this) != null) return
         if (!force && System.currentTimeMillis() - failedAt.getOrDefault("long", 0L) < 5 * 60_000L) return
-        histLongLoading = true; histLongError = null
+        histLongLoading = true; histLongError = null; histLongUnread = emptyList()
         Thread {
-            val from = LocalDate.now().minusYears(5).withDayOfYear(1).minusDays(130)
             val api = IcuApi(creds)
-            val r = runCatching { api.fetchFitnessHistory(from) }
-            val index = runCatching { api.fetchActivityIndex(from) }
+            val today = LocalDate.now()
+            // the whole history, a year at a time going back until a year has no Fitness (failed years keep their cached days)
+            val r = runCatching { LongHistory.collect(today, cached?.second) { a, b -> api.fetchFitnessHistory(a, b) } }
+            val from = (r.getOrNull()?.days?.firstOrNull() ?: cached?.second?.firstOrNull())?.date?.let { LocalDate.parse(it) }
+                ?: today.minusYears(5).withDayOfYear(1).minusDays(130)
+            val idxFailed = mutableListOf<Pair<LocalDate, LocalDate>>()
+            val index = runCatching { api.fetchActivityIndex(from, today, idxFailed) }
             val planned = runCatching { api.fetchPlannedLoads(LocalDate.now().minusYears(2)) }
-            val tts = index.map { it.first }
             runOnUiThread {
                 histLongLoading = false
-                r.onSuccess { Prefs.saveLongHistory(this, it) }.onFailure { histLongError = it.message ?: it.javaClass.simpleName; failedAt["long"] = System.currentTimeMillis() }
-                tts.onSuccess { Prefs.saveTtDates(this, it) }
-                if (index.isSuccess && planned.isSuccess) Prefs.saveLoadIndex(this, index.getOrThrow().second, planned.getOrThrow())
+                val res = r.getOrNull()
+                if (res != null && res.loadedAny) {
+                    // some years unreadable: kept from the cache, and tried again in about an hour instead of a day
+                    Prefs.saveLongHistory(this, res.days, if (res.failedYears.isEmpty()) System.currentTimeMillis() else System.currentTimeMillis() - 23 * 3600_000L)
+                    histLongUnread = (res.failedYears + idxFailed.flatMap { listOf(it.first.year, it.second.year) }).distinct().sortedDescending()
+                    if (histLongUnread.isNotEmpty()) failedAt["long"] = System.currentTimeMillis()
+                } else {
+                    histLongError = r.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName } ?: "Couldn't read ${res?.failedYears?.joinToString().orEmpty()}"
+                    failedAt["long"] = System.currentTimeMillis()
+                }
+                index.onSuccess { (tts, actual) ->
+                    Prefs.saveTtDates(this, LongHistory.keepInRanges(tts.associateWith { true }, Prefs.ttDates(this)?.second?.associateWith { true }, idxFailed).keys.sorted())
+                    if (planned.isSuccess) Prefs.saveLoadIndex(this, LongHistory.keepInRanges(actual, Prefs.loadIndex(this)?.first, idxFailed), planned.getOrThrow())
+                }
                 if (tab == Tab.STREAKS) drawContent()
             }
         }.start()
@@ -1217,7 +1233,7 @@ class MainActivity : Activity() {
                     loadLongHistory(force = false)
                     content.addView(scrollPage("cal") {
                         AppScreens(this, wDp) { drawContent() }.streakCalendar(it, Prefs.longHistory(this)?.second, histLongLoading, histLongError,
-                            calendarMulti, calendarYear) { loadLongHistory(force = true); drawContent() }
+                            calendarMulti, calendarYear, histLongUnread) { loadLongHistory(force = true); drawContent() }
                     }, full)
                 } else if (stepsOpen) content.addView(scrollPage("steps") { col ->
                     StepsUi.section(this, col, wDp) { Prefs.credentials(this)?.let { cr -> Thread { runCatching { StepsStore.sync(this, cr, force = true) }; runOnUiThread { drawContent() } }.start() } }

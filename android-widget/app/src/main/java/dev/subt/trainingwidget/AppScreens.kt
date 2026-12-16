@@ -2069,14 +2069,15 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
 
     // ================================================================ Streak calendar (multi-year / year)
 
-    fun streakCalendar(col: LinearLayout, history: List<Day>?, loading: Boolean, error: String?, multiYear: Boolean, year: Int, onRefresh: () -> Unit) {
+    fun streakCalendar(col: LinearLayout, history: List<Day>?, loading: Boolean, error: String?, multiYear: Boolean, year: Int, unread: List<Int> = emptyList(), onRefresh: () -> Unit) {
         val head = card(col)
         label(head, if (multiYear) "Streak calendar · multi-year" else "Streak calendar · $year")
         text(head, when {
             loading -> "Loading your Fitness history from intervals.icu…"
             error != null -> "Couldn't load: $error · tap to retry"
+            unread.isNotEmpty() -> "Couldn't read: ${unread.joinToString()} · tap to retry"
             else -> "Each square is a day, coloured by its streak status. Tap to refresh."
-        }, 12.5f, if (error != null) WARN else FAINT, top = 2).setOnClickListener { onRefresh() }
+        }, 12.5f, if (error != null || (!loading && unread.isNotEmpty())) WARN else FAINT, top = 2).setOnClickListener { onRefresh() }
         text(head, spans("● all rules  " to GOOD, "● day streak OK  " to WARN, "● broken  " to BAD, "● TT mini-taper  " to 0xFF8C9EFF.toInt(), "● race / taper  " to 0xFF5EC8FF.toInt(), "● no data" to 0xFF2C3240.toInt()), 11.5f, top = 6)
         val st = Streaks.compute(a, history) ?: return
         val byDate = st.days.associateBy { it.date }
