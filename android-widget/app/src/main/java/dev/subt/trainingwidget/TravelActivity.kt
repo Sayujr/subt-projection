@@ -402,7 +402,8 @@ class TravelActivity : Activity() {
             ui.label(rc, "Race phases", "Taper A / B / C: 14 / 10 / 5 days. Build-out days 1–3: recovery (easy 30m or off, no SubT); days 4–7: back to normal length; " +
                 "days 8–14: refill picks. Taper, race and the 3 recovery days never break a streak; above the zone in build-out doesn't either. Travel + race: race rules win.")
             ui.text(rc, "Build-out after a race", 12.5f, GymColors.FAINT, top = 4)
-            ui.chipRow(rc, RacePhases.OUT_LENGTHS.map { n -> ui.chip("$n days", PhaseStore.raceBuildOut(this) == n) { PhaseStore.setRaceBuildOut(this, n); pickItems = null; loadPicks(); render() } })
+            ui.text(rc, "Default: ${RacePhases.C_OUT} days after a C race, ${RacePhases.DEFAULT_OUT} after an A or B race. A choice here applies to every race.", 12f, GymColors.FAINT, top = 2)
+            ui.chipRow(rc, RacePhases.OUT_LENGTHS.map { n -> ui.chip("$n days", RacePhases.outFor(ri.race, PhaseStore.raceBuildOut(this)) == n) { PhaseStore.setRaceBuildOut(this, n); pickItems = null; loadPicks(); render() } })
         }
 
         val items = pickItems
@@ -415,7 +416,7 @@ class TravelActivity : Activity() {
         if (ri != null && ri.buildOut) {
             val adv = ui.card(col)
             ui.label(adv, "Race build-out · ${ri.race.name.take(30)}")
-            for (k in 1..PhaseStore.raceBuildOut(this)) {
+            for (k in 1..ri.length) {
                 val d = ri.race.date.plusDays(k.toLong())
                 if (d.isBefore(today)) continue
                 val planned = items.filter { it.isRun && it.date == d }
@@ -426,7 +427,7 @@ class TravelActivity : Activity() {
                 } else if (k <= RacePhases.NORMAL_UNTIL) {
                     if (k == RacePhases.RECOVERY_DAYS + 1) ui.text(adv, "Days ${RacePhases.RECOVERY_DAYS + 1}–${RacePhases.NORMAL_UNTIL} · back to normal length", 12.5f, GymColors.DIM, top = 3)
                 } else {
-                    ui.text(adv, "Days ${RacePhases.NORMAL_UNTIL + 1}–${PhaseStore.raceBuildOut(this)} · refill: the picks below", 12.5f, GymColors.DIM, top = 3)
+                    ui.text(adv, "Days ${RacePhases.NORMAL_UNTIL + 1}–${ri.length} · refill: the picks below", 12.5f, GymColors.DIM, top = 3)
                     break
                 }
             }

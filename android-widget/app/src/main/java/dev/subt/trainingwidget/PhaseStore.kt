@@ -19,8 +19,8 @@ object PhaseStore {
     fun guard(ctx: Context): Int = sp(ctx).getInt(K_GUARD, PhaseProj.DEFAULT_GUARD).takeIf { it in PhaseProj.GUARDS } ?: PhaseProj.DEFAULT_GUARD
     fun setGuard(ctx: Context, g: Int) = sp(ctx).edit().putInt(K_GUARD, g).apply()
 
-    /** Race build-out: 7 or 14 days (default 14). */
-    fun raceBuildOut(ctx: Context): Int = sp(ctx).getInt(K_RACE_OUT, RacePhases.DEFAULT_OUT).takeIf { it in RacePhases.OUT_LENGTHS } ?: RacePhases.DEFAULT_OUT
+    /** Race build-out you chose: 7 or 14 days; null when none is chosen (then by priority: 7 after a C race, 14 after A / B, [RacePhases.defaultOut]). */
+    fun raceBuildOut(ctx: Context): Int? = sp(ctx).getInt(K_RACE_OUT, 0).takeIf { it in RacePhases.OUT_LENGTHS }
     fun setRaceBuildOut(ctx: Context, d: Int) = sp(ctx).edit().putInt(K_RACE_OUT, d).apply()
 
     /** A / B / C races: the upcoming ones on the calendar and the past ones from the race history (read-only, from intervals.icu). */

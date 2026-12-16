@@ -51,9 +51,9 @@ object Notifier {
     internal fun post(ctx: Context, channel: String, id: Int, title: String, text: String, tab: String, action: android.app.Notification.Action? = null,
                       undo: String? = null, positive: Boolean = false) {
         if (!allowed(ctx)) return
-        // race profile ([PhaseNotify]): no "more load" pushes in a taper; only positive notices in the last days before a race and on race day.
-        // The morning check and the notices of the app's own writes (with Undo / Restore) are never gated; outside a race phase every
-        // notification goes out exactly as before.
+        // race profile ([PhaseNotify]): no "more load" pushes in a taper; only positive notices (the morning check included) in the last
+        // 4 days before a race and on race day. The notices of the app's own writes (with Undo / Restore) are never gated; outside a race
+        // phase every notification goes out exactly as before.
         if (id !in PhaseNotify.NEVER_GATED && !runCatching { PhaseStore.notifyAllowed(ctx, id, undo != null, positive) }.getOrDefault(true)) return
         if (NotifyQueue.urgent(id, action != null)) {
             show(ctx, channel, id, title, text, tab, action ?: undo?.let { IcuUndo.action(ctx, it) })
@@ -224,7 +224,8 @@ object Notifier {
         if (on("recovery") && pausedFor == null && v != null && N.inWindow(now, at("recovery"), 5) &&
             (rhrIn || !N.inWindow(now, at("recovery"), 2))) {
             once(ctx, "morning", today) {
-                post(ctx, DAILY, 1, "${v.call.label}: ${v.headline}", v.reasons.joinToString("\n") { "• ${it.second}" }, "HOME")
+                // in the last days before a race only a positive verdict goes out ([PhaseNotify]); elsewhere this flag changes nothing
+                post(ctx, DAILY, 1, "${v.call.label}: ${v.headline}", v.reasons.joinToString("\n") { "• ${it.second}" }, "HOME", positive = Verdict.positive(v))
             }
         }
 

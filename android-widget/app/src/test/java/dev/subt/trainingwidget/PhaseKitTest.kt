@@ -182,6 +182,14 @@ class PhaseKitTest {
         assertNull(RacePhases.streakPhase(r.plusDays(2), a)); assertNull(RacePhases.streakPhase(r.minusDays(3), a))
         assertEquals("🏁 Example race in 12 days · taper 3/14", RacePhases.ticker(RacePhases.on(r.minusDays(12), a)!!))
         assertEquals(r.minusDays(14) to r.plusDays(14), RacePhases.window(a[0], 14))
+        // build-out by priority when none is chosen: 7 days after a C race, 14 after A / B
+        val c = ref("RACE_C")
+        assertEquals(7, RacePhases.on(r.plusDays(7), c)!!.length)
+        assertNull("C race: back to normal after 7 days", RacePhases.on(r.plusDays(8), c))
+        assertEquals(14, RacePhases.on(r.plusDays(8), ref("RACE_B"))!!.length)
+        assertEquals("a chosen length applies", RacePhases.Stage.REFILL, RacePhases.on(r.plusDays(10), c, 14)!!.stage)
+        assertNull("no refill part in a 7-day build-out", RacePhases.refillWindow(c[0], null))
+        assertEquals(r.minusDays(5) to r.plusDays(7), RacePhases.window(c[0], null))
     }
 
     // ---------------------------------------------------------------- notifications
@@ -199,10 +207,24 @@ class PhaseKitTest {
         assertTrue(n.raceMorningDue(5 * 60, 7 * 60 + 30)); assertFalse(n.raceMorningDue(5 * 60, 9 * 60)); assertFalse(n.raceMorningDue(8 * 60, 7 * 60 + 30))
     }
 
-    @Test fun morningCheckIsNeverGatedByAnyPhase() {
-        for (p in PhaseNotify.Profile.entries) assertTrue("morning check in $p", PhaseNotify.allowed(1, p))
-        assertTrue(1 in PhaseNotify.NEVER_GATED)
-        // with a race today (race-day profile) the morning check still goes out; other pushes are held back
+    @Test fun morningCheckIsGatedOnlyBeforeARaceAndOnlyWhenNotPositive() {
+        val n = PhaseNotify
+        for (p in listOf(PhaseNotify.Profile.NORMAL, PhaseNotify.Profile.TAPER)) {
+            assertTrue("morning check in $p, positive or not", n.allowed(1, p)); assertTrue(n.allowed(1, p, positive = true))
+        }
+        for (p in listOf(PhaseNotify.Profile.PRE_RACE, PhaseNotify.Profile.RACE_DAY)) {
+            assertFalse("$p: not positive, skipped", n.allowed(1, p))
+            assertTrue("$p: positive, sent", n.allowed(1, p, positive = true))
+        }
+        // positive: not Hold / Back off, and only good reasons
+        val good = 0xFF3DD68C.toInt(); val warn = 0xFFFFC53D.toInt(); val bad = 0xFFFF7A7A.toInt()
+        assertTrue(Verdict.positive(Verdict.Result(Verdict.Call.TAPER, listOf(good to "Form +12: fresh", good to "Resting HR normal"), "Taper")))
+        assertTrue(Verdict.positive(Verdict.Result(Verdict.Call.PUSH, listOf(good to "HRV normal"), "Good day")))
+        assertFalse(Verdict.positive(Verdict.Result(Verdict.Call.TAPER, listOf(good to "HRV normal", warn to "Short sleep (5.5 h)"), "Taper")))
+        assertFalse(Verdict.positive(Verdict.Result(Verdict.Call.TAPER, listOf(bad to "Form −32: high risk"), "Taper")))
+        assertFalse(Verdict.positive(Verdict.Result(Verdict.Call.HOLD, listOf(good to "HRV normal"), "Hold")))
+        assertFalse(Verdict.positive(Verdict.Result(Verdict.Call.BACK_OFF, emptyList(), "Back off")))
+        // on the device: a race today (race-day profile)
         val ctx: Context = ApplicationProvider.getApplicationContext()
         ctx.getSharedPreferences("training_widget", Context.MODE_PRIVATE).edit().clear().commit()
         val today = LocalDate.now()
@@ -210,12 +232,32 @@ class PhaseKitTest {
         Prefs.saveSnapshot(ctx, Snapshot(System.currentTimeMillis(), today.toString(), days, emptyList(),
             races = listOf(Race(today.toString(), "Example race", "Run", "RACE_A"))), days.size)
         assertEquals(PhaseNotify.Profile.RACE_DAY, PhaseStore.profile(ctx))
-        assertTrue(PhaseStore.notifyAllowed(ctx, 1))
+        assertFalse(PhaseStore.notifyAllowed(ctx, 1))
+        assertTrue(PhaseStore.notifyAllowed(ctx, 1, positive = true))
         assertFalse(PhaseStore.notifyAllowed(ctx, 71))
-        // no race phase: everything as before
+        // 4 days out: positive-only; 5 days out (A race): the taper, the morning check as always
+        Prefs.saveSnapshot(ctx, Snapshot(System.currentTimeMillis(), today.toString(), days, emptyList(),
+            races = listOf(Race(today.plusDays(4).toString(), "Example race", "Run", "RACE_A"))), days.size)
+        assertFalse(PhaseStore.notifyAllowed(ctx, 1))
+        Prefs.saveSnapshot(ctx, Snapshot(System.currentTimeMillis(), today.toString(), days, emptyList(),
+            races = listOf(Race(today.plusDays(5).toString(), "Example race", "Run", "RACE_A"))), days.size)
+        assertTrue(PhaseStore.notifyAllowed(ctx, 1))
+    }
+
+    @Test fun normalAndTravelModeNotificationsUnchanged() {
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        ctx.getSharedPreferences("training_widget", Context.MODE_PRIVATE).edit().clear().commit()
+        val today = LocalDate.now()
+        val days = (40 downTo 0).map { Day(today.minusDays(it.toLong()).toString(), 50.0, 52.0) }
         Prefs.saveSnapshot(ctx, Snapshot(System.currentTimeMillis(), today.toString(), days, emptyList()), days.size)
+        val ids = listOf(1, 2, 3, 4, 5, 6, 7, 8, 20, 21, 22, 23, 24, 25, 40, 60, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 80, 88, 110, 111, 112, 113, 114, 115, 116, 117)
         assertEquals(PhaseNotify.Profile.NORMAL, PhaseStore.profile(ctx))
-        for (id in listOf(1, 7, 8, 20, 71, 73, 116)) assertTrue(PhaseStore.notifyAllowed(ctx, id))
+        for (id in ids) assertTrue("normal: $id", PhaseStore.notifyAllowed(ctx, id))
+        // travelling (no race): the same
+        TravelStore.saveTrip(ctx, Travel.Trip(listOf(Travel.Stop(today.minusDays(1), today.plusDays(3), "Example City", Travel.Kind.HOTEL)), "paste", "placeholder"))
+        assertEquals(PhaseNotify.Profile.NORMAL, PhaseStore.profile(ctx))
+        for (id in ids) assertTrue("travel: $id", PhaseStore.notifyAllowed(ctx, id))
+        TravelStore.saveTrip(ctx, null)
     }
 
     // ---------------------------------------------------------------- review fixes
@@ -253,8 +295,8 @@ class PhaseKitTest {
         for (p in listOf(PhaseNotify.Profile.PRE_RACE, PhaseNotify.Profile.RACE_DAY))
             for (id in listOf(2, 3, 4, 5, 6, 7, 8, 20, 21, 22, 23, 24, 25, 60, 62, 70, 71, 72, 73, 80, 82, 110, 111, 112, 113, 114, 116, 117, PhaseNotify.RACE_MORNING_ID))
                 assertFalse("$p: $id held unless positive", n.allowed(id, p))
-        // the morning check is not part of this rule (yet)
-        assertTrue(n.allowed(1, PhaseNotify.Profile.PRE_RACE))
+        // the morning check follows it too: only when positive
+        assertFalse(n.allowed(1, PhaseNotify.Profile.PRE_RACE)); assertTrue(n.allowed(1, PhaseNotify.Profile.PRE_RACE, positive = true))
         // positive weather only
         assertEquals("Cool and calm at the start, 9 °C: great conditions", n.goodRaceWeather(9.0, 8.0, 10.0, 8.0))
         assertEquals("Mild at the start, 14 °C: great conditions", n.goodRaceWeather(14.0, 14.0, 0.0, 18.0))
@@ -320,15 +362,14 @@ class PhaseKitTest {
     }
 
     @Test fun streaksKeepTravelFirstAndHistoryUnchanged() {
-        val T = TravelPhases.Phase
-        assertEquals("a travel day stays a travel day", T.TRAVEL, RacePhases.dayPhase(T.TRAVEL, T.BUILD_OUT))
-        assertEquals(T.BUILD_OUT, RacePhases.dayPhase(T.BUILD_IN, T.BUILD_OUT))
-        assertEquals(T.BUILD_IN, RacePhases.dayPhase(T.BUILD_IN, null))
+        assertEquals("a travel day stays a travel day", TravelPhases.Phase.TRAVEL, RacePhases.dayPhase(TravelPhases.Phase.TRAVEL, TravelPhases.Phase.BUILD_OUT))
+        assertEquals(TravelPhases.Phase.BUILD_OUT, RacePhases.dayPhase(TravelPhases.Phase.BUILD_IN, TravelPhases.Phase.BUILD_OUT))
+        assertEquals(TravelPhases.Phase.BUILD_IN, RacePhases.dayPhase(TravelPhases.Phase.BUILD_IN, null))
         // a race before race mode started: no build-out leniency, whatever the 7 / 14 choice
         val old = listOf(Streaks.RaceRef(d("2026-10-04"), "RACE_A", "Old race"))
         for (out in RacePhases.OUT_LENGTHS) for (k in 1..14) assertNull(RacePhases.streakPhase(d("2026-10-04").plusDays(k.toLong()), old, out))
         val newer = listOf(Streaks.RaceRef(d("2026-12-20"), "RACE_A", "New race"))
-        assertEquals(T.BUILD_OUT, RacePhases.streakPhase(d("2026-12-25"), newer))
+        assertEquals(TravelPhases.Phase.BUILD_OUT, RacePhases.streakPhase(d("2026-12-25"), newer))
     }
 
     @Test fun restoredEventKeepsItsRecordsAndWindowsJoin() {

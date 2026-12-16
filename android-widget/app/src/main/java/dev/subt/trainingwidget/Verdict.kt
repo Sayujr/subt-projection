@@ -74,6 +74,9 @@ object Verdict {
 
     data class Result(val call: Call, val reasons: List<Pair<Int, String>>, val headline: String)
 
+    /** Good news only: not Hold / Back off, and every reason is a good one (no warning, no high-risk flag). Used before a race. */
+    fun positive(r: Result): Boolean = r.call != Call.HOLD && r.call != Call.BACK_OFF && r.reasons.all { it.first == GOOD }
+
     private const val GOOD = 0xFF3DD68C.toInt()
     private const val WARN = 0xFFFFC53D.toInt()
     private const val BAD = 0xFFFF7A7A.toInt()
