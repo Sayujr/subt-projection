@@ -95,7 +95,7 @@ object PhaseStore {
             val id = r.target.toLongOrNull() ?: continue
             if (r.undone) out.remove(id) else out[id] = tag
         }
-        out as Map<Long, BuildKit.Tag>
+        out.toMap()
     }.getOrDefault(emptyMap())
 }
 
