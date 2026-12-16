@@ -87,3 +87,17 @@
 
 ## Scope guard
 - **Run windows in normal mode are unchanged.** The only change there is the ⟳ refresh button, which is already queued. Travel mode only changes the location and the 05–23 range while travelling.
+
+## Pending (mockup: build-in/out toolkit + race mode)
+- **Build-in plan screen.** The app proposes 40m doubles, easy 60→75m, and +10' warm-up/cool-down on SubT days, each with its own toggle and load. The TT and long run are never touched. Apply writes the selected picks, undoable.
+- **Form guard:** −20 / −25 / −30% / off, default −30% (intervals' high-risk line). A pick that crosses the guard asks "Apply anyway?".
+- **Tags** on changed workouts on Today. Tapping a tag opens the Changes page.
+- **Build-out "Refill the valley" card:** Fitness now → pre-trip, plus build-out picks.
+- **Race mode:**
+  - **Taper (build-in):** a ticker with Taper-target Fatigue/Fitness (existing Taper.kt). Shortening picks only on a user tap: drop doubles, long run 2h→1h30, SubT reps −1/3 in race week. Each shows the race-morning projection.
+  - **Taper notification profile:** no "more load" pushes, no compound gym from 10 days out.
+  - **Race day:** race-morning info only.
+  - **Build-out:** recovery days 1–3, back to normal on days 4–7, refill toolkit on days 8–14.
+  - **Streaks:** taper, race and recovery days never break.
+  - **Lengths:** taper A/B/C 14/10/5 days; build-out 7/14 days.
+  - **Travel + race overlap:** race rules win.
