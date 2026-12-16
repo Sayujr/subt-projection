@@ -661,7 +661,7 @@ class IcuApi(private val creds: Credentials) {
                 val upd = if (it.isNull("updated")) "" else it.optString("updated")
                 TravelSync.Note(date(it), it.getLong("id"), text, "$upd#${text.hashCode()}")
             }
-            .sortedBy { it.first }
+            .sortedBy { it.date }
     }
 
     /** Sets the run FTP in intervals.icu sport settings (only when you tap "Send" in Settings). */
