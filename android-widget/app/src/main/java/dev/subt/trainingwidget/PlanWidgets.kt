@@ -228,7 +228,7 @@ object PlanWidgets {
 
     // ---------------------------------------------------------------- build
 
-    fun build(ctx: Context, kind: Kind, wDp: Int, hDp: Int, d: Data = Data(ctx)): RemoteViews {
+    internal fun build(ctx: Context, kind: Kind, wDp: Int, hDp: Int, d: Data = Data(ctx)): RemoteViews {
         val v = RemoteViews(ctx.packageName, if (kind.small) R.layout.widget_plan_small else R.layout.widget_plan_wide)
         val root = if (kind.small) R.id.ps_root else R.id.pw_root
         v.setOnClickPendingIntent(root, appTap(ctx))
