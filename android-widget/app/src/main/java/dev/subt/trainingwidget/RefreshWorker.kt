@@ -90,6 +90,7 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         runCatching { Notifier.updateReady(ctx) }
         runCatching { TravelNotify.run(ctx) }.onFailure { DebugLog.error("travel notifications failed", it) }
         runCatching { RaceMorning.run(ctx) }.onFailure { DebugLog.error("race morning notification failed", it) }
+        runCatching { WidgetNudge.run(ctx) }.onFailure { DebugLog.error("widget reminder failed", it) }
         runCatching { IcuUndo.notifyChanges(ctx) }
         Result.success()
     }

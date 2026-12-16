@@ -42,7 +42,7 @@ object TravelStore {
     }
 
     /** Travel widgets follow travel mode at once (on / off / trip over). */
-    private fun widgets(ctx: Context) { runCatching { PlanWidgets.renderAll(ctx) } }
+    private fun widgets(ctx: Context) { runCatching { PlanWidgets.renderAll(ctx) }; runCatching { WidgetNudge.run(ctx) } }
 
     fun buildIn(ctx: Context): Int = sp(ctx).getInt(K_IN, TravelPhases.DEFAULT_LENGTH)
     fun buildOut(ctx: Context): Int = sp(ctx).getInt(K_OUT, TravelPhases.DEFAULT_LENGTH)

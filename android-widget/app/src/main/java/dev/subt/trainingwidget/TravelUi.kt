@@ -223,8 +223,8 @@ object TravelUi {
             stop?.takeIf { !it.located }?.let { "place not found: run windows stay at home" })
         ui.text(h, sub.joinToString(" · "), 12.5f, GymColors.DIM, top = 2)
         h.setOnClickListener { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_TRIP)) }
-        val hasWidget = runCatching { PlanWidgets.ids(a).any { it.first.travel } }.getOrDefault(false)
-        if (!hasWidget) addWidgetButton(a, col, primary = true)   // up top until one is on the home screen
+        // "Add a travel widget" carousel up top until one is on the home screen (or "Not now" for today); then a "Widgets ›" link at the bottom
+        val carousel = runCatching { WidgetsUi.travelCarousel(a, col, onChange) }.onFailure { DebugLog.error("travel focus: widget carousel", it) }.getOrDefault(false)
 
         runCatching { todayRow(a, ui, col, onChange) }.onFailure { DebugLog.error("travel focus: today row", it) }
         runCatching { proxyCard(a, ui, col, onChange) }
@@ -293,40 +293,7 @@ object TravelUi {
         ui.button(col, "Plan ahead ›", primary = true) { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_PLAN)) }
         ui.button(col, "📍 Where to run ›") { RouteUi.open(a) }
         ui.button(col, "Trip & changes") { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_TRIP)) }
-        if (hasWidget) addWidgetButton(a, col, primary = false)
-    }
-
-    /**
-     * "＋ Add travel widget": pick E (focus), G (small) or H (steps & floor) and the launcher pins it (Android's own "Add" dialog); launchers
-     * that can't pin get short instructions. Apps can't remove widgets: after the trip they read "Trip over — long-press to remove".
-     */
-    fun addWidgetButton(a: Activity, col: LinearLayout, primary: Boolean = true) {
-        val ui = GymUi(a)
-        ui.button(col, "＋ Add travel widget", primary = primary) {
-            val kinds = listOf(
-                PlanWidgets.Kind.TRAVEL_FOCUS to "E · Travel focus (4×3): run, window, load, steps, Map / Heatmap / Plan",
-                PlanWidgets.Kind.TRAVEL_SMALL to "G · Small travel (2×2): stop, next run, steps, floor",
-                PlanWidgets.Kind.STEPS_FLOOR to "H · Steps & floor (2×2): steps ring and week load",
-            )
-            AlertDialog.Builder(a).setTitle("Add a travel widget")
-                .setItems(kinds.map { it.second }.toTypedArray()) { _, i -> pinWidget(a, kinds[i].first) }
-                .setNegativeButton("Cancel", null).show()
-        }
-    }
-
-    private fun pinWidget(a: Activity, kind: PlanWidgets.Kind) {
-        val mgr = android.appwidget.AppWidgetManager.getInstance(a)
-        val ok = runCatching { mgr.isRequestPinAppWidgetSupported && mgr.requestPinAppWidget(android.content.ComponentName(a, kind.cls), null, null) }.getOrDefault(false)
-        if (!ok) AlertDialog.Builder(a).setTitle("Add it from the home screen")
-            .setMessage("Long-press an empty spot on your home screen › Widgets › Training Today, then drag \"${kind.label()}\" onto the screen. After the trip, long-press it to remove it.")
-            .setPositiveButton("OK", null).show()
-    }
-
-    private fun PlanWidgets.Kind.label() = when (this) {
-        PlanWidgets.Kind.TRAVEL_FOCUS -> "E · Travel focus"
-        PlanWidgets.Kind.TRAVEL_SMALL -> "G · Small travel"
-        PlanWidgets.Kind.STEPS_FLOOR -> "H · Steps & floor"
-        else -> name
+        if (!carousel) WidgetsUi.widgetsLink(a, col)
     }
 
     /**

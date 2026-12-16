@@ -129,6 +129,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".WidgetsActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".FitnessActivity"
             android:exported="false" />
 
