@@ -141,12 +141,13 @@ object TravelUi {
         }
         val m = TravelWrites.proposal(a, today) ?: return
         val load = ProxyWalk.load(m)
-        val travel = TravelStore.isTravelDay(a, today)
+        val travel = TravelStore.isTravellingForUi(a, today)
+        val previewing = PreviewStore.active(a)
         val c = ui.card(col)
         ui.label(c, "Walk from steps", "Steps beyond 3,000 everyday steps and your logged runs and walks, at 110 a minute, rounded down. Load as intervals.icu's walk (40m = 6).")
         ui.text(c, "Walk ${Fmt.dur(m)} · load $load not logged", 15f, GymColors.TEXT, top = 4)
-        ui.text(c, if (travel) "Travel mode adds it on its own after 21:00 (with Undo), or tap to add now." else "Tap to add it to intervals.icu (Undo any time).", 12.5f, GymColors.DIM, top = 2)
-        c.setOnClickListener { confirmProxy(a, m, onChange) }
+        ui.text(c, if (previewing) PreviewStore.NOTHING_SAVED else if (travel) "Travel mode adds it on its own after 21:00 (with Undo), or tap to add now." else "Tap to add it to intervals.icu (Undo any time).", 12.5f, if (previewing) GymColors.WARN else GymColors.DIM, top = 2)
+        c.setOnClickListener { if (previewing) ui.toast(PreviewStore.NOTHING_SAVED) else confirmProxy(a, m, onChange) }
     }
 
     private fun confirmProxy(a: Activity, m: Int, onChange: () -> Unit) {
@@ -190,7 +191,7 @@ object TravelUi {
     // ---------------------------------------------------------------- focus view (travel days)
 
     /** Whether Today shows the focus view instead of the normal cards. */
-    fun focusActive(ctx: Context) = runCatching { TravelStore.focusOn(ctx) }.getOrDefault(false)
+    fun focusActive(ctx: Context) = runCatching { TravelStore.focusOnForUi(ctx) }.getOrDefault(false)
 
     /** On travel days with Focus off: one line back to it. */
     fun travelBar(a: Activity, col: LinearLayout, onChange: () -> Unit) {
@@ -207,16 +208,18 @@ object TravelUi {
     fun focus(a: Activity, col: LinearLayout, wDp: Int, onChange: () -> Unit) {
         val ui = GymUi(a)
         val today = LocalDate.now()
-        val trip = TravelStore.trip(a) ?: return
-        val info = TravelStore.phase(a, today)
-        val stop = trip.stopOn(today)
+        val previewing = PreviewStore.active(a)
+        if (TravelStore.trip(a) == null && !previewing) return
+        val info = TravelStore.uiPhase(a, today)      // display: the real trip, or the preview
+        val stop = TravelStore.uiTripStop(a)
+        PreviewUi.banner(a, col, onChange)
 
         // header: stop · zone · day N of M, Focus toggle
         val h = ui.card(col)
         val top = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         top.addView(TextView(a).apply { text = "✈ TRAVEL · DAY ${info.day} OF ${info.length}"; letterSpacing = 0.08f; textSize = 11f; setTextColor(GymColors.DIM) },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        top.addView(ui.chip("Focus ✓", true) { TravelStore.setFocus(a, false); ui.toast("Focus off until 06:00 tomorrow"); onChange() })
+        if (!previewing) top.addView(ui.chip("Focus ✓", true) { TravelStore.setFocus(a, false); ui.toast("Focus off until 06:00 tomorrow"); onChange() })
         h.addView(top)
         ui.text(h, "${stop?.kind?.icon ?: "📍"} ${stop?.city ?: "On the road"}", 19f, GymColors.TEXT, bold = true, top = 4)
         val sub = listOfNotNull(TravelStore.zoneLabel(stop), stop?.kind?.label, stop?.let { s -> "until ${s.to.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)} ${s.to.dayOfMonth}" },
@@ -304,7 +307,7 @@ object TravelUi {
         val todays = Prefs.snapshot(a)?.workouts.orEmpty()
         val shown = todays.filter { it.type.contains("Run", true) || GymPlan.isGym(it) || it.type.contains("Ride", true) }.ifEmpty { todays }
         val c = ui.card(col)
-        val stop = runCatching { TravelStore.activeStop(a) }.getOrNull()
+        val stop = runCatching { TravelStore.uiStop(a) }.getOrNull()   // display: the preview's stop while previewing
         val home = if (stop?.located == true) null else runCatching { RwStore.load(a) }.getOrNull()
         val la = stop?.lat ?: home?.lat; val lo = stop?.lon ?: home?.lon
         if (la != null && lo != null && PlanHistory.isOn(a, "w_heat")) {

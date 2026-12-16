@@ -38,7 +38,7 @@ object RouteInputs {
 
     /** The place for today's stop, when travelling. */
     fun today(ctx: Context): Place? {
-        val s = runCatching { TravelStore.activeStop(ctx) }.getOrNull() ?: return null
+        val s = runCatching { TravelStore.uiStop(ctx) }.getOrNull() ?: return null   // display: the preview's stop while previewing
         return Place(RouteStore.stopKey(s), Travel.splitCity(s.city).first, s, LocalDate.now())
     }
 
@@ -231,7 +231,7 @@ object RouteUi {
 
     /** Plan ahead: "📍 Where: Creek Trail · ~80% shade at 07:00" under a run pick, from that day's stop (when worked out already). */
     fun planLine(ctx: Context, date: LocalDate, startMin: Int): String? {
-        val s = runCatching { TravelStore.stopFor(ctx, date) }.getOrNull() ?: return null
+        val s = runCatching { TravelStore.uiStop(ctx, date) }.getOrNull() ?: return null
         val sum = RouteStore.summary(ctx, RouteStore.stopKey(s)) ?: return null
         val p = sum.picks.firstOrNull { it.name == RouteStore.savedPick(ctx, sum.key) } ?: sum.picks.firstOrNull() ?: return null
         val sh = p.byHour.getOrNull(startMin / 60 - 6)?.takeIf { it >= 0 }

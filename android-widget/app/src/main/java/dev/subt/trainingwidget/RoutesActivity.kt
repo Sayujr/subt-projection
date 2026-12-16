@@ -65,6 +65,11 @@ class RoutesActivity : Activity() {
         places = RouteInputs.places(this)
         sel = intent?.getStringExtra(EXTRA_KEY)?.takeIf { k -> places.any { it.key == k } } ?: RouteInputs.today(this)?.key?.takeIf { k -> places.any { it.key == k } }
             ?: places.firstOrNull()?.key ?: if (liveFix != null) RouteInputs.LIVE else null
+        // previewing at the current location: the approximate place it was started with (this session only, never saved as a stay)
+        if (PreviewStore.active(this) && PreviewStore.isLive(this)) PreviewStore.stop(this)?.let { s ->
+            val la = s.lat; val lo = s.lon
+            if (la != null && lo != null) { liveFix = LL(la, lo); sel = RouteInputs.LIVE }
+        }
         handleCallback(intent)
         render()
         if (sel != null) compute()
@@ -116,6 +121,7 @@ class RoutesActivity : Activity() {
     private fun render() {
         if (isFinishing || isDestroyed) return
         col.removeAllViews()
+        runCatching { PreviewUi.banner(this, col) { render() } }
         runCatching { val d = detail; val o = out; val pk = o?.picks?.firstOrNull { it.id == d } ?: o?.otherPicks?.firstOrNull { it.id == d }; if (d != null && o != null && pk != null) detailPage(o, pk) else listPage() }
             .onFailure { DebugLog.error("routes screen", it); ui.text(col, "Couldn't draw this screen: ${it.message}", 14f, GymColors.BAD) }
     }

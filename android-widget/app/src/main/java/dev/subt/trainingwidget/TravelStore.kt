@@ -92,6 +92,29 @@ object TravelStore {
             summerFrom = TRAVEL_FROM, summerTo = TRAVEL_TO, winterFrom = TRAVEL_FROM, winterTo = TRAVEL_TO)
     }
 
+    // ---------------------------------------------------------------- display only: the preview ("Try travel mode")
+    // These follow the real trip OR the preview. They are for drawing screens and widgets only: every rule (gym, notifications,
+    // streaks, writes, sync) keeps using the real isTravelling / isTravelDay / activeStop / stopFor above.
+
+    /** Display only: travelling for the real trip, or previewing today. */
+    fun isTravellingForUi(ctx: Context, d: LocalDate = LocalDate.now()): Boolean =
+        PreviewLogic.forUi(isTravelling(ctx, d), PreviewStore.active(ctx), d, LocalDate.now())
+
+    /** Display only: [stopFor], but today's stop is the preview's while it is on. */
+    fun uiStop(ctx: Context, date: LocalDate = LocalDate.now()): Travel.Stop? =
+        if (date == LocalDate.now() && PreviewStore.active(ctx)) PreviewStore.stop(ctx) else stopFor(ctx, date)
+
+    /** Display only: the trip's stop today (as the Focus header shows it), or the preview's. */
+    fun uiTripStop(ctx: Context): Travel.Stop? =
+        if (PreviewStore.active(ctx)) PreviewStore.stop(ctx) else trip(ctx)?.stopOn(LocalDate.now())
+
+    /** Display only: [phase], with a travel day shown while previewing today. */
+    fun uiPhase(ctx: Context, d: LocalDate = LocalDate.now()): TravelPhases.Info =
+        PreviewLogic.phaseForUi(phase(ctx, d), PreviewStore.active(ctx), d, LocalDate.now(), if (PreviewStore.active(ctx)) PreviewStore.stop(ctx) else null)
+
+    /** Display only: the Focus view shows while previewing. */
+    fun focusOnForUi(ctx: Context): Boolean = PreviewStore.active(ctx) || focusOn(ctx)
+
     const val TRAVEL_FROM = 5 * 60
     const val TRAVEL_TO = 23 * 60
 

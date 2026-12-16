@@ -248,6 +248,7 @@ class SetupActivity : Activity() {
         section("gym", "Gym", gymSub(), intent?.getStringExtra(EXTRA_OPEN) == "gym", gymViews())
         section("routes", "Routes", RouteUi.settingsSub(this), intent?.getStringExtra(EXTRA_OPEN) == "routes",
             RouteUi.settingsViews(this, { note(it) }, { t, f -> smallButton(t, f) }) { android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_LONG).show() })
+        section("tpreview", "Travel mode preview", PreviewStore.sub(this), false, previewViews())
         section("whatif", "What-if pages", "Swipe the Today chart: skip a run, miss days, doubles", false, whatIfViews())
         section("home", "Home screen", "Order of the cards on Today", false, homeOrderViews())
         section("wid", "Widgets", if (widgetMode) "This widget's graphs and period" else "Long-press a widget to change it", widgetMode || intent?.getStringExtra(EXTRA_OPEN) == "wid", listOf(galleryLink()) + groups["wid"]!! + planWidgetViews())
@@ -305,6 +306,15 @@ class SetupActivity : Activity() {
         out += nums
         out += note("Projection only: nothing here writes to intervals.icu. Swipe left on the Today chart; the dots under it show the pages.")
         return out
+    }
+
+    /** Settings → Travel mode preview: try the travel screens and widgets today, read only, off at midnight. */
+    private fun previewViews(): List<View> {
+        val on = PreviewStore.active(this)
+        val b = smallButton(if (on) "Exit preview" else "Try travel mode (preview)") {
+            if (on) { PreviewStore.exit(this); recreate() } else PreviewUi.pick(this) { recreate() }
+        }
+        return listOf(note("Shows the travel Focus view, Where to run and the travel widgets as if you were at a stop today (or at your current place), with your real plan, load and steps. Nothing is saved or written, and it switches itself off at midnight. Pick a stop of your saved trip, or Live."), b)
     }
 
     /** Settings → Widgets: what the plan and travel widgets (A–H) show. All on by default; a change redraws them at once. */

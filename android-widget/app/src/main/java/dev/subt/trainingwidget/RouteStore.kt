@@ -132,7 +132,7 @@ object RouteStore {
 
     /** The summary for the stop you're at on [date] (null when not travelling or nothing worked out yet). */
     fun summaryFor(ctx: Context, date: LocalDate = LocalDate.now()): Summary? {
-        val s = runCatching { TravelStore.stopFor(ctx, date) }.getOrNull() ?: return null
+        val s = runCatching { TravelStore.uiStop(ctx, date) }.getOrNull() ?: return null   // display: the preview's stop while previewing
         return summary(ctx, stopKey(s))
     }
 

@@ -64,6 +64,7 @@ class WidgetsActivity : Activity() {
         val counts = WidgetCatalog.ENTRIES.associateWith { WidgetCatalog.placed(this, it) }
         val total = counts.values.sum()
         ui.header(col, "Widgets", if (total == 0) "None on your home screen yet" else "$total on your home screen")
+        runCatching { PreviewUi.banner(this, col) { render() } }
 
         val intro = ui.card(col)
         ui.label(intro, "Add to your home screen", "Tap Add: your launcher asks where to put it. Long-press a widget on the home screen to resize or remove it.")
@@ -71,7 +72,7 @@ class WidgetsActivity : Activity() {
         else ui.text(intro, "Your launcher can't add widgets from an app. " + WidgetCatalog.howTo("the widget"), 13.5f, GymColors.WARN, top = 4)
         link(intro, "Widget settings: what each widget shows ›") { startActivity(Intent(this, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_OPEN, "wid")) }
 
-        val travelling = runCatching { TravelStore.phase(this, LocalDate.now()).phase == TravelPhases.Phase.TRAVEL }.getOrDefault(false)
+        val travelling = runCatching { TravelStore.uiPhase(this, LocalDate.now()).phase == TravelPhases.Phase.TRAVEL }.getOrDefault(false)   // display order only
         val want = intent?.getStringExtra(EXTRA_SECTION)
         val heads = HashMap<String, View>()
         // travelling: Travel first

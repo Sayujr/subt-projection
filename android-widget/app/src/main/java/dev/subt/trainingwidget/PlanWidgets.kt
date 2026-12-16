@@ -165,14 +165,15 @@ object PlanWidgets {
         val streak: Int? by lazy { runCatching { Streaks.compute(ctx)?.dayStreak }.getOrNull() }
         // travel
         val trip = runCatching { TravelStore.trip(ctx) }.getOrNull()
-        val travelling = runCatching { TravelStore.isTravelling(ctx, today) }.getOrDefault(false)
-        val stop = trip?.stopOn(today)
-        val info by lazy { TravelStore.phase(ctx, today) }
+        val travelling = runCatching { TravelStore.isTravellingForUi(ctx, today) }.getOrDefault(false)   // display: the real trip or the preview
+        val preview = runCatching { PreviewStore.active(ctx) }.getOrDefault(false)
+        val stop = if (preview) PreviewStore.stop(ctx) else trip?.stopOn(today)
+        val info by lazy { TravelStore.uiPhase(ctx, today) }
         val tctx by lazy { snap?.let { s -> runCatching { TravelWrites.ctx(ctx, s, today) }.getOrNull() } }
         val lands by lazy { tctx?.let { c -> runCatching { TravelPlan.weekLands(c, TravelWrites.savedPlan(ctx).filter { !it.date.isBefore(today) }) }.getOrNull() } }
         val steps by lazy { runCatching { StepsStore.view(ctx) }.getOrNull() }
         val coords: Pair<Double, Double>? by lazy {
-            val s = trip?.let { runCatching { TravelStore.activeStop(ctx) }.getOrNull() }
+            val s = runCatching { TravelStore.uiStop(ctx) }.getOrNull()
             val la = s?.lat; val lo = s?.lon
             if (travelling && la != null && lo != null) la to lo
             else RwStore.load(ctx).let { r -> val a = r.lat; val b = r.lon; if (a != null && b != null) a to b else null }
@@ -479,7 +480,7 @@ object PlanWidgets {
     private fun chip(d: Data): String {
         val city = d.stop?.city ?: "On the road"
         val trip = d.trip
-        return "✈ $city · trip day ${d.info.day}" + (trip?.let { " · " + PlanCalc.tripPhaseText(d.today, it.end) } ?: "")
+        return (if (d.preview) "Preview · " else "") + "✈ $city · trip day ${d.info.day}" + (trip?.let { " · " + PlanCalc.tripPhaseText(d.today, it.end) } ?: "")
     }
 
     /** Today's line: "60m easy · go 07:30–09:00", or done / rest with tomorrow. */
@@ -621,7 +622,7 @@ object PlanWidgets {
     }
 
     private fun travelSmall(ctx: Context, v: RemoteViews, d: Data) {
-        set(v, R.id.ps_top, "✈ ${d.stop?.city ?: "On the road"}", ORANGE)
+        set(v, R.id.ps_top, (if (d.preview) "Preview · " else "") + "✈ ${d.stop?.city ?: "On the road"}", ORANGE)
         when (d.mode) {
             PlanCalc.Mode.DONE, PlanCalc.Mode.REST -> {
                 set(v, R.id.ps_big, "✓", GREEN)
@@ -650,14 +651,14 @@ object PlanWidgets {
     }
 
     private fun stepsFloor(ctx: Context, v: RemoteViews, wDp: Int, hDp: Int, d: Data) {
-        v.setViewVisibility(R.id.ps_top, View.GONE)
+        if (d.preview) set(v, R.id.ps_top, "Preview", ORANGE) else v.setViewVisibility(R.id.ps_top, View.GONE)
         val st = stepsToday(d)
         if (d.t.steps && st != null) {
             val size = px(ctx, (minOf(wDp, hDp) - 60).coerceAtLeast(70).toFloat())
             v.setViewVisibility(R.id.ps_img, View.VISIBLE)
             v.setImageViewBitmap(R.id.ps_img, PlanDraw.ring(ctx, st / Steps.TRAVEL_LINE.toFloat(), if (st >= Steps.TRAVEL_LINE) GREEN else AMBER, PlanCalc.kSteps(st), "of 20k", size))
         } else {
-            set(v, R.id.ps_top, "Week load", DIM)
+            set(v, R.id.ps_top, (if (d.preview) "Preview · " else "") + "Week load", DIM)
             v.setViewVisibility(R.id.ps_fill, View.VISIBLE)
         }
         val load = loadText(d)
