@@ -107,12 +107,14 @@ object NotifySettings {
             example = "Up next: Easy run 30m\nEarly · from 05:30"),
         Cat("race_morning", "Race morning", "On race day, only when the conditions at the start are good: the weather and when to warm up. From 4 days before a race through race day only positive notices go out (and the notices of the app's own changes, with Undo); in the rest of the taper no \"more load\" pushes (load gap, week-at-risk fixes, missed-session fit-ins, steps)", true, null,
             group = G_OTHER, example = "Race day: Half\nCool and calm at the start, 9 °C: great conditions. Start 08:00.\nWarm up 07:25–07:45: easy, a few strides. Enjoy it!"),
+        Cat("widget_nudge", "Add-a-widget reminders", "Travel: when travel mode turns on, then once a day from this time while no travel widget is on your home screen (at most 3 a trip). Normal days: once, the day after the Widgets page arrived, if no plan widget is placed. Never on race day",
+            true, 10 * 60, group = G_OTHER, example = "Add the travel widget\nYour run time, place and steps at a glance on your home screen."),
         Cat("steps_risk", "10k steps week at risk", "Evening, in the last days of a week whose average is under 10,000 steps", true, 19 * 60, group = G_OTHER,
             example = "10k steps week at risk\n11,800 a day for the rest of the week keeps it."),
     )
     private val NEW_KEYS = setOf("load_wed", "load_gap", "load_trend", "load_outlook", "gym_after", "gym_closing", "gym_last", "gym_special", "gym_roll",
         "mot_streak", "mot_lift", "mot_why", "mot_wins", "mot_recap", "mot_missed", "mot_usual",
-        "travel_plan", "travel_long", "travel_steps", "travel_home", "travel_upnext", "steps_risk", "race_morning")
+        "travel_plan", "travel_long", "travel_steps", "travel_home", "travel_upnext", "steps_risk", "race_morning", "widget_nudge")
 
     const val ALERTS_FROM_DEFAULT = 9 * 60
 

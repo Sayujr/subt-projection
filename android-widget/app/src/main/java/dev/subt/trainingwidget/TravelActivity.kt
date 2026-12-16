@@ -62,6 +62,12 @@ class TravelActivity : Activity() {
         render()
     }
 
+    override fun onResume() {
+        super.onResume()
+        // back from the launcher's "Add widget" dialog: the carousel may have to fold away
+        if (WidgetCatalog.takePinAsked()) col.postDelayed({ render() }, 1500)
+    }
+
     private fun render() {
         if (isFinishing || isDestroyed) return
         col.removeAllViews()
@@ -95,6 +101,8 @@ class TravelActivity : Activity() {
             else -> TravelPhases.ticker(info) ?: ""
         }
         ui.header(col, "Travel mode", sub)
+        // a trip saved or travel mode on: offer the travel widgets (until one is on the home screen, or "Not now" for today)
+        if (trip != null && !LocalDate.now().isAfter(trip.end)) runCatching { WidgetsUi.travelCarousel(this, col) { render() } }
 
         if (trip != null) {
             val c = ui.card(col)
@@ -132,7 +140,7 @@ class TravelActivity : Activity() {
             ))
             ui.text(f, "Off shows the normal app at your travel location; Focus comes back on at 06:00 tomorrow.", 12f, GymColors.FAINT, top = 4)
             ui.button(f, "Plan ahead ›", primary = true) { startActivity(intent(this, MODE_PLAN)) }
-            TravelUi.addWidgetButton(this, f, primary = false)
+            ui.button(f, "Widgets ›") { WidgetsActivity.open(this, WidgetCatalog.Group.TRAVEL.key) }
             ui.button(f, "I'm home again") {
                 AlertDialog.Builder(this).setTitle("Home again?").setMessage("Travel mode ends today: run windows go back home and build-out starts." +
                     if (PlanWidgets.ids(this).any { it.first.travel }) " Travel widgets then read \"Trip over\": long-press each to remove it." else "")
