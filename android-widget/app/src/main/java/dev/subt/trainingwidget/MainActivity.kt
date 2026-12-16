@@ -104,6 +104,8 @@ class MainActivity : Activity() {
     private var calendarOpen = false
     private var stepsOpen = false
     private var calendarMulti = true
+    /** Hidden: long-press the Multi-year chip to cycle 1-, 2- and 5-year blocks. */
+    private var calendarBlock = 1
     private var calendarYear = LocalDate.now().year
     private var histLongLoading = false
     private var histLongError: String? = null
@@ -386,7 +388,9 @@ class MainActivity : Activity() {
                     chips.addView(chip("👟 Steps", stepsOpen) { stepsOpen = !stepsOpen; show() })
                 } else {
                     chips.addView(chip("‹ Streaks", false) { calendarOpen = false; show() })
-                    chips.addView(chip("Multi-year", calendarMulti) { calendarMulti = true; show() })
+                    chips.addView(chip(if (calendarBlock == 1) "Multi-year" else "$calendarBlock-year", calendarMulti) { calendarMulti = true; show() }.apply {
+                        setOnLongClickListener { calendarMulti = true; calendarBlock = when (calendarBlock) { 1 -> 2; 2 -> 5; else -> 1 }; show(); true }
+                    })
                     chips.addView(chip("Year", !calendarMulti) { calendarMulti = false; show() })
                     if (!calendarMulti) {
                         chips.addView(chip("‹ ${calendarYear - 1}", false) { calendarYear--; show() })
@@ -1233,7 +1237,7 @@ class MainActivity : Activity() {
                     loadLongHistory(force = false)
                     content.addView(scrollPage("cal") {
                         AppScreens(this, wDp) { drawContent() }.streakCalendar(it, Prefs.longHistory(this)?.second, histLongLoading, histLongError,
-                            calendarMulti, calendarYear, histLongUnread) { loadLongHistory(force = true); drawContent() }
+                            calendarMulti, calendarYear, histLongUnread, calendarBlock) { loadLongHistory(force = true); drawContent() }
                     }, full)
                 } else if (stepsOpen) content.addView(scrollPage("steps") { col ->
                     StepsUi.section(this, col, wDp) { Prefs.credentials(this)?.let { cr -> Thread { runCatching { StepsStore.sync(this, cr, force = true) }; runOnUiThread { drawContent() } }.start() } }

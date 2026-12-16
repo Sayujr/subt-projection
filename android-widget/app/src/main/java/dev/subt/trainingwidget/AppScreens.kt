@@ -2069,9 +2069,9 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
 
     // ================================================================ Streak calendar (multi-year / year)
 
-    fun streakCalendar(col: LinearLayout, history: List<Day>?, loading: Boolean, error: String?, multiYear: Boolean, year: Int, unread: List<Int> = emptyList(), onRefresh: () -> Unit) {
+    fun streakCalendar(col: LinearLayout, history: List<Day>?, loading: Boolean, error: String?, multiYear: Boolean, year: Int, unread: List<Int> = emptyList(), block: Int = 1, onRefresh: () -> Unit) {
         val head = card(col)
-        label(head, if (multiYear) "Streak calendar · multi-year" else "Streak calendar · $year")
+        label(head, if (!multiYear) "Streak calendar · $year" else if (block > 1) "Streak calendar · $block-year blocks" else "Streak calendar · multi-year")
         text(head, when {
             loading -> "Loading your Fitness history from intervals.icu…"
             error != null -> "Couldn't load: $error · tap to retry"
@@ -2088,24 +2088,48 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             else -> byDate[d]?.let { statusColor(it.status) } ?: 0xFF262B36.toInt()
         }
         val years = if (multiYear) (today.year downTo firstYear).toList() else listOf(year)
-        for (y in years) {
+        fun summary(c: LinearLayout, ys: Set<Int>, label: String) {
+            val yd = st.days.filter { it.date.year in ys && it.status != Streaks.Status.NONE }
+            val green = yd.count { it.status == Streaks.Status.GREEN }
+            val dayOk = yd.count { it.status != Streaks.Status.RED }
+            val wk = st.weeks.filter { it.monday.year in ys && it.complete && it.passed != null }
+            val bestDay = st.dayRuns.filter { it.start.year in ys || it.end.year in ys }.maxOfOrNull { it.length } ?: 0
+            val bestWeek = st.weekRuns.filter { it.start.year in ys || it.end.year in ys }.maxOfOrNull { it.length } ?: 0
+            if (yd.isEmpty()) text(c, "No Fitness data for $label.", 12.5f, FAINT, top = 4)
+            else text(c, spans(
+                "$green" to GOOD, " all-rules days · " to FAINT, "${(dayOk * 100.0 / yd.size).roundToInt()}%" to TEXT, " day-streak days · " to FAINT,
+                "${wk.count { it.passed == true }}/${wk.size}" to TEXT, " weeks passed · best " to FAINT, "$bestDay d / $bestWeek wk" to TEXT,
+            ), 12f, top = 6)
+        }
+        if (multiYear && block > 1) {
+            // Blocks aligned to the current year: e.g. 2025–2026, 2023–2024 … or 2022–2026, 2017–2021 …
+            val labelW = dp(40)
+            for (grp in years.chunked(block)) {
+                val c = card(col)
+                val lo = grp.last(); val hi = grp.first()
+                text(c, if (lo == hi) "$hi" else "$lo–$hi", 18f, TEXT, bold = true)
+                grp.forEachIndexed { i, y ->
+                    val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.BOTTOM }
+                    val bmp = Charts.yearGrid(y, ::colorOf, chartW() - labelW, d, labels = i == 0)
+                    val lab = TextView(a).apply {
+                        text = "$y"; setTextColor(FAINT); setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11f); typeface = android.graphics.Typeface.DEFAULT_BOLD
+                        gravity = android.view.Gravity.CENTER_VERTICAL
+                    }
+                    val gridH = bmp.height - (if (i == 0) (14f * d).toInt() else 0)
+                    row.addView(lab, LinearLayout.LayoutParams(labelW, gridH))
+                    row.addView(ImageView(a).apply { setImageBitmap(bmp); adjustViewBounds = true },
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    c.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(if (i == 0) 6 else 4) })
+                }
+                summary(c, grp.toSet(), if (lo == hi) "$hi" else "$lo–$hi")
+            }
+        } else for (y in years) {
             val c = card(col)
             text(c, "$y", if (multiYear) 18f else 22f, TEXT, bold = true)
             val bmp = Charts.yearGrid(y, ::colorOf, chartW(), d)
             val iv = ImageView(a).apply { setImageBitmap(bmp); adjustViewBounds = true }
             c.addView(iv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
-            // Year summary
-            val yd = st.days.filter { it.date.year == y && it.status != Streaks.Status.NONE }
-            val green = yd.count { it.status == Streaks.Status.GREEN }
-            val dayOk = yd.count { it.status != Streaks.Status.RED }
-            val wk = st.weeks.filter { it.monday.year == y && it.complete && it.passed != null }
-            val bestDay = st.dayRuns.filter { it.start.year == y || it.end.year == y }.maxOfOrNull { it.length } ?: 0
-            val bestWeek = st.weekRuns.filter { it.start.year == y || it.end.year == y }.maxOfOrNull { it.length } ?: 0
-            if (yd.isEmpty()) text(c, "No Fitness data for $y.", 12.5f, FAINT, top = 4)
-            else text(c, spans(
-                "$green" to GOOD, " all-rules days · " to FAINT, "${(dayOk * 100.0 / yd.size).roundToInt()}%" to TEXT, " day-streak days · " to FAINT,
-                "${wk.count { it.passed == true }}/${wk.size}" to TEXT, " weeks passed · best " to FAINT, "$bestDay d / $bestWeek wk" to TEXT,
-            ), 12f, top = 6)
+            summary(c, setOf(y), "$y")
         }
         if (history == null && !loading) text(card(col), "Showing the last 12 months until your full history loads.", 12f, FAINT)
     }
