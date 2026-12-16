@@ -160,8 +160,9 @@ object Streaks {
             val mini = ttDates.any { tt -> ChronoUnit.DAYS.between(d, tt) in -1L..2L }
             val floorOk = day.ctl >= (1 - band) * ref
             val notes = mutableListOf<String>()
-            val racePhase = racePhaseOf(d)
-            val phase = racePhase ?: phaseOf(d)
+            val travelPhase = phaseOf(d)
+            val racePhase = racePhaseOf(d).takeIf { travelPhase != TravelPhases.Phase.TRAVEL }
+            val phase = RacePhases.dayPhase(travelPhase, racePhase)
             val status = when {
                 after != null -> { notes += "Race / recovery (${after.name.take(24)})"; Status.EXEMPT }
                 phase == TravelPhases.Phase.TRAVEL -> { notes += TRAVEL_NOTE; Status.EXEMPT }

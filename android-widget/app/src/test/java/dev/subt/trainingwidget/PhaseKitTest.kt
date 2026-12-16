@@ -62,7 +62,9 @@ class PhaseKitTest {
         assertEquals(21.0, BuildKit.easyLoad(40, 0.549), 1e-9)
         val i = item("2026-12-17", "45m Easy", 45, 20.0, "- 45m 61-65%")   // own rate 0.444 < week 0.6
         assertEquals(6.0, BuildKit.extendLoad(i, 15, 0.6), 1e-9)
-        assertEquals("shortening: rounded toward zero", -19.0, BuildKit.cutLoad(77.0, 7200, 5400), 1e-9)
+        assertEquals("shortening: the load taken off rounded up, so the load left is never overestimated", -20.0, BuildKit.cutLoad(77.0, 7200, 5400), 1e-9)
+        assertEquals("exact shares stay exact", -20.0, BuildKit.cutLoad(80.0, 7200, 5400), 1e-9)
+        assertTrue("left: 77 − 20 = 57 ≤ 57.75", 77.0 + BuildKit.cutLoad(77.0, 7200, 5400) <= 77.0 * 5400 / 7200)
         assertEquals(0.0, BuildKit.cutLoad(null, 7200, 5400), 1e-9)
     }
 
@@ -189,7 +191,8 @@ class PhaseKitTest {
         for (id in listOf(1, 2, 7, 8, 20, 22, 60, 70, 71, 73, 111, 112, 113, 116)) assertTrue("normal: $id unchanged", n.allowed(id, PhaseNotify.Profile.NORMAL))
         for (id in listOf(22, 70, 71, 73, 111, 112, 116)) assertFalse("taper: no more-load push $id", n.allowed(id, PhaseNotify.Profile.TAPER))
         for (id in listOf(7, 8, 20, 21, 24, 25, 60, 4)) assertTrue("taper: run / window / workout $id stays", n.allowed(id, PhaseNotify.Profile.TAPER))
-        assertTrue(n.allowed(PhaseNotify.RACE_MORNING_ID, PhaseNotify.Profile.RACE_DAY))
+        assertTrue("race morning, when it's good news", n.allowed(PhaseNotify.RACE_MORNING_ID, PhaseNotify.Profile.RACE_DAY, positive = true))
+        assertFalse("race morning, when it isn't", n.allowed(PhaseNotify.RACE_MORNING_ID, PhaseNotify.Profile.RACE_DAY))
         for (id in listOf(7, 8, 20, 71, 113)) assertFalse("race day: $id quiet", n.allowed(id, PhaseNotify.Profile.RACE_DAY))
         assertEquals(PhaseNotify.Profile.NORMAL, n.profile(null))
         assertEquals(415 to 435, n.warmUp(450))
@@ -213,5 +216,136 @@ class PhaseKitTest {
         Prefs.saveSnapshot(ctx, Snapshot(System.currentTimeMillis(), today.toString(), days, emptyList()), days.size)
         assertEquals(PhaseNotify.Profile.NORMAL, PhaseStore.profile(ctx))
         for (id in listOf(1, 7, 8, 20, 71, 73, 116)) assertTrue(PhaseStore.notifyAllowed(ctx, id))
+    }
+
+    // ---------------------------------------------------------------- review fixes
+
+    @Test fun writeNoticesAndTapResultsAreNeverGated() {
+        val n = PhaseNotify
+        for (p in PhaseNotify.Profile.entries) {
+            for (id in listOf(40, 66, 67, 68, 69, PhaseNotify.LOAD_ADD_RESULT_ID, 115)) assertTrue("$p: write / tap notice $id goes out", n.allowed(id, p))
+            assertTrue("$p: anything carrying Undo / Restore goes out", n.allowed(999, p, carriesUndo = true))
+            assertTrue("$p: an unlisted id in normal or taper", p == PhaseNotify.Profile.PRE_RACE || p == PhaseNotify.Profile.RACE_DAY || n.allowed(999, p))
+        }
+        assertFalse("the load-gap push (71) is still held in a taper", n.allowed(71, PhaseNotify.Profile.TAPER))
+        assertTrue("its tapped-Add result has its own id and goes out", n.allowed(PhaseNotify.LOAD_ADD_RESULT_ID, PhaseNotify.Profile.TAPER))
+        assertTrue(71 !in n.WRITE_NOTICES && PhaseNotify.LOAD_ADD_RESULT_ID !in n.MORE_LOAD)
+        assertTrue("the result goes out at once, as before", PhaseNotify.LOAD_ADD_RESULT_ID in NotifyQueue.URGENT)
+        assertEquals(NotifySettings.G_LOAD, Notifier.groupOf(PhaseNotify.LOAD_ADD_RESULT_ID))
+    }
+
+    @Test fun positiveOnlyFromFourDaysBeforeTheRace() {
+        val n = PhaseNotify
+        val race = Streaks.RaceRef(d("2027-03-14"), "RACE_A", "Example race")
+        fun at(daysOut: Int) = n.profile(RacePhases.on(race.date.minusDays(daysOut.toLong()), listOf(race)))
+        assertEquals(PhaseNotify.Profile.TAPER, at(5))
+        for (k in 1..4) assertEquals(PhaseNotify.Profile.PRE_RACE, at(k))
+        assertEquals(PhaseNotify.Profile.RACE_DAY, at(0))
+        // C race: 5-day taper, the last 4 days positive-only
+        val c = Streaks.RaceRef(d("2027-03-14"), "RACE_C", "Example C")
+        assertEquals(PhaseNotify.Profile.TAPER, n.profile(RacePhases.on(c.date.minusDays(5), listOf(c))))
+        assertEquals(PhaseNotify.Profile.PRE_RACE, n.profile(RacePhases.on(c.date.minusDays(4), listOf(c))))
+        // the classification
+        assertFalse("a notice not marked positive is held", n.preRaceAllowed(4, positive = false))
+        assertTrue(n.preRaceAllowed(PhaseNotify.RACE_MORNING_ID, positive = true))
+        assertTrue("the app's own writes stay visible", n.preRaceAllowed(66, positive = false))
+        assertTrue(n.preRaceAllowed(999, positive = false, carriesUndo = true))
+        for (p in listOf(PhaseNotify.Profile.PRE_RACE, PhaseNotify.Profile.RACE_DAY))
+            for (id in listOf(2, 3, 4, 5, 6, 7, 8, 20, 21, 22, 23, 24, 25, 60, 62, 70, 71, 72, 73, 80, 82, 110, 111, 112, 113, 114, 116, 117, PhaseNotify.RACE_MORNING_ID))
+                assertFalse("$p: $id held unless positive", n.allowed(id, p))
+        // the morning check is not part of this rule (yet)
+        assertTrue(n.allowed(1, PhaseNotify.Profile.PRE_RACE))
+        // positive weather only
+        assertEquals("Cool and calm at the start, 9 °C: great conditions", n.goodRaceWeather(9.0, 8.0, 10.0, 8.0))
+        assertEquals("Mild at the start, 14 °C: great conditions", n.goodRaceWeather(14.0, 14.0, 0.0, 18.0))
+        assertNull("rain likely: no notice", n.goodRaceWeather(9.0, 8.0, 60.0, 8.0))
+        assertNull("windy: no notice", n.goodRaceWeather(9.0, 8.0, 10.0, 30.0))
+        assertNull("warm: no notice", n.goodRaceWeather(22.0, 22.0, 0.0, 5.0))
+        assertNull("cold: no notice", n.goodRaceWeather(0.0, -3.0, 0.0, 5.0))
+        assertNull("no forecast: no notice", n.goodRaceWeather(null, null, null, null))
+    }
+
+    @Test fun picksNeverChangeAWorkoutTwice() {
+        val today = d("2026-12-16")
+        val changedEasy = item("2026-12-17", "60m Easy", 60, 33.0, "- 60m 61-65%\n\n" + BuildKit.tagLine(BuildKit.Tag.BUILD_IN, "1h → 1h15 easy"))
+        val loggedSubt = item("2026-12-18", "6'x6 SubT", 75, 70.0, subtDoc)
+        val freshEasy = item("2026-12-19", "50m Easy", 50, 28.0, "- 50m 61-65%")
+        val items = listOf(changedEasy, loggedSubt, freshEasy)
+        val p = BuildKit.buildPicks(items, today, today, d("2026-12-21"), 0.55, "61-65%", BuildKit.Tag.BUILD_IN, changed = setOf(loggedSubt.id))
+        assertTrue("text says it was changed: not extended again", p.picks.none { it.eventId == changedEasy.id })
+        assertTrue("change log tags it: no second warm-up / cool-down", p.picks.none { it.eventId == loggedSubt.id })
+        assertEquals(listOf(freshEasy.id), p.picks.filter { it.act == BuildKit.Act.EXTEND }.map { it.eventId })
+        assertTrue(p.skips.any { it.text.contains("already changed") })
+        // re-checked just before the write
+        assertEquals("Already changed by the app", BuildKit.rewriteBlock(BuildKit.Act.EXTEND, changedEasy, emptySet()))
+        assertEquals("Already changed by the app", BuildKit.rewriteBlock(BuildKit.Act.WUCD, loggedSubt, setOf(loggedSubt.id)))
+        assertNull(BuildKit.rewriteBlock(BuildKit.Act.EXTEND, freshEasy, emptySet()))
+        assertNotNull("70 min is outside 40–65", BuildKit.rewriteBlock(BuildKit.Act.EXTEND, item("2026-12-19", "Easy", 70, 38.0, "- 70m 61-65%"), emptySet()))
+        assertNotNull("kind changed (now SubT)", BuildKit.rewriteBlock(BuildKit.Act.EXTEND, item("2026-12-19", "6'x6 SubT", 50, 50.0, subtDoc), emptySet()))
+        assertNotNull("a double is never rewritten", BuildKit.rewriteBlock(BuildKit.Act.EXTEND, item("2026-12-19", BuildKit.DOUBLE_NAME, 40, 22.0, "- 40m 61-65%"), emptySet()))
+        assertNull(BuildKit.rewriteBlock(BuildKit.Act.WUCD, item("2026-12-19", "6'x6 SubT", 75, 70.0, subtDoc), emptySet()))
+        // taper: the long run and SubT reps are not cut twice
+        val race = Streaks.RaceRef(d("2027-01-10"), "RACE_A", "Example Half")
+        val long = item("2027-01-01", "Long run", 120, 80.0, "- 2h 61-65%")
+        val subt = item("2027-01-06", "6'x6 SubT", 75, 70.0, subtDoc)
+        val tp = BuildKit.taperPicks(listOf(long, subt), d("2026-12-28"), race, 0.55, setOf(long.id, subt.id))
+        assertTrue(tp.picks.none { it.act == BuildKit.Act.LONG_CUT || it.act == BuildKit.Act.SUBT_REPS })
+    }
+
+    @Test fun doubleNeverOverlapsAnEveningRun() {
+        val today = d("2026-12-16")
+        fun run(date: String, start: Int?) = BuildKit.Item(nextId++, d(date), "45m Easy", "Run", 45, 25.0, "- 45m 61-65%", false, start)
+        val items = listOf(run("2026-12-17", 7 * 60), run("2026-12-18", 17 * 60 + 45), run("2026-12-19", 17 * 60), run("2026-12-20", 18 * 60 + 10))
+        val p = BuildKit.buildPicks(items, today, today, d("2026-12-21"), 0.55, "61-65%", BuildKit.Tag.BUILD_OUT)
+        assertEquals(listOf(d("2026-12-17"), d("2026-12-20")), p.picks.filter { it.act == BuildKit.Act.DOUBLE }.map { it.date })
+        assertEquals(2, p.skips.count { it.text.contains("slot") })
+    }
+
+    @Test fun travelPicksLeaveTaperAndRaceDaysAlone() {
+        val today = d("2026-12-16")
+        val race = Streaks.RaceRef(d("2026-12-27"), "RACE_C", "Example 10K")   // taper Dec 22–26
+        val items = listOf(
+            item("2026-12-20", "50m Easy", 50, 28.0, "- 50m 61-65%"),
+            item("2026-12-23", "50m Easy", 50, 28.0, "- 50m 61-65%"),
+            item("2026-12-27", "45m Easy", 45, 25.0, "- 45m 61-65%"),
+            BuildKit.Item(nextId++, d("2026-12-27"), "Example 10K", "Other", 50, 60.0, null, race = true),
+            BuildKit.Item(nextId++, d("2026-12-29"), "Parkrun-style event", "Other", 25, 30.0, null, race = true),
+            item("2026-12-29", "50m Easy", 50, 28.0, "- 50m 61-65%"),
+        )
+        val p = BuildKit.buildPicks(items, today, today, d("2026-12-30"), 0.55, "61-65%", BuildKit.Tag.BUILD_IN, listOf(race))
+        assertEquals("only the normal day", setOf(d("2026-12-20")), p.picks.map { it.date }.toSet())
+        assertTrue("taper day skipped", p.skips.any { it.date == d("2026-12-23") && it.text.contains("taper") })
+        assertTrue("race day skipped (race found by category, not type)", p.skips.any { it.date == d("2026-12-27") })
+        assertTrue("a race event of another type still blocks its day", p.picks.none { it.date == d("2026-12-29") })
+    }
+
+    @Test fun streaksKeepTravelFirstAndHistoryUnchanged() {
+        val T = TravelPhases.Phase
+        assertEquals("a travel day stays a travel day", T.TRAVEL, RacePhases.dayPhase(T.TRAVEL, T.BUILD_OUT))
+        assertEquals(T.BUILD_OUT, RacePhases.dayPhase(T.BUILD_IN, T.BUILD_OUT))
+        assertEquals(T.BUILD_IN, RacePhases.dayPhase(T.BUILD_IN, null))
+        // a race before race mode started: no build-out leniency, whatever the 7 / 14 choice
+        val old = listOf(Streaks.RaceRef(d("2026-10-04"), "RACE_A", "Old race"))
+        for (out in RacePhases.OUT_LENGTHS) for (k in 1..14) assertNull(RacePhases.streakPhase(d("2026-10-04").plusDays(k.toLong()), old, out))
+        val newer = listOf(Streaks.RaceRef(d("2026-12-20"), "RACE_A", "New race"))
+        assertEquals(T.BUILD_OUT, RacePhases.streakPhase(d("2026-12-25"), newer))
+    }
+
+    @Test fun restoredEventKeepsItsRecordsAndWindowsJoin() {
+        val created = FixLog.Rec("a", 1L, "2026-12-20", FixLog.Why.BUILD_IN, FixLog.Kind.EVENT_CREATED, "111", "Build-in: double", null, null)
+        val moved = FixLog.retargeted(created, "222")
+        assertEquals("222", moved.target); assertEquals(created.id, moved.id); assertEquals(created.kind, moved.kind)
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        java.io.File(ctx.filesDir, "fixes.json").delete(); java.io.File(ctx.filesDir, "fixes.json.bak").delete()
+        val dropped = FixLog.Rec("b", 2L, "2026-12-20", FixLog.Why.TAPER, FixLog.Kind.EVENT_DELETED, "111", "Taper: dropped double", null, null)
+        FixLog.add(ctx, created, dropped)
+        FixLog.retarget(ctx, "111", "222", except = "b")
+        val all = FixLog.all(ctx).associateBy { it.id }
+        assertEquals("the double's record follows it", "222", all["a"]!!.target)
+        assertEquals("the drop record keeps the old id", "111", all["b"]!!.target)
+        assertEquals(BuildKit.Tag.BUILD_IN, PhaseStore.tags(ctx)[222L])
+        val trip = d("2026-12-01") to d("2026-12-31"); val race = d("2026-12-20") to d("2027-01-20")
+        assertEquals(d("2026-12-01") to d("2027-01-20"), PhaseStore.union(trip, race))
+        assertEquals(trip, PhaseStore.union(trip, null)); assertNull(PhaseStore.union(null, null))
     }
 }

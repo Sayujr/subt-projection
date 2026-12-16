@@ -2,7 +2,6 @@ package dev.subt.trainingwidget
 
 import android.content.Context
 import java.time.LocalDate
-import kotlin.math.roundToInt
 
 /**
  * Phase settings and lookups on the device: the Form guard, the race build-out length, the pre-trip Fitness (for "Refill the valley"),
@@ -40,23 +39,41 @@ object PhaseStore {
         return { d -> RacePhases.streakPhase(d, rs, out) }
     }
 
-    /** The window the Changes page lists: the race's phases when one is on today (race rules win), else the trip's. */
+    /** The window the Changes page lists: the race's phases and the trip's together (from the earlier start to the later end), so the
+     *  trip's records stay listed while a race phase is on. */
     fun activeWindow(ctx: Context): Pair<LocalDate, LocalDate>? {
-        raceInfo(ctx)?.let { return RacePhases.window(it.race, raceBuildOut(ctx)) }
-        val t = TravelStore.trip(ctx) ?: return null
-        return TravelPhases.window(t, LocalDate.now(), TravelStore.buildIn(ctx), TravelStore.buildOut(ctx), TravelStore.homeOn(ctx))
+        val race = raceInfo(ctx)?.let { RacePhases.window(it.race, raceBuildOut(ctx)) }
+        val trip = TravelStore.trip(ctx)?.let { TravelPhases.window(it, LocalDate.now(), TravelStore.buildIn(ctx), TravelStore.buildOut(ctx), TravelStore.homeOn(ctx)) }
+        return union(race, trip)
+    }
+
+    /** The span covering both windows (either may be null). */
+    fun union(a: Pair<LocalDate, LocalDate>?, b: Pair<LocalDate, LocalDate>?): Pair<LocalDate, LocalDate>? = when {
+        a == null -> b
+        b == null -> a
+        else -> minOf(a.first, b.first) to maxOf(a.second, b.second)
     }
 
     // ---------------------------------------------------------------- notifications
 
-    /** Today's race notification profile (none without a race phase). */
-    fun profile(ctx: Context): PhaseNotify.Profile = runCatching { PhaseNotify.profile(raceInfo(ctx)) }.getOrDefault(PhaseNotify.Profile.NORMAL)
+    /** Today's race notification profile (none without a race phase); worked out once per [withRunProfile] run. */
+    fun profile(ctx: Context): PhaseNotify.Profile = runProfile.get()
+        ?: runCatching { PhaseNotify.profile(raceInfo(ctx)) }.getOrDefault(PhaseNotify.Profile.NORMAL)
+
+    private val runProfile = ThreadLocal<PhaseNotify.Profile?>()
+
+    /** Runs [block] with today's profile read once (the snapshot and race history are parsed once per notifier run, not per notice). */
+    fun <T> withRunProfile(ctx: Context, block: () -> T): T {
+        if (runProfile.get() != null) return block()
+        runProfile.set(profile(ctx))
+        try { return block() } finally { runProfile.remove() }
+    }
 
     /** Whether notification [id] may go out today under the race profile. Any failure lets it through (nothing changes without a race). */
-    fun notifyAllowed(ctx: Context, id: Int): Boolean {
+    fun notifyAllowed(ctx: Context, id: Int, carriesUndo: Boolean = false, positive: Boolean = false): Boolean {
         val p = profile(ctx)
-        val ok = PhaseNotify.allowed(id, p)
-        if (!ok) runCatching { DebugLog.decision(ctx, "notification $id held back: ${if (p == PhaseNotify.Profile.RACE_DAY) "race day (race-morning info only)" else "taper (no \"more load\" pushes)"}") }
+        val ok = PhaseNotify.allowed(id, p, carriesUndo, positive)
+        if (!ok) runCatching { DebugLog.decision(ctx, "notification $id held back: ${if (p == PhaseNotify.Profile.TAPER) "taper (no \"more load\" pushes)" else "last days before a race (positive notices only)"}") }
         return ok
     }
 
@@ -100,8 +117,10 @@ object PhaseStore {
 }
 
 /**
- * Race day: the one notification of the day (id [PhaseNotify.RACE_MORNING_ID]): the weather at the start time (from the run-window forecast
- * of where you are) and when to warm up. Sent once, from 05:00 (06:00 for a start from 08:00), before the start. Read-only.
+ * Race day: the one notification of the day (id [PhaseNotify.RACE_MORNING_ID]), sent only when it is genuinely good news: the weather at the
+ * start (from the run-window forecast of where you are) is good ([PhaseNotify.goodRaceWeather]), with when to warm up. When the conditions
+ * aren't clearly good, or there is no start time or forecast, nothing is sent (no weather warnings before a race). Sent once, from 05:00
+ * (06:00 for a start from 08:00), before the start. Read-only.
  */
 object RaceMorning {
     fun run(ctx: Context) {
@@ -115,18 +134,19 @@ object RaceMorning {
         val startMin = ev?.startLocal?.takeIf { it.length >= 16 && it[10] == 'T' }?.let { it.substring(11, 13).toInt() * 60 + it.substring(14, 16).toInt() }?.takeIf { it > 0 }
         val now = java.time.LocalTime.now()
         if (!PhaseNotify.raceMorningDue(now.hour * 60 + now.minute, startMin)) return
-        val parts = ArrayList<String>()
-        if (startMin != null) {
-            parts += "Start ${Swaps.hhmm(startMin)}" + (weatherAt(ctx, today, startMin)?.let { " · $it" } ?: "")
-            val (wf, wt) = PhaseNotify.warmUp(startMin)
-            parts += "Warm up ${Swaps.hhmm(wf)}–${Swaps.hhmm(wt)} (easy, a few strides), done about 15 min before the start."
-        } else parts += "No start time in intervals.icu: warm up about 35 to 15 minutes before your start."
+        if (startMin == null) return
+        // positive only: sent when the conditions at the start are good; otherwise skipped (decided once for the day)
         Notifier.once(ctx, "race_morning", today.toString()) {
-            Notifier.post(ctx, Notifier.DAILY, PhaseNotify.RACE_MORNING_ID, "Race day: ${RacePhases.short(ri.race.name, 30)}", parts.joinToString("\n"), "RACE")
+            val good = weatherAt(ctx, today, startMin)
+            if (good == null) { runCatching { DebugLog.decision(ctx, "race morning: no notice (conditions at the start not clearly good, or no forecast)") }; return@once }
+            val (wf, wt) = PhaseNotify.warmUp(startMin)
+            val parts = listOf("$good. Start ${Swaps.hhmm(startMin)}.", "Warm up ${Swaps.hhmm(wf)}–${Swaps.hhmm(wt)}: easy, a few strides. Enjoy it!")
+            Notifier.post(ctx, Notifier.DAILY, PhaseNotify.RACE_MORNING_ID, "Race day: ${RacePhases.short(ri.race.name, 30)}", parts.joinToString("\n"), "RACE",
+                positive = true)
         }
     }
 
-    /** "9 °C (feels 7) · rain 10% · wind 12 km/h" for the forecast hour holding [startMin], or null without a forecast. */
+    /** The positive weather line for the forecast hour holding [startMin], or null without a forecast or when it isn't clearly good. */
     private fun weatherAt(ctx: Context, date: LocalDate, startMin: Int): String? = runCatching {
         val p = RunWindows.plan(ctx, date) ?: return null
         if (p.noData) return null
@@ -134,10 +154,6 @@ object RaceMorning {
         val at = date.atStartOfDay(zone).plusMinutes(startMin.toLong()).toEpochSecond()
         val h = p.hours.filter { it.t <= at }.maxByOrNull { it.t } ?: return null
         if (at - h.t > 3600) return null
-        listOfNotNull(
-            h.temp?.let { t -> "${t.roundToInt()} °C" + (h.feels?.takeIf { f -> Math.abs(f - t) >= 2 }?.let { f -> " (feels ${f.roundToInt()})" } ?: "") },
-            "rain ${h.rainPct.roundToInt()}%",
-            h.wind?.let { "wind ${it.roundToInt()} km/h" },
-        ).joinToString(" · ")
+        PhaseNotify.goodRaceWeather(h.temp, h.feels, h.rainPct, h.wind)
     }.getOrNull()
 }

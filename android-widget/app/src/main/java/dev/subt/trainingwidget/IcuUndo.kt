@@ -56,7 +56,10 @@ object IcuUndo {
             val ids = undo.removePrefix("fix:").split(",").filter { it.isNotBlank() }.toSet()
             val recs = FixLog.newestFirst(ctx).filter { it.id in ids && it.undoable }
             var n = 0; var failed = 0
-            for (r in recs) runCatching { FixLog.undo(ctx, r); n++ }.onFailure { failed++ }
+            for (r0 in recs) runCatching {
+                val r = FixLog.all(ctx).firstOrNull { it.id == r0.id } ?: r0   // read again: a restored event may have a new id
+                if (r.undoable) { FixLog.undo(ctx, r); n++ }
+            }.onFailure { failed++ }
             runCatching { Refresh.now(ctx, replace = true) }
             when {
                 recs.isEmpty() -> "Already undone"

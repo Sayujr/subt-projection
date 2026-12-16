@@ -176,7 +176,7 @@ class LoadAddReceiver : BroadcastReceiver() {
                 added = true
                 "Added an easy $min min on ${date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)}"
             }.getOrElse { "Couldn't add it: ${it.message ?: "try again from the swap page"}" }
-            Notifier.post(ctx.applicationContext, Notifier.DAILY, 71, "Easy run", msg, "WEEK", undo = if (added) "swap" else null)
+            Notifier.post(ctx.applicationContext, Notifier.DAILY, PhaseNotify.LOAD_ADD_RESULT_ID, "Easy run", msg, "WEEK", undo = if (added) "swap" else null)
             pending.finish()
         }.start()
     }

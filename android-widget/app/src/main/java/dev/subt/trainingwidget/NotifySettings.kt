@@ -105,8 +105,8 @@ object NotifySettings {
             example = "Home again?"),
         Cat("travel_upnext", "Travel: up next", "A run or session from your saved travel plan, up to an hour before it", true, null, group = G_OTHER,
             example = "Up next: Easy run 30m\nEarly · from 05:30"),
-        Cat("race_morning", "Race morning", "On race day: the weather at the start time and when to warm up. Everything else is quiet that day; in the taper no \"more load\" pushes (load gap, week-at-risk fixes, missed-session fit-ins, steps)", true, null,
-            group = G_OTHER, example = "Race day: Half\nStart 08:00 · 9 °C · rain 10% · wind 12 km/h\nWarm up 07:25–07:45"),
+        Cat("race_morning", "Race morning", "On race day, only when the conditions at the start are good: the weather and when to warm up. From 4 days before a race through race day only positive notices go out (and the notices of the app's own changes, with Undo); in the rest of the taper no \"more load\" pushes (load gap, week-at-risk fixes, missed-session fit-ins, steps)", true, null,
+            group = G_OTHER, example = "Race day: Half\nCool and calm at the start, 9 °C: great conditions. Start 08:00.\nWarm up 07:25–07:45: easy, a few strides. Enjoy it!"),
         Cat("steps_risk", "10k steps week at risk", "Evening, in the last days of a week whose average is under 10,000 steps", true, 19 * 60, group = G_OTHER,
             example = "10k steps week at risk\n11,800 a day for the rest of the week keeps it."),
     )

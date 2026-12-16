@@ -62,16 +62,29 @@ object PhaseWrites {
     private fun addDouble(ctx: Context, api: IcuApi, p: BuildKit.Pick, pct: String, tag: BuildKit.Tag, why: FixLog.Why): FixLog.Rec {
         val date = p.date
         if (!date.isAfter(LocalDate.now())) throw IllegalStateException("Only for days ahead")
-        // the calendar is read again: a second run may have been added since the screen opened
-        val runs = api.fetchBuildEvents(date, date).filter { it.optString("type").contains("Run", ignoreCase = true) && it.optString("start_date_local").startsWith(date.toString()) }
-        if (runs.size >= 2) throw IllegalStateException("That day already has two runs")
-        if (runs.any { it.optString("category").startsWith("RACE") || BuildKit.kind(BuildKit.Item.fromJson(it) ?: return@any true) !in setOf(BuildKit.Kind.EASY, BuildKit.Kind.SUBT) })
-            throw IllegalStateException("That day's run is not one to double")
+        // the calendar is read again: a second run may have been added (or the run removed) since the screen opened
+        val day = api.fetchBuildEvents(date, date).filter { it.optString("start_date_local").startsWith(date.toString()) }
+        if (day.any { it.optString("category").startsWith("RACE") }) throw IllegalStateException("That day has a race")
+        val runs = day.filter { it.optString("type").contains("Run", ignoreCase = true) }
+        if (runs.size != 1) throw IllegalStateException(if (runs.isEmpty()) "That day has no run to double" else "That day already has two runs")
+        val run = BuildKit.Item.fromJson(runs[0]) ?: throw IllegalStateException("That day's run can't be read")
+        if (run.isDouble || BuildKit.kind(run) !in setOf(BuildKit.Kind.EASY, BuildKit.Kind.SUBT)) throw IllegalStateException("That day's run is not one to double")
+        if (BuildKit.overlapsDouble(run)) throw IllegalStateException("The run at ${Swaps.hhmm(run.startMin ?: 0)} takes the ${Swaps.hhmm(BuildKit.DOUBLE_START_MIN)} slot")
         val text = SessionRules.easyDoc(BuildKit.DOUBLE_MIN, pct, BuildKit.doubleNote(tag))
-        val id = api.createRunEvent(date.toString(), BuildKit.DOUBLE_START_MIN, BuildKit.DOUBLE_NAME, BuildKit.DOUBLE_MIN, text)
-        val rec = FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), date.toString(), why, FixLog.Kind.EVENT_CREATED, id.toString(),
-            "${tag.label.replaceFirstChar { it.uppercase() }}: double ${Gym.dayLabel(date)}", null, JSONObject().put("name", BuildKit.DOUBLE_NAME))
-        FixLog.add(ctx, rec)
+        val title = "${tag.label.replaceFirstChar { it.uppercase() }}: double ${Gym.dayLabel(date)}"
+        val after = JSONObject().put("name", BuildKit.DOUBLE_NAME)
+        // recorded first (pending, its id not known yet): a kill or a lost answer never leaves the new event without a record
+        val pending = FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), date.toString(), why, FixLog.Kind.EVENT_CREATED, "", title, null, after,
+            note = "Added at ${Swaps.hhmm(BuildKit.DOUBLE_START_MIN)}; the answer from intervals.icu never came, so check that day there", pending = true)
+        FixLog.addChecked(ctx, pending)
+        val id = try { api.createRunEvent(date.toString(), BuildKit.DOUBLE_START_MIN, BuildKit.DOUBLE_NAME, BuildKit.DOUBLE_MIN, text) } catch (e: Throwable) {
+            if (FixWrite.refused(e)) FixLog.remove(ctx, pending.id)
+            else DebugLog.log(null, DebugLog.ERR, "fix log: outcome of the double for $date unknown, record kept (${e.javaClass.simpleName})")
+            throw e
+        }
+        val rec = FixLog.Rec(pending.id, pending.at, date.toString(), why, FixLog.Kind.EVENT_CREATED, id.toString(), title, null, after)
+        FixLog.replace(ctx, rec)
+        runCatching { DayCache.forgetTotals(rec.date) }
         return rec
     }
 
@@ -86,6 +99,9 @@ object PhaseWrites {
         if (day != p.date.toString()) throw IllegalStateException("It moved in intervals.icu; open the picks again")
         if (!p.date.isAfter(LocalDate.now())) throw IllegalStateException("Only for days ahead")
         if (!cur.optString("type").contains("Run", ignoreCase = true) || cur.optString("category").startsWith("RACE")) throw IllegalStateException("Not a planned run")
+        // read again: never changed twice (a second Apply, or a change made since the screen opened), and still the kind and length it was
+        val item = BuildKit.Item.fromJson(cur) ?: throw IllegalStateException("The workout can't be read")
+        BuildKit.rewriteBlock(p.act, item, PhaseStore.tags(ctx).keys)?.let { throw IllegalStateException(it) }
         val desc = if (cur.isNull("description")) null else cur.optString("description")
         val oldMoving = if (cur.isNull("moving_time")) 0 else cur.optInt("moving_time")
         val (text, dSec) = make(desc, (oldMoving + 30) / 60) ?: throw IllegalStateException("The workout changed in intervals.icu; open the picks again")

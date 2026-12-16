@@ -174,6 +174,17 @@ object FixLog {
         write(ctx, forWrite(ctx).map { r -> if (r.id in ids) Rec(r.id, r.at, r.date, r.why, r.kind, r.target, r.title, r.before, r.after, true, r.batch, r.note) else r })
     }
 
+    private val EVENT_KINDS = setOf(Kind.EVENT, Kind.EVENT_CREATED, Kind.EVENT_DELETED)
+
+    /** Points the event records (other than [except]) that target event [from] at [to]: a restored event comes back under a new id. */
+    @Synchronized fun retarget(ctx: Context, from: String, to: String, except: String) {
+        if (from == to) return
+        write(ctx, forWrite(ctx).map { r -> if (r.id != except && r.kind in EVENT_KINDS && r.target == from) retargeted(r, to) else r })
+    }
+
+    /** [r] pointing at [to] (pure, for tests). */
+    fun retargeted(r: Rec, to: String) = Rec(r.id, r.at, r.date, r.why, r.kind, to, r.title, r.before, r.after, r.undone, r.batch, r.note, r.pending)
+
     /** Activities / events whose change was undone: the automatic writers leave them alone afterwards. */
     fun undoneTargets(ctx: Context): Set<String> = read(ctx).filter { it.undone }.map { it.target }.toSet()
 
@@ -196,10 +207,15 @@ object FixLog {
                 if (r.after?.has("paired_event_id") == true) api.putActivity(r.target, undoBody(r, zeroPair = true)) else throw e
             }
             Kind.EVENT -> api.putEvent(r.target.toLong(), undoBody(r))
-            Kind.EVENT_CREATED -> IcuApi(creds).deleteEvent(r.target.toLong())
+            Kind.EVENT_CREATED -> IcuApi(creds).deleteEvent(r.target.toLongOrNull() ?: throw IllegalStateException("The event's id isn't known (the write's answer never came): check intervals.icu"))
             Kind.ACTIVITY_CREATED -> api.deleteActivity(r.target)
             Kind.ACTIVITY_DELETED -> api.recreateActivity(r.before ?: throw IllegalStateException("Nothing saved to put back"))
-            Kind.EVENT_DELETED -> IcuApi(creds).restoreEvent(r.before ?: throw IllegalStateException("Nothing saved to put back"))
+            Kind.EVENT_DELETED -> {
+                val nid = IcuApi(creds).restoreEvent(r.before ?: throw IllegalStateException("Nothing saved to put back"))
+                // the event is back under a new id: earlier records of it (an app-added double's EVENT_CREATED) follow it, so Undo all
+                // still removes it and its tag still shows
+                retarget(ctx, r.target, nid.toString(), r.id)
+            }
             else -> {}
         }
         markUndone(ctx, setOf(r.id))

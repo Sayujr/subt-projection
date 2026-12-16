@@ -22,8 +22,8 @@ object NotifyQueue {
     const val GAP_MS = 20 * 60_000L
     private const val MAX_IN_SLOT = 2
 
-    /** Ids that are tied to a time of day and are never held back (65 "Run, then gym", 114 a travel plan's "Up next"). */
-    val URGENT = setOf(1, 7, 8, 20, 21, 22, 23, 24, 25, 60, 61, 62, 63, 64, 65, 66, 68, 71, 114, PhaseNotify.RACE_MORNING_ID)
+    /** Ids that are tied to a time of day and are never held back (65 "Run, then gym", 114 a travel plan's "Up next", 74 the one-tap add result). */
+    val URGENT = setOf(1, 7, 8, 20, 21, 22, 23, 24, 25, 60, 61, 62, 63, 64, 65, 66, 68, 71, PhaseNotify.LOAD_ADD_RESULT_ID, 114, PhaseNotify.RACE_MORNING_ID)
 
     data class Sent(val at: Long, val urgent: Boolean)
     data class Item(val channel: String, val id: Int, val title: String, val text: String, val tab: String, val day: String, val undo: String? = null)

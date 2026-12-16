@@ -29,7 +29,7 @@ object Notifier {
     internal fun groupOf(id: Int): String = when (id) {
         20, 21, 22, 23, 24, 25 -> NotifySettings.G_RW
         60, 61, 62, 63, 64, 65, 66, 67 -> NotifySettings.G_GYM
-        70, 71, 72, 73 -> NotifySettings.G_LOAD
+        70, 71, 72, 73, PhaseNotify.LOAD_ADD_RESULT_ID -> NotifySettings.G_LOAD
         in 80..89 -> NotifySettings.G_MOT
         else -> NotifySettings.G_OTHER
     }
@@ -49,11 +49,12 @@ object Notifier {
 
     /** Time-dependent notices (see [NotifyQueue.URGENT]) and ones with an action go out now; the rest are staggered. */
     internal fun post(ctx: Context, channel: String, id: Int, title: String, text: String, tab: String, action: android.app.Notification.Action? = null,
-                      undo: String? = null) {
+                      undo: String? = null, positive: Boolean = false) {
         if (!allowed(ctx)) return
-        // race profile ([PhaseNotify]): no "more load" pushes in a taper; only the race-morning notice (and the morning check) on race day.
-        // The morning check is never gated; outside a race phase every notification goes out exactly as before.
-        if (id !in PhaseNotify.NEVER_GATED && !runCatching { PhaseStore.notifyAllowed(ctx, id) }.getOrDefault(true)) return
+        // race profile ([PhaseNotify]): no "more load" pushes in a taper; only positive notices in the last days before a race and on race day.
+        // The morning check and the notices of the app's own writes (with Undo / Restore) are never gated; outside a race phase every
+        // notification goes out exactly as before.
+        if (id !in PhaseNotify.NEVER_GATED && !runCatching { PhaseStore.notifyAllowed(ctx, id, undo != null, positive) }.getOrDefault(true)) return
         if (NotifyQueue.urgent(id, action != null)) {
             show(ctx, channel, id, title, text, tab, action ?: undo?.let { IcuUndo.action(ctx, it) })
             runCatching { NotifyQueue.noteSent(ctx, urgent = true) }
@@ -186,7 +187,9 @@ object Notifier {
         post(ctx, ALERTS, 21, title, text, "RW:$date")
     }
 
-    fun run(ctx: Context) {
+    fun run(ctx: Context) = PhaseStore.withRunProfile(ctx) { runChecks(ctx) }
+
+    private fun runChecks(ctx: Context) {
         val s = Prefs.snapshot(ctx) ?: return
         val today = LocalDate.now().toString()
         if (s.today != today) return

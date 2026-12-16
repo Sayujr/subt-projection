@@ -214,7 +214,11 @@ class TravelActivity : Activity() {
     private fun changes() {
         val w = window()
         val race = PhaseStore.raceInfo(this)
-        ui.header(col, "Changes", w?.let { "${dayLabel(it.first)} – ${dayLabel(it.second)} · " + if (race != null) "taper, race, build-out" else "build-in, travel, build-out" } ?: "No trip or race phase")
+        ui.header(col, "Changes", w?.let { "${dayLabel(it.first)} – ${dayLabel(it.second)} · " + when {
+            race != null && TravelStore.trip(this) != null -> "trip and race phases"
+            race != null -> "taper, race, build-out"
+            else -> "build-in, travel, build-out"
+        } } ?: "No trip or race phase")
         if (w == null) { ui.text(ui.card(col), "Add a trip first (Travel mode), or plan an A / B / C race in intervals.icu.", 14f, GymColors.DIM); return }
         pickCtx()?.let { pc -> ui.button(col, "${pc.title} ›", primary = true) { startActivity(intent(this, MODE_PICKS)) } }
         val recs = FixLog.newestFirst(this).filter { it.date >= w.first.toString() && it.date <= w.second.toString() && it.why in CHANGE_WHYS && it.kind in CHANGE_KINDS }
@@ -296,7 +300,11 @@ class TravelActivity : Activity() {
     private fun undoAll(open: List<FixLog.Rec>, ext: List<JSONObject>): String {
         var n = 0; var failed = 0
         IcuWriteLock.hold {
-            for (r in open) runCatching { FixLog.undo(this, r); n++ }.onFailure { failed++ }
+            for (r0 in open) runCatching {
+                // read again: undoing a dropped double puts it back under a new id, and its earlier record follows it
+                val r = FixLog.all(this).firstOrNull { it.id == r0.id } ?: r0
+                if (r.undoable) { FixLog.undo(this, r); n++ }
+            }.onFailure { failed++ }
             runCatching { removeExternal(ext); n += ext.size }.onFailure { failed++ }
         }
         Refresh.now(applicationContext, replace = true)
@@ -313,6 +321,8 @@ class TravelActivity : Activity() {
     private var pickError: String? = null
     private var pickPct = "61-65%"
     private val selected = LinkedHashSet<String>()
+    /** Apply is running (UI thread only): the button is off and a second tap does nothing, so no pick is written twice. */
+    private var applying = false
 
     /** Race phase first (race rules win), then the trip's build-in / build-out; null in any other phase. */
     private fun pickCtx(): PickCtx? {
@@ -423,8 +433,9 @@ class TravelActivity : Activity() {
         }
 
         val rate = FitnessPlan.weekEasyRate(s?.week.orEmpty())
-        val plan = if (taper && ri != null) BuildKit.taperPicks(items, today, ri.race, rate)
-            else BuildKit.buildPicks(items, today, pc.from, pc.to, rate, pickPct, pc.tag)
+        val changed = PhaseStore.tags(this).keys
+        val plan = if (taper && ri != null) BuildKit.taperPicks(items, today, ri.race, rate, changed)
+            else BuildKit.buildPicks(items, today, pc.from, pc.to, rate, pickPct, pc.tag, PhaseStore.races(this, s), changed)
         val byKey = plan.picks.associateBy { it.key }
         selected.retainAll(byKey.keys.filter { byKey[it]?.applicable == true }.toSet())
         val from = maxOf(today, pc.from)
@@ -465,20 +476,25 @@ class TravelActivity : Activity() {
         val overAll = sel.isNotEmpty() && over(sel)
         if (!taper) ui.text(sc, if (guard == 0) "Form guard off" else "Guard: stop at Form ${FormCalc.fmt(guard.toDouble())} · " + if (overAll) "over the guard" else "OK",
             12.5f, if (overAll) GymColors.BAD else GymColors.GOOD, top = 2)
-        ui.button(col, if (sel.isEmpty()) "Apply" else "Apply ${sel.size} change${if (sel.size == 1) "" else "s"}", primary = true, enabled = sel.isNotEmpty()) {
+        ui.button(col, if (applying) "Applying…" else if (sel.isEmpty()) "Apply" else "Apply ${sel.size} change${if (sel.size == 1) "" else "s"}", primary = true,
+            enabled = sel.isNotEmpty() && !applying) {
+            if (applying) return@button
             val msg = "Writes ${sel.size} change${if (sel.size == 1) "" else "s"} to intervals.icu, each logged with Undo (Changes page):\n\n" +
                 sel.joinToString("\n") { "• ${it.title} (load ${WhatIf.signedInt(it.load)})" } +
                 (if (overAll) "\n\nThis takes Form below your ${FormCalc.fmt(guard.toDouble())} guard." else "")
             AlertDialog.Builder(this).setTitle(if (overAll) "Over the guard · apply anyway?" else "Apply?")
                 .setMessage(LoadImpactUi.message(msg, line(combined)))
                 .setPositiveButton(if (overAll) "Apply anyway" else "Apply") { _, _ ->
+                    if (applying) return@setPositiveButton
+                    applying = true
                     val toApply = sel
+                    selected.clear()
+                    render()
                     bg({
                         val r = PhaseWrites.apply(this, toApply, pc.tag)
-                        selected.clear()
                         if (r.failed.isEmpty()) "Applied: ${r.recs.size} change${if (r.recs.size == 1) "" else "s"} (Undo on the Changes page)"
                         else "Applied ${r.recs.size}; not applied: ${r.failed.joinToString("; ").take(300)}"
-                    }) { pickItems = null; loadPicks() }
+                    }) { applying = false; pickItems = null; loadPicks() }
                 }.setNegativeButton("Cancel", null).show()
         }
         ui.button(col, "Changes (Undo) ›") { startActivity(intent(this, MODE_CHANGES)) }

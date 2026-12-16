@@ -33,9 +33,10 @@ object TravelUi {
     fun homeTop(a: Activity, col: LinearLayout, onChange: () -> Unit) {
         val ui = GymUi(a)
         // race rules win: the race ticker replaces the travel ticker on days of a race phase
-        runCatching { if (!PhaseUi.raceTicker(a, ui, col)) ticker(a, ui, col) }.onFailure { DebugLog.error("travel ticker", it) }
-        runCatching { PhaseUi.taperCard(a, ui, col) }.onFailure { DebugLog.error("taper card", it) }
-        runCatching { PhaseUi.refillCard(a, ui, col) }.onFailure { DebugLog.error("refill card", it) }
+        val ri = runCatching { PhaseStore.raceInfo(a) }.getOrNull()   // read once per draw
+        runCatching { if (!PhaseUi.raceTicker(a, ui, col, ri)) ticker(a, ui, col) }.onFailure { DebugLog.error("travel ticker", it) }
+        runCatching { PhaseUi.taperCard(a, ui, col, ri) }.onFailure { DebugLog.error("taper card", it) }
+        runCatching { PhaseUi.refillCard(a, ui, col, ri) }.onFailure { DebugLog.error("refill card", it) }
         runCatching { stepsPill(a, ui, col) }.onFailure { DebugLog.error("steps pill", it) }
         runCatching { proxyCard(a, ui, col, onChange) }.onFailure { DebugLog.error("walk from steps card", it) }
         runCatching { homeAgainCard(a, ui, col, onChange) }.onFailure { DebugLog.error("home again card", it) }

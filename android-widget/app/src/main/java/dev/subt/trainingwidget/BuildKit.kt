@@ -6,6 +6,7 @@ import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -17,7 +18,9 @@ import kotlin.math.roundToInt
  *  - a 40m easy double at 17:30 on a day with exactly one easy or SubT run (same event as the app's other doubles);
  *  - a planned easy run of 40–65 min made 15 min longer (60m → 1h15);
  *  - SubT sessions get 5' easy before and 5' easy after (+10'), in the easy band the app's easy runs use; the SubT steps are untouched.
- *  TT, race and long-run days are never touched (no long-run extension, no double); a day that already has two runs gets no double.
+ *  TT, race and long-run days are never touched (no long-run extension, no double); a day that already has two runs gets no double, nor
+ *  one whose run already covers 17:30–18:10. Days in a race's taper or on race day are left alone (the race rules win).
+ *  A workout the app already changed (its text has a "Changed by Training Today (…:" line, or the change log tags it) is never changed again.
  *
  * Taper (race build-in), future days of the taper only, each shortening only on your tap:
  *  - drop the doubles: an app-added double is removed (saved first, Undo puts it back); one you planned yourself is advice only;
@@ -25,7 +28,8 @@ import kotlin.math.roundToInt
  *  - SubT reps −1/3 in race week (the repeat count only; every step's length and power band stays).
  *
  * Loads are never overestimated: an added session is minutes × the week's easy load per minute (intervals.icu's planned loads), rounded
- * down; a shortened one loses its planned load in proportion to the time it loses, rounded toward zero.
+ * down; a shortened one loses its planned load in proportion to the time it loses, the amount taken off rounded up (so the load left is
+ * never overestimated).
  */
 object BuildKit {
     enum class Tag(val label: String) { BUILD_IN("build-in"), BUILD_OUT("build-out"), TAPER("taper") }
@@ -42,6 +46,8 @@ object BuildKit {
         val isRun get() = type.contains("Run", ignoreCase = true)
         val appAdded get() = desc?.contains("Added by Training Today") == true
         val isDouble get() = name.contains("(double)", ignoreCase = true)
+        /** The text says the app already changed it ([tagLine]). */
+        val changedByApp get() = changedText(desc)
 
         companion object {
             fun fromJson(o: JSONObject): Item? = runCatching {
@@ -100,36 +106,89 @@ object BuildKit {
         return floor(add * (if (own != null) minOf(own, easyRate) else easyRate).coerceAtLeast(0.0))
     }
 
-    /** The planned load a shortening takes off: the load × the share of time lost, rounded toward zero (negative). */
+    /** The planned load a shortening takes off: the load × the share of time lost, rounded up (negative), so the load left is never
+     *  overestimated. */
     fun cutLoad(load: Double?, oldSec: Int, newSec: Int): Double {
         if (load == null || oldSec <= 0 || newSec >= oldSec) return 0.0
-        return -floor(load * (oldSec - newSec).toDouble() / oldSec)
+        return -ceil(load * (oldSec - newSec).toDouble() / oldSec - 1e-9)
     }
+
+    /** True when [desc] carries a "Changed by Training Today (<tag>:" line ([tagLine]) of any phase. */
+    fun changedText(desc: String?): Boolean = desc != null && Tag.entries.any { desc.contains("Changed by Training Today (${it.label}:") }
+
+    /** The run's kind the act works on (null: a double, which adds a new event). */
+    fun kindFor(act: Act): Kind? = when (act) {
+        Act.EXTEND -> Kind.EASY
+        Act.WUCD, Act.SUBT_REPS -> Kind.SUBT
+        Act.LONG_CUT -> Kind.LONG
+        Act.DOUBLE, Act.DROP_DOUBLE -> null
+    }
+
+    /**
+     * Why the workout [i] can't take a rewrite [act] now (null: it can): read again just before the write, so a second Apply, or a workout
+     * changed since the screen opened, never gets the change twice. [changed]: events the change log tags ([PhaseStore.tags]).
+     */
+    fun rewriteBlock(act: Act, i: Item, changed: Set<Long>): String? {
+        if (i.changedByApp || i.id in changed) return "Already changed by the app"
+        if (i.race || !i.isRun) return "Not a planned run"
+        if (i.isDouble) return "A double is not changed"
+        val want = kindFor(act) ?: return null
+        if (kind(i) != want) return "It's not ${if (want == Kind.EASY) "an easy run" else if (want == Kind.SUBT) "a SubT session" else "a long run"} any more"
+        if (act == Act.EXTEND && i.minutes !in EXTEND_RANGE) return "Only an easy run of 40–65 min is made longer"
+        return null
+    }
+
+    /** Easy runs of this length (minutes) can be made [EXTEND_MIN] longer. */
+    val EXTEND_RANGE = 40..65
+
+    /** True when [i] (a run with a start time) overlaps the double's slot ([DOUBLE_START_MIN] for [DOUBLE_MIN] minutes). */
+    fun overlapsDouble(i: Item): Boolean {
+        val st = i.startMin ?: return false
+        val end = st + i.minutes
+        return st < DOUBLE_START_MIN + DOUBLE_MIN && end > DOUBLE_START_MIN
+    }
+
+    /** Days in a race's taper or on race day ([RacePhases.on]): the toolkit leaves them alone. */
+    fun raceBlocked(d: LocalDate, races: List<Streaks.RaceRef>): RacePhases.Stage? =
+        RacePhases.on(d, races)?.stage?.takeIf { it == RacePhases.Stage.TAPER || it == RacePhases.Stage.RACE_DAY }
 
     // ---------------------------------------------------------------- build-in / build-out
 
     /**
      * The toolkit's picks for the days in [from]..[to] after [today]. [easyRate]: the week's easy load per minute; [easyPct] the easy power
-     * range ("61-65%") the app's easy runs use. [tag] names the phase in each pick's key.
+     * range ("61-65%") the app's easy runs use. [tag] names the phase in each pick's key. [races]: A / B / C races; days in a race's taper
+     * or on race day are left alone. [changed]: events the change log tags ([PhaseStore.tags]); they are never changed again.
      */
-    fun buildPicks(items: List<Item>, today: LocalDate, from: LocalDate, to: LocalDate, easyRate: Double, easyPct: String, tag: Tag): Plan {
+    fun buildPicks(items: List<Item>, today: LocalDate, from: LocalDate, to: LocalDate, easyRate: Double, easyPct: String, tag: Tag,
+                   races: List<Streaks.RaceRef> = emptyList(), changed: Set<Long> = emptySet()): Plan {
         val picks = ArrayList<Pick>(); val skips = ArrayList<Skip>()
-        val days = items.filter { it.isRun && it.date.isAfter(today) && !it.date.isBefore(from) && !it.date.isAfter(to) }.groupBy { it.date }.toSortedMap()
+        fun inWindow(i: Item) = i.date.isAfter(today) && !i.date.isBefore(from) && !i.date.isAfter(to)
+        // race events by category, whatever their type: the race day is skipped
+        val raceDays = items.filter { it.race && inWindow(it) }.groupBy { it.date }
+        val days = items.filter { it.isRun && inWindow(it) }.groupBy { it.date }.toSortedMap()
+        for (d in raceDays.keys.filter { it !in days.keys }.sorted()) skips += Skip(d, "${dayLabel(d)} · ${raceDays.getValue(d).first().name.take(28)} not touched")
         for ((d, runs) in days) {
+            val race = raceDays[d]?.firstOrNull()
+            if (race != null) { skips += Skip(d, "${dayLabel(d)} · ${race.name.take(28)} not touched"); continue }
+            val blocked = raceBlocked(d, races)
+            if (blocked != null) { skips += Skip(d, "${dayLabel(d)} · race ${blocked.label}: not touched"); continue }
             val tt = runs.firstOrNull { kind(it) == Kind.TT }
             if (tt != null) { skips += Skip(d, "${dayLabel(d)} · ${tt.name.take(28)} not touched"); continue }
             val long = runs.firstOrNull { kind(it) == Kind.LONG }
             if (long != null) { skips += Skip(d, "${dayLabel(d)} · long run not extended"); continue }
             if (runs.size == 1) {
                 val r = runs[0]
-                if (!r.isDouble && (kind(r) == Kind.EASY || kind(r) == Kind.SUBT))
-                    picks += Pick("${tag.name}-dbl-$d", Act.DOUBLE, d, null, "${dayLabel(d)} · ${Swaps.hhmm(DOUBLE_START_MIN)} · easy ${DOUBLE_MIN}m double",
+                if (!r.isDouble && (kind(r) == Kind.EASY || kind(r) == Kind.SUBT)) {
+                    if (overlapsDouble(r)) skips += Skip(d, "${dayLabel(d)} · no double: the run at ${Swaps.hhmm(r.startMin ?: 0)} takes the ${Swaps.hhmm(DOUBLE_START_MIN)} slot")
+                    else picks += Pick("${tag.name}-dbl-$d", Act.DOUBLE, d, null, "${dayLabel(d)} · ${Swaps.hhmm(DOUBLE_START_MIN)} · easy ${DOUBLE_MIN}m double",
                         easyLoad(DOUBLE_MIN, easyRate), DOUBLE_MIN)
+                }
             } else skips += Skip(d, "${dayLabel(d)} · already a double")
             for (r in runs) {
                 if (r.isDouble) continue
+                if (r.changedByApp || r.id in changed) { if (kind(r) == Kind.EASY || kind(r) == Kind.SUBT) skips += Skip(d, "${dayLabel(d)} · ${r.name.take(24)}: already changed by the app"); continue }
                 when (kind(r)) {
-                    Kind.EASY -> if (r.minutes in 40..65 && extendText(r.desc, r.minutes, r.minutes + EXTEND_MIN, easyPct) != null)
+                    Kind.EASY -> if (r.minutes in EXTEND_RANGE && extendText(r.desc, r.minutes, r.minutes + EXTEND_MIN, easyPct) != null)
                         picks += Pick("${tag.name}-ext-${r.id}", Act.EXTEND, d, r.id, "${dayLabel(d)} · ${r.name.take(24)} ${Fmt.dur(r.minutes)} → ${Fmt.dur(r.minutes + EXTEND_MIN)}",
                             extendLoad(r, EXTEND_MIN, easyRate), r.minutes + EXTEND_MIN)
                     Kind.SUBT -> if (addWuCd(r.desc, WUCD_EACH, easyPct) != null)
@@ -144,8 +203,8 @@ object BuildKit {
 
     // ---------------------------------------------------------------- taper
 
-    /** The taper picks for [race] from the day after [today] to race eve. */
-    fun taperPicks(items: List<Item>, today: LocalDate, race: Streaks.RaceRef, easyRate: Double): Plan {
+    /** The taper picks for [race] from the day after [today] to race eve. [changed]: events the change log tags; never shortened again. */
+    fun taperPicks(items: List<Item>, today: LocalDate, race: Streaks.RaceRef, easyRate: Double, changed: Set<Long> = emptySet()): Plan {
         val picks = ArrayList<Pick>(); val skips = ArrayList<Skip>()
         val start = RacePhases.taperStart(race)
         val runs = items.filter { it.isRun && !it.race && it.date.isAfter(today) && !it.date.isBefore(start) && it.date.isBefore(race.date) }
@@ -160,7 +219,8 @@ object BuildKit {
                 applicable = false, note = "You planned it: advice only, remove it yourself in intervals.icu")
         }
         // the long run about 9 days out
-        runs.filter { kind(it) == Kind.LONG && it.minutes > LONG_FROM_MIN && out(it.date) in 7L..11L }.minByOrNull { abs(out(it.date) - LONG_DAYS_OUT) }?.let { l ->
+        fun fresh(i: Item) = !i.changedByApp && i.id !in changed
+        runs.filter { kind(it) == Kind.LONG && fresh(it) && it.minutes > LONG_FROM_MIN && out(it.date) in 7L..11L }.minByOrNull { abs(out(it.date) - LONG_DAYS_OUT) }?.let { l ->
             val text = longCutText(l.desc, l.minutes, LONG_TO)
             if (text != null) {
                 val newSec = PowerBars.parseDescription(text).sumOf { it.seconds }.takeIf { it > 0 } ?: LONG_TO * 60
@@ -170,7 +230,7 @@ object BuildKit {
             } else skips += Skip(l.date, "${dayLabel(l.date)} · long run: its steps can't be shortened here")
         }
         // SubT reps −1/3 in race week
-        for (r in runs.filter { kind(it) == Kind.SUBT && out(it.date) in 1L..7L }) {
+        for (r in runs.filter { kind(it) == Kind.SUBT && fresh(it) && out(it.date) in 1L..7L }) {
             val s = subtReps(r.desc)
             if (s == null) { skips += Skip(r.date, "${dayLabel(r.date)} · ${r.name.take(24)}: too few reps to cut"); continue }
             picks += Pick("TAPER-reps-${r.id}", Act.SUBT_REPS, r.date, r.id, "${dayLabel(r.date)} · ${r.name.take(24)} reps ${s.note}",

@@ -20,8 +20,8 @@ import kotlin.math.roundToInt
  */
 object PhaseUi {
     /** The race ticker, or null without a race phase today. */
-    fun raceTicker(a: Activity, ui: GymUi, col: LinearLayout): Boolean {
-        val ri = PhaseStore.raceInfo(a) ?: return false
+    fun raceTicker(a: Activity, ui: GymUi, col: LinearLayout, ri: RacePhases.Info? = PhaseStore.raceInfo(a)): Boolean {
+        ri ?: return false
         val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(ui.dp(4), ui.dp(2), ui.dp(4), ui.dp(8)) }
         r.addView(TextView(a).apply { text = RacePhases.ticker(ri); textSize = 13f; setTextColor(GymColors.DIM) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         r.addView(TextView(a).apply {
@@ -33,8 +33,8 @@ object PhaseUi {
     }
 
     /** Taper: Fatigue now → target (range), Fitness floor, projected race morning. Only in a taper with enough history for targets. */
-    fun taperCard(a: Activity, ui: GymUi, col: LinearLayout) {
-        val ri = PhaseStore.raceInfo(a) ?: return
+    fun taperCard(a: Activity, ui: GymUi, col: LinearLayout, ri: RacePhases.Info? = PhaseStore.raceInfo(a)) {
+        ri ?: return
         if (ri.stage != RacePhases.Stage.TAPER) return
         val s = Prefs.snapshot(a) ?: return
         val race = s.races.firstOrNull { it.date == ri.race.date.toString() } ?: return
@@ -50,15 +50,15 @@ object PhaseUi {
         ui.row(c, "Fatigue $fNow → target ${tt.fatTarget.roundToInt()}", "${tt.fatLo.roundToInt()}–${tt.fatHi.roundToInt()}", GymColors.DIM)
         val floorOk = now.ctl >= tt.floor
         ui.row(c, "Fitness floor", "${now.ctl.roundToInt()} ≥ ${tt.floor.roundToInt()} " + if (floorOk) "✓" else "✗", if (floorOk) GymColors.GOOD else GymColors.WARN)
-        if (eve != null) ui.row(c, "Projected race morning", "Fatigue ${eve.atl.roundToInt()} · Form ${FormCalc.fmt(eve.form)}", if (onTarget) GymColors.GOOD else GymColors.WARN)
+        if (eve != null) ui.row(c, "Projected race morning", "Fatigue ${eve.atl.roundToInt()} · Form ${FormCalc.fmt(eve.shownForm)}", if (onTarget) GymColors.GOOD else GymColors.WARN)
         ui.text(c, "Taper picks ›", 13f, GymColors.LINK, top = 6).apply {
             setOnClickListener { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_PICKS)) }
         }
     }
 
     /** Travel build-out: Fitness now → pre-trip Fitness, a progress bar, "See build-out picks ›". */
-    fun refillCard(a: Activity, ui: GymUi, col: LinearLayout) {
-        if (PhaseStore.raceInfo(a) != null) return   // race rules win
+    fun refillCard(a: Activity, ui: GymUi, col: LinearLayout, ri: RacePhases.Info? = PhaseStore.raceInfo(a)) {
+        if (ri != null) return   // race rules win
         val info = TravelStore.phase(a)
         if (info.phase != TravelPhases.Phase.BUILD_OUT) return
         val s = Prefs.snapshot(a) ?: return
