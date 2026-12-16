@@ -317,7 +317,6 @@ class SetupActivity : Activity() {
         return listOf(note("Shows the travel Focus view, Where to run and the travel widgets as if you were at a stop today (or at your current place), with your real plan, load and steps. Nothing is saved or written, and it switches itself off at midnight. Pick a stop of your saved trip, or Live."), b)
     }
 
-    /** Settings → Widgets: what the plan and travel widgets (A–H) show. All on by default; a change redraws them at once. */
     /** Settings → Widgets: "All widgets ›", the in-app gallery to preview and add every widget. */
     private fun galleryLink(): View {
         val d = resources.displayMetrics.density
@@ -328,12 +327,30 @@ class SetupActivity : Activity() {
         }
     }
 
+    /** Settings → Widgets: what the plan and travel widgets (A–I) show, and I's steps target. All on by default; a change redraws them at once. */
     private fun planWidgetViews(): List<View> {
         val d = resources.displayMetrics.density
         val box = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
-        box.addView(TextView(this).apply { text = "Plan & travel widgets (A–H)"; setTextColor(0xFFF2F4F8.toInt()); textSize = 14f; setPadding(0, (14 * d).toInt(), 0, 0) })
+        box.addView(TextView(this).apply { text = "Plan & travel widgets (A–I)"; setTextColor(0xFFF2F4F8.toInt()); textSize = 14f; setPadding(0, (14 * d).toInt(), 0, 0) })
         for ((key, label) in PlanHistory.TOGGLES) row2(box, label, PlanHistory.TOGGLE_HELP[key].orEmpty(), PlanHistory.isOn(this, key)) { PlanHistory.set(this, key, it) }
-        return listOf(box, note("Turned-off parts are removed from the widget, not left blank. Add the widgets from More › Widgets or your launcher's widget list (Training Today · A … H)."))
+        // I · Move day: the steps target
+        box.addView(TextView(this).apply { text = "I · Move day: steps target"; setTextColor(0xFFF2F4F8.toInt()); textSize = 14f; setPadding(0, (12 * d).toInt(), 0, 0) })
+        val tRow = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL; setPadding(0, (6 * d).toInt(), 0, 0) }
+        fun drawTargets() {
+            tRow.removeAllViews()
+            for (t in PlanHistory.MOVE_TARGETS) {
+                val on = PlanHistory.moveTarget(this) == t
+                tRow.addView(TextView(this).apply {
+                    text = PlanCalc.kTarget(t); textSize = 13.5f; setTextColor(if (on) 0xFFF2F4F8.toInt() else 0xFF9AA3B2.toInt())
+                    setBackgroundResource(if (on) R.drawable.chip_on else R.drawable.chip_off)
+                    gravity = android.view.Gravity.CENTER; setPadding((12 * d).toInt(), (7 * d).toInt(), (12 * d).toInt(), (7 * d).toInt())
+                    setOnClickListener { PlanHistory.setMoveTarget(this@SetupActivity, t); drawTargets() }
+                }, android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = (6 * d).toInt() })
+            }
+        }
+        drawTargets()
+        box.addView(tRow)
+        return listOf(box, note("Turned-off parts are removed from the widget, not left blank. Add the widgets from More › Widgets or your launcher's widget list (Training Today · A … I)."))
     }
 
     /** Settings → Home screen: the Today cards with ↑ / ↓ to reorder, saved at once. */

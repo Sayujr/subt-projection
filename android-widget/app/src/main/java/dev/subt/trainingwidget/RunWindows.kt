@@ -144,7 +144,8 @@ object RunWindows {
      * Plans for [days] days from [from]. Today's plan skips windows already started (unless [useNow] is false). With a trip each day uses that
      * day's stop ([RwStore.loadFor]) and that place's forecast; without one every day uses today's settings and forecast, as always.
      */
-    fun plans(ctx: Context, from: LocalDate, days: Int, useNow: Boolean = true): List<Weather.DayPlan> {
+    /** [travelHours]: display only (the travel card), the day's settings with the travel hours 05:00–23:00; the place is unchanged. */
+    fun plans(ctx: Context, from: LocalDate, days: Int, useNow: Boolean = true, travelHours: Boolean = false): List<Weather.DayPlan> {
         val s = RwStore.load(ctx)
         if (s.lat == null || s.lon == null) return emptyList()
         val d = data(ctx) ?: return emptyList()
@@ -157,7 +158,8 @@ object RunWindows {
             val date = from.plusDays(i.toLong())
             val run = Weather.runOf(week, date.toString())
             val now = if (useNow && date == today) nowSec else null
-            val sd = if (trip == null) s else runCatching { RwStore.loadFor(ctx, date) }.getOrDefault(s)
+            val sd0 = if (trip == null) s else runCatching { RwStore.loadFor(ctx, date) }.getOrDefault(s)
+            val sd = if (travelHours) TravelStore.travelHours(sd0) else sd0
             val dd: WxData? = if (sd.lat == s.lat && sd.lon == s.lon) d else { val la = sd.lat; val lo = sd.lon; if (la != null && lo != null) altData(ctx, la, lo) else null }
             runCatching {
                 if (dd == null) throw IllegalStateException("no forecast for that place yet")
@@ -180,6 +182,16 @@ object RunWindows {
         return runCatching {
             Weather.plan(date, dd.all, dd.rb, dd.suns, Weather.runOf(week, date.toString()), sd, fromSec, ZoneId.systemDefault(), fine = dd.fine)
         }.getOrNull()?.takeIf { !it.noData }
+    }
+
+    /**
+     * Display only: the combined forecast hours already cached for a place (the run-window place, or another trip stop's), or null.
+     * Nothing is fetched and nothing changes which place run windows follow.
+     */
+    fun hoursAt(ctx: Context, lat: Double, lon: Double): List<Weather.Combined>? {
+        val s = RwStore.load(ctx)
+        val dd = if (lat == s.lat && lon == s.lon) data(ctx) else altData(ctx, lat, lon)
+        return dd?.all?.takeIf { it.isNotEmpty() }
     }
 
     /** This week's sessions plus the planned ones over the next week (with their intervals.icu event ids). */

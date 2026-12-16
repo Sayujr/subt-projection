@@ -249,6 +249,15 @@ object WeatherApi {
         "&hourly=temperature_2m,apparent_temperature,dew_point_2m,cloud_cover,precipitation,precipitation_probability,uv_index,wind_speed_10m,wind_gusts_10m,weather_code,is_day,visibility" +
         "&daily=sunrise,sunset&models=ecmwf_ifs025,gfs_seamless,ncep_hrrr_conus,ncep_nbm_conus&timezone=auto&forecast_days=7&wind_speed_unit=kmh"
 
+    /**
+     * Read-only: the same forecast models for a place, returned and never stored in the run-window caches (the travel header's weather
+     * for a stop, also in the preview). Null when it can't be fetched. Blocking.
+     */
+    fun omBody(lat: Double, lon: Double): String? = runCatching {
+        val r = http(omUrl(lat, lon))
+        r.body.takeIf { r.code == 200 && Weather.parseOpenMeteo(it)?.models?.isNotEmpty() == true }
+    }.onFailure { DebugLog.error("stop weather", it) }.getOrNull()
+
     /** Fetches the forecast models for a place into the cache [id] ("om" for the place run windows follow today). Throws on failure. */
     fun fetchOm(ctx: Context, lat: Double, lon: Double, id: String) {
         val r = http(omUrl(lat, lon))

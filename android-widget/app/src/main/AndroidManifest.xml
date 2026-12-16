@@ -282,6 +282,18 @@
         </receiver>
 
         <receiver
+            android:name=".PlanMoveWidgetProvider"
+            android:exported="true"
+            android:label="@string/plan_move_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/plan_move_widget_info" />
+        </receiver>
+
+        <receiver
             android:name=".PlanRingWidgetProvider"
             android:exported="true"
             android:label="@string/plan_ring_widget_label">

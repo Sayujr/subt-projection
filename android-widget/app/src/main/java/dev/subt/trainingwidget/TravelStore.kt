@@ -118,6 +118,10 @@ object TravelStore {
     const val TRAVEL_FROM = 5 * 60
     const val TRAVEL_TO = 23 * 60
 
+    /** Display only: [s] with the travel hours (05:00–23:00, no daylight rule), place unchanged. The travel run-window card uses it. */
+    fun travelHours(s: RwSettings): RwSettings =
+        s.copy(auto = false, summerFrom = TRAVEL_FROM, summerTo = TRAVEL_TO, winterFrom = TRAVEL_FROM, winterTo = TRAVEL_TO)
+
     // ---------------------------------------------------------------- Focus
 
     /** Focus mode is on during travel days unless you switched it off; it comes back on the next morning at 06:00. */

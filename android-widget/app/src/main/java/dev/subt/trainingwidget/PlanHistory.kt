@@ -63,7 +63,7 @@ object PlanHistory {
         "w_risk" to "Risk of no run today, from your own history (hidden from 4 days before a race)",
         "w_bar" to "Run windows from 06:00 to 22:00 with the 18:00 and 21:00 lines",
         "w_wx" to "°F (°C), rain and UV of the window",
-        "w_steps" to "Steps against 20k on the travel widgets",
+        "w_steps" to "Steps against 20k on the travel widgets, and against your target on I · Move day",
         "w_heat" to "Opens Strava's running heatmap at your stop",
         "w_count" to "\"Start by HH:MM\" to be done by 18:00",
         "w_pct" to "\"LOW (18%)\" rather than \"LOW\"",
@@ -71,6 +71,14 @@ object PlanHistory {
     )
 
     fun isOn(ctx: Context, key: String): Boolean = sp(ctx).getBoolean(key, true)
+
+    /** I · Move day: the steps target (10k / 15k / 20k, default 20k). */
+    val MOVE_TARGETS = listOf(10_000, 15_000, 20_000)
+    fun moveTarget(ctx: Context): Int = sp(ctx).getInt("w_move_target", 20_000).takeIf { it in MOVE_TARGETS } ?: 20_000
+    fun setMoveTarget(ctx: Context, steps: Int) {
+        sp(ctx).edit().putInt("w_move_target", steps).apply()
+        runCatching { PlanWidgets.renderAll(ctx) }
+    }
 
     fun set(ctx: Context, key: String, on: Boolean) {
         sp(ctx).edit().putBoolean(key, on).apply()

@@ -1456,9 +1456,10 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
     }
 
     /** "Run window · today" under today's call: whole windows, the sky chart (touch to scrub), links; tap the card for the day plan. */
-    fun runWindowCard(col: LinearLayout) {
+    fun runWindowCard(col: LinearLayout, travel: Boolean = false) {
         val zone = java.time.ZoneId.systemDefault()
-        val s = RwStore.load(a)
+        // travel (display only): the 05:00–23:00 travel hours, also while previewing; normal mode is unchanged
+        val s = RwStore.load(a).let { if (travel) TravelStore.travelHours(it) else it }
         val c = card(col)
         if (s.lat == null || s.lon == null) {
             label(c, "Run window")
@@ -1467,7 +1468,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             return
         }
         val today = LocalDate.now()
-        val plans = RunWindows.plans(a, today, 2)
+        val plans = RunWindows.plans(a, today, 2, travelHours = travel)
         RunWindows.autoRefresh(a) { onChange() }
         val p = plans.getOrNull(0)
         if (p == null || p.noData) {
@@ -1504,6 +1505,12 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         rwLabel(c, p, "TODAY")
         swapBanner(c)
         windowBlock(c, p, s, zone, today = true)
+        if (travel) runCatching {
+            // what's dry outside the drawn window (05–23 while travelling), and rain in the morning or at night
+            val ref = p.best ?: RwText.remaining(p, System.currentTimeMillis() / 1000).firstOrNull() ?: p.window
+            TravelDry.lines(p.hours, today, ref?.start, ref?.end, System.currentTimeMillis() / 1000, zone)
+                .forEach { text(c, it.text, 13f, if (it.warn) WARN else GOOD, top = 3) }
+        }.onFailure { DebugLog.error("travel run window: dry hours", it) }
         if (t != null && !t.noData) {
             text(c, "Tomorrow  " + RwText.headline(t, zone).text, 13f, DIM, top = 8)
         }

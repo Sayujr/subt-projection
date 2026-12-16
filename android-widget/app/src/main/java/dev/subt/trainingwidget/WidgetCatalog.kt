@@ -35,6 +35,8 @@ object WidgetCatalog {
             "2×2", R.drawable.preview_plan_ring, PlanWidgets.Kind.RING),
         Entry("plan_risk", PlanRiskWidgetProvider::class.java, Group.NORMAL, R.string.plan_risk_widget_label, R.string.plan_risk_widget_description,
             "2×2", R.drawable.preview_plan_risk, PlanWidgets.Kind.RISK),
+        Entry("plan_move", PlanMoveWidgetProvider::class.java, Group.NORMAL, R.string.plan_move_widget_label, R.string.plan_move_widget_description,
+            "4×2", R.drawable.preview_plan_move, PlanWidgets.Kind.MOVE_NORMAL),
         Entry("travel_focus", TravelFocusWidgetProvider::class.java, Group.TRAVEL, R.string.travel_focus_widget_label, R.string.travel_focus_widget_description,
             "4×3", R.drawable.preview_travel_focus, PlanWidgets.Kind.TRAVEL_FOCUS),
         Entry("travel_move", TravelMoveWidgetProvider::class.java, Group.TRAVEL, R.string.travel_move_widget_label, R.string.travel_move_widget_description,

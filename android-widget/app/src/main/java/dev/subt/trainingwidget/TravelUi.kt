@@ -222,12 +222,19 @@ object TravelUi {
         if (!previewing) top.addView(ui.chip("Focus ✓", true) { TravelStore.setFocus(a, false); ui.toast("Focus off until 06:00 tomorrow"); onChange() })
         h.addView(top)
         ui.text(h, "${stop?.kind?.icon ?: "📍"} ${stop?.city ?: "On the road"}", 19f, GymColors.TEXT, bold = true, top = 4)
+        // the stop's weather, compact, as a map app shows it next to a place (also in the preview)
+        runCatching {
+            val la = stop?.lat; val lo = stop?.lon
+            if (la != null && lo != null) {
+                val wx = StopWeather.cached(a, la, lo)
+                if (wx != null) ui.text(h, StopWeather.line(wx), 13f, GymColors.TEXT, top = 2)
+                else StopWeather.fetchAsync(a, la, lo, onChange)
+            }
+        }.onFailure { DebugLog.error("travel focus: stop weather", it) }
         val sub = listOfNotNull(TravelStore.zoneLabel(stop), stop?.kind?.label, stop?.let { s -> "until ${s.to.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)} ${s.to.dayOfMonth}" },
             stop?.takeIf { !it.located }?.let { "place not found: run windows stay at home" })
         ui.text(h, sub.joinToString(" · "), 12.5f, GymColors.DIM, top = 2)
         h.setOnClickListener { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_TRIP)) }
-        // "Add a travel widget" carousel up top until one is on the home screen (or "Not now" for today); then a "Widgets ›" link at the bottom
-        val carousel = runCatching { WidgetsUi.travelCarousel(a, col, onChange) }.onFailure { DebugLog.error("travel focus: widget carousel", it) }.getOrDefault(false)
 
         runCatching { todayRow(a, ui, col, onChange) }.onFailure { DebugLog.error("travel focus: today row", it) }
         runCatching { proxyCard(a, ui, col, onChange) }
@@ -289,9 +296,13 @@ object TravelUi {
             }
         }
 
-        // run windows at the stop, with the travel limits
-        runCatching { AppScreens(a, wDp, onChange).runWindowCard(col) }
+        // run windows at the stop, with the travel hours (05–23) and what's dry outside the window
+        runCatching { AppScreens(a, wDp, onChange).runWindowCard(col, travel = true) }
         ui.text(col, "🏃 outside 05–23 while travelling · 🏋 treadmill: any time", 12.5f, GymColors.DIM).apply { setPadding(ui.dp(4), 0, 0, ui.dp(10)) }
+
+        // "Add a travel widget" carousel, below Today, Where to run and the run window, until one is on the home screen (or "Not now"
+        // for today); then a "Widgets ›" link at the bottom
+        val carousel = runCatching { WidgetsUi.travelCarousel(a, col, onChange) }.onFailure { DebugLog.error("travel focus: widget carousel", it) }.getOrDefault(false)
 
         ui.button(col, "Plan ahead ›", primary = true) { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_PLAN)) }
         ui.button(col, "📍 Where to run ›") { RouteUi.open(a) }

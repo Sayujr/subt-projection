@@ -29,9 +29,11 @@
     <string name="travel_focus_widget_label">Training Today · E · Travel focus</string>
     <string name="travel_focus_widget_description">Travel mode: stop, today\'s run and window, week load, steps, long run, Map / Heatmap / Plan tomorrow</string>
     <string name="travel_move_widget_label">Training Today · F · Move day</string>
-    <string name="travel_move_widget_description">Travel mode: run before you leave and a backup where you arrive</string>
+    <string name="travel_move_widget_description">Travel mode: run before you leave, a backup where you arrive, and steps against 20k with the pace to get there</string>
     <string name="travel_small_widget_label">Training Today · G · Small travel</string>
     <string name="travel_small_widget_description">Travel mode: stop, next run time, steps and the load floor</string>
     <string name="travel_steps_widget_label">Training Today · H · Steps &amp; floor</string>
     <string name="travel_steps_widget_description">Travel mode: steps against 20k and week load against the floor</string>
+    <string name="plan_move_widget_label">Training Today · I · Move day</string>
+    <string name="plan_move_widget_description">A day to move a lot: today\'s run window and start-by, steps against your target (10k / 15k / 20k) and the pace per hour to 21:00</string>
 </resources>

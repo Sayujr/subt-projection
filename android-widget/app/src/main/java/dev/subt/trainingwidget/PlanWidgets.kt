@@ -23,7 +23,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import dev.subt.trainingwidget.WidgetRenderer as R0
 
-// ---------------------------------------------------------------- the eight providers (each its own entry in the launcher's widget list)
+// ---------------------------------------------------------------- the nine providers (each its own entry in the launcher's widget list)
 
 /** Shared provider for the plan widgets: renders its [kind], keeps the 15-minute countdown tick armed. */
 abstract class PlanWidgetProvider : BaseWidgetProvider() {
@@ -62,6 +62,8 @@ class TravelMoveWidgetProvider : PlanWidgetProvider() { override val kind = Plan
 class TravelSmallWidgetProvider : PlanWidgetProvider() { override val kind = PlanWidgets.Kind.TRAVEL_SMALL }
 /** H · Steps & floor (2×2). */
 class TravelStepsWidgetProvider : PlanWidgetProvider() { override val kind = PlanWidgets.Kind.STEPS_FLOOR }
+/** I · Move day (4×2), normal days: the run window and start-by, and steps against your target. */
+class PlanMoveWidgetProvider : PlanWidgetProvider() { override val kind = PlanWidgets.Kind.MOVE_NORMAL }
 
 /**
  * The plan widgets: four for normal days (countdown, plan & fallback, ring, risk tile) and four for travel (focus, move day, small travel,
@@ -78,6 +80,7 @@ object PlanWidgets {
         MOVE_DAY(TravelMoveWidgetProvider::class.java, false, true),
         TRAVEL_SMALL(TravelSmallWidgetProvider::class.java, true, true),
         STEPS_FLOOR(TravelStepsWidgetProvider::class.java, true, true),
+        MOVE_NORMAL(PlanMoveWidgetProvider::class.java, false, false),
     }
 
     val PROVIDERS: List<Class<*>> = Kind.entries.map { it.cls }
@@ -259,6 +262,7 @@ object PlanWidgets {
             Kind.MOVE_DAY -> moveDay(ctx, v, wDp, hDp, d)
             Kind.TRAVEL_SMALL -> travelSmall(ctx, v, d)
             Kind.STEPS_FLOOR -> stepsFloor(ctx, v, wDp, hDp, d)
+            Kind.MOVE_NORMAL -> moveNormal(ctx, v, wDp, hDp, d)
         }
         return v
     }
@@ -584,34 +588,102 @@ object PlanWidgets {
         val dest = trip.stopOn(d.today) ?: run { travelFocus(ctx, v, wDp, hDp, d, compact = true); return }
         val origin = trip.originOn(d.today)
         val times = listOfNotNull(dest.depart, dest.arrive).joinToString("–")
-        set(v, R.id.pw_title, "Today: ${origin?.city ?: "Home"} → ${dest.city}" + " (${dest.kind.label}${if (times.isNotBlank()) " $times" else ""})", TEXT)
+        // a move day: get the run in, and move a lot
+        set(v, R.id.pw_chip, (if (d.preview) "Preview · " else "") + "Move day — get the run in and move a lot", ORANGE)
+        set(v, R.id.pw_title, "${origin?.city ?: "Home"} → ${dest.city}" + " (${dest.kind.label}${if (times.isNotBlank()) " $times" else ""})", DIM)
+        v.setTextViewTextSize(R.id.pw_title, TypedValue.COMPLEX_UNIT_SP, 12f)
         set(v, R.id.pw_status, null)
         val leaveMin = Travel.minuteOf(dest.depart) ?: Travel.minuteOf(dest.arrive) ?: 12 * 60
         val before = if (d.mode == PlanCalc.Mode.DONE) emptyList<Pair<Weather.Window, Int>>() else d.ahead.filter { dayMin(it.start) < leaveMin }
             .map { w -> val endMin = minOf(dayMin(w.end), leaveMin); w to endMin }
         when {
-            d.mode == PlanCalc.Mode.DONE -> set(v, R.id.pw_big, "✓ ${runLabel(d.run)} done", GREEN)
-            d.mode == PlanCalc.Mode.REST -> set(v, R.id.pw_big, "Rest day: travel easy", GREEN)
+            d.mode == PlanCalc.Mode.DONE -> set(v, R.id.pw_big, "✓ ${runLabel(d.run)} done — now the steps", GREEN)
+            d.mode == PlanCalc.Mode.REST -> set(v, R.id.pw_big, "Rest day: travel easy, keep moving", GREEN)
             before.isNotEmpty() -> { val (w, e) = before.first(); set(v, R.id.pw_big, "Run before you leave: ${hm(w.start)}–${PlanCalc.hhmm(e)}", GREEN) }
             else -> set(v, R.id.pw_big, "No window before you leave", AMBER)
         }
-        v.setTextViewTextSize(R.id.pw_big, TypedValue.COMPLEX_UNIT_SP, 18f)
-        // "Where:" the top route for the run before you leave (Settings → Widgets → Where line)
-        set(v, R.id.pw_sub, if (d.mode == PlanCalc.Mode.DONE || d.mode == PlanCalc.Mode.REST) null else runCatching { RouteUi.widgetLine(ctx, d.today) }.getOrNull(), BLUE)
-        // backup at the destination after arrival (its cached forecast), and the steps
+        v.setTextViewTextSize(R.id.pw_big, TypedValue.COMPLEX_UNIT_SP, 19f)
+        // "Where:" the top route for the run before you leave (Settings → Widgets → Where line), when there is room
+        set(v, R.id.pw_sub, if (d.mode == PlanCalc.Mode.DONE || d.mode == PlanCalc.Mode.REST || hDp < 165) null else runCatching { RouteUi.widgetLine(ctx, d.today) }.getOrNull(), BLUE)
+        // backup at the destination after arrival (its cached forecast): prominent
         val backup = if (d.mode == PlanCalc.Mode.COUNTDOWN || d.mode == PlanCalc.Mode.FALLBACK) {
             val la = dest.lat; val lo = dest.lon
             val arr = (Travel.minuteOf(dest.arrive) ?: leaveMin).coerceAtLeast(d.nowMin)
             val fromSec = Weather.atMinutes(d.today, arr, zone)
-            if (la != null && lo != null) runCatching { RunWindows.planAt(ctx, d.today, la, lo, fromSec) }.getOrNull()
+            (if (la != null && lo != null) runCatching { RunWindows.planAt(ctx, d.today, la, lo, fromSec) }.getOrNull()
                 ?.let { p -> (Weather.ahead(p.windows, fromSec, p.needSec) + Weather.ahead(p.night, fromSec, p.needSec)).minByOrNull { it.start } }
-                ?.let { "Backup: ${dest.city} ${range(it)}" }
-            else null
+                ?.let { "Backup: run in ${Travel.splitCity(dest.city).first} ${range(it)}" } else null) ?: "Backup: treadmill any time"
         } else null
-        val steps = stepsToday(d)?.takeIf { d.t.steps }?.let { "Steps ${PlanCalc.kSteps(it)} / 20k" }
-        set(v, R.id.pw_extra, listOfNotNull(backup ?: if (d.mode == PlanCalc.Mode.COUNTDOWN || d.mode == PlanCalc.Mode.FALLBACK) "Backup: treadmill any time" else null, steps)
-            .joinToString(" · ").ifBlank { null }, AMBER)
-        barImage(ctx, v, R.id.pw_bar, wDp, d.p0, d.nowMin, d)
+        set(v, R.id.pw_extra, backup?.let { bold(it) }, AMBER)
+        if (backup != null) v.setTextViewTextSize(R.id.pw_extra, TypedValue.COMPLEX_UNIT_SP, 13.5f)
+        // steps: a bar against 20k, what's left, and per hour till 21:00
+        val st = stepsToday(d)
+        if (d.t.steps && st != null) {
+            val target = Steps.TRAVEL_LINE
+            v.setViewVisibility(R.id.pw_steps_bar, View.VISIBLE)
+            v.setImageViewBitmap(R.id.pw_steps_bar, PlanDraw.progress(ctx, st / target.toFloat(), if (st >= target) GREEN else BLUE,
+                px(ctx, (wDp - 28).coerceAtLeast(120).toFloat()), px(ctx, 7f)))
+            val line = if (st >= target) "Steps ${PlanCalc.kSteps(st)} ✓ 20k — a real move day"
+            else listOfNotNull("Steps ${PlanCalc.kSteps(st)} / 20k", PlanCalc.toGoText(st, target), PlanCalc.paceText(st, target, d.nowMin), "walk at each stop").joinToString(" · ")
+            set(v, R.id.pw_steps_text, line, if (st >= target) GREEN else TEXT)
+        }
+        if (hDp >= 165) barImage(ctx, v, R.id.pw_bar, wDp, d.p0, d.nowMin, d) else v.setViewVisibility(R.id.pw_bar, View.GONE)
+        v.setViewVisibility(R.id.pw_risk, View.GONE)
+    }
+
+    private fun bold(t: String): CharSequence = android.text.SpannableString(t).apply {
+        setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, t.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
+    // ---------------------------------------------------------------- I · move day (normal days)
+
+    /**
+     * For a day you want to move a lot: today's run window and start-by (as A), steps against your target (Settings → Widgets: 10k /
+     * 15k / 20k) as a ring, the steps left and the pace per hour to 21:00, ✓ when the run is done and the target met. Only what's left
+     * is said, never "behind" (also in the positive-only days before a race); no risk line.
+     */
+    private fun moveNormal(ctx: Context, v: RemoteViews, wDp: Int, hDp: Int, d: Data) {
+        val tight = hDp < 125
+        val target = PlanHistory.moveTarget(ctx)
+        val st = stepsToday(d)?.takeIf { d.t.steps }
+        val met = st != null && st >= target
+        val runDone = d.mode == PlanCalc.Mode.DONE
+        val rest = d.mode == PlanCalc.Mode.REST
+        set(v, R.id.pw_title, "Move day · " + if (rest) "no run today" else runLabel(d.run), TEXT)
+        set(v, R.id.pw_status, when {
+            (runDone || rest) && met -> "✓ all done"
+            runDone -> "run ✓"
+            rest -> null
+            else -> "not done yet"
+        }, if (runDone || rest) GREEN else AMBER)
+        val w = d.ahead.firstOrNull()
+        when {
+            runDone && met -> { set(v, R.id.pw_big, "✓ Run · ✓ ${PlanCalc.kTarget(target)}", GREEN); set(v, R.id.pw_sub, "Great move day", DIM) }
+            runDone || rest -> {
+                set(v, R.id.pw_big, if (runDone) "✓ Run done" else if (met) "✓ ${PlanCalc.kTarget(target)} steps" else "Walk it today", GREEN)
+                set(v, R.id.pw_sub, if (st != null && !met) "Now the steps: ${PlanCalc.toGoText(st, target)}" else tomorrowWin(d)?.let { "Tomorrow ${range(it)}" }, DIM)
+            }
+            d.mode == PlanCalc.Mode.FALLBACK -> {
+                val night = d.nightAhead.firstOrNull()
+                set(v, R.id.pw_big, night?.let { "Night run ${range(it)}" } ?: if (w != null) "Run ${range(w)}" else "Treadmill any time", if (night != null) PURPLE else if (w != null) winColor(w) else PURPLE)
+                set(v, R.id.pw_sub, "${runLabel(d.run)} still counts till ${PlanCalc.hhmm(PlanCalc.LATE_MIN)}", DIM)
+            }
+            else -> {
+                val left = PlanCalc.leftMin(d.startBy, d.nowMin)
+                if (d.t.countdown) set(v, R.id.pw_big, if (left >= 0) "Start by ${PlanCalc.hhmm(d.startBy)}" else "Start now", if (left < 30) AMBER else GREEN)
+                else set(v, R.id.pw_big, if (w != null) "Go ${range(w)}" else "No window left today", if (w != null) winColor(w) else AMBER)
+                set(v, R.id.pw_sub, if (tight) null else listOfNotNull(w?.let { "Window ${range(it)}" } ?: "Backup: treadmill any time", w?.takeIf { d.t.weather }?.let { wxLine(it) }).joinToString(" · "), DIM)
+            }
+        }
+        if (st != null) {
+            v.setViewVisibility(R.id.pw_side, View.VISIBLE)
+            v.setViewVisibility(R.id.pw_side_img, View.VISIBLE)
+            v.setImageViewBitmap(R.id.pw_side_img, PlanDraw.ring(ctx, st / target.toFloat(), if (met) GREEN else BLUE, PlanCalc.kSteps(st), "of ${PlanCalc.kTarget(target)}", px(ctx, 64f)))
+            set(v, R.id.pw_side1, if (met) "✓ steps" else PlanCalc.toGoText(st, target), if (met) GREEN else TEXT)
+            set(v, R.id.pw_side2, null)
+            set(v, R.id.pw_extra, if (met) null else PlanCalc.paceText(st, target, d.nowMin)?.let { "$it till ${PlanCalc.hhmm(PlanCalc.LATE_MIN)}" }, BLUE)
+        } else v.setViewVisibility(R.id.pw_side, View.GONE)
+        barImage(ctx, v, R.id.pw_bar, wDp, if (runDone || rest) d.p1 else d.p0, if (runDone || rest) null else d.nowMin, d)
         v.setViewVisibility(R.id.pw_risk, View.GONE)
     }
 
@@ -734,6 +806,17 @@ internal object PlanDraw {
         while (smallP.measureText(small) > s * 0.72f && smallP.textSize > 6 * dn) smallP.textSize *= 0.92f
         c.drawText(big, s / 2f, s / 2f + bigP.textSize * 0.25f, bigP)
         c.drawText(small, s / 2f, s / 2f + bigP.textSize * 0.25f + smallP.textSize * 1.5f, smallP)
+        return b
+    }
+
+    /** A thin progress bar [frac] full (steps against a target). */
+    fun progress(ctx: Context, frac: Float, color: Int, w: Int, h: Int): Bitmap {
+        val b = Bitmap.createBitmap(w.coerceAtLeast(10), h.coerceAtLeast(4), Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        val r = b.height / 2f
+        c.drawRoundRect(RectF(0f, 0f, b.width.toFloat(), b.height.toFloat()), r, r, paint(TRACK))
+        val f = frac.coerceIn(0f, 1f)
+        if (f > 0f) c.drawRoundRect(RectF(0f, 0f, maxOf(b.height.toFloat(), b.width * f), b.height.toFloat()), r, r, paint(color))
         return b
     }
 
