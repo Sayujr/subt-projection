@@ -205,6 +205,12 @@ object TravelUi {
         col.addView(r)
     }
 
+    /**
+     * The travel Focus home, top to bottom: the preview banner; the hero (sky by time of day and weather, the sun on its arc, the stop,
+     * its weather, sunrise / sunset, the run bar); walk from steps, Home again? and a move day when they apply; Where (mini-map and the
+     * three picks); the rings (steps, week load, long run) with SubT minutes; the trip timeline; Today and today's plan; the full run
+     * window; the travel widget card; the buttons.
+     */
     fun focus(a: Activity, col: LinearLayout, wDp: Int, onChange: () -> Unit) {
         val ui = GymUi(a)
         val today = LocalDate.now()
@@ -214,76 +220,28 @@ object TravelUi {
         val stop = TravelStore.uiTripStop(a)
         PreviewUi.banner(a, col, onChange)
 
-        // header: stop · zone · day N of M, Focus toggle
-        val h = ui.card(col)
-        val top = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(TextView(a).apply { text = "✈ TRAVEL · DAY ${info.day} OF ${info.length}"; letterSpacing = 0.08f; textSize = 11f; setTextColor(GymColors.DIM) },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        if (!previewing) top.addView(ui.chip("Focus ✓", true) { TravelStore.setFocus(a, false); ui.toast("Focus off until 06:00 tomorrow"); onChange() })
-        h.addView(top)
-        ui.text(h, "${stop?.kind?.icon ?: "📍"} ${stop?.city ?: "On the road"}", 19f, GymColors.TEXT, bold = true, top = 4)
-        // the stop's weather, compact, as a map app shows it next to a place (also in the preview)
-        runCatching {
-            val la = stop?.lat; val lo = stop?.lon
-            if (la != null && lo != null) {
-                val wx = StopWeather.cached(a, la, lo)
-                if (wx != null) ui.text(h, StopWeather.line(wx), 13f, GymColors.TEXT, top = 2)
-                else StopWeather.fetchAsync(a, la, lo, onChange)
-            }
-        }.onFailure { DebugLog.error("travel focus: stop weather", it) }
-        val sub = listOfNotNull(TravelStore.zoneLabel(stop), stop?.kind?.label, stop?.let { s -> "until ${s.to.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)} ${s.to.dayOfMonth}" },
-            stop?.takeIf { !it.located }?.let { "place not found: run windows stay at home" })
-        ui.text(h, sub.joinToString(" · "), 12.5f, GymColors.DIM, top = 2)
-        h.setOnClickListener { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_TRIP)) }
+        // hero: sky, sun, stop, weather, sunrise / sunset, Focus ✓, the run bar (tap: Trip; the bar: today's workout)
+        runCatching { TravelHome.hero(a, col, info, stop, previewing, onChange) }.onFailure { DebugLog.error("travel focus: hero", it) }
 
-        runCatching { todayRow(a, ui, col, onChange) }.onFailure { DebugLog.error("travel focus: today row", it) }
+        // only when they apply: walk from steps (Undo), Home again?, a move day today or tomorrow
         runCatching { proxyCard(a, ui, col, onChange) }
         runCatching { homeAgainCard(a, ui, col, onChange) }
-        // where to run: shade tip, three picks near the stay, and a move day's before / after options
-        runCatching { RouteUi.shadeTipCard(a, col) }.onFailure { DebugLog.error("travel focus: shade tip", it) }
-        runCatching { RouteUi.nearYouCard(a, col, onChange) }.onFailure { DebugLog.error("travel focus: where to run", it) }
         runCatching { RouteUi.moveDayCard(a, col, onChange) }.onFailure { DebugLog.error("travel focus: move day", it) }
 
+        // where: mini-map of the top pick, the other two, the shade tip
+        runCatching { RouteUi.whereCard(a, col, onChange) }.onFailure { DebugLog.error("travel focus: where to run", it) }
+
+        // rings: steps vs 20k, week load vs floor, long run; SubT minutes
         val s = Prefs.snapshot(a)
         val c = s?.let { runCatching { TravelWrites.ctx(a, it, today) }.getOrNull() }
-        if (c != null) {
-            // week load: so far vs floor (half the plan) vs normal, and where it lands
-            val wk = ui.card(col)
-            ui.label(wk, "This week's load", "Floor: half of this week's normal planned load (from before travel changed it), enough to hold Fitness while away. Normal: that full plan. Projection: done so far plus what's still planned this week. Loads from intervals.icu.")
-            val lands = TravelPlan.weekLands(c, TravelWrites.savedPlan(a).filter { !it.date.isBefore(today) })
-            ui.text(wk, TravelPlan.whereText(c), 15f, GymColors.TEXT, top = 4)
-            ui.addView(wk, LoadBar(a, c.weekDone, lands, c.floor, c.normalOf(c.thisMonday)), ui.dp(30), 6)
-            val col2 = if (lands >= c.floor) GymColors.GOOD else GymColors.WARN
-            ui.text(wk, "Projected ${lands.toInt()}" + if (lands >= c.floor) " · above the floor ✓" else " · ${(c.floor - lands).roundToInt()} under the floor", 13f, col2, top = 4)
+        val lands = c?.let { runCatching { TravelPlan.weekLands(it, TravelWrites.savedPlan(a).filter { d -> !d.date.isBefore(today) }) }.getOrNull() }
+        runCatching { TravelHome.rings(a, col, c, lands, onChange) }.onFailure { DebugLog.error("travel focus: rings", it) }
 
-            // long run
-            val lr = ui.card(col)
-            ui.label(lr, "Long run", "While travelling, a run of 90 min or more every 5–7 days keeps the base. Easy, capped at 2h20.")
-            val since = c.daysSinceLong
-            if (since == null || since >= 5) {
-                ui.text(lr, if (since == null) "No run of 90 min+ lately" else "No run of 90 min+ in $since days", 15f, GymColors.WARN, top = 4)
-                ui.text(lr, "Fit an easy 1h30 (at most 2h20) into a free part of a day.", 12.5f, GymColors.DIM, top = 2)
-                ui.button(lr, "Plan it ›") { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_PLAN)) }
-            } else ui.text(lr, "Last one $since day${if (since == 1) "" else "s"} ago ✓", 15f, GymColors.GOOD, top = 4)
+        // the trip: stops, dates, today
+        runCatching { TravelHome.timeline(a, col) }.onFailure { DebugLog.error("travel focus: timeline", it) }
 
-            // SubT minutes
-            val st = ui.card(col)
-            ui.label(st, "SubT minutes")
-            val subtCol = if (c.subtPlanned == 0 || c.subtDone >= c.subtPlanned) GymColors.GOOD else GymColors.TEXT
-            ui.text(st, "${c.subtDone} of ${c.subtPlanned} min this week", 15f, subtCol, top = 4)
-        }
-
-        // steps vs 20k
-        StepsStore.view(a)?.let { v ->
-            val sc = ui.card(col)
-            ui.label(sc, "Steps · travel target 20k")
-            val t = v.steps[today] ?: 0
-            ui.text(sc, "Today ${Steps.fmt(t)} of 20,000", 15f, if (t >= Steps.TRAVEL_LINE) GymColors.GOOD else GymColors.TEXT, top = 4)
-            ui.addView(sc, ProgressView(a, t / Steps.TRAVEL_LINE.toDouble(), if (t >= Steps.TRAVEL_LINE) GymColors.GOOD else BLUE), ui.dp(8), 6)
-            val avg = v.pace.avg.toInt()
-            ui.text(sc, "Week average ${Steps.fmt(avg)} of 20,000", 13f, GymColors.DIM, top = 8)
-            ui.addView(sc, ProgressView(a, avg / Steps.TRAVEL_LINE.toDouble(), if (avg >= Steps.TRAVEL_LINE) GymColors.GOOD else BLUE), ui.dp(8), 6)
-        }
+        // today: runs and gym, done or to do, Heatmap, Where
+        runCatching { todayRow(a, ui, col, onChange) }.onFailure { DebugLog.error("travel focus: today row", it) }
 
         // today's saved plan
         TravelWrites.savedPlan(a).firstOrNull { it.date == today }?.takeIf { it.picks.isNotEmpty() || it.walkMin > 0 }?.let { d ->

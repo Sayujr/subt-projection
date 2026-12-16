@@ -290,7 +290,9 @@ object RouteEngine {
             RouteStore.Brief(p.name, accessText(p.access), if (o.night) null else shadePct(p),
                 tags(p, o).filter { !it.first.startsWith("shade") }.take(3).joinToString(" · ") { it.first }, c.lat, c.lon, zoom(p),
                 (6..18).map { h -> p.shade?.byHour?.get(h)?.let { (it * 100).roundToInt() } ?: -1 }, o.night,
-                if (p.kind == RouteFinder.Kind.LOOP) "loop" else if (p.kind == RouteFinder.Kind.DOOR) "from the door" else "out & back")
+                if (p.kind == RouteFinder.Kind.LOOP) "loop" else if (p.kind == RouteFinder.Kind.DOOR) "from the door" else "out & back",
+                RouteStore.thin(p.trail.map { it.lat to it.lon }),
+                if (p.access.mode == RouteFinder.Mode.DRIVE) emptyList() else RouteStore.thin(p.access.path.map { it.lat to it.lon }, 20), p.outM)
         }
         val nightLine = if (!o.night && !o.allTimes) o.otherPicks.take(2).joinToString(" or ") { it.name }.ifBlank { null }?.let { "Dawn / night: $it" } else null
         return RouteStore.Summary(o.input.key, o.input.date, o.at, if (o.input.windowKnown) window(o) else null, o.startMin, o.night, briefs, shadeTip(o), nightLine)

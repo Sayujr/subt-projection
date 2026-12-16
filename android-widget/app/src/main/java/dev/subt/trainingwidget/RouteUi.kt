@@ -203,6 +203,87 @@ object RouteUi {
         sum.nightLine?.let { ui.text(c, it, 12f, RouteColors.PURPLE, top = 8) }
     }
 
+    private const val NEAR_NOTE = "From OpenStreetMap paths, parks, creeks and lights around your stay (set it on the Where to run page; " +
+        "the exact spot stays on this phone). Ranked by shade, nature, out & back and few crossings by day; lit, popular, crossings and traffic at night."
+
+    /**
+     * The travel Focus home's Where card: a mini-map of the top pick (your saved one first) with its name, access and shape, tags and the
+     * turn point; the other two picks as short rows, the shade tip as one line, See all ›. The same loading / Retry / Find routes states as
+     * "Where to run near you".
+     */
+    fun whereCard(a: Activity, col: LinearLayout, onChange: () -> Unit) {
+        val place = RouteInputs.today(a) ?: return
+        val ui = GymUi(a)
+        val c = ui.card(col)
+        ui.label(c, "Where to run near you", NEAR_NOTE)
+        val sum = RouteStore.summary(a, place.key)?.takeIf { it.date == place.date }
+        fun seeAll() = c.addView(TextView(a).apply {
+            text = "See all ›"; textSize = 13.5f; setTextColor(GymColors.LINK); setPadding(0, ui.dp(10), ui.dp(8), ui.dp(2))
+            setOnClickListener { open(a, place.key) }
+        })
+        if (sum == null) {
+            refreshAsync(a, place, onChange)
+            val err = failure(place.key)
+            when {
+                isRunning(place.key) -> ui.text(c, "Finding routes around ${place.label}…", 13f, GymColors.DIM, top = 6)
+                err != null -> {
+                    ui.text(c, "Couldn't load routes: $err", 13f, GymColors.WARN, top = 6)
+                    ui.button(c, "Retry") { refreshAsync(a, place, onChange, force = true); onChange() }
+                }
+                else -> {
+                    ui.text(c, "Routes around ${place.label} aren't worked out yet.", 13f, GymColors.DIM, top = 6)
+                    ui.button(c, "Find routes") { refreshAsync(a, place, onChange, force = true); onChange() }
+                }
+            }
+            c.setOnClickListener { open(a, place.key) }
+            seeAll()
+            return
+        }
+        if (sum.picks.isEmpty()) {
+            ui.text(c, RouteFinder.emptyMessage(RouteStore.limits(a, place.date)) + ". Tap to change it.", 13f, GymColors.DIM, top = 6)
+            c.setOnClickListener { open(a, place.key) }
+        } else {
+            val saved = RouteStore.savedPick(a, place.key)
+            val best = sum.picks.firstOrNull { it.name == saved } ?: sum.picks.first()
+            val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(10), 0, 0); setOnClickListener { open(a, place.key) } }
+            row.addView(MiniRouteView(a, best), LinearLayout.LayoutParams(0, ui.dp(132), 0.42f))
+            val r = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(12), 0, 0, 0) }
+            r.addView(TextView(a).apply { text = "WHERE"; textSize = 11f; letterSpacing = 0.08f; setTextColor(GymColors.DIM) })
+            r.addView(TextView(a).apply { text = best.name; textSize = 16.5f; setTextColor(GymColors.TEXT); maxLines = 2
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL) })
+            r.addView(TextView(a).apply { text = listOf(best.access.lowercase(), best.kindWord).filter { it.isNotBlank() }.joinToString(" · "); textSize = 13f; setTextColor(GymColors.DIM) })
+            val tags = listOfNotNull(best.shadePct?.takeIf { !sum.night }?.let { "shade $it% @${RGeo.hourWord(sum.startMin / 60)}" }) +
+                best.tags.split(" · ").map { it.trim() }.filter { it.isNotEmpty() }
+            if (tags.isNotEmpty()) {
+                val fr = FlowRow(a, ui.dp(6))
+                tags.forEach { fr.addView(FlowRow.tag(a, it, FocusText.tagTone(it))) }
+                r.addView(fr, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(6) })
+            }
+            r.addView(TextView(a).apply {
+                text = listOfNotNull(FocusText.turn(best.outM, best.kindWord), "Map ›").joinToString(" · "); textSize = 13f; setTextColor(GymColors.LINK); setPadding(0, ui.dp(8), 0, 0)
+            })
+            row.addView(r, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.58f))
+            c.addView(row)
+            // the other picks, one short row each
+            val dots = listOf(GymColors.WARN, RouteColors.WATER)
+            for ((i, p) in sum.picks.filter { it !== best }.withIndex()) {
+                val pr = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, ui.dp(10), 0, 0) }
+                pr.addView(TextView(a).apply { text = "●"; textSize = 12f; setTextColor(dots[i % 2]); setPadding(0, 0, ui.dp(8), 0) })
+                val oneTag = p.shadePct?.takeIf { !sum.night }?.let { "shade $it%" } ?: p.tags.split(" · ").firstOrNull()?.trim()?.ifEmpty { null }
+                pr.addView(TextView(a).apply {
+                    text = listOfNotNull(p.name, p.access.lowercase().ifBlank { null }, oneTag).joinToString(" · "); textSize = 13.5f; setTextColor(GymColors.TEXT); maxLines = 2
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                pr.setOnClickListener { open(a, place.key) }
+                c.addView(pr)
+            }
+        }
+        sum.tip?.let { tip ->
+            ui.text(c, "☀ Shade tip: $tip", 12.5f, RouteColors.WATER, top = 10).setOnClickListener { open(a, place.key) }
+        }
+        sum.nightLine?.let { ui.text(c, it, 12f, RouteColors.PURPLE, top = 8) }
+        seeAll()
+    }
+
     /** Tomorrow (or today) is a move day: run before you leave at the origin, or after you arrive at the destination. */
     fun moveDayCard(a: Activity, col: LinearLayout, onChange: () -> Unit) {
         val trip = runCatching { TravelStore.trip(a) }.getOrNull() ?: return

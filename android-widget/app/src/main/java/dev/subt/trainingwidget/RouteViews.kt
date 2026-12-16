@@ -181,3 +181,61 @@ class RouteMapView(ctx: Context, private val o: RouteEngine.Output, private val 
         c.drawText("dark green = trees · blue = water · green = suggested trail · □ = crossing", 12 * d, 18 * d, leg)
     }
 }
+
+/**
+ * The small map on the travel Focus home's Where card: the top pick's trail (green), the way there (dashed), the join and the turn point,
+ * from the geometry kept with the summary. Without it (a summary from before), a plain map tile with a pin.
+ */
+class MiniRouteView(ctx: Context, private val b: RouteStore.Brief) : View(ctx) {
+    private val d = resources.displayMetrics.density
+    private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = RouteColors.MAP_BG }
+    private val tree = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = RouteColors.TREE }
+    private val trailP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = RouteColors.TRAIL; style = Paint.Style.STROKE; strokeWidth = 3.5f * d; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private val wayP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = RouteColors.WATER; style = Paint.Style.STROKE; strokeWidth = 2.5f * d; strokeCap = Paint.Cap.ROUND
+        pathEffect = DashPathEffect(floatArrayOf(6 * d, 5 * d), 0f)
+    }
+    private val joinP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF2F4F8.toInt() }
+    private val turnP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = RouteColors.TURN }
+    private val pin = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; textSize = 22 * d }
+    private val trail = Path(); private val way = Path()
+    private var blobs = emptyList<Pair<Float, Float>>()
+    private var join: Pair<Float, Float>? = null; private var turn: Pair<Float, Float>? = null
+    private val rect = RectF()
+
+    init { contentDescription = "Map of ${b.name}" }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        trail.reset(); way.reset(); join = null; turn = null; blobs = emptyList()
+        if (b.trail.size < 2 || w == 0 || h == 0) return
+        val all = b.trail + b.way
+        val box = RGeo.BBox.of(all) ?: return
+        val proj = RGeo.Proj(box.centerLat, box.centerLon)
+        val x0 = proj.x(box.w); val x1 = proj.x(box.e); val y0 = proj.y(box.s); val y1 = proj.y(box.n)
+        val pad = 14 * d
+        val s = min((w - 2 * pad) / max(x1 - x0, 1.0), (h - 2 * pad) / max(y1 - y0, 1.0)).toFloat()
+        val ox = w / 2f - ((x0 + x1) / 2).toFloat() * s
+        val oy = h / 2f + ((y0 + y1) / 2).toFloat() * s
+        fun pt(p: Pair<Double, Double>) = (ox + proj.x(p.second).toFloat() * s) to (oy - proj.y(p.first).toFloat() * s)
+        val tp = b.trail.map { pt(it) }
+        trail.moveTo(tp[0].first, tp[0].second); tp.drop(1).forEach { trail.lineTo(it.first, it.second) }
+        if (b.way.size >= 2) { val wp = b.way.map { pt(it) }; way.moveTo(wp[0].first, wp[0].second); wp.drop(1).forEach { way.lineTo(it.first, it.second) } }
+        blobs = listOf(0.2, 0.5, 0.8).map { tp[(it * (tp.size - 1)).toInt()] }
+        join = tp.first()
+        if (b.kindWord != "loop") turn = tp.last()
+    }
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        rect.set(0f, 0f, w, h)
+        c.drawRoundRect(rect, 12 * d, 12 * d, bg)
+        if (join == null) { c.drawText("📍", w / 2, h / 2 + 8 * d, pin); return }
+        c.save(); c.clipRect(rect)
+        for ((x, y) in blobs) c.drawCircle(x + 6 * d, y - 4 * d, min(w, h) * 0.2f, tree)
+        c.drawPath(way, wayP)
+        c.drawPath(trail, trailP)
+        join?.let { c.drawCircle(it.first, it.second, 5.5f * d, joinP) }
+        turn?.let { c.drawCircle(it.first, it.second, 5.5f * d, turnP) }
+        c.restore()
+    }
+}

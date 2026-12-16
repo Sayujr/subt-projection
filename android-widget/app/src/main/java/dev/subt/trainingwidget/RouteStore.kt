@@ -120,7 +120,20 @@ object RouteStore {
 
     /** One pick, as Today and the widgets show it. */
     data class Brief(val name: String, val access: String, val shadePct: Int?, val tags: String, val lat: Double, val lon: Double, val zoom: Int,
-                     val byHour: List<Int>, val night: Boolean, val kindWord: String)
+                     val byHour: List<Int>, val night: Boolean, val kindWord: String,
+                     /** For the mini-map on the travel Focus home (kept on this phone): the trail, the way there (walk / run in), one way along. */
+                     val trail: List<Pair<Double, Double>> = emptyList(), val way: List<Pair<Double, Double>> = emptyList(), val outM: Double? = null)
+
+    /** At most [max] points, evenly picked (first and last kept), rounded to 5 decimals. */
+    fun thin(pts: List<Pair<Double, Double>>, max: Int = 40): List<Pair<Double, Double>> {
+        val r = { v: Double -> Math.round(v * 1e5) / 1e5 }
+        val n = pts.size
+        val pick = if (n <= max) pts else (0 until max).map { pts[(it.toLong() * (n - 1) / (max - 1)).toInt()] }
+        return pick.map { r(it.first) to r(it.second) }
+    }
+
+    private fun ptsJson(p: List<Pair<Double, Double>>) = JSONArray().apply { p.forEach { put(it.first); put(it.second) } }
+    private fun ptsOf(a: JSONArray?): List<Pair<Double, Double>> = if (a == null) emptyList() else (0 until a.length() / 2).map { a.getDouble(2 * it) to a.getDouble(2 * it + 1) }
 
     data class Summary(val key: String, val date: LocalDate, val at: Long, val window: String?, val startMin: Int, val night: Boolean,
                        val picks: List<Brief>, val tip: String?, val nightLine: String?)
@@ -131,7 +144,8 @@ object RouteStore {
             .put("p", JSONArray().apply {
                 s.picks.forEach { b ->
                     put(JSONObject().put("n", b.name).put("a", b.access).putOpt("s", b.shadePct).put("t", b.tags).put("la", b.lat).put("lo", b.lon)
-                        .put("z", b.zoom).put("h", JSONArray(b.byHour)).put("ni", b.night).put("kw", b.kindWord))
+                        .put("z", b.zoom).put("h", JSONArray(b.byHour)).put("ni", b.night).put("kw", b.kindWord)
+                        .apply { if (b.trail.isNotEmpty()) put("tr", ptsJson(b.trail)); if (b.way.isNotEmpty()) put("wy", ptsJson(b.way)); b.outM?.let { put("om", it) } })
                 }
             })
         sp(ctx).edit().putString("sum_${s.key}", o.toString()).apply()
@@ -146,7 +160,8 @@ object RouteStore {
                 val b = a.getJSONObject(i)
                 val h = b.optJSONArray("h")
                 Brief(b.getString("n"), b.optString("a"), if (b.has("s")) b.getInt("s") else null, b.optString("t"), b.getDouble("la"), b.getDouble("lo"),
-                    b.optInt("z", 15), if (h == null) emptyList() else (0 until h.length()).map { h.getInt(it) }, b.optBoolean("ni"), b.optString("kw"))
+                    b.optInt("z", 15), if (h == null) emptyList() else (0 until h.length()).map { h.getInt(it) }, b.optBoolean("ni"), b.optString("kw"),
+                    ptsOf(b.optJSONArray("tr")), ptsOf(b.optJSONArray("wy")), if (b.has("om")) b.getDouble("om") else null)
             }, o.optString("tip").ifBlank { null }, o.optString("nl").ifBlank { null })
     }.getOrNull()
 
