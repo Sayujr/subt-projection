@@ -54,6 +54,33 @@ object Travel {
             return stops.filter { it.to.isBefore(d) }.maxByOrNull { it.to }
         }
 
+        /** A move day: a road or flight stop starts on [d] (you leave the previous place that day). */
+        fun isMoveDay(d: LocalDate): Boolean = stopOn(d)?.let { it.from == d && (it.kind == Kind.ROAD || it.kind == Kind.FLIGHT) } == true
+
+        /** On a move day, where you start from: the previous stop (the one ending latest before the move), or null = home (the trip's first leg). */
+        fun originOn(d: LocalDate): Stop? {
+            val dest = stopOn(d) ?: return null
+            return stops.filter { it !== dest && it.from.isBefore(d) }.maxWithOrNull(compareBy<Stop>({ it.to }, { it.from }))
+        }
+
+        /**
+         * Where you are on [d] at [minute] (minutes after midnight). On a move day: the origin until the departure time (or, without one, the
+         * arrival time), the destination after it; with neither time known, morning (before 12:00) at the origin, afternoon and evening at the
+         * destination. A null result on a move day means home (the trip's first leg starts there). Any other day: [stopOn].
+         */
+        fun stopAt(d: LocalDate, minute: Int): Stop? {
+            val dest = stopOn(d) ?: return null
+            if (!isMoveDay(d)) return dest
+            val switch = minuteOf(dest.depart) ?: minuteOf(dest.arrive) ?: 12 * 60
+            return if (minute < switch) originOn(d) else dest
+        }
+
+        /**
+         * The stop whose forecast a day's run windows use. The window engine plans a whole day at one place, so on a move day it uses the origin
+         * (where you are before you leave: the morning, when most runs happen); null on a move day means home. Every other day: [stopOn].
+         */
+        fun forecastStop(d: LocalDate): Stop? = if (isMoveDay(d)) originOn(d) else stopOn(d)
+
         fun toJson(): String = JSONObject().put("src", source).put("raw", raw)
             .put("s", JSONArray().apply { stops.forEach { put(it.toJson()) } }).toString()
 
@@ -68,6 +95,14 @@ object Travel {
     }
 
     class Parsed(val stops: List<Stop>, val errors: List<String>)
+
+    /** "08:30" → 510; null when missing or unreadable. */
+    fun minuteOf(hhmm: String?): Int? {
+        val p = hhmm?.split(':') ?: return null
+        val h = p.getOrNull(0)?.toIntOrNull() ?: return null
+        val m = p.getOrNull(1)?.toIntOrNull() ?: return null
+        return if (h in 0..23 && m in 0..59) h * 60 + m else null
+    }
 
     private val LINE = Regex("^(\\d{4}-\\d{2}-\\d{2})(?:\\s*\\.\\.\\s*(\\d{4}-\\d{2}-\\d{2}))?\\s+(.+)$")
     private val KEYWORD = Regex("\\b(family|hotel|depart|departs|arrive|arrives)\\b", RegexOption.IGNORE_CASE)
@@ -157,12 +192,48 @@ object TravelPhases {
     val LENGTHS = listOf(7, 14, 21)
     const val DEFAULT_LENGTH = 14
 
-    /** The last travel day: the trip's end, or later while you haven't confirmed you're home (up to [today]); the day before [homeOn] once confirmed. */
+    /** Days past the trip's last date that travel mode waits for "Home again?" before it ends on its own. */
+    const val AUTO_END_DAYS = 2L
+
+    /**
+     * The last travel day: the day before [homeOn] once you confirmed you're home; otherwise the trip's end, or later (up to [today]) while
+     * you haven't answered "Home again?", for at most [AUTO_END_DAYS] days. After that travel ends on its own at the trip's last date.
+     */
     fun travelEnd(trip: Travel.Trip, today: LocalDate, homeOn: LocalDate?): LocalDate = when {
         homeOn != null && !homeOn.isBefore(trip.start) -> maxOf(trip.start, homeOn.minusDays(1))
-        today.isAfter(trip.end) -> today
+        today.isAfter(trip.end) && ChronoUnit.DAYS.between(trip.end, today) <= AUTO_END_DAYS -> today
         else -> trip.end
     }
+
+    /** Travel ended on its own: more than [AUTO_END_DAYS] past the last stop and "Home again?" not answered. */
+    fun autoEnded(trip: Travel.Trip, today: LocalDate, homeOn: LocalDate?): Boolean =
+        (homeOn == null || homeOn.isBefore(trip.start)) && ChronoUnit.DAYS.between(trip.end, today) > AUTO_END_DAYS
+
+    /**
+     * The phase the streak rules use: like [on], but days after the trip's last date are never travel days (exempt), whether or not
+     * "Home again?" was answered (they fall in build-out instead).
+     */
+    fun streakPhase(d: LocalDate, trip: Travel.Trip?, today: LocalDate, buildIn: Int = DEFAULT_LENGTH, buildOut: Int = DEFAULT_LENGTH, homeOn: LocalDate? = null): Info {
+        if (trip == null || trip.stops.isEmpty()) return Info(Phase.NONE)
+        val cap = trip.end.plusDays(1)
+        val h = if (homeOn != null && !homeOn.isBefore(trip.start) && homeOn.isBefore(cap)) homeOn else cap
+        return on(d, trip, today, buildIn, buildOut, h)
+    }
+
+    /** "Home again?" is due: on the trip's last day and after it, until answered, through the build-out window. */
+    fun askHome(trip: Travel.Trip?, today: LocalDate, homeOn: LocalDate?, buildOut: Int = DEFAULT_LENGTH): Boolean {
+        if (trip == null || trip.stops.isEmpty()) return false
+        if (homeOn != null && !homeOn.isBefore(trip.start)) return false
+        return !today.isBefore(trip.end) && !today.isAfter(trip.end.plusDays(buildOut.toLong()))
+    }
+
+    /** The day recorded as "home" when you answer: today, or the day after the last stop once travel already ended on its own. */
+    fun homeDay(trip: Travel.Trip, today: LocalDate): LocalDate =
+        if (ChronoUnit.DAYS.between(trip.end, today) > AUTO_END_DAYS) trip.end.plusDays(1) else today
+
+    /** Is [d] a travel day (the rules that turn off home-gym and Pottruck logic). */
+    fun travelling(d: LocalDate, trip: Travel.Trip?, today: LocalDate, buildIn: Int = DEFAULT_LENGTH, buildOut: Int = DEFAULT_LENGTH, homeOn: LocalDate? = null): Boolean =
+        on(d, trip, today, buildIn, buildOut, homeOn).phase == Phase.TRAVEL
 
     fun on(d: LocalDate, trip: Travel.Trip?, today: LocalDate, buildIn: Int = DEFAULT_LENGTH, buildOut: Int = DEFAULT_LENGTH, homeOn: LocalDate? = null): Info {
         if (trip == null || trip.stops.isEmpty()) return Info(Phase.NONE)
@@ -206,4 +277,43 @@ object PhaseStreaks {
         form in -10.0..hi || ((phase == TravelPhases.Phase.BUILD_IN || phase == TravelPhases.Phase.BUILD_OUT) && form < -10.0)
 
     fun isBuild(phase: TravelPhases.Phase) = phase == TravelPhases.Phase.BUILD_IN || phase == TravelPhases.Phase.BUILD_OUT
+}
+
+/**
+ * Which "Travel itinerary" note (if any) to use on a refresh, pure. A trip you cleared or finished is remembered by note id and version
+ * ([ignored]: id → version), so the same note never comes back on its own; an edited note (new version) is only offered ("New itinerary
+ * found — use it?"), never applied silently. A note whose trip is fully in the past is never applied on its own (also on a fresh install).
+ * Reading the note from the Trip screen ([takeNote]) is your own tap and always applies it.
+ */
+object TravelSync {
+    enum class Act { NONE, APPLY, OFFER }
+
+    /** One note: its date, event id, text and version (intervals.icu's updated time plus a hash of the text). */
+    data class Note(val date: String, val id: Long, val text: String, val version: String)
+
+    data class Decision(val act: Act, val note: Note? = null)
+
+    /** The note whose trip is current or next: the last one dated on or before 30 days from now, else the first upcoming. */
+    fun pick(notes: List<Note>, today: LocalDate): Note? =
+        notes.lastOrNull { it.date <= today.plusDays(30).toString() } ?: notes.firstOrNull()
+
+    fun decide(notes: List<Note>, cur: Travel.Trip?, curNoteId: Long, ignored: Map<Long, String>, today: LocalDate, takeNote: Boolean): Decision {
+        val p = pick(notes, today) ?: return Decision(Act.NONE)
+        if (p.text.isBlank()) return Decision(Act.NONE)
+        if (takeNote) return Decision(Act.APPLY, p)
+        val stops = Travel.parse(p.text).stops
+        if (stops.isEmpty()) return Decision(Act.NONE)
+        // a trip that is already over is never picked up on its own
+        if (stops.maxOf { it.to }.isBefore(today)) return Decision(Act.NONE)
+        ignored[p.id]?.let { v -> return if (v == p.version) Decision(Act.NONE) else Decision(Act.OFFER, p) }
+        if (cur != null && cur.source != "note") return Decision(Act.NONE)
+        return if (cur?.raw != p.text || curNoteId != p.id) Decision(Act.APPLY, p) else Decision(Act.NONE)
+    }
+
+    fun ignoredToJson(m: Map<Long, String>): String = JSONObject().apply { for ((k, v) in m) put(k.toString(), v) }.toString()
+
+    fun ignoredFromJson(s: String?): Map<Long, String> = runCatching {
+        val o = JSONObject(s ?: return emptyMap())
+        o.keys().asSequence().mapNotNull { k -> k.toLongOrNull()?.let { it to o.getString(k) } }.toMap()
+    }.getOrDefault(emptyMap())
 }

@@ -1606,6 +1606,10 @@ object Weather {
         return "Run window shifted: ${parts.joinToString(", ")} → best is ${hhmm(new.start, zone)}–${hhmm(new.end, zone)} (was ${hhmm(old.start, zone)}–${hhmm(old.end, zone)})"
     }
 
-    /** No checks from 22:00 until 05:00. */
+    /**
+     * No run-window checks from 22:00 until 05:00: the forecast refresh and the window / gym checks sleep while nobody runs (runs need a
+     * window from 05:00). It is about run windows, not notifications in general, so it is kept as it is; notifications also follow
+     * [QuietHours] (23:00–06:00): the queue holds staggered notices until 06:00 ([NotifyQueue.heldUntil]).
+     */
     fun quiet(hour: Int) = hour >= 22 || hour < 5
 }

@@ -51,6 +51,8 @@ object GymNotify {
         if (!N.groupOn(ctx, N.G_GYM) && !N.groupOn(ctx, N.G_MOT)) return
         val now = LocalTime.now()
         if (Weather.quiet(now.hour)) return
+        // travel turns off the home gym's notices (its hours, leave-by, closing heads-up, special days, run-then-gym): the travel plan has its own
+        if (TravelStore.isTravelling(ctx)) return
         GymDay.refreshHevy(ctx)
         val st = GymDay.state(ctx) ?: return
         val today = LocalDate.now().toString()

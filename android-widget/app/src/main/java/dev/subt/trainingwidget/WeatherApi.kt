@@ -32,6 +32,11 @@ object RwStore {
     /** Your settings, with the current trip stop's place and the 05:00-23:00 travel hours while you're travelling ([TravelStore.overlay]). */
     fun load(ctx: Context): RwSettings = loadHome(ctx).let { home -> runCatching { TravelStore.overlay(ctx, home) }.getOrDefault(home) }
 
+    /** Your settings for [date]: with a trip, that day's stop ([TravelStore.overlayFor]); without one, exactly [load]. */
+    fun loadFor(ctx: Context, date: java.time.LocalDate): RwSettings = loadHome(ctx).let { home -> runCatching { TravelStore.overlayFor(ctx, home, date) }.getOrDefault(home) }
+
+    fun remove(ctx: Context, k: String) = sp(ctx).edit().remove(k).apply()
+
     /** Your own settings and home location, never changed by travel mode. */
     fun loadHome(ctx: Context): RwSettings {
         val p = sp(ctx)
@@ -239,6 +244,20 @@ object WeatherApi {
     fun rainbowPause(ctx: Context) = RwStore.putLong(ctx, K_RB_PAUSE, System.currentTimeMillis() + 24 * 3600_000L)
     fun rainbowPaused(ctx: Context): Boolean = System.currentTimeMillis() < RwStore.getLong(ctx, K_RB_PAUSE)
 
+    /** The Open-Meteo forecast models URL (hourly, sunrise / sunset, 7 days). */
+    fun omUrl(lat: Double, lon: Double) = "https://api.open-meteo.com/v1/forecast?latitude=${f4(lat)}&longitude=${f4(lon)}" +
+        "&hourly=temperature_2m,apparent_temperature,dew_point_2m,cloud_cover,precipitation,precipitation_probability,uv_index,wind_speed_10m,wind_gusts_10m,weather_code,is_day,visibility" +
+        "&daily=sunrise,sunset&models=ecmwf_ifs025,gfs_seamless,ncep_hrrr_conus,ncep_nbm_conus&timezone=auto&forecast_days=7&wind_speed_unit=kmh"
+
+    /** Fetches the forecast models for a place into the cache [id] ("om" for the place run windows follow today). Throws on failure. */
+    fun fetchOm(ctx: Context, lat: Double, lon: Double, id: String) {
+        val r = http(omUrl(lat, lon))
+        if (r.code != 200) throw IOException("HTTP ${r.code}")
+        val om = Weather.parseOpenMeteo(r.body)
+        if (om == null || om.models.isEmpty()) throw IOException("no data")
+        RwStore.putCache(ctx, id, r.body)
+    }
+
     fun fetchAll(ctx: Context): Report {
         val s = RwStore.load(ctx)
         val lat = s.lat; val lon = s.lon
@@ -248,16 +267,7 @@ object WeatherApi {
             try { block(); ok += name } catch (e: Exception) { bad += "$name (${msg(e)})" }
         }
 
-        step("Forecast models") {
-            val url = "https://api.open-meteo.com/v1/forecast?latitude=${f4(lat)}&longitude=${f4(lon)}" +
-                "&hourly=temperature_2m,apparent_temperature,dew_point_2m,cloud_cover,precipitation,precipitation_probability,uv_index,wind_speed_10m,wind_gusts_10m,weather_code,is_day,visibility" +
-                "&daily=sunrise,sunset&models=ecmwf_ifs025,gfs_seamless,ncep_hrrr_conus,ncep_nbm_conus&timezone=auto&forecast_days=7&wind_speed_unit=kmh"
-            val r = http(url)
-            if (r.code != 200) throw IOException("HTTP ${r.code}")
-            val om = Weather.parseOpenMeteo(r.body)
-            if (om == null || om.models.isEmpty()) throw IOException("no data")
-            RwStore.putCache(ctx, "om", r.body)
-        }
+        step("Forecast models") { fetchOm(ctx, lat, lon, "om") }
         // 15-minute detail for today and tomorrow: optional. Any failure drops it and everything carries on with the hourly forecast.
         try { if (!fetchFine(ctx, lat, lon)) RwStore.drop(ctx, "om15") } catch (e: Exception) { RwStore.drop(ctx, "om15") }
         step("Air quality") {

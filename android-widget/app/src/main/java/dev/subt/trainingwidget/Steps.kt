@@ -12,7 +12,8 @@ import kotlin.math.floor
  *
  * Main streaks are weekly averages: the Mon–Sun average steps per day reaching 5k, 10k or 20k. A week's average is its total over the days
  * that have a count (a day the watch didn't sync doesn't drag it down); a week with no count at all is skipped (doesn't count, doesn't break).
- * This week is still in progress: it keeps the streak alive and adds to it once it's complete. Day streaks (a day passing the line) stay as
+ * This week is still in progress: it keeps the streak alive and adds to it only once it's complete (never mid-week); until then it shows as
+ * "on pace" or "at risk", judged on the completed days (today only from 21:00, or once it already passes the line). Day streaks (a day passing the line) stay as
  * small chips; today keeps a day streak alive while it's still in progress. Steps never add training load by themselves ([ProxyWalk] is separate).
  */
 object Steps {
@@ -48,16 +49,13 @@ object Steps {
 
     data class Streak(val current: Int, val best: Int)
 
-    /** Weekly-average streak at [line]: complete weeks passing in a row up to last week (weeks without a count skipped). */
+    /** Weekly-average streak at [line]: complete weeks passing in a row up to last week (weeks without a count skipped). The week in progress never adds. */
     fun weekStreak(weeks: List<WeekAvg>, line: Int): Streak {
         var best = 0; var run = 0
         for (w in weeks.filter { it.complete && it.days > 0 }) {
             if (w.avg >= line) { run++; best = maxOf(best, run) } else run = 0
         }
-        // the week in progress adds once it already passes (it can only keep the streak alive otherwise)
-        val cur = weeks.lastOrNull()?.takeIf { !it.complete && it.days > 0 && it.avg >= line }
-        val current = run + (if (cur != null) 1 else 0)
-        return Streak(current, maxOf(best, current))
+        return Streak(run, best)
     }
 
     /** Day streak at [line]: days passing in a row up to today (today counts once it passes; until then it keeps the streak alive). */
@@ -73,31 +71,59 @@ object Steps {
         return Streak(run, best)
     }
 
-    /** This week so far: [total] steps, [avg] per day over the days with a count, [daysLeft] after today, and the per-day average still needed per line. */
-    data class Pace(val total: Int, val days: Int, val avg: Double, val daysLeft: Int, val need: Map<Int, Int>)
+    /** From this hour (local) today's count is taken as the day's total. */
+    const val DAY_DONE_HOUR = 21
 
-    fun pace(steps: Map<LocalDate, Int>, today: LocalDate): Pace {
+    /**
+     * This week so far: [total] steps and [days] with a count (today's partial count included), [daysLeft] after today, and the per-day
+     * average still needed per line. [avg] and [avgFor] judge the pace on completed days only: today joins from [DAY_DONE_HOUR], or (for a
+     * line) once it already passes it, so a partial day never drags the week to "at risk".
+     */
+    data class Pace(
+        val total: Int, val days: Int, val avg: Double, val daysLeft: Int, val need: Map<Int, Int>,
+        val doneTotal: Int = total, val doneDays: Int = days, val today: Int? = null, val todayDone: Boolean = true,
+    ) {
+        private fun todayIn(line: Int) = today != null && (todayDone || today >= line)
+        fun daysFor(line: Int): Int = doneDays + if (todayIn(line)) 1 else 0
+        fun avgFor(line: Int): Double = daysFor(line).let { n -> if (n > 0) (doneTotal + if (todayIn(line)) today!! else 0).toDouble() / n else 0.0 }
+    }
+
+    /** [nowHour]: the local hour (today counts in full from [DAY_DONE_HOUR]; the default treats the day as complete). */
+    fun pace(steps: Map<LocalDate, Int>, today: LocalDate, nowHour: Int = 24): Pace {
         val m = monday(today)
         var total = 0; var days = 0
+        var doneTotal = 0; var doneDays = 0
         for (k in 0L..6L) {
             val d = m.plusDays(k)
             if (d.isAfter(today)) break
-            steps[d]?.let { total += it; days++ }
+            steps[d]?.let { total += it; days++; if (d.isBefore(today)) { doneTotal += it; doneDays++ } }
         }
         val elapsed = (ChronoUnit.DAYS.between(m, today) + 1).toInt()
         val left = 7 - elapsed
-        // what the rest of the week needs to average for the week's total to reach line × 7 (on Sunday: what today still needs)
-        val need = LINES.associateWith { line -> (line * 7 - total).coerceAtLeast(0).let { if (left > 0) ceil(it.toDouble() / left).toInt() else it } }
-        return Pace(total, days, if (days > 0) total.toDouble() / days else 0.0, left, need)
+        val todayDone = nowHour >= DAY_DONE_HOUR
+        val t = steps[today]
+        // what the rest of the week needs to average for the week's total to reach line × 7 (on Sunday: what today still needs); while
+        // today isn't done it is one of the days still to walk
+        val need = LINES.associateWith { line ->
+            val rest = left + if (todayDone || (t ?: 0) >= line) 0 else 1
+            (line * 7 - total).coerceAtLeast(0).let { if (rest > 0) ceil(it.toDouble() / rest).toInt() else it }
+        }
+        val cDays = doneDays + if (t != null && todayDone) 1 else 0
+        val cTotal = doneTotal + if (t != null && todayDone) t else 0
+        return Pace(total, days, if (cDays > 0) cTotal.toDouble() / cDays else 0.0, left, need, doneTotal, doneDays, t, todayDone)
     }
 
     enum class Pill { ON_PACE, AT_RISK, ENDED }
 
-    /** The Today pill: red "ended" when the last complete week (with a count) missed [line]; amber "at risk" while this week's average so far is under it. */
+    /**
+     * The Today pill: red "ended" when the last complete week (with a count) missed [line]; amber "at risk" while this week's average over its
+     * completed days ([Pace.avgFor]) is under it; on pace otherwise (also while no day of the week is complete yet).
+     */
     fun pill(weeks: List<WeekAvg>, pace: Pace, line: Int = PILL_LINE): Pill {
         val last = weeks.lastOrNull { it.complete && it.days > 0 }
         if (last != null && last.avg < line) return Pill.ENDED
-        return if (pace.days == 0 || pace.avg < line) Pill.AT_RISK else Pill.ON_PACE
+        if (pace.daysFor(line) == 0) return Pill.ON_PACE
+        return if (pace.avgFor(line) < line) Pill.AT_RISK else Pill.ON_PACE
     }
 
     /** "👟 10k · 37 wk", "👟 10k · 37 wk · at risk", "👟 10k · ended". */
@@ -149,6 +175,44 @@ object ProxyWalk {
     fun minutes(steps: Int, logged: Int): Int = floor((steps - BASELINE - logged).toDouble() / STEPS_PER_MIN).toInt().coerceIn(0, MAX_MINUTES)
 
     fun load(minutes: Int): Int = floor(minutes * 6.0 / 40.0).toInt()
+
+    /** Travel mode never adds more than this on its own (a bigger number means doubtful data: it waits for your tap). */
+    const val AUTO_MAX_MINUTES = 240
+    /** How fresh the intervals.icu week and the step count must be for a walk to be added on its own. */
+    const val AUTO_FRESH_MS = 30 * 60_000L
+    /** The week and the step count must come from the same refresh (this close together). */
+    const val AUTO_SAME_RUN_MS = 10 * 60_000L
+    /** The name of the walk the app adds (how a walk added before is found again in intervals.icu). */
+    const val WALK_NAME = "Walk (from steps)"
+
+    /**
+     * Whether the walk from steps may be added on its own (travel mode, from 21:00). Any doubt means no: then it waits as "Tap to add".
+     *  - the cached intervals.icu week is for [today] and at most 30 min old ([snapAt]);
+     *  - the step count was synced at most 30 min ago ([stepsAt]) in the same refresh as the week (within 10 min of each other);
+     *  - no run planned today is still open in the week (steps may hold a run intervals.icu doesn't show as done yet);
+     *  - the minutes are at most [AUTO_MAX_MINUTES].
+     */
+    fun autoOk(nowMs: Long, snapAt: Long, snapDay: String, today: java.time.LocalDate, stepsAt: Long, day: List<Workout>, minutes: Int): Boolean {
+        if (snapDay != today.toString()) return false
+        if (nowMs - snapAt !in 0..AUTO_FRESH_MS) return false
+        if (stepsAt <= 0L || nowMs - stepsAt !in 0..AUTO_FRESH_MS) return false
+        if (kotlin.math.abs(snapAt - stepsAt) > AUTO_SAME_RUN_MS) return false
+        if (day.any { it.type.contains("Run", ignoreCase = true) && it.status != WorkoutStatus.DONE }) return false
+        return minutes in MIN_MINUTES..AUTO_MAX_MINUTES
+    }
+
+    /** A walk the app added before, among a day's activities (type, name): it is never added twice. */
+    fun alreadyAdded(rows: List<Pair<String, String>>): Boolean = rows.any { (type, name) -> isWalk(type) && name.trim() == WALK_NAME }
+
+    /** A "pending" mark (a write whose answer never came) older than this is checked again on the next refresh. */
+    const val PENDING_RETRY_MS = 10 * 60_000L
+
+    /** Whether a mark "pending:<ms>" (or an old bare "pending") is due for the check (and a retry when nothing was added). */
+    fun pendingDue(mark: String?, nowMs: Long): Boolean {
+        if (mark == null || !mark.startsWith("pending")) return false
+        val at = mark.substringAfter(':', "").toLongOrNull() ?: return true
+        return nowMs - at >= PENDING_RETRY_MS
+    }
 
     /** Minutes to add for the day, or null when it's under [MIN_MINUTES] (or the logged walks already cover it). */
     fun proposal(steps: Int?, dayDone: List<Workout>): Int? {

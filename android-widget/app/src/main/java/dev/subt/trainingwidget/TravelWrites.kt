@@ -35,30 +35,78 @@ object TravelWrites {
         return ProxyWalk.proposal(StepsStore.all(ctx)[date], day)
     }
 
+    /**
+     * The walk to add on its own (travel mode, from 21:00), or null: [proposal] plus [ProxyWalk.autoOk] (a fresh week and step count from the
+     * same refresh, today's planned run not still open, a sane number of minutes). With any doubt it stays "Tap to add".
+     */
+    fun autoProposal(ctx: Context, date: LocalDate = LocalDate.now()): Int? {
+        val m = proposal(ctx, date) ?: return null
+        val s = Prefs.snapshot(ctx) ?: return null
+        val day = (s.week + s.ahead).filter { it.date == date.toString() }.distinctBy { Triple(it.name, it.eventId, it.activityId) }
+        if (!ProxyWalk.autoOk(System.currentTimeMillis(), s.fetchedAt, s.today, date, StepsStore.syncedAt(ctx), day, m)) {
+            DebugLog.decision(ctx, "travel: walk from steps not added on its own (data not fresh enough or a run still open): tap to add")
+            return null
+        }
+        return m
+    }
+
+    /**
+     * A write whose answer never came (timed out) leaves "pending": on a later refresh intervals.icu is checked for the walk the app added that
+     * day; found, it's recorded (with Undo); not found, the mark is cleared so it can be added again. Blocking.
+     */
+    fun resolvePending(ctx: Context, creds: Credentials, today: LocalDate = LocalDate.now()) {
+        for (date in listOf(today.minusDays(1), today)) {
+            val mark = proxyFor(ctx, date)
+            if (!ProxyWalk.pendingDue(mark, System.currentTimeMillis())) continue
+            IcuWriteLock.hold {
+                if (!ProxyWalk.pendingDue(proxyFor(ctx, date), System.currentTimeMillis())) return@hold
+                val row = IcuApi(creds).fetchActivityRows(date, date).firstOrNull { ProxyWalk.alreadyAdded(listOf(it.type to it.name)) }
+                if (row != null) {
+                    val min = row.seconds / 60
+                    val rec = FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), date.toString(), FixLog.Why.PROXY_WALK, FixLog.Kind.ACTIVITY_CREATED, row.id,
+                        "Walk from steps · ${Gym.dayLabel(date)}", null, JSONObject().put("name", row.name).put("moving_time", row.seconds).put("icu_training_load", row.load ?: ProxyWalk.load(min)))
+                    FixLog.add(ctx, rec)
+                    sp(ctx).edit().putString("proxy_$date", rec.id).apply()
+                    DebugLog.decision(ctx, "travel: walk from steps for $date was added after all (recorded, with Undo)")
+                } else {
+                    sp(ctx).edit().remove("proxy_$date").apply()
+                    DebugLog.decision(ctx, "travel: walk from steps for $date wasn't added (cleared, may be added again)")
+                }
+            }
+        }
+    }
+
     /** Adds the walk as a manual activity (the day's steps, [minutes], load floor(min × 6 / 40)). Blocking. */
     fun addProxyWalk(ctx: Context, date: LocalDate, minutes: Int, auto: Boolean): FixLog.Rec {
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
         val steps = StepsStore.all(ctx)[date] ?: throw IllegalStateException("No step count for that day yet")
         return IcuWriteLock.hold {
             if (proxyFor(ctx, date) != null) throw IllegalStateException("A walk from steps was already added for that day")
-            // marked before the write: a kill in between never leads to a second walk
-            if (!sp(ctx).edit().putString("proxy_$date", "pending").commit()) throw java.io.IOException("Couldn't record the change, so it wasn't made")
-            val load = ProxyWalk.load(minutes)
-            val name = "Walk (from steps)"
+            // never twice: a walk the app added that day (an earlier answer that never came back) is already in intervals.icu
+            val rows = IcuApi(creds).fetchActivityRows(date, date)
+            if (ProxyWalk.alreadyAdded(rows.map { it.type to it.name })) throw IllegalStateException("A walk from steps is already in intervals.icu for that day")
+            // the minutes are worked out again from the activities just read (the smaller number wins: never overestimated)
+            val fresh = ProxyWalk.minutes(steps, ProxyWalk.loggedSteps(rows.map { Workout(it.name, it.type, it.seconds, it.load ?: 0, 0.0, WorkoutStatus.DONE, it.date) }))
+            if (fresh < ProxyWalk.MIN_MINUTES) throw IllegalStateException("The activities in intervals.icu already cover that day's steps")
+            val mins = minOf(minutes, fresh)
+            // marked before the write: a kill in between never leads to a second walk (a later refresh checks and clears it)
+            if (!sp(ctx).edit().putString("proxy_$date", "pending:${System.currentTimeMillis()}").commit()) throw java.io.IOException("Couldn't record the change, so it wasn't made")
+            val load = ProxyWalk.load(mins)
+            val name = ProxyWalk.WALK_NAME
             val desc = "Added by Training Today from your step count (${Steps.fmt(steps)} steps, after 3,000 everyday steps and the steps of " +
-                "logged runs and walks: ${Fmt.dur(minutes)} at 110 steps a minute). Load ${load}, as intervals.icu's 40m Walk (6). " +
+                "logged runs and walks: ${Fmt.dur(mins)} at 110 steps a minute). Load ${load}, as intervals.icu's 40m Walk (6). " +
                 (if (auto) "Added on its own in travel mode; " else "") + "Undo removes it."
             val id = try {
-                GymIcu(creds).createManualWalk(name, "${date}T12:00:00", minutes * 60, load, desc)
+                GymIcu(creds).createManualWalk(name, "${date}T12:00:00", mins * 60, load, desc)
             } catch (e: Exception) {
                 if (FixWrite.refused(e)) sp(ctx).edit().remove("proxy_$date").apply()
                 throw e
             }
             val rec = FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), date.toString(), FixLog.Why.PROXY_WALK, FixLog.Kind.ACTIVITY_CREATED, id,
-                "Walk from steps · ${Gym.dayLabel(date)}", null, JSONObject().put("name", name).put("moving_time", minutes * 60).put("icu_training_load", load))
+                "Walk from steps · ${Gym.dayLabel(date)}", null, JSONObject().put("name", name).put("moving_time", mins * 60).put("icu_training_load", load))
             FixLog.add(ctx, rec)
             sp(ctx).edit().putString("proxy_$date", rec.id).apply()
-            DebugLog.decision(ctx, "travel: walk from steps added for $date (${minutes} min, load $load, ${if (auto) "auto" else "tap"})")
+            DebugLog.decision(ctx, "travel: walk from steps added for $date (${mins} min, load $load, ${if (auto) "auto" else "tap"})")
             rec
         }
     }
@@ -120,7 +168,7 @@ object TravelWrites {
             for ((sec, sl) in d.slots) put(sec.name, JSONObject().put("u", sl.use.name).put("n", sl.note).put("w", sl.walkMin).put("h", sl.hike).apply {
                 sl.pick?.let { p ->
                     put("p", JSONObject().put("k", p.kind.name).put("t", p.title).put("m", p.minutes).put("l", p.load).put("s", p.startMin)
-                        .put("sm", p.subtMin).put("wr", p.write).put("ty", p.type))
+                        .put("sm", p.subtMin).put("wr", p.write).put("ty", p.type).put("ch", p.chosen))
                 }
             })
         }))
@@ -138,7 +186,7 @@ object TravelWrites {
                 val x = so.optJSONObject(sec.name) ?: continue
                 val p = x.optJSONObject("p")?.let { po ->
                     TravelPlan.Pick(TravelPlan.Kind.entries.firstOrNull { it.name == po.optString("k") } ?: TravelPlan.Kind.RUN, po.optString("t"), po.optInt("m"),
-                        po.optDouble("l", 0.0), po.optInt("s"), po.optInt("sm"), po.optBoolean("wr"), po.optString("ty", "Run"))
+                        po.optDouble("l", 0.0), po.optInt("s"), po.optInt("sm"), po.optBoolean("wr"), po.optString("ty", "Run"), po.optBoolean("ch"))
                 }
                 slots[sec] = TravelPlan.Slot(TravelPlan.Use.entries.firstOrNull { it.name == x.optString("u") } ?: TravelPlan.Use.FREE, x.optString("n"), x.optInt("w"), x.optBoolean("h"), p)
             }
@@ -148,8 +196,11 @@ object TravelWrites {
 
     // ---------------------------------------------------------------- where you are (from the snapshot)
 
-    /** The numbers the plan and the focus view work from, out of the cached intervals.icu week. */
-    fun ctx(ctx: Context, s: Snapshot, today: LocalDate = LocalDate.now(), gymOk: Boolean = true): TravelPlan.Ctx {
+    /**
+     * The numbers the plan and the focus view work from, out of the cached intervals.icu week. [weather]: also each day's outdoor windows at
+     * that day's stop (the run-window engine, in daylight) for placing runs; only the plan needs them.
+     */
+    fun ctx(ctx: Context, s: Snapshot, today: LocalDate = LocalDate.now(), gymOk: Boolean = true, weather: Boolean = false): TravelPlan.Ctx {
         val done = s.week.filter { it.status == WorkoutStatus.DONE }
         val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val weekDone = (s.weekLoads[monday.toString()]?.toDouble()?.takeIf { it > 0 } ?: LoadFactors.sum(done).toDouble())
@@ -164,6 +215,37 @@ object TravelWrites {
         val subtRated = subt.filter { it.seconds > 0 && LoadImpact.loadOf(it) != null }
         val subtRate = if (subtRated.isEmpty()) easy else subtRated.sumOf { LoadImpact.loadOf(it)!! } / subtRated.sumOf { it.seconds / 60.0 }
         val planned = (s.week + s.ahead).filter { it.status != WorkoutStatus.DONE }.groupBy { runCatching { LocalDate.parse(it.date) }.getOrDefault(today) }
-        return TravelPlan.Ctx(weekDone, weekPlanned, since, subtDone, subtPlanned, easy, minOf(subtRate, easy * 2), planned, gymOk, today)
+        // gym sessions done or planned per week (the plan suggests gym on at most 3 days a week)
+        val gymByWeek = (s.week + s.ahead.filter { a -> s.week.none { it.date == a.date && it.name == a.name && it.eventId == a.eventId } })
+            .filter { GymPlan.isGym(it) }.mapNotNull { w -> runCatching { LocalDate.parse(w.date.take(10)) }.getOrNull() }.distinct()
+            .groupingBy { TravelPlan.mondayOf(it) }.eachCount()
+        val normal = runCatching { TravelStore.normalLoads(ctx) }.getOrDefault(emptyMap())
+        val none: Pair<Map<LocalDate, List<TravelPlan.Win>>, Map<LocalDate, Int>> = Pair(emptyMap(), emptyMap())
+        val (outdoor, sunrise) = if (weather) runCatching { outdoorWindows(ctx, today) }.getOrDefault(none) else none
+        return TravelPlan.Ctx(weekDone, weekPlanned, since, subtDone, subtPlanned, easy, minOf(subtRate, easy * 2), planned, gymOk, today,
+            outdoor, sunrise, gymByWeek, normal)
+    }
+
+    /**
+     * Each day's runnable outdoor windows for the next week, at that day's stop, clipped to daylight (sunrise to sunset), in minutes after
+     * midnight with the run-window engine's score; and each day's sunrise. Days without a forecast are left out (the plan then has no window
+     * to go by). Read from the caches only.
+     */
+    private fun outdoorWindows(ctx: Context, today: LocalDate): Pair<Map<LocalDate, List<TravelPlan.Win>>, Map<LocalDate, Int>> {
+        val zone = java.time.ZoneId.systemDefault()
+        fun min(sec: Long) = java.time.Instant.ofEpochSecond(sec).atZone(zone).let { it.hour * 60 + it.minute }
+        val wins = HashMap<LocalDate, List<TravelPlan.Win>>()
+        val rise = HashMap<LocalDate, Int>()
+        for (p in RunWindows.plans(ctx, today, 7, useNow = false)) {
+            if (p.noData) continue
+            val sun = p.sun
+            if (sun != null) rise[p.date] = min(sun.rise)
+            wins[p.date] = p.windows.mapNotNull { w ->
+                val st = if (sun != null) maxOf(w.start, sun.rise) else w.start
+                val en = if (sun != null) minOf(w.end, sun.set) else w.end
+                if (en <= st) null else TravelPlan.Win(min(st), if (java.time.Instant.ofEpochSecond(en).atZone(zone).toLocalDate() != p.date) 24 * 60 else min(en), w.score)
+            }
+        }
+        return wins to rise
     }
 }

@@ -16,9 +16,18 @@ object GymRollRun {
         return GymRoll.Item(d, if (l != null) Gym.Kind.COMPOUND else Gym.Kind.ISO, l, w.eventId)
     }
 
-    /** What would move now, from the caches (no network, nothing written). */
+    /** Notification id of "Gym moved" (its own, so it never replaces "Run, then gym", 65). */
+    const val NOTIFY_ID = 67
+
+    /**
+     * What would move now, from the caches (no network, nothing written). Travel turns it off: nothing moves on a travel day, a session
+     * missed on a travel day is never moved later, and nothing is moved onto a travel day. Without a trip nothing changes.
+     */
     fun preview(ctx: Context, today: LocalDate = LocalDate.now()): GymRoll.Result? {
         if (SecureKey.hasHevy(ctx) && System.currentTimeMillis() - GymStore.hevyAt(ctx) > 6 * 3600_000L) return null
+        val hasTrip = runCatching { TravelStore.trip(ctx) }.getOrNull() != null
+        val travelDay = { d: LocalDate -> hasTrip && TravelStore.isTravelling(ctx, d) }
+        if (travelDay(today)) return null
         val b = runCatching { GymPlan.build(ctx, today) }.getOrNull() ?: return null
         val undone = FixLog.undoneTargets(ctx)
         val done = GymPlan.doneDates(b)
@@ -26,13 +35,13 @@ object GymRollRun {
         val missed = gym.mapNotNull { w ->
             val d = runCatching { LocalDate.parse(w.date) }.getOrNull() ?: return@mapNotNull null
             // a session logged the day before or after counts: it was done, just not on its planned day
-            if (!d.isBefore(today) || (-1L..1L).any { d.plusDays(it) in done || GymStore.isDone(ctx, d.plusDays(it)) } || w.eventId.toString() in undone) null else itemOf(w, d)
+            if (!d.isBefore(today) || (-1L..1L).any { d.plusDays(it) in done || GymStore.isDone(ctx, d.plusDays(it)) } || w.eventId.toString() in undone || travelDay(d)) null else itemOf(w, d)
         }
         val planned = HashMap<LocalDate, GymRoll.Item>()
         for (w in gym) { val d = runCatching { LocalDate.parse(w.date) }.getOrNull() ?: continue; if (!d.isBefore(today) && d !in planned) planned[d] = itemOf(w, d) }
         val busy = done.filter { !it.isBefore(today) }.toSet()
         val cfg = GymHours.Store.config(ctx)
-        val open = { d: LocalDate -> !GymHours.hoursFor(cfg, GymHours.effectiveGym(cfg, GymStore.defaultGym(ctx), d), d).isClosed }
+        val open = { d: LocalDate -> !GymHours.hoursFor(cfg, GymHours.effectiveGym(cfg, GymStore.defaultGym(ctx), d), d).isClosed && !travelDay(d) }
         return GymRoll.plan(missed, planned, busy, b.days, today, open)
     }
 
@@ -74,7 +83,7 @@ object GymRollRun {
             runCatching { GymStore.saveItems(ctx, IcuApi(creds).fetchRange(today.minusDays(GymPlan.PAST_DAYS), today.plusDays(GymPlan.AHEAD_DAYS))) }
             val cat = NotifySettings.cat("gym_roll")
             val recs = FixLog.all(ctx).filter { it.at >= started && it.why == FixLog.Why.GYM_ROLL && it.undoable }.map { it.id }
-            if (NotifySettings.isOn(ctx, cat)) Notifier.post(ctx, Notifier.DAILY, 65, "Gym moved", GymRoll.notificationText(done), "GYM",
+            if (NotifySettings.isOn(ctx, cat)) Notifier.post(ctx, Notifier.DAILY, NOTIFY_ID, "Gym moved", GymRoll.notificationText(done), "GYM",
                 undo = recs.takeIf { it.isNotEmpty() }?.let { IcuUndo.fix(it) })
         }
         return done

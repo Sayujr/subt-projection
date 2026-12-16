@@ -171,13 +171,13 @@ class TravelActivity : Activity() {
         ui.label(r, "Streaks while away")
         for (line in listOf(
             "Build-in and build-out: more load than usual (Form below the zone) doesn't break a streak.",
-            "Travel days don't count and don't break a streak.",
+            "Travel days don't count and don't break a streak. Days after the trip's last date always count as usual.",
             "Too little load (above the zone) breaks it as usual.",
             "Outside these windows nothing changes.",
         )) ui.text(r, "• $line", 13f, GymColors.DIM, top = 3)
 
         if (trip != null) ui.button(col, "Clear the trip") {
-            AlertDialog.Builder(this).setMessage("Remove the trip from this phone? Nothing in intervals.icu changes.")
+            AlertDialog.Builder(this).setMessage("Remove the trip from this phone? Nothing in intervals.icu changes. Its note isn't read again on its own; if you edit it later, you're asked first.")
                 .setPositiveButton("Clear") { _, _ -> TravelStore.clear(this); render() }.setNegativeButton("Cancel", null).show()
         }
     }
@@ -356,7 +356,7 @@ class TravelActivity : Activity() {
         ui.button(col, "Next ›", primary = true) {
             quick = et.text.toString()
             if (TravelPlan.mentionsGym(quick)) gymOk = true
-            val ctx = TravelWrites.ctx(this, s, LocalDate.now(), gymOk)
+            val ctx = TravelWrites.ctx(this, s, LocalDate.now(), gymOk, weather = true)
             val parsed = TravelPlan.parseQuick(quick, dates)
             val saved = TravelWrites.savedPlan(this).associateBy { it.date }
             val base = dates.map { d -> parsed[d]?.let { TravelPlan.Day(d, it) } ?: saved[d]?.let { sd -> TravelPlan.Day(d, sd.slots.mapValues { (_, sl) -> sl.copy(pick = null) }) } ?: TravelPlan.Day(d, emptyMap()) }
@@ -410,6 +410,10 @@ class TravelActivity : Activity() {
         val walkMin = (sec.hours * 60 / 2 / 15) * 15
         val labels = ArrayList<CharSequence>()
         val acts = ArrayList<() -> TravelPlan.Slot>()
+        if (current != null) {
+            labels += "Start time · ${String.format(Locale.US, "%02d:%02d", current.startMin / 60, current.startMin % 60)}…"
+            acts += { pickTime(dayIdx, sec, sl, current); sl }
+        }
         labels += "Busy"; acts += { TravelPlan.Slot(TravelPlan.Use.BUSY, sl.note) }
         labels += "Free (nothing planned)"; acts += { TravelPlan.Slot(TravelPlan.Use.FREE, sl.note) }
         labels += LoadImpactUi.item(this, "Walk ${Fmt.dur(walkMin)}", LoadImpact.add(d.date, TravelPlan.walkLoad(walkMin), "Walk", approx = true))
@@ -425,6 +429,15 @@ class TravelActivity : Activity() {
                 days = days.mapIndexed { i, x -> if (i == dayIdx) TravelPlan.Day(x.date, LinkedHashMap(x.slots).apply { put(sec, ns) }) else x }
                 render()
             }.setNegativeButton("Cancel", null).show()
+    }
+
+    /** You set a pick's start time yourself: its reminder may then go out from 05:00 (quiet hours otherwise). */
+    private fun pickTime(dayIdx: Int, sec: TravelPlan.Sec, sl: TravelPlan.Slot, p: TravelPlan.Pick) {
+        android.app.TimePickerDialog(this, { _, h, m ->
+            val np = p.copy(startMin = h * 60 + m, chosen = true)
+            days = days.mapIndexed { i, x -> if (i == dayIdx) TravelPlan.Day(x.date, LinkedHashMap(x.slots).apply { put(sec, sl.copy(pick = np)) }) else x }
+            render()
+        }, p.startMin / 60, p.startMin % 60, true).show()
     }
 
     private fun fullPlan(): LoadImpact.Plan = LoadImpact.Plan(days.flatMap { d ->
@@ -458,9 +471,14 @@ class TravelActivity : Activity() {
             if (!any) ui.text(rv, "Nothing planned", 13f, GymColors.FAINT, top = 2)
         }
         val wk = ui.card(col)
-        ui.label(wk, "Where the week lands")
-        val lands = TravelPlan.weekLands(c, days)
-        ui.text(wk, "${lands.toInt()} · floor ${c.floor.toInt()} · normal ${c.weekPlanned.toInt()}", 16f, if (lands >= c.floor) GymColors.GOOD else GymColors.WARN, top = 4)
+        val weeks = TravelPlan.landings(c, days)
+        ui.label(wk, if (weeks.size > 1) "Where the weeks land" else "Where the week lands",
+            "Each Monday–Sunday week on its own: done so far + the rest of the calendar + what the plan adds. Floor: half the week's normal planned load (from before travel changed it).")
+        for (w in weeks) {
+            val label = if (weeks.size > 1) "Week of ${dayLabel(w.monday)}: " else ""
+            ui.text(wk, "$label${w.lands.toInt()} · floor ${w.floor.toInt()} · normal ${w.normal.toInt()}", if (weeks.size > 1) 14f else 16f,
+                if (w.lands >= w.floor) GymColors.GOOD else GymColors.WARN, top = 4)
+        }
         LoadImpactUi.line(this, fullPlan())?.let { ui.text(wk, it, 12.5f, GymColors.DIM, top = 4) }
 
         val n = writes + walks
@@ -469,7 +487,7 @@ class TravelActivity : Activity() {
         ui.button(col, "Save", primary = true) {
             val toSave = days
             Thread {
-                runCatching { TravelWrites.savePlan(this, toSave) }
+                runCatching { TravelWrites.savePlan(this, toSave).also { runCatching { TravelAlarm.arm(this) } } }
                     .onSuccess { recs ->
                         if (recs.isEmpty()) runOnUiThread { ui.toast("Plan saved on this phone"); finish() }
                         else SessionFlow.done(this, "Plan saved: ${recs.size} session${if (recs.size == 1) "" else "s"} added to intervals.icu", {

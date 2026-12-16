@@ -1,14 +1,21 @@
 package dev.subt.trainingwidget
 
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 
 /**
  * Travel notifications (ids 110–119, "Other" channel). Every one respects quiet hours (23:00–06:00) and opens the right screen:
  *  110 "What's the plan for tomorrow?" (~20:00, opens the plan flow)    111 long-run push (no run of 90 min+ in 5–7 days)
- *  112 steps to 20k (evening, travel days)                              113 "Home again?" (last trip day and after; never ends silently)
- *  114 plan reminder (a saved pick coming up)                           115 walk from steps added (with Undo)
+ *  112 steps to 20k (evening, travel days)                              113 "Home again?" (last trip day and after, daily until answered; its
+ *                                                                           own switch, not under the "Other" master switch)
+ *  114 plan reminder (an exact alarm [TravelAlarm] 30 min before a saved pick; from 05:00 only for a time you set yourself)
+ *                                                                       115 walk from steps added (with Undo)
  *  116 10k steps week at risk                                           117 walk from steps to add (normal days: tap to add)
  */
 object TravelNotify {
@@ -21,6 +28,7 @@ object TravelNotify {
     const val STEPS_RISK_ID = 116
 
     fun run(ctx: Context) {
+        runCatching { TravelAlarm.arm(ctx) }
         val now = LocalTime.now()
         if (QuietHours.isQuiet(now)) return
         val today = LocalDate.now()
@@ -30,19 +38,33 @@ object TravelNotify {
         fun on(key: String) = runCatching { N.isOn(ctx, N.cat(key)) }.getOrDefault(false)
         fun due(key: String, hours: Int = 3) = on(key) && N.inWindow(now, N.time(ctx, N.cat(key)), hours)
 
-        // walk from steps: added on its own in travel mode after 21:00 (visible, undoable); auto-add is part of travel mode, not a notice setting
+        // a walk write whose answer never came: checked in intervals.icu, recorded or cleared (then it may be added again below)
+        Prefs.credentials(ctx)?.let { cr -> runCatching { TravelWrites.resolvePending(ctx, cr, today) }.onFailure { DebugLog.error("travel: pending walk check failed", it) } }
+
+        // walk from steps: added on its own in travel mode after 21:00 (visible, undoable), only from fresh data; auto-add is part of travel
+        // mode, not a notice setting. Any doubt: it waits on Today as "Tap to add".
         if (travel && now.hour >= ProxyWalk.AUTO_FROM_HOUR) runCatching {
-            val m = TravelWrites.proposal(ctx, today)
+            val m = TravelWrites.autoProposal(ctx, today)
             if (m != null) {
                 val rec = TravelWrites.addProxyWalk(ctx, today, m, auto = true)
-                Notifier.post(ctx, Notifier.DAILY, PROXY_ID, "Added: walk ${Fmt.dur(m)} · load ${ProxyWalk.load(m)}",
+                val got = (rec.after?.optInt("moving_time") ?: (m * 60)) / 60
+                Notifier.post(ctx, Notifier.DAILY, PROXY_ID, "Added: walk ${Fmt.dur(got)} · load ${ProxyWalk.load(got)}",
                     "From today's steps, after everyday steps and your logged runs and walks. Undo removes it.", "HOME", undo = IcuUndo.fix(listOf(rec.id)))
             }
         }.onFailure { DebugLog.error("travel: walk from steps not added", it) }
 
-        if (TravelStore.askHome(ctx, today) && due("travel_home", 4)) {
+        // "Home again?": daily from the trip's last day until answered. Its own switch only (never silenced by the "Other" master switch).
+        val homeCat = runCatching { N.cat("travel_home") }.getOrNull()
+        if (homeCat != null && TravelStore.askHome(ctx, today) && N.ownOn(ctx, homeCat) && N.inWindow(now, N.time(ctx, homeCat), 4)) {
+            val t = TravelStore.trip(ctx)
+            val ended = TravelStore.autoEnded(ctx, today)
+            val past = t != null && today.isAfter(t.end)
             Notifier.once(ctx, "travel_home", today.toString()) {
-                Notifier.post(ctx, Notifier.DAILY, HOME_ID, "Home again?", "Tap to end travel mode: run windows go back home and build-out starts. Not yet? Travel mode stays on.", "TRAVEL:trip")
+                Notifier.post(ctx, Notifier.DAILY, HOME_ID, "Home again?", when {
+                    ended -> "Your trip ended ${t?.end?.let { Gym.dayLabel(it) } ?: ""}, so travel mode stopped counting travel days. Run windows still follow the last stop: tap if you're home."
+                    past -> "Your trip's last day has passed. Tap to end travel mode: run windows go back home and build-out starts. Travel mode ends on its own 2 days after the last stop."
+                    else -> "Tap to end travel mode: run windows go back home and build-out starts. Not yet? Travel mode stays on."
+                }, "TRAVEL:trip")
             }
         }
         if (!travel) {
@@ -67,16 +89,18 @@ object TravelNotify {
             Notifier.post(ctx, Notifier.DAILY, STEPS_ID, "${Steps.fmt(Steps.TRAVEL_LINE - steps)} steps to 20k",
                 "${Steps.fmt(steps)} so far today. About ${Fmt.dur((Steps.TRAVEL_LINE - steps) / ProxyWalk.STEPS_PER_MIN)} of walking.", "STEPS")
         }
-        // "Up next": a saved plan pick starting within the next hour
-        if (on("travel_upnext")) {
-            val nowMin = now.hour * 60 + now.minute
-            val day = TravelWrites.savedPlan(ctx).firstOrNull { it.date == today }
-            val next = day?.slots?.entries?.mapNotNull { (sec, sl) -> sl.pick?.let { sec to it } }
-                ?.firstOrNull { (_, p) -> p.kind != TravelPlan.Kind.PLANNED && p.startMin - nowMin in 0..60 }
-            if (next != null) Notifier.once(ctx, "travel_upnext", "$today:${next.second.startMin}") {
-                Notifier.post(ctx, Notifier.DAILY, UPNEXT_ID, "Up next: ${next.second.title}",
-                    "${next.first.label} · from ${String.format(java.util.Locale.US, "%02d:%02d", next.second.startMin / 60, next.second.startMin % 60)}", "HOME")
-            }
+        // "Up next": a saved plan pick starting within the next hour (the exact alarm usually sends it first; each goes out once)
+        if (on("travel_upnext")) upNext(ctx, today, now.hour * 60 + now.minute, 60)
+    }
+
+    /** Sends "Up next" for a saved pick of [today] starting within [aheadMin] minutes from [nowMin] (once per pick). */
+    fun upNext(ctx: Context, today: LocalDate, nowMin: Int, aheadMin: Int) {
+        val day = TravelWrites.savedPlan(ctx).firstOrNull { it.date == today }
+        val next = day?.slots?.entries?.mapNotNull { (sec, sl) -> sl.pick?.let { sec to it } }
+            ?.firstOrNull { (_, p) -> p.kind != TravelPlan.Kind.PLANNED && p.startMin - nowMin in 0..aheadMin }
+        if (next != null) Notifier.once(ctx, "travel_upnext", "$today:${next.second.startMin}") {
+            Notifier.post(ctx, Notifier.DAILY, UPNEXT_ID, "Up next: ${next.second.title}",
+                "${next.first.label} · from ${String.format(java.util.Locale.US, "%02d:%02d", next.second.startMin / 60, next.second.startMin % 60)}", "HOME")
         }
     }
 
@@ -92,5 +116,49 @@ object TravelNotify {
             Notifier.post(ctx, Notifier.DAILY, STEPS_RISK_ID, "10k steps week at risk",
                 "Average ${Steps.fmt(v.pace.avg.toInt())} so far. ${Steps.fmt(need)} a day for the rest of the week keeps it.", "STEPS")
         }
+    }
+}
+
+/**
+ * Exact alarms for the saved travel plan's reminders ([TravelPlan.reminderAt]: 30 min before each pick; quiet hours apply, except from 05:00
+ * for a start time you set yourself). One alarm at a time, the next one due; re-armed after each one, after Save and on every refresh.
+ */
+object TravelAlarm {
+    const val ACTION = "dev.subt.trainingwidget.TRAVEL_REMINDER"
+    private const val REQ = 611
+
+    /** The next reminder due after [now]: (when, the pick's start minute, its day), or null. */
+    fun next(ctx: Context, now: java.time.LocalDateTime = java.time.LocalDateTime.now()): Pair<java.time.LocalDateTime, Int>? =
+        TravelWrites.savedPlan(ctx).filter { !it.date.isBefore(now.toLocalDate()) }.flatMap { d ->
+            d.picks.filter { it.kind != TravelPlan.Kind.PLANNED }.mapNotNull { p ->
+                TravelPlan.reminderAt(p.startMin, p.chosen)?.let { r -> d.date.atTime(r / 60, r % 60) to p.startMin }
+            }
+        }.filter { it.first.isAfter(now) }.minByOrNull { it.first }
+
+    private fun pi(ctx: Context) = PendingIntent.getBroadcast(ctx, REQ, Intent(ctx, TravelAlarmReceiver::class.java).setAction(ACTION),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+    fun arm(ctx: Context) {
+        val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+        val on = runCatching { NotifySettings.isOn(ctx, NotifySettings.cat("travel_upnext")) }.getOrDefault(false)
+        val n = if (on) next(ctx) else null
+        if (n == null) { runCatching { am.cancel(pi(ctx)) }; return }
+        val at = n.first.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val exact = android.os.Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
+        if (exact) runCatching { am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi(ctx)) }.onFailure { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi(ctx)) }
+        else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi(ctx))
+    }
+}
+
+class TravelAlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        runCatching {
+            if (NotifySettings.isOn(ctx, NotifySettings.cat("travel_upnext"))) {
+                val now = LocalTime.now()
+                // the alarm was set for one pick's reminder time: send what starts in the next 45 min (the reminder is 30 min before)
+                TravelNotify.upNext(ctx, LocalDate.now(), now.hour * 60 + now.minute, 45)
+            }
+        }.onFailure { DebugLog.error("travel: plan reminder failed", it) }
+        runCatching { TravelAlarm.arm(ctx) }
     }
 }

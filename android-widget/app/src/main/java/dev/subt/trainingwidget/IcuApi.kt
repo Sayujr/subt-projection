@@ -218,7 +218,7 @@ class IcuApi(private val creds: Credentials) {
     }
 
     /** One activity from the full-history listing: just what the load fill needs. [load] null = missing. */
-    data class ActRow(val id: String, val type: String, val name: String, val date: String, val load: Int?, val start: String? = null)
+    data class ActRow(val id: String, val type: String, val name: String, val date: String, val load: Int?, val start: String? = null, val seconds: Int = 0)
 
     /** Activities from [start] to [end], id / type / name / date / load only. Strava-only stubs (no data via the API) are left out. */
     fun fetchActivityRows(start: LocalDate, end: LocalDate): List<ActRow> {
@@ -227,7 +227,7 @@ class IcuApi(private val creds: Credentials) {
             .objects().filter { it.has("start_date_local") && !it.has("_note") && it.optString("id").isNotBlank() }
             .map { ActRow(it.optString("id"), if (it.isNull("type")) "" else it.optString("type"), if (it.isNull("name")) "" else it.optString("name"),
                 date(it), if (it.isNull("icu_training_load")) null else it.optNum("icu_training_load")?.roundToInt(),
-                it.optString("start_date_local").takeIf { s -> s.isNotBlank() }) }
+                it.optString("start_date_local").takeIf { s -> s.isNotBlank() }, it.optInt("moving_time", 0)) }
     }
 
     /** Daily wellness rows (id, ctl, atl, ctlLoad) for one calendar year; [Years refresh] aggregates them. */
@@ -650,13 +650,17 @@ class IcuApi(private val creds: Credentials) {
         return out
     }
 
-    /** The "Travel itinerary" NOTE events from [start] to [end]: (date, event id, description), oldest first. Read-only. */
-    fun fetchItineraryNotes(start: LocalDate, end: LocalDate): List<Triple<String, Long, String>> {
+    /** The "Travel itinerary" NOTE events from [start] to [end] (date, event id, description, version = updated time + text hash), oldest first. Read-only. */
+    fun fetchItineraryNotes(start: LocalDate, end: LocalDate): List<TravelSync.Note> {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
         val arr = runCatching { getArray("/athlete/$ath/events", mapOf("oldest" to start.toString(), "newest" to end.toString(), "category" to "NOTE")) }
             .getOrElse { if (it is AuthException) throw it; getArray("/athlete/$ath/events", mapOf("oldest" to start.toString(), "newest" to end.toString())) }
         return arr.objects().filter { it.optString("category") == "NOTE" && it.optString("name").trim().equals(TravelStore.NOTE_NAME, ignoreCase = true) && it.has("id") && !it.isNull("id") }
-            .map { Triple(date(it), it.getLong("id"), if (it.isNull("description")) "" else it.optString("description")) }
+            .map {
+                val text = if (it.isNull("description")) "" else it.optString("description")
+                val upd = if (it.isNull("updated")) "" else it.optString("updated")
+                TravelSync.Note(date(it), it.getLong("id"), text, "$upd#${text.hashCode()}")
+            }
             .sortedBy { it.first }
     }
 

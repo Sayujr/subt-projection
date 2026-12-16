@@ -327,6 +327,14 @@ object RwText {
         return "Treadmill at $gymTitle · open till ${GymHours.hhmm(closeMin)} · leave home by ${GymHours.hhmm(leaveByMin)}" + if (gymDay) " · then gym after" else ""
     }
 
+    /** Travel: the home gym isn't there, so the treadmill line is generic. */
+    const val TRAVEL_TREADMILL = "Treadmill or hotel gym · any time"
+    /** Travel: the gym line of the late nudge. */
+    val TRAVEL_GYM = "Gym: hotel gym or ${GymHours.SESSION_MIN} min of holds"
+
+    /** Travel: the fallback lines for a missed run, in order: night run, then the treadmill (any time). */
+    fun travelFallbackLines(night: Weather.Window?, zone: ZoneId): List<String> = listOfNotNull(nightLine(night, zone), TRAVEL_TREADMILL)
+
     /** The fallback lines for a missed run, in order: night run, then treadmill. Empty when neither is possible. */
     fun fallbackLines(night: Weather.Window?, zone: ZoneId, gymTitle: String?, closeMin: Int, leaveByMin: Int, nowMin: Int, gymDay: Boolean): List<String> =
         listOfNotNull(nightLine(night, zone), treadmillLine(gymTitle, closeMin, leaveByMin, nowMin, gymDay))

@@ -19,6 +19,10 @@ object TravelStore {
     private const val K_NOTE_ID = "note_id"
     private const val K_NOTE_AT = "note_at"
     private const val K_LOC = "loc_applied"
+    private const val K_NOTE_VER = "note_ver"
+    private const val K_IGNORED = "ignored_notes"
+    private const val K_OFFER = "note_offer"
+    private const val K_NORMAL = "normal_loads"
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences("travel", Context.MODE_PRIVATE)
 
@@ -47,25 +51,39 @@ object TravelStore {
     fun phase(ctx: Context, d: LocalDate = LocalDate.now()): TravelPhases.Info =
         TravelPhases.on(d, trip(ctx), LocalDate.now(), buildIn(ctx), buildOut(ctx), homeOn(ctx))
 
-    /** Phase of any day, for the streak rules (one read of the settings). */
+    /** Phase of any day, for the streak rules (one read of the settings). Days after the trip's last date are never travel days here. */
     fun phaseOf(ctx: Context): (LocalDate) -> TravelPhases.Phase {
         val t = trip(ctx) ?: return { TravelPhases.Phase.NONE }
         val today = LocalDate.now(); val bi = buildIn(ctx); val bo = buildOut(ctx); val h = homeOn(ctx)
-        return { d -> TravelPhases.on(d, t, today, bi, bo, h).phase }
+        return { d -> TravelPhases.streakPhase(d, t, today, bi, bo, h).phase }
     }
 
     fun isTravelDay(ctx: Context, d: LocalDate = LocalDate.now()): Boolean = phase(ctx, d).phase == TravelPhases.Phase.TRAVEL
 
-    /** The stop that run windows and the weather follow today, or null when you're not travelling (or it has no location yet). */
-    fun activeStop(ctx: Context): Travel.Stop? {
-        val today = LocalDate.now()
-        if (!isTravelDay(ctx, today)) return null
-        return trip(ctx)?.stopOn(today)?.takeIf { it.located }
+    /** Travel turns off the home gym's logic (Pottruck hours, leave-by, run-then-gym, moving missed gym sessions): true on travel days. */
+    fun isTravelling(ctx: Context, d: LocalDate = LocalDate.now()): Boolean = runCatching { isTravelDay(ctx, d) }.getOrDefault(false)
+
+    /**
+     * The stop that run windows and the weather follow on [date] ([Travel.Trip.forecastStop]: the origin on a move day), or null for home
+     * (not travelling, a leg that starts at home, or a place not found yet). After travel ended on its own with "Home again?" unanswered,
+     * the last stop is kept until you answer (or the build-out window is over).
+     */
+    fun stopFor(ctx: Context, date: LocalDate): Travel.Stop? {
+        val t = trip(ctx) ?: return null
+        if (isTravelDay(ctx, date)) return t.forecastStop(date)?.takeIf { it.located }
+        if (date.isAfter(t.end) && awaitingHome(ctx)) return t.stopOn(t.end)?.takeIf { it.located }
+        return null
     }
 
+    /** The stop that run windows and the weather follow today, or null when you're not travelling (or it has no location yet). */
+    fun activeStop(ctx: Context): Travel.Stop? = stopFor(ctx, LocalDate.now())
+
     /** Travel: run windows use the stop's place and 05:00-23:00 (the daylight rule is off; a treadmill works any time). Home settings otherwise. */
-    fun overlay(ctx: Context, home: RwSettings): RwSettings {
-        val s = activeStop(ctx) ?: return home
+    fun overlay(ctx: Context, home: RwSettings): RwSettings = overlayFor(ctx, home, LocalDate.now())
+
+    /** [overlay] for any day: that day's stop ([stopFor]). With no trip it is always [home], unchanged. */
+    fun overlayFor(ctx: Context, home: RwSettings, date: LocalDate): RwSettings {
+        val s = stopFor(ctx, date) ?: return home
         return home.copy(lat = s.lat, lon = s.lon, place = Travel.splitCity(s.city).first + " (travel)", auto = false,
             summerFrom = TRAVEL_FROM, summerTo = TRAVEL_TO, winterFrom = TRAVEL_FROM, winterTo = TRAVEL_TO)
     }
@@ -111,7 +129,8 @@ object TravelStore {
 
     /**
      * On refresh: reads the "Travel itinerary" note from intervals.icu (when it changed) unless you pasted a trip since, looks up new places,
-     * and points run windows at the current stop (or back home). Read-only on intervals.icu.
+     * and points run windows at the current stop (or back home). A note you cleared or finished is not read again; an edited one is only
+     * offered ([offer]). Read-only on intervals.icu.
      */
     fun sync(ctx: Context, creds: Credentials?, force: Boolean = false, takeNote: Boolean = false) {
         if (creds != null) {
@@ -121,20 +140,104 @@ object TravelStore {
                     val today = LocalDate.now()
                     val notes = IcuApi(creds).fetchItineraryNotes(today.minusDays(60), today.plusDays(365))
                     sp(ctx).edit().putLong(K_NOTE_AT, System.currentTimeMillis()).apply()
-                    // the note whose trip is current or next: the last one dated on or before 30 days from now, else the first upcoming
-                    val pick = notes.lastOrNull { it.first <= today.plusDays(30).toString() } ?: notes.firstOrNull()
-                    val cur = trip(ctx)
-                    if (pick != null && pick.third.isNotBlank() && (cur == null || cur.source == "note" || takeNote) && (takeNote || cur?.raw != pick.third || sp(ctx).getLong(K_NOTE_ID, 0L) != pick.second)) {
-                        val p = applyText(ctx, pick.third, "note")
-                        sp(ctx).edit().putLong(K_NOTE_ID, pick.second).apply()
-                        DebugLog.decision(ctx, "travel: itinerary note read (${p.stops.size} stops, ${p.errors.size} lines not read)")
+                    // a trip read before versions were kept: remember the version of the note it came from
+                    val cur0 = trip(ctx)
+                    if (cur0?.source == "note" && sp(ctx).getString(K_NOTE_VER, null) == null)
+                        notes.firstOrNull { it.id == sp(ctx).getLong(K_NOTE_ID, 0L) && it.text == cur0.raw }?.let { sp(ctx).edit().putString(K_NOTE_VER, it.version).apply() }
+                    val d = TravelSync.decide(notes, trip(ctx), sp(ctx).getLong(K_NOTE_ID, 0L), ignored(ctx), today, takeNote)
+                    val n = d.note
+                    when {
+                        d.act == TravelSync.Act.APPLY && n != null -> {
+                            val p = applyText(ctx, n.text, "note")
+                            sp(ctx).edit().putLong(K_NOTE_ID, n.id).putString(K_NOTE_VER, n.version).remove(K_OFFER).apply()
+                            if (takeNote) unignore(ctx, n.id)
+                            DebugLog.decision(ctx, "travel: itinerary note read (${p.stops.size} stops, ${p.errors.size} lines not read)")
+                        }
+                        d.act == TravelSync.Act.OFFER && n != null -> {
+                            sp(ctx).edit().putString(K_OFFER, org.json.JSONObject().put("d", n.date).put("i", n.id).put("t", n.text).put("v", n.version).toString()).apply()
+                            DebugLog.decision(ctx, "travel: an edited itinerary note was found (offered, not applied)")
+                        }
+                        else -> Unit
                     }
                 }.onFailure { DebugLog.error("travel: itinerary note not read", it) }
             }
+            runCatching { recordNormalLoads(ctx, creds) }.onFailure { DebugLog.error("travel: normal week loads not recorded", it) }
         }
         runCatching { geocodeMissing(ctx) }.onFailure { DebugLog.error("travel: place lookup failed", it) }
         syncLocation(ctx)
     }
+
+    // ---------------------------------------------------------------- cleared / finished notes, and the offer of an edited one
+
+    fun ignored(ctx: Context): Map<Long, String> = TravelSync.ignoredFromJson(sp(ctx).getString(K_IGNORED, null))
+
+    private fun ignore(ctx: Context, id: Long, version: String) {
+        if (id == 0L) return
+        sp(ctx).edit().putString(K_IGNORED, TravelSync.ignoredToJson(ignored(ctx) + (id to version))).apply()
+    }
+
+    private fun unignore(ctx: Context, id: Long) {
+        sp(ctx).edit().putString(K_IGNORED, TravelSync.ignoredToJson(ignored(ctx) - id)).apply()
+    }
+
+    /** The current trip's note (id, version) is remembered so the same note never comes back on its own. */
+    private fun ignoreCurrentNote(ctx: Context) {
+        if (trip(ctx)?.source != "note") return
+        ignore(ctx, sp(ctx).getLong(K_NOTE_ID, 0L), sp(ctx).getString(K_NOTE_VER, null) ?: "")
+    }
+
+    /** An edited itinerary note found on refresh ("New itinerary found — use it?"), or null. */
+    fun offer(ctx: Context): TravelSync.Note? = runCatching {
+        val o = org.json.JSONObject(sp(ctx).getString(K_OFFER, null) ?: return null)
+        TravelSync.Note(o.getString("d"), o.getLong("i"), o.getString("t"), o.getString("v"))
+    }.getOrNull()
+
+    /** Use the offered note: it becomes the trip (your tap). */
+    fun acceptOffer(ctx: Context) {
+        val n = offer(ctx) ?: return
+        val p = applyText(ctx, n.text, "note")
+        sp(ctx).edit().putLong(K_NOTE_ID, n.id).putString(K_NOTE_VER, n.version).remove(K_OFFER).remove(K_HOME).remove(K_FOCUS_OFF).apply()
+        unignore(ctx, n.id)
+        DebugLog.decision(ctx, "travel: offered itinerary note used (${p.stops.size} stops)")
+    }
+
+    /** Not now: this version of the note is left alone (a later edit may be offered again). */
+    fun dismissOffer(ctx: Context) {
+        val n = offer(ctx) ?: return
+        ignore(ctx, n.id, n.version)
+        sp(ctx).edit().remove(K_OFFER).apply()
+    }
+
+    // ---------------------------------------------------------------- normal week loads (the floor)
+
+    /**
+     * Each trip week's planned load before travel changes it, recorded once per trip (read-only), as soon as build-in or the trip starts.
+     * The travel floor is half of it; without a record the current planned load is used.
+     */
+    private fun recordNormalLoads(ctx: Context, creds: Credentials) {
+        val t = trip(ctx) ?: return
+        val key = "${t.start}|${t.end}"
+        if (runCatching { org.json.JSONObject(sp(ctx).getString(K_NORMAL, "{}")).optString("k") }.getOrDefault("") == key) return
+        val ph = phase(ctx).phase
+        if (ph != TravelPhases.Phase.BUILD_IN && ph != TravelPhases.Phase.TRAVEL) return
+        val from = Steps.monday(t.start)
+        val to = Steps.monday(t.end).plusDays(6)
+        val items = IcuApi(creds).fetchRange(from, to)
+        val loads = TravelPlan.weekLoads(items)
+        val o = org.json.JSONObject()
+        for ((mon, l) in loads) o.put(mon.toString(), l)
+        sp(ctx).edit().putString(K_NORMAL, org.json.JSONObject().put("k", key).put("w", o).toString()).apply()
+        DebugLog.decision(ctx, "travel: normal planned load recorded for ${loads.size} week(s)")
+    }
+
+    /** The recorded normal planned load per week (Monday → load); empty when none was recorded for this trip. */
+    fun normalLoads(ctx: Context): Map<LocalDate, Double> = runCatching {
+        val t = trip(ctx) ?: return emptyMap()
+        val o = org.json.JSONObject(sp(ctx).getString(K_NORMAL, null) ?: return emptyMap())
+        if (o.optString("k") != "${t.start}|${t.end}") return emptyMap()
+        val w = o.getJSONObject("w")
+        w.keys().asSequence().map { LocalDate.parse(it) to w.getDouble(it) }.toMap()
+    }.getOrDefault(emptyMap())
 
     /** When the place run windows follow changes (a new stop, or home again), the old forecasts are dropped and fetched for the new one. */
     fun syncLocation(ctx: Context) {
@@ -150,20 +253,40 @@ object TravelStore {
         runCatching { RunWindows.refreshAsync(ctx, manual = true) { } }
     }
 
-    /** "Home again?" → yes: travel ends today (build-out starts), run windows go back home. */
+    /**
+     * "Home again?" → yes: travel ends today (build-out starts), run windows go back home. Once travel already ended on its own, home is
+     * recorded as the day after the last stop. The trip's note is remembered, so it isn't read again as a new trip.
+     */
     fun confirmHome(ctx: Context) {
-        sp(ctx).edit().putString(K_HOME, LocalDate.now().toString()).putLong(K_FOCUS_OFF, 0L).apply()
+        val t = trip(ctx)
+        val day = if (t != null) TravelPhases.homeDay(t, LocalDate.now()) else LocalDate.now()
+        ignoreCurrentNote(ctx)
+        sp(ctx).edit().putString(K_HOME, day.toString()).putLong(K_FOCUS_OFF, 0L).apply()
         syncLocation(ctx)
     }
 
-    /** Whether a trip is in its last day or past it without a confirmation: time to ask "Home again?". */
-    fun askHome(ctx: Context, today: LocalDate = LocalDate.now()): Boolean {
+    /** Whether to ask "Home again?": the trip's last day and after it, until answered (also after travel ended on its own). */
+    fun askHome(ctx: Context, today: LocalDate = LocalDate.now()): Boolean =
+        TravelPhases.askHome(trip(ctx), today, homeOn(ctx), buildOut(ctx))
+
+    /** The trip is over (past its last stop) and "Home again?" isn't answered yet. */
+    fun awaitingHome(ctx: Context, today: LocalDate = LocalDate.now()): Boolean {
         val t = trip(ctx) ?: return false
-        if (homeOn(ctx)?.let { !it.isBefore(t.start) } == true) return false
-        return !today.isBefore(t.end) && isTravelDay(ctx, today)
+        return today.isAfter(t.end) && askHome(ctx, today)
     }
 
-    fun clear(ctx: Context) { sp(ctx).edit().remove(K_TRIP).remove(K_HOME).remove(K_NOTE_ID).remove(K_FOCUS_OFF).apply(); syncLocation(ctx) }
+    /** Travel ended on its own (2 days past the last stop, unanswered). */
+    fun autoEnded(ctx: Context, today: LocalDate = LocalDate.now()): Boolean {
+        val t = trip(ctx) ?: return false
+        return TravelPhases.autoEnded(t, today, homeOn(ctx)) && askHome(ctx, today)
+    }
+
+    /** Clears the trip from the phone. Its note is remembered, so the next refresh doesn't bring the same trip back. */
+    fun clear(ctx: Context) {
+        ignoreCurrentNote(ctx)
+        sp(ctx).edit().remove(K_TRIP).remove(K_HOME).remove(K_NOTE_ID).remove(K_NOTE_VER).remove(K_FOCUS_OFF).remove(K_OFFER).apply()
+        syncLocation(ctx)
+    }
 
     /** Local time at the stop: the phone's own zone (it follows the place you're in), named for the header. */
     fun zoneLabel(stop: Travel.Stop?): String {

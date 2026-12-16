@@ -79,6 +79,8 @@ class TravelPlanTest {
         val o = TravelPlan.options(S.EARLY, d, listOf(d), ctx(8, 0))
         assertTrue(o.zipWithNext().all { (a, b) -> a.load >= b.load })
         assertTrue("never past 2h20", o.all { it.kind != TravelPlan.Kind.LONG || it.minutes <= TravelPlan.LONG_CAP })
-        assertTrue("a 3h section has room for 2h20", o.any { it.kind == TravelPlan.Kind.LONG && it.minutes == 140 })
+        assertTrue("Early starts at 06:00 at the soonest: no room for 2h20 there", o.none { it.kind == TravelPlan.Kind.LONG && it.minutes == 140 })
+        assertTrue("never before 06:00 without a forecast window", o.all { it.startMin >= 6 * 60 })
+        assertTrue("a 4h morning has room for 2h20", TravelPlan.options(S.MORNING, d, listOf(d), ctx(8, 0)).any { it.kind == TravelPlan.Kind.LONG && it.minutes == 140 })
     }
 }

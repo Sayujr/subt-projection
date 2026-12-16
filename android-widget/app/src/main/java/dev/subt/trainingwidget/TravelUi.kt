@@ -36,7 +36,53 @@ object TravelUi {
         runCatching { stepsPill(a, ui, col) }.onFailure { DebugLog.error("steps pill", it) }
         runCatching { proxyCard(a, ui, col, onChange) }.onFailure { DebugLog.error("walk from steps card", it) }
         runCatching { homeAgainCard(a, ui, col, onChange) }.onFailure { DebugLog.error("home again card", it) }
+        runCatching { offerCard(a, ui, col, onChange) }.onFailure { DebugLog.error("itinerary offer card", it) }
+        runCatching { homeByLocation(a, onChange) }.onFailure { DebugLog.error("home by location", it) }
     }
+
+    /** "New itinerary found — use it?": an edited "Travel itinerary" note (after the trip was cleared or finished) is only ever offered. */
+    private fun offerCard(a: Activity, ui: GymUi, col: LinearLayout, onChange: () -> Unit) {
+        val n = TravelStore.offer(a) ?: return
+        val stops = Travel.parse(n.text).stops
+        if (stops.isEmpty()) return
+        val c = ui.card(col)
+        ui.label(c, "Travel mode", "Your \"${TravelStore.NOTE_NAME}\" note in intervals.icu changed after the last trip was cleared or finished. It's only used if you say so.")
+        ui.text(c, "New itinerary found — use it?", 17f, GymColors.TEXT, bold = true, top = 2)
+        val first = stops.minOf { it.from }; val last = stops.maxOf { it.to }
+        ui.text(c, "${Gym.dayLabel(first)} – ${Gym.dayLabel(last)} · ${stops.size} stop${if (stops.size == 1) "" else "s"}", 12.5f, GymColors.DIM, top = 2)
+        ui.button(c, "Use it", primary = true) {
+            TravelStore.acceptOffer(a)
+            Thread { runCatching { TravelStore.geocodeMissing(a); TravelStore.syncLocation(a) }; a.runOnUiThread { onChange() } }.start()
+        }
+        ui.button(c, "Not now") { TravelStore.dismissOffer(a); onChange() }
+    }
+
+    @Volatile private var homeCheckAt = 0L
+
+    /**
+     * After the trip's last day with "Home again?" unanswered: if approximate location was already allowed, one coarse fix; within 25 km of
+     * your home location, you're home (answered for you). Never asks for the permission here (the card asks you instead).
+     */
+    private fun homeByLocation(a: Activity, onChange: () -> Unit) {
+        if (Net.offline || !TravelStore.awaitingHome(a) || !LocPrompt.granted(a)) return
+        val now = System.currentTimeMillis()
+        if (now - homeCheckAt < 30 * 60_000L) return
+        homeCheckAt = now
+        val home = RwStore.loadHome(a)
+        val hl = home.lat ?: return
+        val ho = home.lon ?: return
+        LocPrompt.coarseFix(a) { loc ->
+            if (loc == null || a.isFinishing) return@coarseFix
+            if (LocRules.distanceKm(loc.latitude, loc.longitude, hl, ho) <= LocRules.MOVED_KM) {
+                TravelStore.confirmHome(a)
+                DebugLog.decision(a, "travel: back near home (approximate location): travel mode ended")
+                ui0(a).toast("Welcome home: run windows are back home")
+                onChange()
+            }
+        }
+    }
+
+    private fun ui0(a: Activity) = GymUi(a)
 
     private fun ticker(a: Activity, ui: GymUi, col: LinearLayout) {
         val info = TravelStore.phase(a)
@@ -108,7 +154,10 @@ object TravelUi {
             .setPositiveButton("Add") { _, _ ->
                 Thread {
                     runCatching { TravelWrites.addProxyWalk(a, today, m, auto = false) }
-                        .onSuccess { rec -> SessionFlow.done(a, "Added: walk ${Fmt.dur(m)} · load $load", { TravelWrites.undoProxy(a, rec); "Walk removed from intervals.icu" }, onChange) }
+                        .onSuccess { rec ->
+                            val got = (rec.after?.optInt("moving_time") ?: (m * 60)) / 60
+                            SessionFlow.done(a, "Added: walk ${Fmt.dur(got)} · load ${ProxyWalk.load(got)}", { TravelWrites.undoProxy(a, rec); "Walk removed from intervals.icu" }, onChange)
+                        }
                         .onFailure { SessionFlow.fail(a, it) }
                 }.start()
             }.setNegativeButton("Not now", null).show()
@@ -116,10 +165,20 @@ object TravelUi {
 
     private fun homeAgainCard(a: Activity, ui: GymUi, col: LinearLayout, onChange: () -> Unit) {
         if (!TravelStore.askHome(a)) return
+        val t = TravelStore.trip(a) ?: return
+        val today = LocalDate.now()
         val c = ui.card(col)
+        val past = today.isAfter(t.end)
+        // from the day after the last stop: a banner that stands out until answered
+        if (past) c.background = GradientDrawable().apply { cornerRadius = ui.dp(14).toFloat(); setColor(0xFF2A2312.toInt()); setStroke(ui.dp(1), GymColors.WARN) }
         ui.label(c, "Travel mode")
         ui.text(c, "Home again?", 17f, GymColors.TEXT, bold = true, top = 2)
-        ui.text(c, "Travel mode stays on until you say so. Yes: run windows go back home and build-out starts today.", 12.5f, GymColors.DIM, top = 2)
+        val ended = TravelStore.autoEnded(a, today)
+        ui.text(c, when {
+            ended -> "Your trip ended ${Gym.dayLabel(t.end)}, so travel mode stopped counting travel days (streaks count as usual again). Run windows still follow the last stop until you say you're home."
+            past -> "The trip's last day was ${Gym.dayLabel(t.end)}. Yes: run windows go back home and build-out starts. Travel mode ends on its own on ${Gym.dayLabel(t.end.plusDays(TravelPhases.AUTO_END_DAYS + 1))}."
+            else -> "Travel mode stays on until you say so. Yes: run windows go back home and build-out starts today."
+        }, 12.5f, if (past) GymColors.TEXT else GymColors.DIM, top = 2)
         ui.button(c, "Yes, I'm home", primary = true) { TravelStore.confirmHome(a); onChange() }
     }
 
@@ -160,6 +219,7 @@ object TravelUi {
         ui.text(h, sub.joinToString(" · "), 12.5f, GymColors.DIM, top = 2)
         h.setOnClickListener { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_TRIP)) }
 
+        runCatching { todayRow(a, ui, col, onChange) }.onFailure { DebugLog.error("travel focus: today row", it) }
         runCatching { proxyCard(a, ui, col, onChange) }
         runCatching { homeAgainCard(a, ui, col, onChange) }
 
@@ -168,10 +228,10 @@ object TravelUi {
         if (c != null) {
             // week load: so far vs floor (half the plan) vs normal, and where it lands
             val wk = ui.card(col)
-            ui.label(wk, "This week's load", "Floor: half of this week's planned load, enough to hold Fitness while away. Normal: the full plan. Projection: done so far plus what's still planned this week. Loads from intervals.icu.")
+            ui.label(wk, "This week's load", "Floor: half of this week's normal planned load (from before travel changed it), enough to hold Fitness while away. Normal: that full plan. Projection: done so far plus what's still planned this week. Loads from intervals.icu.")
             val lands = TravelPlan.weekLands(c, TravelWrites.savedPlan(a).filter { !it.date.isBefore(today) })
             ui.text(wk, TravelPlan.whereText(c), 15f, GymColors.TEXT, top = 4)
-            ui.addView(wk, LoadBar(a, c.weekDone, lands, c.floor, c.weekPlanned), ui.dp(30), 6)
+            ui.addView(wk, LoadBar(a, c.weekDone, lands, c.floor, c.normalOf(c.thisMonday)), ui.dp(30), 6)
             val col2 = if (lands >= c.floor) GymColors.GOOD else GymColors.WARN
             ui.text(wk, "Projected ${lands.toInt()}" + if (lands >= c.floor) " · above the floor ✓" else " · ${(c.floor - lands).roundToInt()} under the floor", 13f, col2, top = 4)
 
@@ -221,6 +281,27 @@ object TravelUi {
 
         ui.button(col, "Plan ahead ›", primary = true) { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_PLAN)) }
         ui.button(col, "Trip & changes") { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_TRIP)) }
+    }
+
+    /**
+     * Focus view, top: today's planned run(s) and gym from intervals.icu (the same sessions Today shows), done or not. Tap: the workout's
+     * detail when done (gym sessions open the gym day), the session's details when planned.
+     */
+    private fun todayRow(a: Activity, ui: GymUi, col: LinearLayout, onChange: () -> Unit) {
+        val todays = Prefs.snapshot(a)?.workouts.orEmpty()
+        val shown = todays.filter { it.type.contains("Run", true) || GymPlan.isGym(it) || it.type.contains("Ride", true) }.ifEmpty { todays }
+        val c = ui.card(col)
+        ui.label(c, "Today")
+        if (shown.isEmpty()) { ui.text(c, "Nothing planned today", 14f, GymColors.DIM, top = 4); return }
+        for (w in shown) {
+            val done = w.status == WorkoutStatus.DONE
+            val icon = if (GymPlan.isGym(w)) "🏋" else "🏃"
+            ui.row(c, "$icon ${w.name}", (if (done) "✓ done" else "to do") + (if (w.activityId != null || DayRemove.removable(w)) "  ›" else ""),
+                if (done) GymColors.GOOD else GymColors.DIM, WidgetRenderer.meta(w).takeIf { it.isNotBlank() })
+            val r = c.getChildAt(c.childCount - 1)
+            if (w.activityId != null) r.setOnClickListener { GymRoute.open(a, w) }
+            else if (DayRemove.removable(w)) r.setOnClickListener { SessionSheet.show(a, w) { onChange() } }
+        }
     }
 
     // ---------------------------------------------------------------- small views
@@ -274,11 +355,11 @@ object StepsUi {
 
         // this week: average so far and per-day needed for each line
         val wk = ui.card(col)
-        ui.label(wk, "Steps · this week", "Weekly streaks count Monday–Sunday weeks whose average (over the days with a count) is at or above the line. This week counts once it's at the line.")
+        ui.label(wk, "Steps · this week", "Weekly streaks count Monday–Sunday weeks whose average (over the days with a count) is at or above the line. This week counts once it's complete; until then it's on pace or at risk, judged on the days already done (today from 21:00, or once it passes the line).")
         ui.text(wk, "Average ${Steps.fmt(v.pace.avg.toInt())} · ${v.pace.days} day${if (v.pace.days == 1) "" else "s"} · ${Steps.fmt(v.pace.total)} total", 15f, GymColors.TEXT, top = 4)
         for (line in Steps.LINES) {
             val need = v.pace.need[line] ?: 0
-            val ok = v.pace.avg >= line && v.pace.days > 0
+            val ok = v.pace.daysFor(line) > 0 && v.pace.avgFor(line) >= line
             val right = when {
                 v.pace.daysLeft == 0 -> if (ok) "made it ✓" else "missed"
                 need == 0 -> "made it ✓"

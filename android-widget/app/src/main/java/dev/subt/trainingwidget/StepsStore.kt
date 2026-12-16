@@ -12,6 +12,7 @@ object StepsStore {
     private fun sp(ctx: Context) = ctx.getSharedPreferences("steps", Context.MODE_PRIVATE)
     private const val K_DAYS = "days"
     private const val K_FULL_AT = "full_at"
+    private const val K_SYNCED_AT = "synced_at"
     private const val HISTORY_YEARS = 6L
 
     @Volatile private var memo: Pair<String, Map<LocalDate, Int>>? = null
@@ -30,6 +31,9 @@ object StepsStore {
     }
 
     fun today(ctx: Context): Int? = all(ctx)[LocalDate.now()]
+
+    /** When today's count was last read from intervals.icu (0 = never): a walk is only added on its own from a fresh count. */
+    fun syncedAt(ctx: Context): Long = sp(ctx).getLong(K_SYNCED_AT, 0L)
 
     fun save(ctx: Context, m: Map<LocalDate, Int>) {
         val o = JSONObject(); for ((k, v) in m) o.put(k.toString(), v)
@@ -53,22 +57,25 @@ object StepsStore {
             var from = today.minusYears(HISTORY_YEARS)
             val got = HashMap<String, Int>()
             var ok = true
+            var recentOk = false
             while (!from.isAfter(today)) {
                 val to = minOf(from.plusYears(1).minusDays(1), today)
-                runCatching { got.putAll(api.fetchSteps(from, to)) }.onFailure { ok = false }
+                runCatching { got.putAll(api.fetchSteps(from, to)) }.onSuccess { if (to == today) recentOk = true }.onFailure { ok = false }
                 from = to.plusDays(1)
             }
             merge(ctx, got)
             if (ok) sp(ctx).edit().putLong(K_FULL_AT, System.currentTimeMillis()).apply()
+            if (recentOk) sp(ctx).edit().putLong(K_SYNCED_AT, System.currentTimeMillis()).apply()
         } else {
             merge(ctx, api.fetchSteps(today.minusDays(21), today))
+            sp(ctx).edit().putLong(K_SYNCED_AT, System.currentTimeMillis()).apply()
         }
     }
 
     /** Everything the Steps views need, worked out once. */
     class View(val steps: Map<LocalDate, Int>, val today: LocalDate) {
         val weeks = Steps.weeks(steps, today)
-        val pace = Steps.pace(steps, today)
+        val pace = Steps.pace(steps, today, java.time.LocalTime.now().hour)
         val weekStreaks = Steps.LINES.associateWith { Steps.weekStreak(weeks, it) }
         val dayStreaks = Steps.LINES.associateWith { Steps.dayStreak(steps, today, it) }
         val pill = Steps.pill(weeks, pace)

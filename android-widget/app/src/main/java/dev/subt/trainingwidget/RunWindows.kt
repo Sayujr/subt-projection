@@ -92,8 +92,57 @@ object RunWindows {
         return "as of " + Weather.hhmm(d.lastFetch / 1000, ZoneId.systemDefault())
     }
 
+    // ---------------------------------------------------------------- travel: another place's forecast for days at another stop
+
+    /** Cache id of the forecast for a trip day's place other than the one run windows follow today. */
+    fun locId(lat: Double, lon: Double) = "om@$lat,$lon"
+
+    @Volatile private var altMemo: Map<String, Pair<String, WxData?>> = emptyMap()
+
+    /** The cached forecast models for another place (no Rainbow, NWS, air quality or sky observation there), parsed; null when none yet. */
+    private fun altData(ctx: Context, lat: Double, lon: Double): WxData? {
+        val id = locId(lat, lon)
+        val c = RwStore.cache(ctx, id) ?: return null
+        val nowSec = System.currentTimeMillis() / 1000
+        val stamp = "${c.second}|${nowSec / 60}"
+        altMemo[id]?.let { if (it.first == stamp) return it.second }
+        val d = runCatching { build(mapOf("om" to c), Scoring.weights(ctx), emptyList(), nowSec) }.getOrNull()
+        altMemo = altMemo + (id to (stamp to d))
+        return d
+    }
+
     /**
-     * Plans for [days] days from [from]. Today's plan skips windows already started (unless [useNow] is false).
+     * With a trip: fetches the forecast for each other place a day of the next week is at (by [TravelStore.stopFor]: that day's stop, the
+     * origin on a move day), at most every 3 hours, and drops the ones no longer needed. No trip: nothing.
+     */
+    private fun fetchTripForecasts(ctx: Context) {
+        if (TravelStore.trip(ctx) == null) {
+            val old = RwStore.getStr(ctx, "rw_trip_locs") ?: return
+            old.split(';').filter { it.isNotBlank() }.forEach { RwStore.drop(ctx, it) }
+            RwStore.remove(ctx, "rw_trip_locs")
+            return
+        }
+        val s = RwStore.load(ctx)
+        val today = LocalDate.now()
+        val need = (0..6).mapNotNull { i ->
+            val sd = RwStore.loadFor(ctx, today.plusDays(i.toLong()))
+            val la = sd.lat; val lo = sd.lon
+            if (la == null || lo == null || (la == s.lat && lo == s.lon)) null else la to lo
+        }.distinct()
+        for ((la, lo) in need) {
+            val id = locId(la, lo)
+            val c = RwStore.cache(ctx, id)
+            if (c != null && System.currentTimeMillis() - c.second < 3 * 3600_000L) continue
+            runCatching { WeatherApi.fetchOm(ctx, la, lo, id) }.onFailure { DebugLog.error("run windows: forecast for a trip stop not fetched", it) }
+        }
+        val keep = need.map { locId(it.first, it.second) }.toSet()
+        RwStore.getStr(ctx, "rw_trip_locs")?.split(';')?.filter { it.isNotBlank() && it !in keep }?.forEach { RwStore.drop(ctx, it) }
+        RwStore.putStr(ctx, "rw_trip_locs", keep.joinToString(";"))
+    }
+
+    /**
+     * Plans for [days] days from [from]. Today's plan skips windows already started (unless [useNow] is false). With a trip each day uses that
+     * day's stop ([RwStore.loadFor]) and that place's forecast; without one every day uses today's settings and forecast, as always.
      */
     fun plans(ctx: Context, from: LocalDate, days: Int, useNow: Boolean = true): List<Weather.DayPlan> {
         val s = RwStore.load(ctx)
@@ -103,13 +152,17 @@ object RunWindows {
         val zone = ZoneId.systemDefault()
         val nowSec = System.currentTimeMillis() / 1000
         val today = LocalDate.now()
+        val trip = runCatching { TravelStore.trip(ctx) }.getOrNull()
         val list = (0 until days).map { i ->
             val date = from.plusDays(i.toLong())
             val run = Weather.runOf(week, date.toString())
             val now = if (useNow && date == today) nowSec else null
+            val sd = if (trip == null) s else runCatching { RwStore.loadFor(ctx, date) }.getOrDefault(s)
+            val dd: WxData? = if (sd.lat == s.lat && sd.lon == s.lon) d else { val la = sd.lat; val lo = sd.lon; if (la != null && lo != null) altData(ctx, la, lo) else null }
             runCatching {
-                Weather.plan(date, d.all, d.rb, d.suns, run, s, now, zone, second = if (run.planned && !run.done) Weather.secondOf(week, date.toString()) else null, fine = d.fine)
-            }.getOrElse { Weather.plan(date, emptyList(), emptyList(), d.suns, run, s, null, zone) }   // a plan that can't be built reads "no forecast", never a crash
+                if (dd == null) throw IllegalStateException("no forecast for that place yet")
+                Weather.plan(date, dd.all, dd.rb, dd.suns, run, sd, now, zone, second = if (run.planned && !run.done) Weather.secondOf(week, date.toString()) else null, fine = dd.fine)
+            }.getOrElse { Weather.plan(date, emptyList(), emptyList(), dd?.suns ?: emptyList(), run, sd, null, zone) }   // a plan that can't be built reads "no forecast", never a crash
         }
         return list
     }
@@ -141,6 +194,8 @@ object RunWindows {
         val zone = ZoneId.systemDefault()
         val nowMin = LocalTime.now().let { it.hour * 60 + it.minute }
         val night = Weather.ahead(p.night, nowSec, p.needSec).firstOrNull()
+        // travelling: no home gym (Pottruck) lines, a treadmill or hotel gym instead
+        if (TravelStore.isTravelling(ctx, today)) return RwText.travelFallbackLines(night, zone)
         val cfg = GymHours.Store.config(ctx)
         val gym = GymHours.effectiveGym(cfg, GymStore.defaultGym(ctx), today)
         val h = GymHours.hoursFor(cfg, gym, today)
@@ -166,6 +221,7 @@ object RunWindows {
     /** Fetches every source; [notify] also checks whether today's or tomorrow's best window moved and says so. */
     fun refresh(ctx: Context, notify: Boolean): WeatherApi.Report {
         val rep = WeatherApi.fetchAll(ctx)
+        runCatching { fetchTripForecasts(ctx) }.onFailure { DebugLog.error("run windows: trip forecasts", it) }
         DebugLog.decision(ctx, "run windows refresh: sources ok=${rep.ok} failed=${rep.failed}, notify=$notify")
         if (rep.anyOk) {
             runCatching { data(ctx)?.let { Scoring.recordForecasts(ctx, it) } }
@@ -190,11 +246,19 @@ object RunWindows {
         val nowSec = System.currentTimeMillis() / 1000
         val today = LocalDate.now()
         val plans = plans(ctx, today, 2, useNow = true)
+        val trip = runCatching { TravelStore.trip(ctx) }.getOrNull()
         for (p in plans) {
             if (p.noData) continue
             val spans = RwText.spans(p.windows)
             val key = "rw_wins_${p.date}"
-            val old = RwText.decode(RwStore.getStr(ctx, key))
+            val old0 = RwText.decode(RwStore.getStr(ctx, key))
+            // travel: a day whose place changed starts afresh (no "window changed" just because it's another place)
+            val old = if (trip == null) old0 else {
+                val lk = RwStore.loadFor(ctx, p.date).let { "${it.lat},${it.lon}" }
+                val same = RwStore.getStr(ctx, "rw_wloc_${p.date}") == lk
+                RwStore.putStr(ctx, "rw_wloc_${p.date}", lk)
+                if (same) old0 else null
+            }
             RwStore.putStr(ctx, key, RwText.encode(spans))
             if (!notify || old == null || p.run.done || !p.run.planned) continue
             if (p.date == today && RwText.insideOpen(spans, nowSec)) continue
@@ -208,7 +272,9 @@ object RunWindows {
             val nowMin0 = java.time.LocalTime.now().let { it.hour * 60 + it.minute }
             if (RwText.lateNudgeDue(spans, nowSec, nowMin0)) {
                 val gymLine = runCatching {
-                    if (!GymDay.isGymDay(ctx)) null else {
+                    if (!GymDay.isGymDay(ctx)) null
+                    else if (TravelStore.isTravelling(ctx, today)) RwText.TRAVEL_GYM
+                    else {
                         val cfg = GymHours.Store.config(ctx)
                         val gym = GymHours.effectiveGym(cfg, GymStore.defaultGym(ctx), today)
                         val h = GymHours.hoursFor(cfg, gym, today)

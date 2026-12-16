@@ -22,8 +22,8 @@ object NotifyQueue {
     const val GAP_MS = 20 * 60_000L
     private const val MAX_IN_SLOT = 2
 
-    /** Ids that are tied to a time of day and are never held back. */
-    val URGENT = setOf(1, 7, 8, 20, 21, 22, 23, 24, 25, 60, 61, 62, 63, 64, 66, 68, 71)
+    /** Ids that are tied to a time of day and are never held back (65 "Run, then gym", 114 a travel plan's "Up next"). */
+    val URGENT = setOf(1, 7, 8, 20, 21, 22, 23, 24, 25, 60, 61, 62, 63, 64, 65, 66, 68, 71, 114)
 
     data class Sent(val at: Long, val urgent: Boolean)
     data class Item(val channel: String, val id: Int, val title: String, val text: String, val tab: String, val day: String, val undo: String? = null)
@@ -49,6 +49,9 @@ object NotifyQueue {
 
     /** Queued notices still worth sending [today]: earlier days' notices are stale. */
     fun fresh(queue: List<Item>, today: String) = queue.filter { it.day == today }
+
+    /** Queued notices wait out quiet hours (23:00–06:00): null when they may go now, else when they may (06:00). */
+    fun heldUntil(now: java.time.LocalDateTime): java.time.LocalDateTime? = if (QuietHours.isQuiet(now)) QuietHours.nextAllowed(now) else null
 
     // ---- storage
     private fun sp(ctx: Context) = ctx.getSharedPreferences("notify_queue", Context.MODE_PRIVATE)
@@ -89,6 +92,19 @@ object NotifyQueue {
     /** Sends queued notices that are due now, then schedules the next check. */
     @Synchronized fun drain(ctx: Context) {
         var q = fresh(queue(ctx), LocalDate.now().toString())
+        // quiet hours: nothing queued goes out; look again at 06:00
+        val now0 = java.time.LocalDateTime.now()
+        heldUntil(now0)?.let { until ->
+            save(ctx, q)
+            if (q.isNotEmpty()) {
+                val delay = java.time.Duration.between(now0, until).toMillis().coerceAtLeast(60_000L)
+                runCatching {
+                    WorkManager.getInstance(ctx).enqueueUniqueWork("notify-queue", ExistingWorkPolicy.REPLACE,
+                        OneTimeWorkRequestBuilder<NotifyQueueWorker>().setInitialDelay(delay, TimeUnit.MILLISECONDS).build())
+                }
+            }
+            return
+        }
         while (q.isNotEmpty()) {
             val now = System.currentTimeMillis()
             if (nextSlot(now, sent(ctx)) > now) break

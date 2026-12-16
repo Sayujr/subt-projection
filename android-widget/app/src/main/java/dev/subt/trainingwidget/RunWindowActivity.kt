@@ -231,7 +231,7 @@ class RunWindowActivity : Activity() {
     private fun render() {
         col.removeAllViews()
         val dayName = date.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault()))
-        val s = RwStore.load(this)
+        val s = RwStore.loadFor(this, date)
         header(RwText.dayTitle(date, LocalDate.now()), "Run window · $dayName", size = 30f)
         dayChips()
         if (s.lat == null || s.lon == null) {

@@ -121,7 +121,7 @@ object Notifier {
         if (p.split != null && p.windows.isEmpty()) {
             title = "Tomorrow's run: " + Weather.splitLabel(p.split, zone); body = p.summary.short
         } else {
-            val n = RwText.dayNote(p, RwStore.load(ctx), zone, today = false)
+            val n = RwText.dayNote(p, RwStore.loadFor(ctx, tomorrow), zone, today = false)
             title = n.title; body = n.body
         }
         once(ctx, "rw_tomorrow", LocalDate.now().toString()) { post(ctx, DAILY, 20, title, body, "RW:$tomorrow") }
