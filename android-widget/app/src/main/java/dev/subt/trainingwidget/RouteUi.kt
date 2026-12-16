@@ -1,0 +1,378 @@
+package dev.subt.trainingwidget
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.math.roundToInt
+
+/** Which places the route finder can start from (trip stops, live location) and the run it plans for. */
+object RouteInputs {
+    /** A trip stop (or live location) on [date]. [stop] null = live. */
+    class Place(val key: String, val label: String, val stop: Travel.Stop?, val date: LocalDate)
+
+    const val LIVE = "live"
+
+    /** One chip per stop of the trip that has a place, in order; the date is today while you're there, else your first day there. */
+    fun places(ctx: Context): List<Place> {
+        val trip = runCatching { TravelStore.trip(ctx) }.getOrNull() ?: return emptyList()
+        val today = LocalDate.now()
+        val out = ArrayList<Place>()
+        val seen = HashSet<String>()
+        for (s in trip.stops) {
+            if (!s.located) continue
+            val city = Travel.splitCity(s.city).first
+            if (!seen.add(city.lowercase())) continue
+            if (s.to.isBefore(today)) continue
+            out += Place(RouteStore.stopKey(s), city, s, if (s.contains(today)) today else s.from)
+        }
+        return out
+    }
+
+    /** The place for today's stop, when travelling. */
+    fun today(ctx: Context): Place? {
+        val s = runCatching { TravelStore.activeStop(ctx) }.getOrNull() ?: return null
+        return Place(RouteStore.stopKey(s), Travel.splitCity(s.city).first, s, LocalDate.now())
+    }
+
+    fun forStop(s: Travel.Stop, date: LocalDate) = Place(RouteStore.stopKey(s), Travel.splitCity(s.city).first, s, date)
+
+    fun liveKey(ll: LL) = "$LIVE|" + String.format(java.util.Locale.US, "%.2f|%.2f", ll.lat, ll.lon)
+
+    /**
+     * The run [place] plans for: that day's planned run (else 45 min, said so), its run window from the cached forecast (else a 07:00
+     * stand-in) and the hourly cloud cover. Null when there's nowhere to start from.
+     */
+    fun build(ctx: Context, place: Place, live: LL?, nightOverride: Boolean?, runMinOverride: Int?): RouteEngine.Input? {
+        val zone = ZoneId.systemDefault()
+        val stop = place.stop
+        val saved = if (stop != null) RouteStore.stay(ctx, place.key) else null
+        val sLat = stop?.lat; val sLon = stop?.lon
+        val stay: LL; val from: String; val exact: Boolean
+        when {
+            stop == null && live != null -> { stay = live; from = "Live location"; exact = true }
+            saved != null -> { stay = saved.ll; from = "${saved.label} (saved)"; exact = true }
+            sLat != null && sLon != null -> { stay = LL(sLat, sLon); from = "${place.label} centre (approximate)"; exact = false }
+            else -> return null
+        }
+        val week = runCatching { RunWindows.weekRuns(ctx) }.getOrDefault(emptyList())
+        val pr = Weather.runOf(week, place.date.toString())
+        val planned = pr.planned && pr.minutes > 0
+        val runMin = runMinOverride ?: if (planned) pr.minutes else 45
+        val dayStart = place.date.atStartOfDay(zone).toEpochSecond()
+        val today = LocalDate.now()
+        val plan = runCatching {
+            val active = runCatching { TravelStore.activeStop(ctx) }.getOrNull()
+            if (place.date == today && (place.stop == null || active?.let { RouteStore.stopKey(it) } == place.key)) RunWindows.plans(ctx, today, 1).firstOrNull()?.takeIf { !it.noData }
+            else RunWindows.planAt(ctx, place.date, stay.lat, stay.lon, maxOf(dayStart + 5 * 3600, if (place.date == today) System.currentTimeMillis() / 1000 else 0))
+        }.getOrNull()
+        val w = plan?.window
+        val startMs = (w?.start ?: (dayStart + 7 * 3600)) * 1000
+        val endMs = w?.end?.let { it * 1000 } ?: (startMs + runMin * 60_000L)
+        val cloud = plan?.hours.orEmpty().mapNotNull { h -> h.cloud?.let { h.t to it } }.toMap()
+        val name = if (planned) pr.name else "Easy run"
+        return RouteEngine.Input(place.key, place.label, from, stay, exact, place.date, runMin, planned, name, startMs, endMs, w != null, cloud, nightOverride)
+    }
+}
+
+/**
+ * Where to run on the travel Focus view (the "Where:" line in today's run card, "Where to run near you", the move-day card, the shade
+ * tip), on the plan-ahead picks, in the travel widgets, and Settings → Routes.
+ */
+object RouteUi {
+    private fun box(ui: GymUi, parent: LinearLayout, bg: Int, stroke: Int? = null): LinearLayout {
+        val c = LinearLayout(ui.a).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply { cornerRadius = ui.dp(12).toFloat(); setColor(bg); stroke?.let { setStroke(ui.dp(1), it) } }
+            setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
+        }
+        parent.addView(c, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(8); bottomMargin = ui.dp(4) })
+        return c
+    }
+
+    fun open(a: Activity, key: String? = null) = a.startActivity(RoutesActivity.intent(a, key))
+
+    private val running = HashSet<String>()
+
+    /** Works the routes out in the background for [place] (at most every 3 hours per place, never in tests), then [after] on the main thread. */
+    fun refreshAsync(a: Activity, place: RouteInputs.Place, after: () -> Unit) {
+        if (Net.offline || !RouteStore.due("home|${place.key}|${place.date}", 3 * 3600_000L)) return
+        synchronized(running) { if (!running.add(place.key)) return }
+        val ctx = a.applicationContext
+        Thread {
+            runCatching {
+                runCatching { RoutePace.fetchFallback(ctx) }
+                val input = RouteInputs.build(ctx, place, null, null, null) ?: return@runCatching
+                RouteEngine.run(ctx, input)
+            }.onFailure { DebugLog.error("routes: background", it) }
+            synchronized(running) { running.remove(place.key) }
+            a.runOnUiThread { if (!a.isFinishing) after() }
+        }.start()
+    }
+
+    /** Plan ahead: works out the stops of [dates] that have no routes yet (first date of each stop), then [after]. */
+    fun prefetchStops(a: Activity, dates: List<LocalDate>, after: () -> Unit) {
+        val seen = HashSet<String>()
+        for (d in dates) {
+            val s = runCatching { TravelStore.stopFor(a, d) }.getOrNull() ?: continue
+            if (!s.located || s.lat == null || s.lon == null) continue
+            val key = RouteStore.stopKey(s)
+            if (!seen.add(key) || RouteStore.summary(a, key) != null) continue
+            refreshAsync(a, RouteInputs.forStop(s, d), after)
+        }
+    }
+
+    /** The "Where:" box at the bottom of today's run card on the Focus view. */
+    fun whereLine(a: Activity, card: LinearLayout, onChange: () -> Unit) {
+        val place = RouteInputs.today(a) ?: return
+        val ui = GymUi(a)
+        val sum = RouteStore.summary(a, place.key)?.takeIf { it.date == place.date }
+        if (sum == null) { refreshAsync(a, place, onChange); return }
+        val savedName = RouteStore.savedPick(a, place.key)
+        val top = sum.picks.firstOrNull { it.name == savedName } ?: sum.picks.firstOrNull() ?: return
+        val b = box(ui, card, RouteColors.GREEN_BG)
+        ui.text(b, "Where: ${top.name}, ${top.kindWord}", 15f, GymColors.GOOD, bold = true)
+        val shade = top.shadePct?.takeIf { !sum.night }?.let { "~$it% shaded at ${RGeo.hhmm(sum.startMin)}" }
+        ui.text(b, listOfNotNull(top.access, shade, "Map ›").joinToString(" · "), 12.5f, GymColors.DIM, top = 2)
+        b.setOnClickListener { open(a, place.key) }
+    }
+
+    /** "Where to run near you": three rows, See all ›. */
+    fun nearYouCard(a: Activity, col: LinearLayout, onChange: () -> Unit) {
+        val place = RouteInputs.today(a) ?: return
+        val ui = GymUi(a)
+        val c = ui.card(col)
+        ui.label(c, "Where to run near you", "From OpenStreetMap paths, parks, creeks and lights around your stay (set it on the Where to run page; " +
+            "the exact spot stays on this phone). Ranked by shade, nature, out & back and few crossings by day; lit, popular, crossings and traffic at night.",
+            right = "See all ›", rightColor = GymColors.LINK)
+        c.getChildAt(0).setOnClickListener { open(a, place.key) }
+        val sum = RouteStore.summary(a, place.key)?.takeIf { it.date == place.date }
+        if (sum == null) {
+            ui.text(c, "Finding routes around ${place.label}…", 13f, GymColors.DIM, top = 6)
+            refreshAsync(a, place, onChange)
+            c.setOnClickListener { open(a, place.key) }
+            return
+        }
+        if (sum.picks.isEmpty()) ui.text(c, "Nothing within your getting-there limits. Tap to change them.", 13f, GymColors.DIM, top = 6)
+        val dots = listOf(GymColors.GOOD, GymColors.WARN, RouteColors.WATER)
+        for ((i, p) in sum.picks.withIndex()) {
+            val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(8), 0, 0) }
+            r.addView(TextView(a).apply { text = "●"; textSize = 13f; setTextColor(dots[i % 3]); setPadding(0, 0, ui.dp(8), 0) })
+            val t = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+            t.addView(TextView(a).apply { text = p.name; textSize = 14.5f; setTextColor(GymColors.TEXT); typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL) })
+            val shade = p.shadePct?.let { "shade $it% @${RGeo.hourWord(sum.startMin / 60)}" }
+            t.addView(TextView(a).apply { text = listOfNotNull(p.access.lowercase(), p.tags.ifBlank { null }, shade).joinToString(" · "); textSize = 12f; setTextColor(GymColors.DIM) })
+            r.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            r.setOnClickListener { open(a, place.key) }
+            c.addView(r)
+        }
+        sum.nightLine?.let { ui.text(c, it, 12f, RouteColors.PURPLE, top = 8) }
+    }
+
+    /** Tomorrow (or today) is a move day: run before you leave at the origin, or after you arrive at the destination. */
+    fun moveDayCard(a: Activity, col: LinearLayout, onChange: () -> Unit) {
+        val trip = runCatching { TravelStore.trip(a) }.getOrNull() ?: return
+        val today = LocalDate.now()
+        val day = listOf(today, today.plusDays(1)).firstOrNull { trip.isMoveDay(it) } ?: return
+        val dest = trip.stopOn(day) ?: return
+        val origin = trip.originOn(day)
+        val ui = GymUi(a)
+        val c = ui.card(col)
+        val info = runCatching { TravelStore.phase(a, day) }.getOrNull()
+        val head = (if (day == today) "Today" else "Tomorrow") + (info?.takeIf { it.day > 0 }?.let { " · Day ${it.day}" } ?: "") + " · move to ${Travel.splitCity(dest.city).first}"
+        ui.text(c, head, 16f, GymColors.TEXT, bold = true)
+        val leave = Travel.minuteOf(dest.depart) ?: Travel.minuteOf(dest.arrive)
+        val how = if (dest.kind == Travel.Kind.FLIGHT) "flight" else "drive"
+        if (origin != null && origin.located) {
+            val oPlace = RouteInputs.forStop(origin, day)
+            val oSum = RouteStore.summary(a, oPlace.key)
+            val win = runCatching { RunWindows.planAt(a, day, origin.lat!!, origin.lon!!, day.atStartOfDay(ZoneId.systemDefault()).toEpochSecond() + 5 * 3600) }.getOrNull()?.window
+            val zone = ZoneId.systemDefault()
+            val winText = win?.let { w ->
+                val endMin = java.time.Instant.ofEpochSecond(w.end).atZone(zone).toLocalTime().let { it.hour * 60 + it.minute }
+                val stMin = java.time.Instant.ofEpochSecond(w.start).atZone(zone).toLocalTime().let { it.hour * 60 + it.minute }
+                if (leave != null && stMin >= leave) null else RGeo.hhmm(stMin) + "–" + RGeo.hhmm(if (leave != null) minOf(endMin, leave) else endMin)
+            }
+            ui.text(c, "Run before the $how: " + listOfNotNull(winText, oPlace.label, oSum?.picks?.firstOrNull()?.name).joinToString(" · "), 13.5f, GymColors.DIM, top = 4)
+        }
+        if (dest.located) {
+            val dPlace = RouteInputs.forStop(dest, day)
+            val dSum = RouteStore.summary(a, dPlace.key)
+            if (dSum == null && day == today.plusDays(1)) refreshAsync(a, dPlace, onChange)
+            val top = dSum?.picks?.firstOrNull()
+            val evening = top?.byHour?.getOrNull(17 - 6)?.takeIf { it >= 0 }
+            ui.text(c, "or after you arrive: " + listOfNotNull(dPlace.label, top?.name, evening?.let { "17:00 (shaded $it%)" }).joinToString(" · "), 13.5f, GymColors.DIM, top = 2)
+        }
+        val chips = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(8), 0, 0) }
+        chips.addView(FlowRow.tag(a, "Plan ahead ›", GymColors.LINK) { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_PLAN)) })
+        chips.addView(View(a), LinearLayout.LayoutParams(ui.dp(8), 1))
+        chips.addView(FlowRow.tag(a, "Pick route ›", GymColors.LINK) { open(a, if (dest.located) RouteStore.stopKey(dest) else null) })
+        c.addView(chips)
+    }
+
+    /** "Shade tip": when today's top route loses its shade later in the day. */
+    fun shadeTipCard(a: Activity, col: LinearLayout) {
+        val place = RouteInputs.today(a) ?: return
+        val sum = RouteStore.summary(a, place.key)?.takeIf { it.date == place.date } ?: return
+        val tip = sum.tip ?: return
+        val ui = GymUi(a)
+        val b = box(ui, col, RouteColors.BLUE_BG)
+        ui.text(b, "Shade tip", 14f, RouteColors.WATER, bold = true)
+        ui.text(b, tip, 13f, GymColors.TEXT, top = 2)
+        b.setOnClickListener { open(a, place.key) }
+    }
+
+    /** Plan ahead: "📍 Where: Creek Trail · ~80% shade at 07:00" under a run pick, from that day's stop (when worked out already). */
+    fun planLine(ctx: Context, date: LocalDate, startMin: Int): String? {
+        val s = runCatching { TravelStore.stopFor(ctx, date) }.getOrNull() ?: return null
+        val sum = RouteStore.summary(ctx, RouteStore.stopKey(s)) ?: return null
+        val p = sum.picks.firstOrNull { it.name == RouteStore.savedPick(ctx, sum.key) } ?: sum.picks.firstOrNull() ?: return null
+        val sh = p.byHour.getOrNull(startMin / 60 - 6)?.takeIf { it >= 0 }
+        return "📍 ${p.name} · ${p.access.lowercase()}" + (sh?.let { " · ~$it% shade at ${RGeo.hhmm(startMin)}" } ?: "")
+    }
+
+    /** The travel widgets' "Where:" line, or null (toggle off, nothing yet). */
+    fun widgetLine(ctx: Context, date: LocalDate = LocalDate.now()): String? {
+        if (!PlanHistory.isOn(ctx, "w_where")) return null
+        val sum = RouteStore.summaryFor(ctx, date)?.takeIf { it.date == date } ?: return null
+        val p = sum.picks.firstOrNull { it.name == RouteStore.savedPick(ctx, sum.key) } ?: sum.picks.firstOrNull() ?: return null
+        return "Where: ${p.name} · ${p.access.lowercase()}" + (p.shadePct?.let { " · $it% shade" } ?: "")
+    }
+
+    // ================================================================ Settings → Routes
+
+    fun settingsSub(ctx: Context): String = runCatching {
+        val l = RouteStore.limits(ctx, LocalDate.of(2000, 1, 1))
+        "Where to run · run in ${l.runIn ?: "off"}, walk ${l.walk ?: "off"}, drive ${l.drive ?: "off"}" + if (RouteApis.stravaConnected(ctx)) " · Strava ✓" else ""
+    }.getOrDefault("Where to run while travelling")
+
+    /** Settings → Routes: getting-there limits, the day and night ranking orders, Strava and OpenRouteService. */
+    fun settingsViews(a: Activity, note: (String) -> TextView, button: (String, () -> Unit) -> View, say: (String) -> Unit): List<View> {
+        val d = a.resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).roundToInt()
+        val out = ArrayList<View>()
+        fun head(t: String) = TextView(a).apply { text = t.uppercase(); setTextColor(GymColors.DIM); textSize = 11f; letterSpacing = 0.08f; setPadding(0, dp(16), 0, 0) }
+        fun field(hint: String, secret: Boolean) = EditText(a).apply {
+            this.hint = hint; setTextColor(GymColors.TEXT); setHintTextColor(GymColors.FAINT); textSize = 15f
+            setBackgroundResource(R.drawable.input_bg); isSingleLine = true
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            inputType = if (secret) android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD else android.text.InputType.TYPE_CLASS_TEXT
+        }
+        fun chipRow(items: List<String>, sel: () -> Int, pick: (Int) -> Unit): View {
+            val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, 0) }
+            fun draw() {
+                row.removeAllViews()
+                items.forEachIndexed { i, l ->
+                    val on = sel() == i
+                    row.addView(TextView(a).apply {
+                        text = l; textSize = 13.5f; setTextColor(if (on) GymColors.TEXT else GymColors.DIM)
+                        setBackgroundResource(if (on) R.drawable.chip_on else R.drawable.chip_off)
+                        gravity = Gravity.CENTER; setPadding(dp(11), dp(7), dp(11), dp(7))
+                        setOnClickListener { pick(i); draw() }
+                    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+                }
+            }
+            draw()
+            return android.widget.HorizontalScrollView(a).apply { addView(row); isHorizontalScrollBarEnabled = false }
+        }
+
+        // ---- getting there
+        out += head("Getting there (default for every day)")
+        for (l in RouteStore.Lim.entries) {
+            out += TextView(a).apply {
+                text = when (l) { RouteStore.Lim.RUN -> "Run in (counts in the run)"; RouteStore.Lim.WALK -> "Walk to the start"; RouteStore.Lim.DRIVE -> "Drive to the start" }
+                setTextColor(GymColors.TEXT); textSize = 14f; setPadding(0, dp(10), 0, 0)
+            }
+            val items = listOf("Off") + RouteStore.CHOICES.map { "≤$it min" }
+            out += chipRow(items, { RouteStore.defaultLimit(a, l)?.let { RouteStore.CHOICES.indexOf(it) + 1 } ?: 0 }) { i ->
+                RouteStore.setDefaultLimit(a, l, if (i == 0) null else RouteStore.CHOICES[i - 1])
+            }
+        }
+        out += note("Change them for one day on the Where to run page. Without an OpenRouteService key, driving time is the road distance at 35 km/h.")
+
+        // ---- ranking orders
+        for (night in listOf(false, true)) {
+            out += head(if (night) "Ranking at dawn / night" else "Ranking by day")
+            val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+            fun draw() {
+                box.removeAllViews()
+                val order = RouteStore.order(a, night)
+                order.forEachIndexed { i, c ->
+                    val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(3), 0, dp(3)) }
+                    row.addView(TextView(a).apply { text = "${i + 1}. ${c.word}"; setTextColor(GymColors.TEXT); textSize = 14.5f }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    fun arrow(t: String, by: Int, en: Boolean) = TextView(a).apply {
+                        text = t; textSize = 20f; gravity = Gravity.CENTER; setTextColor(if (en) GymColors.LINK else 0xFF3A4150.toInt())
+                        setPadding(dp(14), dp(2), dp(14), dp(2))
+                        if (en) setOnClickListener { val l = order.toMutableList(); val j = i + by; l[i] = l[j].also { l[j] = l[i] }; RouteStore.setOrder(a, night, l); draw() }
+                    }
+                    row.addView(arrow("↑", -1, i > 0)); row.addView(arrow("↓", 1, i < order.size - 1))
+                    box.addView(row)
+                }
+            }
+            draw()
+            out += box
+        }
+        out += note("First counts most. Dawn / night is used when the run starts before sunrise or after sunset; parks closed at night, unlit trails and routes nobody runs (with Strava) are left out then.")
+
+        // ---- Strava
+        out += head("Strava popularity (optional)")
+        val stStatus = TextView(a).apply { setTextColor(GymColors.TEXT); textSize = 14f; setPadding(0, dp(6), 0, 0) }
+        fun stLabel() {
+            stStatus.text = when {
+                RouteApis.stravaConnected(a) -> "✓ Strava connected (read-only) · Client ID ${RouteKeys.masked(a, RouteKeys.STRAVA_ID)}"
+                RouteApis.stravaConfigured(a) -> "Client ID and Secret saved · not connected yet"
+                else -> "Not set up: routes come from OpenStreetMap only."
+            }
+        }
+        stLabel()
+        out += stStatus
+        val idF = field("Strava Client ID", false)
+        val secF = field("Strava Client Secret", true)
+        out += idF; out += secF
+        out += button("Save Strava app") {
+            val id = RouteKeys.clean(idF.text.toString()); val sec = RouteKeys.clean(secF.text.toString())
+            if (id.isEmpty() && sec.isEmpty()) { say("Paste the Client ID and Secret first."); return@button }
+            val ok = (id.isEmpty() || RouteKeys.save(a, RouteKeys.STRAVA_ID, id)) && (sec.isEmpty() || RouteKeys.save(a, RouteKeys.STRAVA_SECRET, sec))
+            idF.setText(""); secF.setText("")
+            stLabel(); say(if (ok) "✓ Saved (encrypted on this phone)" else "This phone couldn't store them securely, so they were not saved.")
+        }
+        out += button("Connect Strava") {
+            val u = RouteApis.stravaAuthStart(a)
+            if (u == null || !RouteApis.stravaConfigured(a)) { say("Save the Client ID and Secret first."); return@button }
+            runCatching { a.startActivity(WidgetRenderer.browserIntent(a, u)) }.onFailure { say("No browser to open Strava") }
+        }
+        out += button("Disconnect / remove Strava") {
+            RouteApis.stravaDisconnect(a); RouteKeys.remove(a, RouteKeys.STRAVA_ID); RouteKeys.remove(a, RouteKeys.STRAVA_SECRET); stLabel(); say("Strava removed from this phone.")
+        }
+        out += note("Your own Strava API app (strava.com/settings/api): set its Authorization Callback Domain to localhost. Read-only: running segments " +
+            "around the stop and their athlete counts, at most ~20 calls per area, cached 14 days. Keys are encrypted on this phone and never logged.")
+
+        // ---- OpenRouteService
+        out += head("OpenRouteService (optional)")
+        val orsL = TextView(a).apply { setTextColor(GymColors.TEXT); textSize = 14f; setPadding(0, dp(6), 0, 0) }
+        fun orsLabel() { orsL.text = RouteKeys.masked(a, RouteKeys.ORS)?.let { "Key: $it · green & quiet walking, driving times" } ?: "No key: getting-there times come from the map data on the phone." }
+        orsLabel()
+        out += orsL
+        val orsF = field("Paste your OpenRouteService key", true)
+        out += orsF
+        out += button("Save key") {
+            val v = RouteKeys.clean(orsF.text.toString())
+            if (v.isEmpty()) { say("Paste the key first."); return@button }
+            say(if (RouteKeys.save(a, RouteKeys.ORS, v)) "✓ Key saved (encrypted on this phone)" else "This phone couldn't store the key securely, so it was not saved.")
+            orsF.setText(""); orsLabel()
+        }
+        out += button("Remove key") { RouteKeys.remove(a, RouteKeys.ORS); orsLabel(); say("Key removed.") }
+        out += note("Free key at openrouteservice.org. Used for the top three picks only, start and end rounded to about 100 m, cached; stays under 300 requests a day.")
+        out += button("Clear cached map data") { RouteStore.clearCache(a); say("Cached map data cleared.") }
+        out += note("Only the approximate area of each stop is sent anywhere (a box, or points rounded to 3 decimals), never your exact stay. Map data © OpenStreetMap contributors.")
+        return out
+    }
+
+}

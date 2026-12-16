@@ -1,0 +1,601 @@
+package dev.subt.trainingwidget
+
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Where to run, the pure route finder (no Android, no network): from OSM data around a stay it builds the walk and drive graphs,
+ * finds runnable corridors (continuous path / cycleway / footway / track chains of 1.5 km or more), the best join point of each
+ * (shortest access from the stay along the walk graph, not the trailhead), the getting-there mode within your limits, an out-and-back
+ * (or a loop) that fits the planned run at your easy pace, and the numbers it is ranked on. Shade comes from [RouteShade].
+ */
+object RouteFinder {
+    const val MIN_CORRIDOR_M = 1500.0
+    const val WALK_MS = 1.33            // 4.8 km/h
+    const val DRIVE_MS = 35.0 / 3.6     // 35 km/h over the road graph, when no routing service is set
+    const val MAX_RADIUS_M = 8000.0
+
+    enum class Mode(val word: String) { DOOR("from the door"), RUN("run in"), WALK("walk"), DRIVE("drive") }
+    enum class Kind { OUT_BACK, LOOP, DOOR }
+
+    /** Getting-there limits in minutes (null = off). Run-in counts in the run. */
+    data class Limits(val runIn: Int? = 15, val walk: Int? = 10, val drive: Int? = 15) {
+        companion object { val DEFAULT = Limits() }
+    }
+
+    class Params(
+        val stay: LL,
+        /** Planned run, minutes. */
+        val runMin: Int,
+        /** Easy pace as speed (m/s) from your own runs; null when unknown (no turn distance then, never a guess). */
+        val speed: Double?,
+        val limits: Limits,
+    )
+
+    class Access(val mode: Mode, val minutes: Int, val meters: Double, val path: List<LL>)
+
+    class Crossing(val at: LL, val signal: Boolean, val road: String?)
+
+    class Amenity(val kind: String, val at: LL, val alongM: Double)
+
+    /** The numbers a pick is ranked on (0..1 unless noted). */
+    data class Metrics(
+        val shade: Double = 0.0,
+        val nature: Double = 0.0,
+        /** How much of the out-and-back fits on the corridor without repeating (loops: 1). */
+        val outBack: Double = 0.0,
+        val crossings: Int = 0,
+        val lit: Double = 0.0,
+        /** Athletes on Strava segments overlapping it; null when there is no popularity data. */
+        val popularity: Int? = null,
+        /** Busiest road beside it, averaged, 0..1. */
+        val traffic: Double = 0.0,
+        /** Closed at the run's time (opening_hours or access on its ways or the park it is in). */
+        val closed: Boolean = false,
+        val accessMin: Int = 0,
+    )
+
+    class Pick(
+        val id: String,
+        var name: String,
+        val kind: Kind,
+        var access: Access,
+        val alt: Access?,
+        val join: LL,
+        val joinWhere: String?,
+        /** The way out from the join point to the turn point (or round the loop). */
+        val trail: List<LL>,
+        val turn: LL,
+        /** One way along the trail, metres (a loop: once round). */
+        val outM: Double,
+        /** The most the corridor allows one way from the join point (a loop: its length). */
+        val availM: Double,
+        val corridorM: Double,
+        val crossings: List<Crossing>,
+        val water: String?,
+        val waterFrac: Double,
+        val greenFrac: Double,
+        val litFrac: Double,
+        val unlitFrac: Double,
+        val trafficIdx: Double,
+        val closed: Boolean,
+        val amenities: List<Amenity>,
+        val gainM: Double?,
+        val surface: String?,
+        var popularity: Int? = null,
+        var segments: Int = 0,
+        var shade: RouteShade.Result? = null,
+        var shadeAt: Double? = null,
+    ) {
+        val bbox: RGeo.BBox get() = RGeo.BBox.of((trail + access.path + join).map { it.lat to it.lon })!!
+        fun metrics(): Metrics = Metrics(
+            shade = shadeAt ?: 0.0, nature = max(waterFrac, greenFrac).coerceAtMost(1.0),
+            outBack = if (kind == Kind.LOOP) 1.0 else if (outM <= 0) 0.0 else (availM / outM).coerceAtMost(1.0),
+            crossings = crossings.size, lit = litFrac, popularity = popularity, traffic = trafficIdx, closed = closed, accessMin = access.minutes,
+        )
+    }
+
+    // ---------------------------------------------------------------- distances
+
+    /**
+     * One way along the trail for a run of [runMin] at [speed] m/s with a run-in of [runInM] (run there and back, so it comes off twice):
+     * half of what is left. Never below zero.
+     */
+    fun turnDistance(runMin: Int, speed: Double, runInM: Double): Double = max(0.0, (runMin * 60.0 * speed - 2 * runInM) / 2)
+
+    fun reach(limits: Limits, speed: Double?): Map<Mode, Double> = buildMap {
+        if (limits.runIn != null && speed != null) put(Mode.RUN, limits.runIn * 60.0 * speed)
+        if (limits.walk != null) put(Mode.WALK, limits.walk * 60.0 * WALK_MS)
+        if (limits.drive != null) put(Mode.DRIVE, limits.drive * 60.0 * DRIVE_MS)
+    }
+
+    /** Radius of the area to fetch: the farthest you may get to, plus room for the corridor, at most 8 km. */
+    fun radius(limits: Limits, speed: Double?): Double = min(MAX_RADIUS_M, (reach(limits, speed).values.maxOrNull() ?: 1200.0) + 1500.0)
+
+    /**
+     * Which way you get to a join point that is [walkM] along the walk graph and [driveM] along the road graph from the stay: run in when
+     * it fits, else walk, else drive; null when none fits the limits. The second is the next option that also fits (shown as "or …").
+     */
+    fun chooseAccess(walkM: Double?, driveM: Double?, limits: Limits, speed: Double?): Pair<Pair<Mode, Double>, Pair<Mode, Double>?>? {
+        val opts = ArrayList<Pair<Mode, Double>>()
+        if (walkM != null && walkM < 60) opts += Mode.DOOR to walkM
+        else {
+            if (walkM != null && limits.runIn != null && speed != null && walkM / speed <= limits.runIn * 60.0) opts += Mode.RUN to walkM
+            if (walkM != null && limits.walk != null && walkM / WALK_MS <= limits.walk * 60.0) opts += Mode.WALK to walkM
+            if (driveM != null && limits.drive != null && driveM / DRIVE_MS <= limits.drive * 60.0) opts += Mode.DRIVE to driveM
+        }
+        if (opts.isEmpty()) return null
+        val first = opts.first()
+        // "Drive 9 min · or run in 25 min": a longer run-in is still worth naming next to a drive
+        val second = opts.getOrNull(1) ?: if (first.first == Mode.DRIVE && walkM != null && speed != null && walkM / speed <= 40 * 60.0) Mode.RUN to walkM else null
+        return first to second
+    }
+
+    fun minutes(mode: Mode, m: Double, speed: Double?): Int = when (mode) {
+        Mode.DOOR -> 0
+        Mode.RUN -> ((m / (speed ?: WALK_MS)) / 60.0).roundToInt()
+        Mode.WALK -> ((m / WALK_MS) / 60.0).roundToInt()
+        Mode.DRIVE -> ((m / DRIVE_MS) / 60.0).roundToInt().coerceAtLeast(1)
+    }
+
+    // ---------------------------------------------------------------- crossings
+
+    /**
+     * Road crossings on a node path: a node shared with a road (residential and up, not service roads) that the path doesn't run along.
+     * Each road crossing counts once; signals (traffic_signals / crossing=traffic_signals) are noted.
+     */
+    fun crossings(g: RGraph, path: List<Int>, nodeTags: Map<Long, Map<String, String>>): List<Crossing> {
+        val out = ArrayList<Crossing>()
+        val seen = HashSet<Int>()
+        for (i in path.indices) {
+            val n = path[i]
+            val ePrev = if (i > 0) g.edgeBetween(path[i - 1], n) else -1
+            val eNext = if (i < path.size - 1) g.edgeBetween(n, path[i + 1]) else -1
+            val own = listOfNotNull(ePrev.takeIf { it >= 0 }?.let { g.eway[it] }, eNext.takeIf { it >= 0 }?.let { g.eway[it] })
+            val ownNames = own.mapNotNull { it.name }.toSet()
+            val ownIds = own.map { it.id }.toSet()
+            if (i == 0 || i == path.size - 1) continue
+            // roads at this node other than the one you're on (a street split into several ways counts as one)
+            val roadEdges = g.adj[n].filter { val w = g.eway[it]; Osm.isCrossRoad(w) && w.id !in ownIds && (w.name == null || w.name !in ownNames) }
+            if (roadEdges.isEmpty()) continue
+            val roads = roadEdges.map { g.eway[it] }
+            // on a path, a road that just ends at it isn't crossed; along a street, every side street is
+            val onStreet = own.any { Osm.isRoad(it) }
+            if (!onStreet && roadEdges.size < 2) continue
+            if (!seen.add(n)) continue
+            val sig = Osm.isSignal(nodeTags[g.ids[n]]) || g.adj[n].any { e -> Osm.isSignal(nodeTags[g.ids[g.other(e, n)]]) && g.elen[e] < 15 }
+            out += Crossing(g.ll(n), sig, roads.firstNotNullOfOrNull { it.name })
+        }
+        return out
+    }
+
+    // ---------------------------------------------------------------- the area's features, indexed
+
+    private class Features(data: Osm.Data, val proj: RGeo.Proj) {
+        val waterSegs = ArrayList<DoubleArray>(); val waterKind = ArrayList<String>(); val waterName = ArrayList<String?>()
+        val wIdx = GridIndex(60.0)
+        val polys = ArrayList<Triple<DoubleArray, DoubleArray, Osm.Area>>()
+        val pIdx = GridIndex(100.0)
+        val roadSegs = ArrayList<DoubleArray>(); val roadHw = ArrayList<String?>()
+        val rIdx = GridIndex(40.0)
+        val treeIdx = GridIndex(40.0); val treePts = ArrayList<Pair<Double, Double>>()
+        val amen = ArrayList<Pair<String, LL>>()
+        val ele = ArrayList<Triple<Double, Double, Double>>(); val eIdx = GridIndex(150.0)
+
+        init {
+            for (w in data.ways) {
+                val ww = w.tags["waterway"]
+                val hw = w.hw
+                if (ww in setOf("river", "stream", "canal", "brook", "drain", "ditch")) {
+                    for (k in 0 until w.lat.size - 1) {
+                        val s = doubleArrayOf(proj.x(w.lon[k]), proj.y(w.lat[k]), proj.x(w.lon[k + 1]), proj.y(w.lat[k + 1]))
+                        wIdx.add(waterSegs.size, min(s[0], s[2]), min(s[1], s[3]), max(s[0], s[2]), max(s[1], s[3]))
+                        waterSegs += s; waterKind += ww!!; waterName += w.name
+                    }
+                } else if (hw != null && Osm.isRoad(w)) {
+                    for (k in 0 until w.lat.size - 1) {
+                        val s = doubleArrayOf(proj.x(w.lon[k]), proj.y(w.lat[k]), proj.x(w.lon[k + 1]), proj.y(w.lat[k + 1]))
+                        rIdx.add(roadSegs.size, min(s[0], s[2]), min(s[1], s[3]), max(s[0], s[2]), max(s[1], s[3]))
+                        roadSegs += s; roadHw += hw
+                    }
+                } else if (w.tags["natural"] == "tree_row") {
+                    for (k in w.lat.indices) { val x = proj.x(w.lon[k]); val y = proj.y(w.lat[k]); treeIdx.add(treePts.size, x, y, x, y); treePts += x to y }
+                }
+            }
+            for (a in data.areas) {
+                val k = Osm.kind(a)
+                if (k == Osm.Kind.BUILDING || k == Osm.Kind.OTHER) continue
+                for ((la, lo) in a.rings) {
+                    val xs = DoubleArray(lo.size) { proj.x(lo[it]) }; val ys = DoubleArray(la.size) { proj.y(la[it]) }
+                    if (xs.size < 3) continue
+                    pIdx.add(polys.size, xs.min(), ys.min(), xs.max(), ys.max())
+                    polys += Triple(xs, ys, a)
+                }
+            }
+            for (n in data.nodes) {
+                val x = proj.x(n.lon); val y = proj.y(n.lat)
+                if (n.tags["natural"] == "tree") { treeIdx.add(treePts.size, x, y, x, y); treePts += x to y }
+                n.tags["amenity"]?.takeIf { it == "drinking_water" || it == "toilets" }?.let { amen += it to LL(n.lat, n.lon) }
+                n.tags["ele"]?.let { Osm.parseLen(it) }?.let { e -> eIdx.add(ele.size, x, y, x, y); ele += Triple(x, y, e) }
+            }
+        }
+
+        private val tmp = ArrayList<Int>()
+
+        /** Nearest waterway within [r]: (kind, name), or null. */
+        fun water(x: Double, y: Double, r: Double): Pair<String, String?>? {
+            tmp.clear(); wIdx.query(x - r, y - r, x + r, y + r, tmp)
+            var best: Int? = null; var bd = r
+            for (i in tmp) { val s = waterSegs[i]; val d = Plane.segDist(x, y, s[0], s[1], s[2], s[3]); if (d <= bd) { bd = d; best = i } }
+            if (best != null) return waterKind[best] to waterName[best]
+            tmp.clear(); pIdx.query(x - r, y - r, x + r, y + r, tmp)
+            for (i in tmp) {
+                val (xs, ys, a) = polys[i]
+                if (Osm.kind(a) != Osm.Kind.WATER) continue
+                if (Plane.inside(x, y, xs, ys) || xs.indices.any { j -> val jj = (j + 1) % xs.size; Plane.segDist(x, y, xs[j], ys[j], xs[jj], ys[jj]) <= r }) return "lake" to a.name
+            }
+            return null
+        }
+
+        /** Inside (or within [r] of) a park or wood: the area, or null. */
+        fun green(x: Double, y: Double, r: Double): Osm.Area? {
+            tmp.clear(); pIdx.query(x - r, y - r, x + r, y + r, tmp)
+            for (i in tmp) {
+                val (xs, ys, a) = polys[i]
+                val k = Osm.kind(a)
+                if (k != Osm.Kind.PARK && k != Osm.Kind.WOOD) continue
+                if (Plane.inside(x, y, xs, ys)) return a
+            }
+            if (r > 0) {
+                tmp.clear(); treeIdx.query(x - r, y - r, x + r, y + r, tmp)
+                if (tmp.count { hypot(treePts[it].first - x, treePts[it].second - y) <= r } >= 2) return TREES
+            }
+            return null
+        }
+
+        /** The park (not wood) containing the point, for names and opening hours. */
+        fun park(x: Double, y: Double): Osm.Area? {
+            tmp.clear(); pIdx.query(x, y, x, y, tmp)
+            return tmp.map { polys[it] }.filter { Osm.kind(it.third) == Osm.Kind.PARK && Plane.inside(x, y, it.first, it.second) }
+                .minByOrNull { (xs, ys, _) -> (xs.max() - xs.min()) * (ys.max() - ys.min()) }?.third
+        }
+
+        /** The busiest road within [r] m (0 none … 1 motorway). */
+        fun traffic(x: Double, y: Double, r: Double): Double {
+            tmp.clear(); rIdx.query(x - r, y - r, x + r, y + r, tmp)
+            var t = 0.0
+            for (i in tmp) { val s = roadSegs[i]; if (Plane.segDist(x, y, s[0], s[1], s[2], s[3]) <= r) t = max(t, Osm.traffic(roadHw[i])) }
+            return t
+        }
+
+        fun ele(x: Double, y: Double, r: Double): Double? {
+            tmp.clear(); eIdx.query(x - r, y - r, x + r, y + r, tmp)
+            return tmp.map { ele[it] }.filter { hypot(it.first - x, it.second - y) <= r }.minByOrNull { hypot(it.first - x, it.second - y) }?.third
+        }
+
+        companion object { val TREES = Osm.Area(-1, emptyList(), mapOf("name" to "trees")) }
+    }
+
+    // ---------------------------------------------------------------- corridors
+
+    /** A corridor: a set of trail edges in the walk graph, its name and length; [ring] when it is one closed loop. */
+    class Corridor(val name: String?, val edges: IntArray, val nodes: IntArray, val length: Double, val ring: Boolean)
+
+    /** Continuous chains of trail ways of [MIN_CORRIDOR_M] or more: named trails by name, unnamed ones by what connects. */
+    fun corridors(g: RGraph): List<Corridor> {
+        val groups = HashMap<String, MutableList<Int>>()
+        for (e in 0 until g.ea.size) {
+            val w = g.eway[e]
+            if (!Osm.isTrail(w)) continue
+            val key = w.name?.lowercase() ?: ""
+            groups.getOrPut(key) { ArrayList() }.add(e)
+        }
+        val out = ArrayList<Corridor>()
+        for ((key, edges) in groups) {
+            // connected components of this group's edges (union-find over nodes)
+            val parent = HashMap<Int, Int>()
+            fun find(a: Int): Int { var x = a; while (parent[x] != null && parent[x] != x) x = parent[x]!!; return x }
+            for (e in edges) {
+                val a = g.ea[e]; val b = g.eb[e]
+                parent.putIfAbsent(a, a); parent.putIfAbsent(b, b)
+                val ra = find(a); val rb = find(b)
+                if (ra != rb) parent[ra] = rb
+            }
+            val comp = edges.groupBy { find(g.ea[it]) }
+            for (ce in comp.values) {
+                val len = ce.sumOf { g.elen[it] }
+                if (len < MIN_CORRIDOR_M) continue
+                val nodes = ce.flatMap { listOf(g.ea[it], g.eb[it]) }.distinct()
+                val deg = HashMap<Int, Int>()
+                for (e in ce) { deg.merge(g.ea[e], 1, Int::plus); deg.merge(g.eb[e], 1, Int::plus) }
+                val ring = nodes.size == ce.size && deg.values.all { it == 2 }
+                out += Corridor(if (key.isEmpty()) null else g.eway[ce.first()].name, ce.toIntArray(), nodes.toIntArray(), len, ring)
+            }
+        }
+        return out
+    }
+
+    // ---------------------------------------------------------------- the whole search
+
+    class Found(val picks: List<Pick>, val corridors: Int, val note: String?)
+
+    /**
+     * All candidates around [p].stay: every corridor within reach with its join point, access, out-and-back and numbers; plus one
+     * "from the door" route on quiet streets. [nightAt] is the run's start (minute of day) and sunrise / sunset, for opening hours.
+     */
+    fun find(data: Osm.Data, p: Params, startMin: Int, sunrise: Int?, sunset: Int?): Found {
+        val proj = RGeo.Proj(p.stay.lat, p.stay.lon)
+        val walk = RGraph.build(proj, data.ways) { Osm.walkable(it) }
+        val drive = RGraph.build(proj, data.ways) { Osm.drivable(it) }
+        if (walk.size == 0) return Found(emptyList(), 0, "No paths or streets are mapped here")
+        val f = Features(data, proj)
+        val sx = 0.0; val sy = 0.0
+        val start = walk.nearest(sx, sy, 400.0) ?: return Found(emptyList(), 0, "No mapped path or street within 400 m of this spot")
+        val snapM = hypot(walk.xs[start], walk.ys[start])
+        val reach = reach(p.limits, p.speed)
+        val walkMax = max(reach[Mode.RUN] ?: 0.0, reach[Mode.WALK] ?: 0.0) + 100
+        val doorTarget = p.speed?.let { turnDistance(p.runMin, it, 0.0) } ?: 2000.0
+        val wt = walk.dijkstra(start, max(walkMax, min(doorTarget * 1.3, 6000.0)) )
+        val dStart = drive.nearest(sx, sy, 600.0)
+        val dt = dStart?.let { drive.dijkstra(it, reach[Mode.DRIVE] ?: 0.0) }
+        val dSnap = dStart?.let { hypot(drive.xs[it], drive.ys[it]) } ?: 0.0
+        val tags = data.nodeTags
+        val maxReach = (reach.values.maxOrNull() ?: 0.0) + 200
+        val all = corridors(walk).filter { c -> c.nodes.any { hypot(walk.xs[it], walk.ys[it]) <= maxReach } }
+        val picks = ArrayList<Pick>()
+        for (c in all) runCatching { corridorPick(c, walk, drive, wt, dt, snapM, dSnap, f, p, tags, startMin, sunrise, sunset) }.getOrNull()?.let { picks += it }
+        runCatching { doorPick(walk, start, snapM, f, p, tags, startMin, sunrise, sunset) }.getOrNull()?.let { picks += it }
+        // one per name: the nearer join wins
+        val best = picks.groupBy { it.name.lowercase() }.values.map { l -> l.minBy { it.access.minutes * 10 - it.availM / 1000 } }
+        return Found(best, all.size, if (all.isEmpty()) "No runnable path of 1.5 km or more within your limits" else null)
+    }
+
+    private fun corridorPick(
+        c: Corridor, g: RGraph, drive: RGraph, wt: RGraph.Tree, dt: RGraph.Tree?, snapM: Double, dSnap: Double, f: Features,
+        p: Params, tags: Map<Long, Map<String, String>>, startMin: Int, sunrise: Int?, sunset: Int?,
+    ): Pick? {
+        // join on foot: the corridor node nearest along the walk graph
+        val jw = c.nodes.filter { wt.reached(it) }.minByOrNull { wt.len[it] }
+        val walkM = jw?.let { wt.len[it] + snapM }
+        // join by car: corridor node nearest a road node, the shortest drive
+        var jd: Int? = null; var driveM: Double? = null
+        if (dt != null && p.limits.drive != null) {
+            for ((i, n) in c.nodes.withIndex()) {
+                if (i % 3 != 0) continue
+                val dn = drive.nearest(g.xs[n], g.ys[n], 250.0) { dt.reached(it) } ?: continue
+                val m = dt.len[dn] + dSnap + hypot(drive.xs[dn] - g.xs[n], drive.ys[dn] - g.ys[n]) * 1.3
+                if (driveM == null || m < driveM) { driveM = m; jd = n }
+            }
+        }
+        val choice = chooseAccess(walkM, driveM, p.limits, p.speed) ?: return null
+        val (mode, accM) = choice.first
+        val join = if (mode == Mode.DRIVE) jd!! else jw!!
+        val accPath = if (mode == Mode.DRIVE) listOf(p.stay, g.ll(join)) else listOf(p.stay) + g.path(wt, join).map { g.ll(it) }
+        val access = Access(mode, minutes(mode, accM, p.speed), accM, accPath)
+        val alt = choice.second?.let { (m2, d2) -> Access(m2, minutes(m2, d2, p.speed), d2, emptyList()) }
+        // along the corridor from the join point
+        val inC = BooleanArray(g.ea.size); c.edges.forEach { inC[it] = true }
+        val ct = g.dijkstra(join, Double.MAX_VALUE / 4, edgeOk = { inC[it] })
+        val avail = c.nodes.filter { ct.reached(it) }.maxOf { ct.len[it] }
+        val runInM = if (mode == Mode.RUN || mode == Mode.DOOR) accM else 0.0
+        val target = p.speed?.let { turnDistance(p.runMin, it, runInM) }
+        val kind: Kind
+        val trailNodes: List<Int>
+        val outM: Double
+        if (c.ring && target != null && c.length in target * 1.2..target * 2.4) {
+            kind = Kind.LOOP
+            trailNodes = ringFrom(g, c, join)
+            outM = c.length
+        } else {
+            kind = Kind.OUT_BACK
+            val want = target ?: min(avail, 2500.0)
+            val turn = c.nodes.filter { ct.reached(it) }.minBy { abs(ct.len[it] - want) + (if (ct.len[it] < want * 0.85) 5000.0 else 0.0) }
+            trailNodes = g.path(ct, turn)
+            outM = target ?: ct.len[turn]
+        }
+        val trail = trailNodes.map { g.ll(it) }
+        if (trail.size < 2) return null
+        val fullPath = (if (mode == Mode.RUN) g.path(wt, join) else emptyList()) + trailNodes.drop(if (mode == Mode.RUN) 1 else 0)
+        val cr = crossings(g, fullPath, tags)
+        val m = measure(f, g, trailNodes, startMin, sunrise, sunset)
+        val name = c.name ?: m.place
+        return Pick(
+            id = "c" + g.ids[c.nodes.min()], name = name, kind = kind, access = access, alt = alt, join = g.ll(join),
+            joinWhere = joinWhere(g, f, join), trail = trail, turn = trail.last(), outM = outM,
+            availM = if (kind == Kind.LOOP) c.length else avail, corridorM = c.length, crossings = cr,
+            water = m.water, waterFrac = m.waterFrac, greenFrac = m.greenFrac, litFrac = m.lit, unlitFrac = m.unlit,
+            trafficIdx = m.traffic, closed = m.closed, amenities = amenities(f, g, trailNodes), gainM = m.gain, surface = m.surface,
+        )
+    }
+
+    /** Round a closed ring from [start]. */
+    private fun ringFrom(g: RGraph, c: Corridor, start: Int): List<Int> {
+        val inC = HashSet<Int>(); c.edges.forEach { inC += it }
+        val out = arrayListOf(start)
+        var prevE = -1; var n = start
+        while (true) {
+            val e = g.adj[n].firstOrNull { it in inC && it != prevE } ?: break
+            n = g.other(e, n); prevE = e
+            out += n
+            if (n == start || out.size > c.nodes.size + 2) break
+        }
+        return out
+    }
+
+    private fun doorPick(g: RGraph, start: Int, snapM: Double, f: Features, p: Params, tags: Map<Long, Map<String, String>>, startMin: Int, sunrise: Int?, sunset: Int?): Pick? {
+        val speed = p.speed ?: return null
+        val target = turnDistance(p.runMin, speed, 0.0)
+        // quiet streets first: busy roads cost more
+        val t = g.dijkstra(start, target * 3, weight = { e -> g.elen[e] * (1 + 4 * Osm.traffic(g.eway[e].hw)) })
+        val cands = (0 until g.size).filter { t.reached(it) && t.len[it] in target * 0.85..target * 1.15 }
+        val turn = cands.minByOrNull { t.cost[it] / t.len[it] } ?: return null
+        val nodes = g.path(t, turn)
+        if (nodes.size < 2) return null
+        val m = measure(f, g, nodes, startMin, sunrise, sunset)
+        return Pick(
+            id = "door", name = "From the door" + (m.place.takeIf { !it.startsWith("Unnamed") }?.let { " · $it" } ?: ""), kind = Kind.DOOR,
+            access = Access(Mode.DOOR, 0, snapM, listOf(p.stay, g.ll(start))), alt = null, join = g.ll(start), joinWhere = null,
+            trail = nodes.map { g.ll(it) }, turn = g.ll(turn), outM = target, availM = t.len[turn], corridorM = t.len[turn],
+            crossings = crossings(g, nodes, tags), water = m.water, waterFrac = m.waterFrac, greenFrac = m.greenFrac,
+            litFrac = m.lit, unlitFrac = m.unlit, trafficIdx = m.traffic, closed = m.closed, amenities = amenities(f, g, nodes), gainM = m.gain, surface = m.surface,
+        )
+    }
+
+    private class Measured(val water: String?, val waterFrac: Double, val greenFrac: Double, val lit: Double, val unlit: Double,
+                           val traffic: Double, val closed: Boolean, val gain: Double?, val place: String, val surface: String?)
+
+    private fun measure(f: Features, g: RGraph, nodes: List<Int>, startMin: Int, sunrise: Int?, sunset: Int?): Measured {
+        val pts = nodes.map { g.xs[it] to g.ys[it] }
+        val s = RouteShade.resample(pts, 20.0)
+        var nWater = 0; var nGreen = 0
+        val kinds = HashMap<String, Int>(); val names = HashMap<String, Int>()
+        var traffic = 0.0
+        val parks = HashMap<Osm.Area, Int>()
+        val eles = ArrayList<Double>()
+        for ((x, y, _) in s) {
+            f.water(x, y, 60.0)?.let { (k, nm) -> nWater++; kinds.merge(k, 1, Int::plus); nm?.let { names.merge(it, 1, Int::plus) } }
+            val gr = f.green(x, y, 25.0)
+            if (gr != null) nGreen++
+            f.park(x, y)?.let { parks.merge(it, 1, Int::plus) }
+            traffic += f.traffic(x, y, 25.0)
+            f.ele(x, y, 150.0)?.let { if (eles.isEmpty() || eles.last() != it) eles += it }
+        }
+        val n = s.size.coerceAtLeast(1)
+        // lit / unlit / surface, length-weighted over the edges
+        var litL = 0.0; var unlitL = 0.0; var tot = 0.0
+        val surf = HashMap<String, Double>()
+        var closed = false
+        for (i in 0 until nodes.size - 1) {
+            val e = g.edgeBetween(nodes[i], nodes[i + 1]); if (e < 0) continue
+            val w = g.eway[e]; val l = g.elen[e]
+            tot += l
+            when (Osm.lit(w.tags)) { true -> litL += l; false -> unlitL += l; null -> if (Osm.isRoad(w)) litL += l }
+            w.tags["surface"]?.let { surf.merge(it, l, Double::plus) }
+            if (Osm.openAt(w.tags["opening_hours"], startMin, sunrise, sunset) == false) closed = true
+            if (w.tags["access"] in setOf("no", "private") && w.tags["foot"] !in setOf("yes", "designated", "permissive")) closed = true
+        }
+        val mainPark = parks.maxByOrNull { it.value }?.takeIf { it.value >= n / 2 }?.key
+        if (mainPark != null) {
+            if (Osm.openAt(mainPark.tags["opening_hours"], startMin, sunrise, sunset) == false) closed = true
+            if (mainPark.tags["access"] in setOf("no", "private")) closed = true
+        }
+        val water = kinds.maxByOrNull { it.value }?.key?.let { k -> when (k) { "stream", "brook", "drain", "ditch" -> "creek"; "river" -> "river"; "canal" -> "canal"; else -> "lake" } }
+        val gain = if (eles.size >= 2) eles.zipWithNext().sumOf { (a, b) -> max(0.0, b - a) } else null
+        val place = when {
+            mainPark?.name != null -> "Paths in ${mainPark.name}"
+            names.isNotEmpty() -> "Path along ${names.maxBy { it.value }.key}"
+            else -> "Unnamed path"
+        }
+        return Measured(
+            water.takeIf { nWater >= n * 0.3 }, nWater.toDouble() / n, nGreen.toDouble() / n,
+            if (tot > 0) litL / tot else 0.0, if (tot > 0) unlitL / tot else 0.0, traffic / n, closed, gain, place,
+            surf.maxByOrNull { it.value }?.key,
+        )
+    }
+
+    private fun joinWhere(g: RGraph, f: Features, n: Int): String? {
+        f.park(g.xs[n], g.ys[n])?.name?.let { return it }
+        return g.adj[n].map { g.eway[it] }.firstOrNull { Osm.isRoad(it) && it.name != null }?.name
+    }
+
+    private fun amenities(f: Features, g: RGraph, nodes: List<Int>): List<Amenity> {
+        val pts = RouteShade.resample(nodes.map { g.xs[it] to g.ys[it] }, 20.0)
+        val out = ArrayList<Amenity>()
+        for ((k, ll) in f.amen) {
+            val x = g.proj.x(ll.lon); val y = g.proj.y(ll.lat)
+            val near = pts.minByOrNull { hypot(it.first - x, it.second - y) } ?: continue
+            if (hypot(near.first - x, near.second - y) <= 60) out += Amenity(k, ll, near.third)
+        }
+        return out.sortedBy { it.alongM }
+    }
+
+    // ---------------------------------------------------------------- popularity (Strava segments)
+
+    /** A running segment: its points and how many athletes ran it. */
+    class Segment(val id: Long, val name: String, val pts: List<LL>, val athletes: Int, val efforts: Int)
+
+    /** Sets each pick's popularity to the athletes of the segments overlapping its trail (half or more of the segment within 30 m). */
+    fun popularity(picks: List<Pick>, segs: List<Segment>) {
+        for (pk in picks) {
+            val proj = RGeo.Proj(pk.join.lat, pk.join.lon)
+            val idx = GridIndex(40.0)
+            val lines = (pk.trail.zipWithNext() + pk.access.path.takeIf { pk.kind == Kind.DOOR }.orEmpty().zipWithNext()).map { (a, b) ->
+                doubleArrayOf(proj.x(a.lon), proj.y(a.lat), proj.x(b.lon), proj.y(b.lat))
+            }
+            lines.forEachIndexed { i, s -> idx.add(i, min(s[0], s[2]), min(s[1], s[3]), max(s[0], s[2]), max(s[1], s[3])) }
+            var athletes = 0; var n = 0
+            val tmp = ArrayList<Int>()
+            for (sg in segs) {
+                if (sg.pts.isEmpty()) continue
+                val hit = sg.pts.count { q ->
+                    val x = proj.x(q.lon); val y = proj.y(q.lat)
+                    tmp.clear(); idx.query(x - 30, y - 30, x + 30, y + 30, tmp)
+                    tmp.any { val s = lines[it]; Plane.segDist(x, y, s[0], s[1], s[2], s[3]) <= 30 }
+                }
+                if (hit * 2 >= sg.pts.size) { athletes += sg.athletes; n++ }
+            }
+            pk.popularity = athletes; pk.segments = n
+        }
+    }
+
+    // ---------------------------------------------------------------- ranking
+
+    enum class Crit(val word: String) {
+        SHADE("shade"), NATURE("nature"), OUT_BACK("out & back"), CROSSINGS("crossings"),
+        LIT("lit"), POPULAR("popular"), TRAFFIC("traffic");
+
+        companion object {
+            val DAY = listOf(SHADE, NATURE, OUT_BACK, CROSSINGS)
+            val NIGHT = listOf(LIT, POPULAR, CROSSINGS, TRAFFIC)
+        }
+    }
+
+    private val WEIGHTS = listOf(0.4, 0.3, 0.2, 0.1)
+
+    class Ranked<T>(val picks: List<T>, val excluded: List<Pair<T, String>>)
+
+    /**
+     * Ranks by [order] (first counts most: 40 / 30 / 20 / 10 %). Day: shade (counting less under heavy cloud, [cloudy]), nature,
+     * out & back, few crossings. Night: lit fraction, popularity, crossings, traffic. At night, parks closed by opening_hours or access,
+     * unlit trails (under half the way lit), and routes nobody runs (no popularity when popularity data exists) are left out.
+     */
+    fun <T> rank(items: List<T>, metrics: (T) -> Metrics, order: List<Crit>, night: Boolean, cloudy: Boolean, popularityKnown: Boolean): Ranked<T> {
+        val excluded = ArrayList<Pair<T, String>>()
+        val keep = items.filter { t ->
+            val m = metrics(t)
+            val why = when {
+                !night -> null
+                m.closed -> "closed after dark"
+                m.lit < 0.5 -> "unlit"
+                popularityKnown && (m.popularity ?: 0) == 0 -> "no recent runners"
+                else -> null
+            }
+            if (why != null) excluded += t to why
+            why == null
+        }
+        val maxPop = keep.maxOfOrNull { metrics(it).popularity ?: 0 }?.coerceAtLeast(1) ?: 1
+        val crits = order.filter { it != Crit.POPULAR || popularityKnown }
+        val w = crits.mapIndexed { i, c -> c to (WEIGHTS.getOrElse(order.indexOf(c)) { 0.05 } * if (c == Crit.SHADE && cloudy) 0.3 else 1.0) }.toMap()
+        val wsum = w.values.sum().coerceAtLeast(1e-9)
+        fun score(m: Metrics): Double {
+            var s = 0.0
+            for ((c, wt) in w) s += wt * when (c) {
+                Crit.SHADE -> m.shade
+                Crit.NATURE -> m.nature
+                Crit.OUT_BACK -> m.outBack
+                Crit.CROSSINGS -> 1.0 / (1.0 + m.crossings / 2.0)
+                Crit.LIT -> m.lit
+                Crit.POPULAR -> (m.popularity ?: 0).toDouble() / maxPop
+                Crit.TRAFFIC -> 1.0 - m.traffic
+            }
+            return s / wsum - 0.002 * m.accessMin
+        }
+        return Ranked(keep.sortedByDescending { score(metrics(it)) }, excluded)
+    }
+
+    /** Day or night for a run starting at [startMs]: dark (before sunrise or after sunset) at the start. */
+    fun isNight(startMs: Long, lat: Double, lon: Double): Boolean = SolarPos.dark(startMs, lat, lon)
+}

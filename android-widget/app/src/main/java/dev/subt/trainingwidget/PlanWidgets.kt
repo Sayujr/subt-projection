@@ -529,7 +529,8 @@ object PlanWidgets {
         val (line, col) = todayLine(d)
         set(v, R.id.pw_big, line, col)
         v.setTextViewTextSize(R.id.pw_big, TypedValue.COMPLEX_UNIT_SP, 19f)
-        v.setViewVisibility(R.id.pw_sub, View.GONE)          // the "Where:" slot stays empty until there is route data
+        // "Where:" the top route near the stay (Settings → Widgets → Where line), hidden until routes are worked out
+        set(v, R.id.pw_sub, if (d.mode == PlanCalc.Mode.DONE || d.mode == PlanCalc.Mode.REST) null else runCatching { RouteUi.widgetLine(ctx, d.today) }.getOrNull(), BLUE)
         barImage(ctx, v, R.id.pw_bar, wDp, if (d.mode == PlanCalc.Mode.DONE || d.mode == PlanCalc.Mode.REST) d.p1 else d.p0,
             if (d.mode == PlanCalc.Mode.DONE || d.mode == PlanCalc.Mode.REST) null else d.nowMin, d)
         if (compact) {
@@ -594,7 +595,8 @@ object PlanWidgets {
             else -> set(v, R.id.pw_big, "No window before you leave", AMBER)
         }
         v.setTextViewTextSize(R.id.pw_big, TypedValue.COMPLEX_UNIT_SP, 18f)
-        v.setViewVisibility(R.id.pw_sub, View.GONE)          // reserved for a "Where:" line
+        // "Where:" the top route for the run before you leave (Settings → Widgets → Where line)
+        set(v, R.id.pw_sub, if (d.mode == PlanCalc.Mode.DONE || d.mode == PlanCalc.Mode.REST) null else runCatching { RouteUi.widgetLine(ctx, d.today) }.getOrNull(), BLUE)
         // backup at the destination after arrival (its cached forecast), and the steps
         val backup = if (d.mode == PlanCalc.Mode.COUNTDOWN || d.mode == PlanCalc.Mode.FALLBACK) {
             val la = dest.lat; val lo = dest.lon
@@ -638,7 +640,8 @@ object PlanWidgets {
                 }
                 set(v, R.id.ps_big, t, c)
                 set(v, R.id.ps_l1, runLabel(d.run), TEXT)
-                set(v, R.id.ps_l2, w?.let { "until ${hm(it.end)}" } ?: night?.let { "night run · until ${hm(it.end)}" }, DIM)
+                val where = runCatching { RouteUi.widgetLine(ctx, d.today) }.getOrNull()?.removePrefix("Where: ")?.substringBefore(" · ")
+                set(v, R.id.ps_l2, listOfNotNull(w?.let { "until ${hm(it.end)}" } ?: night?.let { "night run · until ${hm(it.end)}" }, where?.let { "📍 $it" }).joinToString(" · ").ifBlank { null }, DIM)
             }
         }
         set(v, R.id.ps_l3, stepsToday(d)?.takeIf { d.t.steps }?.let { "Steps ${PlanCalc.kSteps(it)} / 20k" }, AMBER)

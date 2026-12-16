@@ -619,8 +619,14 @@ class TravelActivity : Activity() {
                 r.addView(TextView(this).apply { text = "›"; textSize = 16f; setTextColor(GymColors.FAINT) })
                 r.setOnClickListener { editSection(i, sec, c) }
                 card.addView(r)
+                // where to run it: the top route at that day's stop for the suggested start time
+                val pk = sl.pick
+                if (pk != null && pk.type.contains("Run", true) && pk.kind != TravelPlan.Kind.GYM) runCatching { RouteUi.planLine(this, d.date, pk.startMin) }.getOrNull()?.let { w ->
+                    card.addView(TextView(this).apply { text = w; textSize = 12.5f; setTextColor(GymColors.LINK); setPadding(ui.dp(118), 0, 0, ui.dp(6)); setOnClickListener { RouteUi.open(this@TravelActivity) } })
+                }
             }
         }
+        runCatching { RouteUi.prefetchStops(this, days.map { it.date }) { if (step == 2) render() } }
         ui.button(col, "Review ›", primary = true) { step = 3; render() }
     }
 

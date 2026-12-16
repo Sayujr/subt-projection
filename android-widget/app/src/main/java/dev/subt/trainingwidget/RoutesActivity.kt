@@ -1,0 +1,489 @@
+package dev.subt.trainingwidget
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.drawable.GradientDrawable
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import java.io.File
+import java.time.LocalDate
+import kotlin.math.roundToInt
+
+/**
+ * Where to run (travel mode): stop chips and Live ◎, getting there, Day / Dawn-night, the top three picks with tags, and per pick the
+ * detail (a map drawn from the OSM data, shade by start hour with confidence, Make it fit, Directions, GPX → watch, Save for trip,
+ * Heatmap ›). Also receives Strava's OAuth callback (trainingtoday://localhost/strava).
+ */
+class RoutesActivity : Activity() {
+    companion object {
+        const val EXTRA_KEY = "place"
+        private const val REQ_LOC = 0x5251
+        fun intent(ctx: Context, key: String? = null): Intent = Intent(ctx, RoutesActivity::class.java).apply { if (key != null) putExtra(EXTRA_KEY, key) }
+
+        /** Live location for this session only (never stored). */
+        @Volatile private var liveFix: LL? = null
+    }
+
+    private lateinit var ui: GymUi
+    private lateinit var col: LinearLayout
+    private lateinit var scroll: ScrollView
+    private var places: List<RouteInputs.Place> = emptyList()
+    private var sel: String? = null
+    private var nightOverride: Boolean? = null
+    private var runMin: Int? = null
+    private var out: RouteEngine.Output? = null
+    private var loading = false
+    private var error: String? = null
+    private var detail: String? = null
+    private var gen = 0
+    private var afterFix: ((LL?) -> Unit)? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        ui = GymUi(this)
+        scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; fitsSystemWindows = true }
+        col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(24)) }
+        scroll.addView(col)
+        setContentView(scroll)
+        places = RouteInputs.places(this)
+        sel = intent?.getStringExtra(EXTRA_KEY)?.takeIf { k -> places.any { it.key == k } } ?: RouteInputs.today(this)?.key?.takeIf { k -> places.any { it.key == k } }
+            ?: places.firstOrNull()?.key ?: if (liveFix != null) RouteInputs.LIVE else null
+        handleCallback(intent)
+        render()
+        if (sel != null) compute()
+    }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handleCallback(intent) }
+
+    private fun handleCallback(i: Intent?) {
+        val u = i?.data ?: return
+        if (u.scheme != "trainingtoday" || u.host != "localhost" || u.path != "/strava") return
+        val code = u.getQueryParameter("code"); val state = u.getQueryParameter("state"); val err = u.getQueryParameter("error")
+        Thread {
+            val msg = runCatching { RouteApis.stravaFinish(this, code, state, err) }.getOrElse { "Strava: couldn't connect (${it.javaClass.simpleName})" }
+            runOnUiThread { ui.toast(msg); if (sel != null) compute() }
+        }.start()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (detail != null) { detail = null; render(); return }
+        @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
+    private fun place(): RouteInputs.Place? = when (val s = sel) {
+        null -> null
+        RouteInputs.LIVE -> liveFix?.let { RouteInputs.Place(RouteInputs.liveKey(it), "Live", null, LocalDate.now()) }
+        else -> places.firstOrNull { it.key == s }
+    }
+
+    /** Works it out again (a new place, limits, day / night or run length): the answer shows when it's ready. */
+    private fun compute() {
+        val p = place() ?: run { render(); return }
+        val input = RouteInputs.build(this, p, liveFix, nightOverride, runMin) ?: run { error = "This stop has no place yet"; render(); return }
+        val my = ++gen
+        loading = true; error = null
+        render()
+        Thread {
+            runCatching { RoutePace.fetchFallback(applicationContext) }
+            val r = runCatching { RouteEngine.run(applicationContext, input) }
+            runOnUiThread {
+                if (my != gen || isFinishing) return@runOnUiThread
+                loading = false
+                r.onSuccess { out = it }.onFailure { error = (it.message ?: it.javaClass.simpleName); DebugLog.error("routes", it) }
+                render()
+            }
+        }.start()
+    }
+
+    private fun render() {
+        if (isFinishing || isDestroyed) return
+        col.removeAllViews()
+        runCatching { val d = detail; val o = out; val pk = o?.picks?.firstOrNull { it.id == d } ?: o?.otherPicks?.firstOrNull { it.id == d }; if (d != null && o != null && pk != null) detailPage(o, pk) else listPage() }
+            .onFailure { DebugLog.error("routes screen", it); ui.text(col, "Couldn't draw this screen: ${it.message}", 14f, GymColors.BAD) }
+    }
+
+    private fun box(parent: LinearLayout, bg: Int, stroke: Int? = null): LinearLayout {
+        val c = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply { cornerRadius = ui.dp(14).toFloat(); setColor(bg); stroke?.let { setStroke(ui.dp(1), it) } }
+            setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
+        }
+        parent.addView(c, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = ui.dp(10) })
+        return c
+    }
+
+    private fun flow(parent: LinearLayout, top: Int = 8): FlowRow {
+        val f = FlowRow(this, ui.dp(6))
+        parent.addView(f, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(top) })
+        return f
+    }
+
+    // ================================================================ list
+
+    private fun listPage() {
+        val p = place()
+        val o = out?.takeIf { p != null && it.input.key == p.key }
+        ui.header(col, "Where to run", "Paths, parks and creeks near where you stay", onBack = { finish() })
+
+        // stop chips + Live
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (pl in places) row.addView(ui.chip(pl.label, sel == pl.key) { if (sel != pl.key) { sel = pl.key; out = null; runMin = null; compute() } },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = ui.dp(6) })
+        row.addView(ui.chip("Live ◎", sel == RouteInputs.LIVE) { useLive() })
+        col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row); setPadding(0, 0, 0, ui.dp(6)) })
+
+        if (p == null) {
+            ui.text(ui.card(col), if (places.isEmpty()) "No trip stop with a place yet. Tap Live ◎ to use where you are now." else "Pick a stop above.", 14f, GymColors.DIM)
+            return
+        }
+        val input = o?.input ?: RouteInputs.build(this, p, liveFix, nightOverride, runMin)
+        if (input != null) {
+            val win = if (input.windowKnown) RGeo.hhmm(minOfDay(input.startMs)) + "–" + RGeo.hhmm(minOfDay(input.endMs)) else "no window yet (07:00 shown)"
+            val cloud = o?.cloudPct?.let { if (it >= 80) "cloudy $it%" else if (it <= 25) "clear" else "cloud $it%" }
+            ui.text(col, listOfNotNull(p.label, "${PlanCalc.dur(input.runMin)} ${if (input.runPlanned) input.runName.lowercase().take(24) else "(no run planned)"}", win, cloud).joinToString(" · "),
+                12.5f, GymColors.DIM).apply { setPadding(ui.dp(4), 0, 0, ui.dp(8)) }
+        }
+
+        // from
+        val fb = box(col, RouteColors.BLUE_BG, RouteColors.LINK)
+        val fr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        fr.addView(TextView(this).apply { text = "From: ${input?.from ?: "—"}"; textSize = 14.5f; setTextColor(GymColors.TEXT) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (p.stop != null) fr.addView(TextView(this).apply { text = "Set stay ›"; textSize = 13.5f; setTextColor(GymColors.LINK); setPadding(ui.dp(8), ui.dp(4), 0, ui.dp(4)); setOnClickListener { setStay(p) } })
+        fb.addView(fr)
+        if (sel != RouteInputs.LIVE) ui.text(fb, "use live location ›", 13f, GymColors.LINK, top = 4).setOnClickListener { useLive() }
+        val status = when {
+            loading -> "Finding routes… (OpenStreetMap data, cached for 14 days)"
+            error != null -> "Couldn't work it out: $error"
+            o != null -> "Updated ${ago(o.at)} for this spot · area data for ${RGeo.mi(o.radiusM)} around" + if (input?.exact == false) " · set your stay for better picks" else ""
+            else -> ""
+        }
+        ui.text(fb, status, 12f, if (error != null) GymColors.BAD else GymColors.DIM, top = 4)
+        if (error != null) ui.button(fb, "Try again") { compute() }
+
+        gettingThere(p)
+
+        // ranking line + day / night
+        val night = o?.night ?: false
+        val order = RouteStore.order(this, night)
+        val rk = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        rk.addView(ui.chip("Day", nightOverride == false || (nightOverride == null && !night)) { nightOverride = false; compute() })
+        rk.addView(View(this), LinearLayout.LayoutParams(ui.dp(6), 1))
+        rk.addView(ui.chip("Dawn / night", nightOverride == true || (nightOverride == null && night)) { nightOverride = true; compute() })
+        if (nightOverride != null) { rk.addView(View(this), LinearLayout.LayoutParams(ui.dp(6), 1)); rk.addView(ui.chip("Auto", false) { nightOverride = null; compute() }) }
+        col.addView(rk)
+        ui.text(col, "Ranking: ${if (night) "Dawn / night" else "Day"} — " + order.joinToString(" ▸ ") { it.word } +
+            (if (o?.heavyCloud == true && !night) " · clouds: shade matters less" else "") + "  (i)", 12.5f, GymColors.DIM, top = 6).apply {
+            setPadding(ui.dp(4), ui.dp(6), 0, ui.dp(8))
+            setOnClickListener { AlertDialog.Builder(this@RoutesActivity).setTitle("How routes are ranked").setMessage(
+                "Day: shade at your start time ▸ nature (near water, woods, parks) ▸ out & back that fits ▸ few road crossings.\n\n" +
+                    "Dawn / night (start before sunrise or after sunset): lit ▸ popular (Strava, when connected) ▸ crossings ▸ traffic beside it. " +
+                    "Parks closed at night, unlit trails and routes nobody runs are left out.\n\nChange the order in Settings → Routes.").setPositiveButton("OK", null).show() }
+        }
+
+        if (o == null) return
+        o.note?.let { ui.text(ui.card(col), it, 13.5f, GymColors.DIM) }
+        if (o.speed == null) ui.text(col, "Easy pace unknown: no recent easy runs in intervals.icu, so turn distances and run-in aren't shown.", 12.5f, GymColors.WARN).apply { setPadding(ui.dp(4), 0, 0, ui.dp(8)) }
+        if (o.picks.isEmpty()) ui.text(ui.card(col), "No route fits your getting-there limits here. Raise one above (or switch Drive on).", 14f, GymColors.DIM)
+        for ((i, pk) in o.picks.take(3).withIndex()) pickCard(o, pk, i + 1)
+
+        // dawn / night box
+        if (!o.night && o.otherPicks.isNotEmpty()) {
+            val b = box(col, RouteColors.PURPLE_BG)
+            ui.text(b, "Dawn / night", 14.5f, RouteColors.PURPLE, bold = true)
+            val closed = o.otherExcluded.filter { it.second == "closed after dark" }.map { it.first.name }
+            ui.text(b, "In the dark: " + o.otherPicks.take(2).joinToString(" or ") { it.name } + (if (closed.isNotEmpty()) " · ${closed.take(2).joinToString(", ")} close${if (closed.size == 1) "s" else ""} at night" else ""), 13f, GymColors.TEXT, top = 2)
+            b.setOnClickListener { nightOverride = true; compute() }
+        }
+        if (o.night && o.excluded.isNotEmpty()) {
+            val b = box(col, RouteColors.RED_BG)
+            val why = o.excluded.groupBy { it.second }.entries.joinToString("; ") { (w, l) -> "$w: " + l.take(2).joinToString(", ") { it.first.name } }
+            ui.text(b, "Not suggested in the dark — $why", 13f, GymColors.BAD)
+        }
+        ui.text(col, "Map data © OpenStreetMap contributors" + (if (o.popularityKnown) " · popularity: Strava segments" else "") + (if (o.orsUsed) " · access: openrouteservice.org" else "") +
+            (o.paceFrom?.let { " · pace: $it" } ?: ""), 11.5f, GymColors.FAINT, top = 4).apply { setPadding(ui.dp(4), 0, 0, 0) }
+    }
+
+    private fun minOfDay(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalTime().let { it.hour * 60 + it.minute }
+
+    private fun ago(at: Long): String { val m = ((System.currentTimeMillis() - at) / 60_000).toInt(); return if (m < 2) "just now" else if (m < 60) "$m min ago" else "${m / 60} h ago" }
+
+    /** Run in / Walk / Drive with today's limits; tap one to change it for that day. */
+    private fun gettingThere(p: RouteInputs.Place) {
+        val c = ui.card(col)
+        ui.label(c, "Getting there", "Run in counts in the run (there and back). Walk and drive don't. Join the trail at the nearest good point, not the trailhead.")
+        val lim = RouteStore.limits(this, p.date)
+        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(8), 0, 0) }
+        for (l in RouteStore.Lim.entries) {
+            val v = when (l) { RouteStore.Lim.RUN -> lim.runIn; RouteStore.Lim.WALK -> lim.walk; RouteStore.Lim.DRIVE -> lim.drive }
+            val b = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(ui.dp(10), ui.dp(8), ui.dp(8), ui.dp(8))
+                setBackgroundResource(if (v != null) R.drawable.chip_on else R.drawable.chip_off)
+                setOnClickListener { pickLimit(p, l) }
+            }
+            b.addView(TextView(this).apply { text = l.label; textSize = 14.5f; setTextColor(if (v != null) GymColors.TEXT else GymColors.FAINT); typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL) })
+            b.addView(TextView(this).apply { text = v?.let { "≤ $it min" } ?: "off today"; textSize = 12f; setTextColor(if (v != null) GymColors.DIM else GymColors.FAINT) })
+            r.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = ui.dp(6) })
+        }
+        c.addView(r)
+        ui.text(c, "Tap one to change it for ${if (p.date == LocalDate.now()) "today" else Gym.dayLabel(p.date)}; defaults in Settings → Routes.", 11.5f, GymColors.FAINT, top = 6)
+    }
+
+    private fun pickLimit(p: RouteInputs.Place, l: RouteStore.Lim) {
+        val items = listOf("Off") + RouteStore.CHOICES.map { "≤ $it min" }
+        AlertDialog.Builder(this).setTitle("${l.label} · ${if (p.date == LocalDate.now()) "today" else Gym.dayLabel(p.date)}")
+            .setItems(items.toTypedArray()) { _, i -> RouteStore.setDayLimit(this, p.date, l, if (i == 0) null else RouteStore.CHOICES[i - 1]); compute() }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun pickCard(o: RouteEngine.Output, pk: RouteFinder.Pick, n: Int) {
+        val c = ui.card(col)
+        val hr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        hr.addView(TextView(this).apply {
+            text = n.toString(); textSize = 14f; gravity = Gravity.CENTER; setTextColor(if (n == 1) 0xFF0B0E13.toInt() else GymColors.TEXT)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (n == 1) GymColors.GOOD else 0xFF3A4150.toInt()) }
+        }, LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)).apply { marginEnd = ui.dp(10) })
+        hr.addView(TextView(this).apply { text = pk.name; textSize = 16.5f; setTextColor(GymColors.TEXT); typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL) },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (RouteStore.savedPick(this, o.input.key) == pk.name) hr.addView(TextView(this).apply { text = "saved"; textSize = 11.5f; setTextColor(GymColors.GOOD) })
+        c.addView(hr)
+        ui.text(c, RouteEngine.describe(pk), 13f, GymColors.DIM, top = 6)
+        val acc = RouteEngine.accessText(pk.access) + (pk.joinWhere?.takeIf { pk.access.mode != RouteFinder.Mode.DOOR }?.let { " · join at $it" } ?: "") +
+            (pk.alt?.let { " · or " + RouteEngine.accessText(it).replaceFirstChar { ch -> ch.lowercase() } } ?: "")
+        ui.text(c, acc, 14f, RouteColors.WATER, bold = true, top = 4)
+        val f = flow(c)
+        for ((t, color) in RouteEngine.tags(pk, o)) f.addView(FlowRow.tag(this, t, color))
+        RouteEngine.fitText(pk, o.input.runMin, o.speed)?.let { ui.text(c, it, 12.5f, GymColors.DIM, top = 6) }
+        val b = flow(c, 10)
+        b.addView(FlowRow.tag(this, "Map & shade ›", GymColors.LINK) { detail = pk.id; render(); scroll.scrollTo(0, 0) })
+        b.addView(FlowRow.tag(this, "Directions", GymColors.LINK) { directions(pk) })
+        b.addView(FlowRow.tag(this, "GPX → watch", GymColors.LINK) { gpx(o, pk) })
+        b.addView(FlowRow.tag(this, "Heatmap ›", GymColors.LINK) { heatmap(pk) })
+        c.setOnClickListener { detail = pk.id; render(); scroll.scrollTo(0, 0) }
+    }
+
+    // ================================================================ detail
+
+    private fun detailPage(o: RouteEngine.Output, pk: RouteFinder.Pick) {
+        ui.header(col, pk.name, RouteEngine.describe(pk), onBack = { detail = null; render() })
+        val ch = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, ui.dp(8)) }
+        ch.addView(ui.chip("‹ Where to run", false) { detail = null; render() })
+        ch.addView(View(this), LinearLayout.LayoutParams(ui.dp(6), 1))
+        ch.addView(ui.chip("Day", !o.night) { if (o.night) { nightOverride = false; compute() } })
+        ch.addView(View(this), LinearLayout.LayoutParams(ui.dp(6), 1))
+        ch.addView(ui.chip("Dawn / night", o.night) { if (!o.night) { nightOverride = true; compute() } })
+        col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(ch) })
+        ui.addView(col, RouteMapView(this, o, pk), top = 0)
+
+        // for the planned run
+        val win = if (o.input.windowKnown) RouteEngine.window(o) else "07:00 (no window yet)"
+        val c = ui.card(col).also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(10) }
+        ui.text(c, "For ${if (o.input.date == LocalDate.now()) "today's" else Gym.dayLabel(o.input.date) + "'s"} ${PlanCalc.dur(o.input.runMin)} · $win", 15.5f, GymColors.TEXT, bold = true)
+        fun line(dot: Int, k: String, v: String) {
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(8), 0, 0) }
+            r.addView(TextView(this).apply { text = "●"; textSize = 11f; setTextColor(dot); setPadding(0, ui.dp(2), ui.dp(8), 0) })
+            r.addView(TextView(this).apply { text = k; textSize = 14f; setTextColor(GymColors.TEXT); typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL) },
+                LinearLayout.LayoutParams(ui.dp(92), ViewGroup.LayoutParams.WRAP_CONTENT))
+            r.addView(TextView(this).apply { text = v; textSize = 13f; setTextColor(GymColors.DIM) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            c.addView(r)
+        }
+        val shade = pk.shadeAt
+        val loses = pk.shade?.byHour?.entries?.firstOrNull { it.key > o.startMin / 60 && it.value < 0.4 }?.key
+        if (shade != null) line(RouteEngine.tone(shade), "Shade", "~${(shade * 100).roundToInt()}% of the run in shade at your start" + (loses?.let { "; sun on it from ~${RGeo.hhmm(it * 60)}" } ?: ""))
+        val nat = listOfNotNull(pk.water?.let { "along a $it" }, if (pk.greenFrac >= 0.3) "${(pk.greenFrac * 100).roundToInt()}% through parks / trees" else null, pk.surface?.replace('_', ' '))
+        line(if (maxOf(pk.waterFrac, pk.greenFrac) >= 0.5) GymColors.GOOD else GymColors.WARN, "Nature", nat.joinToString(" · ").ifBlank { "mostly built-up" })
+        val sig = pk.crossings.count { it.signal }
+        line(if (pk.crossings.size <= 2) GymColors.GOOD else GymColors.WARN, "Traffic",
+            (if (pk.crossings.isEmpty()) "no road crossings" else "${pk.crossings.size} road crossing${if (pk.crossings.size == 1) "" else "s"}" + (if (sig > 0) ", $sig with signals" else "")) +
+                (pk.crossings.mapNotNull { it.road }.distinct().take(3).takeIf { it.isNotEmpty() }?.let { " (${it.joinToString(", ")})" } ?: "") +
+                if (pk.trafficIdx < 0.15) "; otherwise off-street" else if (pk.trafficIdx > 0.5) "; next to a busy road" else "")
+        line(if (pk.litFrac >= 0.8) GymColors.GOOD else GymColors.WARN, "Lights", "${(pk.litFrac * 100).roundToInt()}% lit" + if (pk.unlitFrac > 0.2) " · ${(pk.unlitFrac * 100).roundToInt()}% mapped unlit" else "")
+        if (o.popularityKnown) line(if ((pk.popularity ?: 0) > 0) GymColors.GOOD else GymColors.WARN, "Popular",
+            pk.popularity?.takeIf { it > 0 }?.let { "Strava: ${pk.segments} running segment${if (pk.segments == 1) "" else "s"} on it, $it athletes" } ?: "no Strava running segments on it")
+        val am = pk.amenities
+        line(if (am.isNotEmpty()) GymColors.GOOD else GymColors.WARN, "Water/WC",
+            if (am.isEmpty()) "none mapped on the way (OSM)" else am.take(3).joinToString("; ") { (if (it.kind == "toilets") "toilets" else "water") + " at " + if (it.alongM < 150) "the start" else RGeo.mi(it.alongM) } + " (OSM)")
+        pk.gainM?.let { line(GymColors.WARN, "Hills", "${RGeo.ftM(it)} each way (spot heights, OSM)") }
+
+        // shade by start hour
+        pk.shade?.let { sh ->
+            val s = ui.card(col)
+            val cloudWord = o.cloudPct?.let { if (it >= 80) "clouds $it%" else "cloud $it%" } ?: "clear sky"
+            ui.text(s, "Shade on this route by start time (${if (o.input.date == LocalDate.now()) "today" else Gym.dayLabel(o.input.date)}, $cloudWord)", 13.5f, GymColors.TEXT, bold = true)
+            val h0 = o.startMin / 60; val h1 = minOfDay(o.input.endMs) / 60
+            ui.addView(s, ShadeBarsView(this, sh.byHour, sh.darkByHour, h0, maxOf(h0, h1 - if (minOfDay(o.input.endMs) % 60 == 0) 1 else 0)), top = 8)
+            val pct = ((pk.shadeAt ?: 0.0) * 100).roundToInt()
+            ui.text(s, "Your window $win  →  ~$pct% shaded", 15.5f, RouteEngine.tone(pct / 100.0), bold = true, top = 6)
+            val sun0 = SolarPos.at(o.input.startMs, pk.join.lat, pk.join.lon)
+            val sun1 = SolarPos.at(o.input.startMs + o.input.runMin * 60_000L, pk.join.lat, pk.join.lon)
+            fun kv(k: String, v: String, color: Int = GymColors.DIM) {
+                val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(6), 0, 0) }
+                r.addView(TextView(this).apply { text = k; textSize = 13.5f; setTextColor(GymColors.TEXT); typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL) },
+                    LinearLayout.LayoutParams(ui.dp(98), ViewGroup.LayoutParams.WRAP_CONTENT))
+                r.addView(TextView(this).apply { text = v; textSize = 13f; setTextColor(color) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                s.addView(r)
+            }
+            kv("Sun", if (sun0.elevation <= 0 && sun1.elevation <= 0) "below the horizon (dark)" else
+                "${if (sun0.elevation < 25) "low" else "high"} in the ${RGeo.compass(sun0.azimuth)}, ${maxOf(0, sun0.elevation.roundToInt())}–${maxOf(0, sun1.elevation.roundToInt())}° up")
+            kv("Buildings", if (sh.buildingsNear == 0) "none mapped beside it" else "${sh.buildingsNear} beside it, ${sh.buildingsKnown} with mapped heights · block ~${(sh.buildingFrac * 100).roundToInt()}% at ${RGeo.hhmm(minOf(18, maxOf(6, h0)) * 60)}")
+            kv("Trees", if (!sh.treesMapped) "no trees mapped near it" else "canopy over ~${(sh.treeFrac * 100).roundToInt()}% of the way at ${RGeo.hhmm(minOf(18, maxOf(6, h0)) * 60)}")
+            val conf = sh.confidence
+            kv("Confidence", conf.word + " · " + when (conf) {
+                RouteShade.Confidence.HIGH -> "building heights and trees known here"
+                RouteShade.Confidence.MEDIUM -> "some building heights estimated (9 m)"
+                RouteShade.Confidence.LOW -> "no buildings or trees mapped near it"
+            }, if (conf == RouteShade.Confidence.HIGH) GymColors.GOOD else GymColors.WARN)
+        }
+        if (o.heavyCloud && !o.night) ui.text(box(col, RouteColors.BLUE_BG), "Clouds forecast ${o.cloudPct}% at ${RGeo.hhmm(o.startMin / 60 * 60)} → shade matters less today; later starts are fine on this route.", 13f, RouteColors.WATER)
+
+        // make it fit
+        val m = ui.card(col)
+        ui.text(m, "Make it fit", 15.5f, GymColors.TEXT, bold = true)
+        val f = flow(m)
+        val mins = (listOf(o.input.runMin) + listOf(30, 40, 45, 60, 75, 90)).distinct().sorted().filter { it in 20..150 }
+        for (mm in mins) {
+            val t = RouteEngine.fitText(pk, mm, o.speed) ?: continue
+            f.addView(FlowRow.tag(this, t, if (mm == o.input.runMin) GymColors.GOOD else GymColors.LINK) { if (mm != o.input.runMin) { runMin = mm; compute() } })
+        }
+        if (o.speed == null) ui.text(m, "Turn distances need your easy pace (from recent easy runs in intervals.icu).", 12.5f, GymColors.WARN, top = 4)
+        val b = flow(m, 10)
+        b.addView(FlowRow.tag(this, if (pk.access.mode == RouteFinder.Mode.DRIVE) "Directions to start (drive)" else "Directions to start", GymColors.LINK) { directions(pk) })
+        b.addView(FlowRow.tag(this, "GPX → watch", GymColors.LINK) { gpx(o, pk) })
+        val saved = RouteStore.savedPick(this, o.input.key) == pk.name
+        b.addView(FlowRow.tag(this, if (saved) "Saved for trip ✓" else "Save for trip", if (saved) GymColors.GOOD else GymColors.LINK) {
+            RouteStore.savePick(this, o.input.key, if (saved) null else pk.name); runCatching { PlanWidgets.renderAll(this) }; render()
+        })
+        b.addView(FlowRow.tag(this, "Heatmap ›", GymColors.LINK) { heatmap(pk) })
+        ui.text(col, "Map data © OpenStreetMap contributors · shade from mapped buildings and trees, the sun's position (NOAA) and the hourly cloud forecast.", 11.5f, GymColors.FAINT, top = 4)
+    }
+
+    // ================================================================ actions
+
+    private fun directions(pk: RouteFinder.Pick) {
+        val drive = pk.access.mode == RouteFinder.Mode.DRIVE
+        val nav = Intent(Intent.ACTION_VIEW, Uri.parse(RGeo.mapsNavUri(pk.join.lat, pk.join.lon, drive))).setPackage("com.google.android.apps.maps")
+        runCatching { startActivity(nav) }.onFailure {
+            runCatching { startActivity(WidgetRenderer.browserIntent(this, RGeo.mapsWebUrl(pk.join.lat, pk.join.lon, drive))) }.onFailure { ui.toast("No maps app found") }
+        }
+    }
+
+    private fun heatmap(pk: RouteFinder.Pick) {
+        val c = RouteEngine.center(pk)
+        runCatching { startActivity(WidgetRenderer.browserIntent(this, RGeo.heatmapUrl(c.lat, c.lon, RouteEngine.zoom(pk)))) }.onFailure { ui.toast("No browser found") }
+    }
+
+    /** The out-and-back (with the run-in when it's run) as a GPX track, to the share sheet (watch apps, Garmin Connect…). */
+    private fun gpx(o: RouteEngine.Output, pk: RouteFinder.Pick) {
+        val runIn = if (pk.access.mode == RouteFinder.Mode.RUN || pk.access.mode == RouteFinder.Mode.DOOR) pk.access.path else emptyList()
+        val pts = if (pk.kind == RouteFinder.Kind.LOOP) runIn + pk.trail + runIn.reversed() else runIn + pk.trail + pk.trail.reversed() + runIn.reversed()
+        val name = "${pk.name} ${PlanCalc.dur(o.input.runMin)}"
+        val fn = "route-" + pk.name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(40).ifBlank { "run" } + ".gpx"
+        runCatching {
+            val dir = File(cacheDir, "shared").apply { mkdirs() }
+            File(dir, fn).writeText(RGeo.gpx(name, pts.map { it.lat to it.lon }))
+            val share = Intent(Intent.ACTION_SEND).setType("application/gpx+xml")
+                .putExtra(Intent.EXTRA_STREAM, LogFileProvider.uriFor(this, fn)).putExtra(Intent.EXTRA_SUBJECT, name)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            startActivity(Intent.createChooser(share, "GPX → watch"))
+        }.onFailure { ui.toast("Couldn't make the GPX: ${it.message}") }
+    }
+
+    private fun useLive() {
+        withFix { ll ->
+            if (ll == null) { ui.toast("No location fix. Turn location on and try again."); return@withFix }
+            liveFix = ll; sel = RouteInputs.LIVE; out = null; runMin = null
+            compute()
+        }
+    }
+
+    /** "Set stay": search an address (the phone's geocoder), or use where you are now. Saved on this phone only. */
+    private fun setStay(p: RouteInputs.Place) {
+        val et = EditText(this).apply {
+            hint = "Hotel or address"; setTextColor(GymColors.TEXT); setHintTextColor(GymColors.FAINT); isSingleLine = true
+            setBackgroundResource(R.drawable.input_bg); setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
+        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(20), ui.dp(8), ui.dp(20), 0); addView(et) }
+        box.addView(TextView(this).apply { text = "Kept on this phone only; only the approximate area is ever sent anywhere."; textSize = 12f; setTextColor(GymColors.DIM); setPadding(0, ui.dp(8), 0, 0) })
+        val b = AlertDialog.Builder(this).setTitle("Where you stay in ${p.label}").setView(box)
+            .setPositiveButton("Search") { _, _ -> search(p, et.text.toString().trim()) }
+            .setNeutralButton("Where I am now") { _, _ -> withFix { ll -> if (ll == null) ui.toast("No location fix") else { RouteStore.saveStay(this, p.key, ll, "Saved spot"); compute() } } }
+        if (RouteStore.stay(this, p.key) != null) b.setNegativeButton("Use city centre") { _, _ -> RouteStore.clearStay(this, p.key); compute() }
+        b.show()
+    }
+
+    private fun search(p: RouteInputs.Place, q: String) {
+        if (q.isBlank()) return
+        ui.toast("Searching…")
+        Thread {
+            val found = runCatching { LocPrompt.search(this, if (q.contains(',')) q else "$q, ${p.stop?.city ?: ""}") }.getOrDefault(emptyList())
+            runOnUiThread {
+                if (found.isEmpty()) { ui.toast("Nothing found for “$q”"); return@runOnUiThread }
+                AlertDialog.Builder(this).setTitle("Pick your stay").setItems(found.map { it.label }.toTypedArray()) { _, i ->
+                    val f = found[i]
+                    RouteStore.saveStay(this, p.key, LL(f.lat, f.lon), f.label.substringBefore(',').take(30).ifBlank { "Your stay" })
+                    compute()
+                }.setNegativeButton("Cancel", null).show()
+            }
+        }.start()
+    }
+
+    // ================================================================ location (precise, foreground, only when you tap)
+
+    private fun withFix(cb: (LL?) -> Unit) {
+        val fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!fine && !coarse) {
+            afterFix = cb
+            requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), REQ_LOC)
+            return
+        }
+        ui.toast("Getting your location…")
+        if (fine) gpsFix(cb) else LocPrompt.coarseFix(this) { l -> cb(l?.let { LL(it.latitude, it.longitude) }) }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_LOC) return
+        val cb = afterFix ?: return
+        afterFix = null
+        if (grantResults.any { it == PackageManager.PERMISSION_GRANTED }) withFix(cb) else ui.toast("No location permission: set your stay by address instead")
+    }
+
+    @Suppress("MissingPermission", "DEPRECATION")
+    private fun gpsFix(cb: (LL?) -> Unit) {
+        val lm = getSystemService(LocationManager::class.java) ?: run { cb(null); return }
+        val recent = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
+            .filter { System.currentTimeMillis() - it.time < 2 * 60_000L && it.accuracy < 60 }.minByOrNull { it.accuracy }
+        if (recent != null) { cb(LL(recent.latitude, recent.longitude)); return }
+        val handler = Handler(Looper.getMainLooper())
+        var done = false
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) { if (!done) { done = true; handler.removeCallbacksAndMessages(null); runCatching { lm.removeUpdates(this) }; cb(LL(location.latitude, location.longitude)) } }
+            override fun onProviderEnabled(provider: String) {}
+            override fun onProviderDisabled(provider: String) {}
+            @Deprecated("Deprecated in Java") override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+        }
+        val provider = if (runCatching { lm.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)) LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER
+        if (runCatching { lm.requestSingleUpdate(provider, listener, Looper.getMainLooper()) }.isFailure) { LocPrompt.coarseFix(this) { l -> cb(l?.let { LL(it.latitude, it.longitude) }) }; return }
+        handler.postDelayed({
+            if (!done) { done = true; runCatching { lm.removeUpdates(listener) }; LocPrompt.coarseFix(this) { l -> cb(l?.let { LL(it.latitude, it.longitude) }) } }
+        }, 20_000L)
+    }
+}

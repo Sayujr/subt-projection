@@ -229,6 +229,10 @@ object TravelUi {
         runCatching { todayRow(a, ui, col, onChange) }.onFailure { DebugLog.error("travel focus: today row", it) }
         runCatching { proxyCard(a, ui, col, onChange) }
         runCatching { homeAgainCard(a, ui, col, onChange) }
+        // where to run: shade tip, three picks near the stay, and a move day's before / after options
+        runCatching { RouteUi.shadeTipCard(a, col) }.onFailure { DebugLog.error("travel focus: shade tip", it) }
+        runCatching { RouteUi.nearYouCard(a, col, onChange) }.onFailure { DebugLog.error("travel focus: where to run", it) }
+        runCatching { RouteUi.moveDayCard(a, col, onChange) }.onFailure { DebugLog.error("travel focus: move day", it) }
 
         val s = Prefs.snapshot(a)
         val c = s?.let { runCatching { TravelWrites.ctx(a, it, today) }.getOrNull() }
@@ -287,6 +291,7 @@ object TravelUi {
         ui.text(col, "🏃 outside 05–23 while travelling · 🏋 treadmill: any time", 12.5f, GymColors.DIM).apply { setPadding(ui.dp(4), 0, 0, ui.dp(10)) }
 
         ui.button(col, "Plan ahead ›", primary = true) { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_PLAN)) }
+        ui.button(col, "📍 Where to run ›") { RouteUi.open(a) }
         ui.button(col, "Trip & changes") { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_TRIP)) }
         if (hasWidget) addWidgetButton(a, col, primary = false)
     }
@@ -350,6 +355,9 @@ object TravelUi {
             if (w.activityId != null) r.setOnClickListener { GymRoute.open(a, w) }
             else if (DayRemove.removable(w)) r.setOnClickListener { SessionSheet.show(a, w) { onChange() } }
         }
+        // "Where:" the top route near the stay for today's run
+        if (shown.any { it.type.contains("Run", true) && it.status != WorkoutStatus.DONE })
+            runCatching { RouteUi.whereLine(a, c, onChange) }.onFailure { DebugLog.error("travel focus: where line", it) }
     }
 
     // ---------------------------------------------------------------- small views

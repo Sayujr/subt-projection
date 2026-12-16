@@ -1,0 +1,275 @@
+package dev.subt.trainingwidget
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.time.LocalDate
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/**
+ * Where to run, on the phone: your stay per trip stop (exact, never sent anywhere), the getting-there limits (defaults and per day),
+ * the ranking orders, the cached map data (14 days), and the short summary the Focus view and the travel widgets read.
+ * Nothing here is ever logged.
+ */
+object RouteStore {
+    private fun sp(ctx: Context) = ctx.getSharedPreferences("routes", Context.MODE_PRIVATE)
+    const val CACHE_DAYS = 14L
+
+    // ---------------------------------------------------------------- stays
+
+    data class Stay(val ll: LL, val label: String)
+
+    fun stopKey(s: Travel.Stop): String = "${s.from}|${s.city.trim().lowercase()}"
+
+    fun stay(ctx: Context, key: String): Stay? = runCatching {
+        val o = JSONObject(sp(ctx).getString("stay_$key", null) ?: return null)
+        Stay(LL(o.getDouble("la"), o.getDouble("lo")), o.optString("l", "Your stay"))
+    }.getOrNull()
+
+    fun saveStay(ctx: Context, key: String, ll: LL, label: String) {
+        sp(ctx).edit().putString("stay_$key", JSONObject().put("la", ll.lat).put("lo", ll.lon).put("l", label.take(60)).toString()).apply()
+    }
+
+    fun clearStay(ctx: Context, key: String) = sp(ctx).edit().remove("stay_$key").apply()
+
+    // ---------------------------------------------------------------- limits
+
+    enum class Lim(val key: String, val label: String) { RUN("run", "Run in"), WALK("walk", "Walk"), DRIVE("drive", "Drive") }
+
+    val CHOICES = listOf(5, 10, 15, 20, 25, 30, 40)
+
+    private fun defOf(l: Lim) = when (l) { Lim.RUN -> 15; Lim.WALK -> 10; Lim.DRIVE -> 15 }
+
+    /** Default minutes for [l], or null when off. */
+    fun defaultLimit(ctx: Context, l: Lim): Int? = sp(ctx).getInt("lim_${l.key}", defOf(l)).takeIf { it > 0 }
+
+    fun setDefaultLimit(ctx: Context, l: Lim, min: Int?) = sp(ctx).edit().putInt("lim_${l.key}", min ?: 0).apply()
+
+    /** The limits for [date]: that day's own choice where you made one, the defaults otherwise. */
+    fun limits(ctx: Context, date: LocalDate): RouteFinder.Limits {
+        val o = runCatching { JSONObject(sp(ctx).getString("limd_$date", "{}")) }.getOrDefault(JSONObject())
+        fun v(l: Lim): Int? = if (o.has(l.key)) o.optInt(l.key).takeIf { it > 0 } else defaultLimit(ctx, l)
+        return RouteFinder.Limits(v(Lim.RUN), v(Lim.WALK), v(Lim.DRIVE))
+    }
+
+    fun setDayLimit(ctx: Context, date: LocalDate, l: Lim, min: Int?) {
+        val o = runCatching { JSONObject(sp(ctx).getString("limd_$date", "{}")) }.getOrDefault(JSONObject())
+        o.put(l.key, min ?: 0)
+        sp(ctx).edit().putString("limd_$date", o.toString()).apply()
+    }
+
+    // ---------------------------------------------------------------- ranking orders
+
+    fun order(ctx: Context, night: Boolean): List<RouteFinder.Crit> {
+        val def = if (night) RouteFinder.Crit.NIGHT else RouteFinder.Crit.DAY
+        val raw = sp(ctx).getString(if (night) "ord_night" else "ord_day", null) ?: return def
+        val l = raw.split(',').mapNotNull { n -> RouteFinder.Crit.entries.firstOrNull { it.name == n } }
+        return if (l.toSet() == def.toSet()) l else def
+    }
+
+    fun setOrder(ctx: Context, night: Boolean, l: List<RouteFinder.Crit>) =
+        sp(ctx).edit().putString(if (night) "ord_night" else "ord_day", l.joinToString(",") { it.name }).apply()
+
+    // ---------------------------------------------------------------- saved for the trip
+
+    fun savedPick(ctx: Context, key: String): String? = sp(ctx).getString("saved_$key", null)
+    fun savePick(ctx: Context, key: String, name: String?) = sp(ctx).edit().apply { if (name == null) remove("saved_$key") else putString("saved_$key", name) }.apply()
+
+    // ---------------------------------------------------------------- the easy pace fallback (read-only intervals.icu history)
+
+    fun paceFallback(ctx: Context): Pair<Double, Long>? {
+        val s = sp(ctx).getFloat("pace_fb", 0f).toDouble().takeIf { it > 0 } ?: return null
+        return s to sp(ctx).getLong("pace_fb_at", 0L)
+    }
+
+    fun paceCheckedAt(ctx: Context): Long = sp(ctx).getLong("pace_fb_at", 0L)
+
+    fun setPaceFallback(ctx: Context, speed: Double?) =
+        sp(ctx).edit().putFloat("pace_fb", (speed ?: 0.0).toFloat()).putLong("pace_fb_at", System.currentTimeMillis()).apply()
+
+    // ---------------------------------------------------------------- summary for Today and the widgets
+
+    /** One pick, as Today and the widgets show it. */
+    data class Brief(val name: String, val access: String, val shadePct: Int?, val tags: String, val lat: Double, val lon: Double, val zoom: Int,
+                     val byHour: List<Int>, val night: Boolean, val kindWord: String)
+
+    data class Summary(val key: String, val date: LocalDate, val at: Long, val window: String?, val startMin: Int, val night: Boolean,
+                       val picks: List<Brief>, val tip: String?, val nightLine: String?)
+
+    fun saveSummary(ctx: Context, s: Summary) {
+        val o = JSONObject().put("k", s.key).put("d", s.date.toString()).put("at", s.at).putOpt("w", s.window).put("sm", s.startMin)
+            .put("n", s.night).putOpt("tip", s.tip).putOpt("nl", s.nightLine)
+            .put("p", JSONArray().apply {
+                s.picks.forEach { b ->
+                    put(JSONObject().put("n", b.name).put("a", b.access).putOpt("s", b.shadePct).put("t", b.tags).put("la", b.lat).put("lo", b.lon)
+                        .put("z", b.zoom).put("h", JSONArray(b.byHour)).put("ni", b.night).put("kw", b.kindWord))
+                }
+            })
+        sp(ctx).edit().putString("sum_${s.key}", o.toString()).apply()
+        runCatching { PlanWidgets.renderAll(ctx) }
+    }
+
+    fun summary(ctx: Context, key: String): Summary? = runCatching {
+        val o = JSONObject(sp(ctx).getString("sum_$key", null) ?: return null)
+        val a = o.getJSONArray("p")
+        Summary(o.getString("k"), LocalDate.parse(o.getString("d")), o.getLong("at"), o.optString("w").ifBlank { null }, o.optInt("sm"), o.optBoolean("n"),
+            (0 until a.length()).map { i ->
+                val b = a.getJSONObject(i)
+                val h = b.optJSONArray("h")
+                Brief(b.getString("n"), b.optString("a"), if (b.has("s")) b.getInt("s") else null, b.optString("t"), b.getDouble("la"), b.getDouble("lo"),
+                    b.optInt("z", 15), if (h == null) emptyList() else (0 until h.length()).map { h.getInt(it) }, b.optBoolean("ni"), b.optString("kw"))
+            }, o.optString("tip").ifBlank { null }, o.optString("nl").ifBlank { null })
+    }.getOrNull()
+
+    /** The summary for the stop you're at on [date] (null when not travelling or nothing worked out yet). */
+    fun summaryFor(ctx: Context, date: LocalDate = LocalDate.now()): Summary? {
+        val s = runCatching { TravelStore.stopFor(ctx, date) }.getOrNull() ?: return null
+        return summary(ctx, stopKey(s))
+    }
+
+    private val lastAuto = HashMap<String, Long>()
+
+    /** True at most every [everyMs] per key: background work started from a screen draw. */
+    @Synchronized fun due(key: String, everyMs: Long): Boolean {
+        val now = System.currentTimeMillis()
+        val l = lastAuto[key] ?: 0L
+        if (now - l < everyMs) return false
+        lastAuto[key] = now
+        return true
+    }
+
+    // ---------------------------------------------------------------- the on-device cache (14 days)
+
+    private fun dir(ctx: Context) = File(ctx.filesDir, "routes").apply { mkdirs() }
+
+    private fun name(key: String): String = MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    fun cacheGet(ctx: Context, key: String, maxAgeMs: Long = CACHE_DAYS * 86_400_000L): String? {
+        val f = File(dir(ctx), name(key))
+        if (!f.isFile || System.currentTimeMillis() - f.lastModified() > maxAgeMs) return null
+        return runCatching { f.readText() }.getOrNull()
+    }
+
+    fun cacheAge(ctx: Context, key: String): Long? = File(dir(ctx), name(key)).takeIf { it.isFile }?.let { System.currentTimeMillis() - it.lastModified() }
+
+    fun cachePut(ctx: Context, key: String, text: String) {
+        runCatching {
+            val d = dir(ctx)
+            val tmp = File(d, name(key) + ".tmp")
+            tmp.writeText(text)
+            tmp.renameTo(File(d, name(key)))
+            // drop what is older than 14 days
+            d.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > CACHE_DAYS * 86_400_000L }?.forEach { it.delete() }
+        }
+    }
+
+    fun clearCache(ctx: Context) { dir(ctx).listFiles()?.forEach { it.delete() } }
+}
+
+/**
+ * Keys for the route sources (Strava client ID / secret / tokens, OpenRouteService), each encrypted with an Android Keystore AES-GCM key
+ * like the Rainbow key, kept out of backups and logs. A phone without a working Keystore stores nothing.
+ */
+object RouteKeys {
+    private const val ALIAS = "routes_keys"
+    private const val PROVIDER = "AndroidKeyStore"
+    const val STRAVA_ID = "strava_id"
+    const val STRAVA_SECRET = "strava_secret"
+    const val STRAVA_ACCESS = "strava_access"
+    const val STRAVA_REFRESH = "strava_refresh"
+    const val ORS = "ors"
+
+    private fun sp(ctx: Context) = ctx.getSharedPreferences("routes_keys", Context.MODE_PRIVATE)
+
+    private fun secret(): SecretKey {
+        val ks = KeyStore.getInstance(PROVIDER).apply { load(null) }
+        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER)
+        gen.init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build())
+        return gen.generateKey()
+    }
+
+    /** Keys and ids as pasted: letters, digits and the - _ = . characters of tokens; spaces, line breaks and invisible characters go. */
+    fun clean(raw: String): String = raw.filter { (it.isLetterOrDigit() || it in "-_=.") && it.code < 128 }
+
+    fun save(ctx: Context, name: String, plain: String): Boolean = runCatching {
+        val v = clean(plain)
+        if (v.isEmpty()) { remove(ctx, name); return@runCatching true }
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.ENCRYPT_MODE, secret())
+        val enc = c.doFinal(v.toByteArray(Charsets.UTF_8))
+        sp(ctx).edit().putString("${name}_e", Base64.encodeToString(enc, Base64.NO_WRAP)).putString("${name}_i", Base64.encodeToString(c.iv, Base64.NO_WRAP)).apply()
+        true
+    }.getOrDefault(false)
+
+    fun has(ctx: Context, name: String) = sp(ctx).contains("${name}_e")
+
+    fun load(ctx: Context, name: String): String? = runCatching {
+        val enc = Base64.decode(sp(ctx).getString("${name}_e", null) ?: return@runCatching null, Base64.NO_WRAP)
+        val iv = Base64.decode(sp(ctx).getString("${name}_i", null) ?: return@runCatching null, Base64.NO_WRAP)
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.DECRYPT_MODE, secret(), GCMParameterSpec(128, iv))
+        clean(String(c.doFinal(enc), Charsets.UTF_8)).takeIf { it.isNotBlank() }
+    }.getOrNull()
+
+    fun remove(ctx: Context, name: String) = sp(ctx).edit().remove("${name}_e").remove("${name}_i").apply()
+
+    /** "••••abcd". */
+    fun masked(ctx: Context, name: String): String? = if (!has(ctx, name)) null else "••••" + (load(ctx, name)?.takeLast(4) ?: "")
+
+    fun putLong(ctx: Context, k: String, v: Long) = sp(ctx).edit().putLong(k, v).apply()
+    fun getLong(ctx: Context, k: String) = sp(ctx).getLong(k, 0L)
+    fun putStr(ctx: Context, k: String, v: String?) = sp(ctx).edit().apply { if (v == null) remove(k) else putString(k, v) }.apply()
+    fun getStr(ctx: Context, k: String): String? = sp(ctx).getString(k, null)
+
+    /** Every saved route key, for the debug log's redaction. */
+    fun all(ctx: Context): List<String> = listOf(STRAVA_SECRET, STRAVA_ACCESS, STRAVA_REFRESH, ORS).mapNotNull { load(ctx, it) }
+}
+
+/**
+ * Your easy pace for turn distances: the easy runs of the last six weeks that the app already has from intervals.icu (distance ÷ time),
+ * else the easy rate from your own intervals.icu run history (the mileage-build estimate, read-only, cached a week). Never a guess:
+ * without either the pace is unknown and no distance is shown.
+ */
+object RoutePace {
+    fun fromRuns(runs: List<RunMetric>, today: LocalDate): Double? {
+        val since = today.minusDays(42).toString()
+        val easy = runs.filter {
+            it.date >= since && (it.distanceM ?: 0.0) > 0 && it.seconds >= 600 &&
+                MileageBuild.classify(it.name, it.seconds / 60) == MileageBuild.Seg.EASY
+        }
+        if (easy.size < 2) return null
+        val v = easy.sumOf { it.distanceM ?: 0.0 } / easy.sumOf { it.seconds }.toDouble()
+        return v.takeIf { it in 1.5..6.0 }
+    }
+
+    /** (speed m/s, where it came from), or null. */
+    fun speed(ctx: Context): Pair<Double, String>? {
+        val snap = Prefs.snapshot(ctx)
+        snap?.let { s -> fromRuns(s.runs, LocalDate.now())?.let { return it to "your easy runs, last 6 weeks" } }
+        RouteStore.paceFallback(ctx)?.let { return it.first to "your easy runs, last 6 months" }
+        return null
+    }
+
+    /** Blocking, read-only: the easy rate from the last six months on intervals.icu, when the recent runs gave none. */
+    fun fetchFallback(ctx: Context) {
+        if (System.currentTimeMillis() - RouteStore.paceCheckedAt(ctx) < 7 * 86_400_000L) return
+        val snap = Prefs.snapshot(ctx)
+        if (snap != null && fromRuns(snap.runs, LocalDate.now()) != null) return
+        val creds = Prefs.credentials(ctx) ?: return
+        val today = LocalDate.now()
+        val hist = IcuApi(creds).fetchBuildHistory(today.minusDays(183), today)
+        val est = MileageBuild.estimate(hist)
+        RouteStore.setPaceFallback(ctx, if ((est.counts["easy"] ?: 0) > 0) est.easy.speed else null)
+    }
+}

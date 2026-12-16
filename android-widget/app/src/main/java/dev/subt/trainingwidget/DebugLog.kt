@@ -80,7 +80,7 @@ object DebugLog {
         val c = ctx ?: return emptyList()
         val now = System.currentTimeMillis()
         secretsCache?.let { if (now - secretsAt < SECRETS_TTL_MS) return it }
-        val fresh = runCatching { listOfNotNull(Prefs.credentials(c)?.apiKey, SecureKey.loadHevy(c), SecureKey.load(c)) }.getOrDefault(emptyList())
+        val fresh = runCatching { listOfNotNull(Prefs.credentials(c)?.apiKey, SecureKey.loadHevy(c), SecureKey.load(c)) + RouteKeys.all(c) }.getOrDefault(emptyList())
         secretsCache = fresh; secretsAt = now
         return fresh
     }

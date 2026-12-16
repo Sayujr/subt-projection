@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Run windows: only asked for when you tap "Use where I am now"; coarse, foreground only -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Where to run: precise location only when you tap Live ◎ or "Where I am now", foreground only, kept on the phone -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Gym: heart rate of a Hevy session from Health Connect, read-only, asked once from the Gym page -->
     <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
 
@@ -41,6 +43,19 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Where to run (travel). Also receives Strava's sign-in answer: trainingtoday://localhost/strava -->
+        <activity
+            android:name=".RoutesActivity"
+            android:exported="true"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="trainingtoday" android:host="localhost" android:path="/strava" />
             </intent-filter>
         </activity>
 

@@ -1,0 +1,183 @@
+package dev.subt.trainingwidget
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** Chips that wrap onto the next line. */
+class FlowRow(ctx: Context, private val gapPx: Int) : ViewGroup(ctx) {
+    override fun onMeasure(wSpec: Int, hSpec: Int) {
+        val w = MeasureSpec.getSize(wSpec)
+        var x = 0; var y = 0; var rowH = 0
+        for (i in 0 until childCount) {
+            val c = getChildAt(i)
+            c.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.AT_MOST), MeasureSpec.UNSPECIFIED)
+            if (x > 0 && x + c.measuredWidth > w) { x = 0; y += rowH + gapPx; rowH = 0 }
+            x += c.measuredWidth + gapPx
+            rowH = max(rowH, c.measuredHeight)
+        }
+        setMeasuredDimension(w, y + rowH)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val w = r - l
+        var x = 0; var y = 0; var rowH = 0
+        for (i in 0 until childCount) {
+            val c = getChildAt(i)
+            if (x > 0 && x + c.measuredWidth > w) { x = 0; y += rowH + gapPx; rowH = 0 }
+            c.layout(x, y, x + c.measuredWidth, y + c.measuredHeight)
+            x += c.measuredWidth + gapPx
+            rowH = max(rowH, c.measuredHeight)
+        }
+    }
+
+    companion object {
+        /** An outlined tag ("shade 85% @7am") in [color]. */
+        fun tag(ctx: Context, t: String, color: Int, onClick: (() -> Unit)? = null): TextView {
+            val d = ctx.resources.displayMetrics.density
+            return TextView(ctx).apply {
+                text = t; setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f); setTextColor(color); maxLines = 1
+                background = GradientDrawable().apply { cornerRadius = 14 * d; setStroke((1 * d).roundToInt().coerceAtLeast(1), color); setColor((color and 0x00FFFFFF) or 0x14000000) }
+                setPadding((9 * d).roundToInt(), (4 * d).roundToInt(), (9 * d).roundToInt(), (4 * d).roundToInt())
+                if (onClick != null) setOnClickListener { onClick() }
+            }
+        }
+    }
+}
+
+/** Shade by start hour 06–18: a bar per hour (green ≥ 60 %, amber ≥ 35 %, red below; grey when the run would be mostly in the dark). */
+class ShadeBarsView(ctx: Context, private val byHour: Map<Int, Double>, private val dark: Map<Int, Double>, private val selFrom: Int?, private val selTo: Int?) : View(ctx) {
+    private val d = resources.displayMetrics.density
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(getDefaultSize(0, w), (96 * d).roundToInt())
+    override fun onDraw(c: Canvas) {
+        val hours = (6..18).toList()
+        val w = width.toFloat(); val gap = 4 * d
+        val bw = (w - gap * (hours.size - 1)) / hours.size
+        val top = 6 * d; val bot = 70 * d
+        val lab = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GymColors.FAINT; textSize = 10.5f * d; textAlign = Paint.Align.CENTER }
+        for ((i, h) in hours.withIndex()) {
+            val v = byHour[h] ?: continue
+            val dk = (dark[h] ?: 0.0) > 0.5
+            val x = i * (bw + gap)
+            val hgt = (bot - top) * (0.15f + 0.85f * v.toFloat())
+            val col = if (dk) 0xFF3A4150.toInt() else RouteEngine.tone(v)
+            c.drawRoundRect(RectF(x, bot - hgt, x + bw, bot), 3 * d, 3 * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = col })
+            c.drawText(h.toString(), x + bw / 2, bot + 16 * d, lab)
+        }
+        if (selFrom != null && selTo != null) {
+            val a = hours.indexOf(selFrom.coerceIn(6, 18)); val b = hours.indexOf(selTo.coerceIn(6, 18))
+            if (a >= 0 && b >= 0) {
+                val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = RouteColors.WATER; style = Paint.Style.STROKE; strokeWidth = 2 * d }
+                c.drawRoundRect(RectF(a * (bw + gap) - 2 * d, top - 4 * d, b * (bw + gap) + bw + 2 * d, bot + 2 * d), 4 * d, 4 * d, p)
+            }
+        }
+    }
+}
+
+/**
+ * The route drawn from the map data itself (no map tiles): tree cover, water, roads, the suggested trail out to the turn point, the
+ * way there (dashed), where you start, the join point, the turn point and the road crossings (signals marked).
+ */
+class RouteMapView(ctx: Context, private val o: RouteEngine.Output, private val p: RouteFinder.Pick) : View(ctx) {
+    private val d = resources.displayMetrics.density
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(getDefaultSize(0, w), (320 * d).roundToInt())
+
+    private fun paint(col: Int, sw: Float = 0f, fill: Boolean = false) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = col; strokeWidth = sw * d; style = if (fill) Paint.Style.FILL else Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        c.drawRoundRect(RectF(0f, 0f, w, h), 14 * d, 14 * d, paint(RouteColors.MAP_BG, fill = true))
+        val pts = p.trail + p.access.path.takeIf { p.access.mode != RouteFinder.Mode.DRIVE }.orEmpty() + p.join
+        val b = RGeo.BBox.of(pts.map { it.lat to it.lon })!!.pad(120.0)
+        val proj = RGeo.Proj(b.centerLat, b.centerLon)
+        val bx0 = proj.x(b.w); val bx1 = proj.x(b.e); val by0 = proj.y(b.s); val by1 = proj.y(b.n)
+        val pad = 16 * d; val topPad = 30 * d
+        val s = min((w - 2 * pad) / (bx1 - bx0), (h - pad - topPad) / (by1 - by0)).toFloat()
+        val ox = w / 2 - ((bx0 + bx1) / 2).toFloat() * s
+        val oy = topPad + (h - topPad - pad) / 2 + ((by0 + by1) / 2).toFloat() * s
+        fun X(lon: Double) = ox + proj.x(lon).toFloat() * s
+        fun Y(lat: Double) = oy - proj.y(lat).toFloat() * s
+        fun inView(la: Double, lo: Double) = b.pad(300.0).contains(la, lo)
+        fun line(lat: DoubleArray, lon: DoubleArray): Path? {
+            if (lat.indices.none { inView(lat[it], lon[it]) }) return null
+            val path = Path(); path.moveTo(X(lon[0]), Y(lat[0]))
+            for (i in 1 until lat.size) path.lineTo(X(lon[i]), Y(lat[i]))
+            return path
+        }
+        c.save()
+        c.clipRect(0f, 0f, w, h)
+        // green and water areas
+        for (a in o.data.areas) {
+            val k = Osm.kind(a)
+            val col = when (k) { Osm.Kind.WOOD -> RouteColors.TREE; Osm.Kind.PARK -> 0xFF1F3A2A.toInt(); Osm.Kind.WATER -> 0xFF1E3A55.toInt(); else -> continue }
+            for ((la, lo) in a.rings) line(la, lo)?.let { pth -> pth.close(); c.drawPath(pth, paint(col, fill = true)) }
+        }
+        // buildings and trees are in the stay's projection: back through lat / lon
+        val sp = RGeo.Proj(o.input.stay.lat, o.input.stay.lon)
+        for (bd in o.model.buildings) {
+            val la = DoubleArray(bd.ys.size) { sp.lat(bd.ys[it]) }; val lo = DoubleArray(bd.xs.size) { sp.lon(bd.xs[it]) }
+            line(la, lo)?.let { q -> q.close(); c.drawPath(q, paint(0xFF353A45.toInt(), fill = true)) }
+        }
+        val treeP = paint(RouteColors.TREE, fill = true)
+        for ((tx, ty) in o.model.trees) {
+            val la = sp.lat(ty); val lo = sp.lon(tx)
+            if (inView(la, lo)) c.drawCircle(X(lo), Y(la), max(2.5f * d, 4f * s), treeP)
+        }
+        for (r in o.model.rows) {
+            val la0 = sp.lat(r[1]); val lo0 = sp.lon(r[0]); val la1 = sp.lat(r[3]); val lo1 = sp.lon(r[2])
+            if (inView(la0, lo0)) c.drawLine(X(lo0), Y(la0), X(lo1), Y(la1), paint(RouteColors.TREE, max(3f, 8f * s / d)))
+        }
+        // roads and water lines
+        for (wy in o.data.ways) {
+            val col: Int; val sw: Float
+            when {
+                wy.tags["waterway"] != null -> { col = 0xFF3A8FD9.toInt(); sw = if (wy.tags["waterway"] == "river") 4f else 2.5f }
+                Osm.isRoad(wy) -> { col = RouteColors.ROAD; sw = 1.5f + 3.5f * Osm.traffic(wy.hw).toFloat() }
+                Osm.isTrail(wy) -> { col = 0xFF2F5A44.toInt(); sw = 1.5f }
+                else -> continue
+            }
+            line(wy.lat, wy.lon)?.let { c.drawPath(it, paint(col, sw)) }
+        }
+        // the way there (dashed), the trail (green)
+        if (p.access.path.size >= 2) {
+            val ap = Path(); ap.moveTo(X(p.access.path[0].lon), Y(p.access.path[0].lat))
+            for (q in p.access.path.drop(1)) ap.lineTo(X(q.lon), Y(q.lat))
+            c.drawPath(ap, paint(if (p.access.mode == RouteFinder.Mode.DRIVE) GymColors.DIM else RouteColors.WATER, 3f).apply { pathEffect = DashPathEffect(floatArrayOf(8 * d, 6 * d), 0f) })
+        }
+        val tp = Path(); tp.moveTo(X(p.trail[0].lon), Y(p.trail[0].lat))
+        for (q in p.trail.drop(1)) tp.lineTo(X(q.lon), Y(q.lat))
+        c.drawPath(tp, paint(RouteColors.TRAIL, 4.5f))
+        // crossings
+        val lab = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11 * d; color = GymColors.BAD }
+        for (cr in p.crossings) {
+            val x = X(cr.at.lon); val y = Y(cr.at.lat)
+            c.drawRect(x - 6 * d, y - 6 * d, x + 6 * d, y + 6 * d, paint(GymColors.BAD, 2f))
+            if (cr.signal) c.drawText("signal", x + 9 * d, y - 6 * d, lab)
+        }
+        // stay, join, turn
+        val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12 * d; color = GymColors.TEXT }
+        c.drawCircle(X(o.input.stay.lon), Y(o.input.stay.lat), 6 * d, paint(GymColors.TEXT, fill = true))
+        c.drawCircle(X(p.join.lon), Y(p.join.lat), 9 * d, paint(0xFFF2F4F8.toInt(), fill = true))
+        c.drawText(if (p.access.mode == RouteFinder.Mode.DOOR) "Start" else "Join", X(p.join.lon) + 12 * d, Y(p.join.lat) + 4 * d, txt)
+        c.drawCircle(X(p.turn.lon), Y(p.turn.lat), 9 * d, paint(RouteColors.TURN, fill = true))
+        val turnLab = if (p.kind == RouteFinder.Kind.LOOP) "Loop" else "Turn " + RGeo.miKm(p.outM)
+        c.drawText(turnLab, (X(p.turn.lon) + 12 * d).coerceAtMost(w - txt.measureText(turnLab) - 6 * d), Y(p.turn.lat) + 22 * d,
+            Paint(txt).apply { color = RouteColors.TURN })
+        c.restore()
+        val leg = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11.5f * d; color = GymColors.DIM }
+        c.drawText("dark green = trees · blue = water · green = suggested trail · □ = crossing", 12 * d, 18 * d, leg)
+    }
+}

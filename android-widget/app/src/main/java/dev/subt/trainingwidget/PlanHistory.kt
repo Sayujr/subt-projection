@@ -56,6 +56,7 @@ object PlanHistory {
         "w_heat" to "Heatmap button",
         "w_count" to "Start-by countdown",
         "w_pct" to "% in the risk line",
+        "w_where" to "Where line",
     )
 
     val TOGGLE_HELP = mapOf(
@@ -66,6 +67,7 @@ object PlanHistory {
         "w_heat" to "Opens Strava's running heatmap at your stop",
         "w_count" to "\"Start by HH:MM\" to be done by 18:00",
         "w_pct" to "\"LOW (18%)\" rather than \"LOW\"",
+        "w_where" to "\"Where:\" the top route near your stay on the travel widgets",
     )
 
     fun isOn(ctx: Context, key: String): Boolean = sp(ctx).getBoolean(key, true)
