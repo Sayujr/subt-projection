@@ -32,7 +32,10 @@ object TravelUi {
     /** Top of Today on every day: ticker (build-in / build-out), the steps pill, the walk-from-steps card. Each part is guarded. */
     fun homeTop(a: Activity, col: LinearLayout, onChange: () -> Unit) {
         val ui = GymUi(a)
-        runCatching { ticker(a, ui, col) }.onFailure { DebugLog.error("travel ticker", it) }
+        // race rules win: the race ticker replaces the travel ticker on days of a race phase
+        runCatching { if (!PhaseUi.raceTicker(a, ui, col)) ticker(a, ui, col) }.onFailure { DebugLog.error("travel ticker", it) }
+        runCatching { PhaseUi.taperCard(a, ui, col) }.onFailure { DebugLog.error("taper card", it) }
+        runCatching { PhaseUi.refillCard(a, ui, col) }.onFailure { DebugLog.error("refill card", it) }
         runCatching { stepsPill(a, ui, col) }.onFailure { DebugLog.error("steps pill", it) }
         runCatching { proxyCard(a, ui, col, onChange) }.onFailure { DebugLog.error("walk from steps card", it) }
         runCatching { homeAgainCard(a, ui, col, onChange) }.onFailure { DebugLog.error("home again card", it) }

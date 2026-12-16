@@ -1187,9 +1187,12 @@ class MainActivity : Activity() {
                                 // Today's done workouts open their detail screen
                                 val rows = card.findViewById<ViewGroup>(R.id.workouts)
                                 val todays = Prefs.snapshot(this)?.workouts.orEmpty()
+                                // workouts the build-in / build-out / taper picks changed or added carry a small tag (tap: Changes page)
+                                val phaseTags = if (rows != null && todays.any { it.eventId != null }) runCatching { PhaseStore.tags(this) }.getOrDefault(emptyMap()) else emptyMap()
                                 if (rows != null) for (i in 0 until minOf(rows.childCount, todays.size)) {
                                     val w = todays[i]
                                     val row = rows.getChildAt(i)
+                                    w.eventId?.let { id -> phaseTags[id] }?.let { tag -> runCatching { PhaseUi.addTag(this, row, tag) } }
                                     if (w.activityId != null) { row.setOnClickListener { GymRoute.open(this, w) }; addChevron(row) }
                                     // a planned session not done: tap for its details; "Remove from intervals.icu" is inside (asked first, with Undo)
                                     else if (DayRemove.removable(w)) { row.setOnClickListener { SessionSheet.show(this, w) { content.post { drawContent() } } }; addChevron(row) }

@@ -28,6 +28,8 @@ class TravelActivity : Activity() {
         const val MODE_TRIP = "trip"
         const val MODE_CHANGES = "changes"
         const val MODE_PLAN = "plan"
+        /** Build-in plan / build-out picks / taper picks ([BuildKit]), whichever phase is on (race rules win). */
+        const val MODE_PICKS = "picks"
 
         fun intent(ctx: Context, mode: String): Intent = Intent(ctx, TravelActivity::class.java).putExtra(EXTRA_MODE, mode)
 
@@ -56,6 +58,7 @@ class TravelActivity : Activity() {
             pasted?.let { preview = Travel.parse(it) }
         }
         if (mode == MODE_CHANGES) loadExternal()
+        if (mode == MODE_PICKS) loadPicks()
         render()
     }
 
@@ -66,6 +69,7 @@ class TravelActivity : Activity() {
             when (mode) {
                 MODE_CHANGES -> changes()
                 MODE_PLAN -> plan()
+                MODE_PICKS -> picks()
                 else -> trip()
             }
         }.onFailure { DebugLog.error("travel screen", it); ui.text(col, "Couldn't draw this screen: ${it.message}", 14f, GymColors.BAD) }
@@ -191,10 +195,8 @@ class TravelActivity : Activity() {
     private fun removed(): List<JSONObject> = runCatching { JSONArray(removedSp().getString("list", "[]")).let { a -> (0 until a.length()).map { a.getJSONObject(it) } } }.getOrDefault(emptyList())
     private fun saveRemoved(l: List<JSONObject>) { removedSp().edit().putString("list", JSONArray().apply { l.forEach { put(it) } }.toString()).commit() }
 
-    private fun window(): Pair<LocalDate, LocalDate>? {
-        val t = TravelStore.trip(this) ?: return null
-        return TravelPhases.window(t, LocalDate.now(), TravelStore.buildIn(this), TravelStore.buildOut(this), TravelStore.homeOn(this))
-    }
+    /** The trip's window, or the race's when a race phase is on today (race rules win). */
+    private fun window(): Pair<LocalDate, LocalDate>? = PhaseStore.activeWindow(this)
 
     private fun loadExternal() {
         val w = window() ?: return
@@ -205,13 +207,16 @@ class TravelActivity : Activity() {
         }.start()
     }
 
-    private val CHANGE_WHYS = setOf(FixLog.Why.PLAN_CHANGE, FixLog.Why.TRAVEL_PLAN, FixLog.Why.PROXY_WALK, FixLog.Why.GYM_ROLL)
-    private val CHANGE_KINDS = setOf(FixLog.Kind.EVENT, FixLog.Kind.EVENT_CREATED, FixLog.Kind.ACTIVITY_CREATED)
+    private val CHANGE_WHYS = setOf(FixLog.Why.PLAN_CHANGE, FixLog.Why.TRAVEL_PLAN, FixLog.Why.PROXY_WALK, FixLog.Why.GYM_ROLL,
+        FixLog.Why.BUILD_IN, FixLog.Why.BUILD_OUT, FixLog.Why.TAPER)
+    private val CHANGE_KINDS = setOf(FixLog.Kind.EVENT, FixLog.Kind.EVENT_CREATED, FixLog.Kind.ACTIVITY_CREATED, FixLog.Kind.EVENT_DELETED)
 
     private fun changes() {
         val w = window()
-        ui.header(col, "Changes", w?.let { "${dayLabel(it.first)} – ${dayLabel(it.second)} · build-in, travel, build-out" } ?: "No trip")
-        if (w == null) { ui.text(ui.card(col), "Add a trip first (Travel mode).", 14f, GymColors.DIM); return }
+        val race = PhaseStore.raceInfo(this)
+        ui.header(col, "Changes", w?.let { "${dayLabel(it.first)} – ${dayLabel(it.second)} · " + if (race != null) "taper, race, build-out" else "build-in, travel, build-out" } ?: "No trip or race phase")
+        if (w == null) { ui.text(ui.card(col), "Add a trip first (Travel mode), or plan an A / B / C race in intervals.icu.", 14f, GymColors.DIM); return }
+        pickCtx()?.let { pc -> ui.button(col, "${pc.title} ›", primary = true) { startActivity(intent(this, MODE_PICKS)) } }
         val recs = FixLog.newestFirst(this).filter { it.date >= w.first.toString() && it.date <= w.second.toString() && it.why in CHANGE_WHYS && it.kind in CHANGE_KINDS }
         val open = recs.filter { it.undoable }
         val ext = external.orEmpty()
@@ -296,6 +301,208 @@ class TravelActivity : Activity() {
         }
         Refresh.now(applicationContext, replace = true)
         return if (failed == 0) "Undone: $n" else "Undone $n; $failed couldn't be undone (try again)"
+    }
+
+    // ================================================================ build-in / build-out / taper picks
+
+    /** What the picks screen works on: the phase's tag, the days picks may go on ([from]..[to]), the day the impact line reads ([end]). */
+    private class PickCtx(val tag: BuildKit.Tag, val title: String, val sub: String, val from: LocalDate, val to: LocalDate, val end: LocalDate,
+                          val race: RacePhases.Info? = null)
+
+    private var pickItems: List<BuildKit.Item>? = null
+    private var pickError: String? = null
+    private var pickPct = "61-65%"
+    private val selected = LinkedHashSet<String>()
+
+    /** Race phase first (race rules win), then the trip's build-in / build-out; null in any other phase. */
+    private fun pickCtx(): PickCtx? {
+        val today = LocalDate.now()
+        PhaseStore.raceInfo(this)?.let { ri ->
+            val r = ri.race
+            val out = PhaseStore.raceBuildOut(this)
+            return when (ri.stage) {
+                RacePhases.Stage.TAPER -> PickCtx(BuildKit.Tag.TAPER, "Taper picks", RacePhases.ticker(ri), RacePhases.taperStart(r), r.date.minusDays(1), r.date.minusDays(1), ri)
+                RacePhases.Stage.RACE_DAY -> null
+                else -> {
+                    val rw = RacePhases.refillWindow(r, out) ?: return PickCtx(BuildKit.Tag.BUILD_OUT, "Race build-out", RacePhases.ticker(ri), today, today, today, ri)
+                    PickCtx(BuildKit.Tag.BUILD_OUT, "Race build-out", RacePhases.ticker(ri), rw.first, rw.second, rw.second, ri)
+                }
+            }
+        }
+        val t = TravelStore.trip(this) ?: return null
+        val info = TravelStore.phase(this)
+        return when (info.phase) {
+            TravelPhases.Phase.BUILD_IN -> PickCtx(BuildKit.Tag.BUILD_IN, "Build-in plan", TravelPhases.ticker(info) ?: "", t.start.minusDays(TravelStore.buildIn(this).toLong()),
+                t.start.minusDays(1), t.start.minusDays(1))
+            TravelPhases.Phase.BUILD_OUT -> {
+                val end = TravelPhases.window(t, today, TravelStore.buildIn(this), TravelStore.buildOut(this), TravelStore.homeOn(this)).second
+                PickCtx(BuildKit.Tag.BUILD_OUT, "Build-out picks", TravelPhases.ticker(info) ?: "", today, end, end)
+            }
+            else -> null
+        }
+    }
+
+    private fun loadPicks() {
+        val pc = pickCtx() ?: return
+        val creds = Prefs.credentials(this) ?: return
+        val today = LocalDate.now()
+        val until = maxOf(pc.to, today.plusDays(1))
+        Thread {
+            val r = runCatching {
+                val api = IcuApi(creds)
+                val pct = runCatching { SwapFlow.weekEasyPct(this, api) }.getOrDefault("61-65%")
+                pct to api.fetchBuildEvents(today, until).mapNotNull { BuildKit.Item.fromJson(it) }
+            }
+            runOnUiThread {
+                r.getOrNull()?.let { pickPct = it.first; pickItems = it.second }
+                pickError = r.exceptionOrNull()?.message
+                render()
+            }
+        }.start()
+    }
+
+    private fun picks() {
+        val pc = pickCtx()
+        ui.header(col, pc?.title ?: "Picks", pc?.sub ?: "Not in a build-in, build-out or taper window")
+        if (pc == null) {
+            ui.text(ui.card(col), "Picks show in build-in (before a trip), build-out (after it), a race taper and a race build-out. " +
+                "On race day there is nothing to change.", 14f, GymColors.DIM)
+            return
+        }
+        val today = LocalDate.now()
+        val taper = pc.tag == BuildKit.Tag.TAPER
+        val s = Prefs.snapshot(this)
+        val intro = ui.card(col)
+        ui.label(intro, if (taper) "Taper · you tap to shorten" else "${pc.tag.label} · ${dayLabel(pc.from)} – ${dayLabel(pc.to)}",
+            if (taper) "Shortening only on your tap: drop the app's doubles, the long run about 9 days out to 1h30, SubT reps −1/3 in race week. " +
+                "Each shows the race-morning Fatigue and Form (intervals.icu's model): the value, the change in brackets. Undo is on the Changes page."
+            else "40m easy doubles at 17:30, easy runs 15 min longer, +10' easy warm-up / cool-down on SubT days. The TT, races and the long run are never touched. " +
+                "Loads are never overestimated (the week's easy load per minute, rounded down). Each line: Form and Fitness at the end of the window with that pick, the change in brackets.")
+        ui.text(intro, "Pick what to change. Nothing changes until Apply.", 13f, GymColors.DIM, top = 4)
+
+        val guard = PhaseStore.guard(this)
+        if (!taper) {
+            val g = ui.card(col)
+            ui.label(g, "Form guard (build-in / build-out)", "intervals.icu's high-risk line is −30%. A pick that takes any day of the window below the guard turns red and asks first.")
+            ui.chipRow(g, PhaseProj.GUARDS.map { v -> ui.chip(if (v == 0) "off" else "${FormCalc.fmt(v.toDouble())}", guard == v) { PhaseStore.setGuard(this, v); render() } })
+        }
+        val ri = pc.race
+        if (ri != null) {
+            val rc = ui.card(col)
+            ui.label(rc, "Race phases", "Taper A / B / C: 14 / 10 / 5 days. Build-out days 1–3: recovery (easy 30m or off, no SubT); days 4–7: back to normal length; " +
+                "days 8–14: refill picks. Taper, race and the 3 recovery days never break a streak; above the zone in build-out doesn't either. Travel + race: race rules win.")
+            ui.text(rc, "Build-out after a race", 12.5f, GymColors.FAINT, top = 4)
+            ui.chipRow(rc, RacePhases.OUT_LENGTHS.map { n -> ui.chip("$n days", PhaseStore.raceBuildOut(this) == n) { PhaseStore.setRaceBuildOut(this, n); pickItems = null; loadPicks(); render() } })
+        }
+
+        val items = pickItems
+        if (items == null) {
+            ui.text(ui.card(col), when { Prefs.credentials(this) == null -> "Connect intervals.icu first."; pickError != null -> "Couldn't load: $pickError"; else -> "Loading the plan from intervals.icu…" },
+                14f, if (pickError != null) GymColors.BAD else GymColors.DIM)
+            return
+        }
+        // race build-out: what the first days are for (advice only)
+        if (ri != null && ri.buildOut) {
+            val adv = ui.card(col)
+            ui.label(adv, "Race build-out · ${ri.race.name.take(30)}")
+            for (k in 1..PhaseStore.raceBuildOut(this)) {
+                val d = ri.race.date.plusDays(k.toLong())
+                if (d.isBefore(today)) continue
+                val planned = items.filter { it.isRun && it.date == d }
+                if (k <= RacePhases.RECOVERY_DAYS) {
+                    val hard = planned.filter { BuildKit.kind(it) == BuildKit.Kind.SUBT || BuildKit.kind(it) == BuildKit.Kind.TT || it.minutes > 30 }
+                    ui.text(adv, "Day $k · ${dayLabel(d)} · recovery: easy 30m or off" + if (hard.isNotEmpty()) " · planned: ${hard.joinToString { it.name.take(20) }} (change it yourself if you like)" else "",
+                        12.5f, if (hard.isNotEmpty()) GymColors.WARN else GymColors.DIM, top = 3)
+                } else if (k <= RacePhases.NORMAL_UNTIL) {
+                    if (k == RacePhases.RECOVERY_DAYS + 1) ui.text(adv, "Days ${RacePhases.RECOVERY_DAYS + 1}–${RacePhases.NORMAL_UNTIL} · back to normal length", 12.5f, GymColors.DIM, top = 3)
+                } else {
+                    ui.text(adv, "Days ${RacePhases.NORMAL_UNTIL + 1}–${PhaseStore.raceBuildOut(this)} · refill: the picks below", 12.5f, GymColors.DIM, top = 3)
+                    break
+                }
+            }
+        }
+
+        val rate = FitnessPlan.weekEasyRate(s?.week.orEmpty())
+        val plan = if (taper && ri != null) BuildKit.taperPicks(items, today, ri.race, rate)
+            else BuildKit.buildPicks(items, today, pc.from, pc.to, rate, pickPct, pc.tag)
+        val byKey = plan.picks.associateBy { it.key }
+        selected.retainAll(byKey.keys.filter { byKey[it]?.applicable == true }.toSet())
+        val from = maxOf(today, pc.from)
+        fun chosen(extra: BuildKit.Pick? = null, without: BuildKit.Pick? = null) =
+            (selected.mapNotNull { byKey[it] } + listOfNotNull(extra)).filter { it != without }.distinctBy { it.key }
+        fun proj(list: List<BuildKit.Pick>) = s?.let { runCatching { PhaseProj.project(it, today, pc.end, PhaseProj.changes(list)) }.getOrNull() }
+        fun line(p: PhaseProj.Proj?) = p?.let { if (taper && ri != null) PhaseProj.raceMorningLine(it, ri.race.date) else PhaseProj.endLine(it, pc.end) }
+        fun over(list: List<BuildKit.Pick>): Boolean = !taper && list.any { it.load > 0 } && proj(list)?.let { PhaseProj.overGuard(it, from, pc.end, guard) } == true
+
+        val groups = if (taper) listOf(BuildKit.Act.DROP_DOUBLE to "Doubles", BuildKit.Act.LONG_CUT to "Long run", BuildKit.Act.SUBT_REPS to "SubT reps · race week")
+            else listOf(BuildKit.Act.DOUBLE to "Doubles · ${BuildKit.DOUBLE_MIN}m easy", BuildKit.Act.EXTEND to "Longer easy · +${BuildKit.EXTEND_MIN}m",
+                BuildKit.Act.WUCD to "SubT · +${2 * BuildKit.WUCD_EACH}' easy warm-up / cool-down")
+        if (plan.picks.isEmpty()) ui.text(ui.card(col), "Nothing to pick in this window from what's planned in intervals.icu.", 14f, GymColors.DIM)
+        for ((act, label) in groups) {
+            val ps = plan.picks.filter { it.act == act }
+            if (ps.isEmpty()) continue
+            val c = ui.card(col)
+            ui.label(c, label)
+            for (p in ps) pickRow(c, p, selected.contains(p.key), line(proj(listOf(p))), p.load > 0 && over(chosen(extra = p)), guard) { on ->
+                if (on) selected.add(p.key) else selected.remove(p.key)
+                render()
+            }
+        }
+        if (plan.skips.isNotEmpty()) {
+            val k = ui.card(col)
+            ui.label(k, "Left alone")
+            for (sk in plan.skips) ui.text(k, sk.text, 13f, GymColors.FAINT, top = 3)
+        }
+
+        // selected: the combined impact and Apply
+        val sel = chosen()
+        val total = sel.sumOf { it.load }
+        val sc = ui.card(col)
+        ui.label(sc, "Selected")
+        ui.text(sc, if (sel.isEmpty()) "Nothing selected" else "${sel.size} change${if (sel.size == 1) "" else "s"} · load ${WhatIf.signedInt(total)}", 15f, GymColors.TEXT, bold = true, top = 2)
+        val combined = if (sel.isEmpty()) null else proj(sel)
+        line(combined)?.let { ui.text(sc, it, 13f, GymColors.DIM, top = 2) }
+        val overAll = sel.isNotEmpty() && over(sel)
+        if (!taper) ui.text(sc, if (guard == 0) "Form guard off" else "Guard: stop at Form ${FormCalc.fmt(guard.toDouble())} · " + if (overAll) "over the guard" else "OK",
+            12.5f, if (overAll) GymColors.BAD else GymColors.GOOD, top = 2)
+        ui.button(col, if (sel.isEmpty()) "Apply" else "Apply ${sel.size} change${if (sel.size == 1) "" else "s"}", primary = true, enabled = sel.isNotEmpty()) {
+            val msg = "Writes ${sel.size} change${if (sel.size == 1) "" else "s"} to intervals.icu, each logged with Undo (Changes page):\n\n" +
+                sel.joinToString("\n") { "• ${it.title} (load ${WhatIf.signedInt(it.load)})" } +
+                (if (overAll) "\n\nThis takes Form below your ${FormCalc.fmt(guard.toDouble())} guard." else "")
+            AlertDialog.Builder(this).setTitle(if (overAll) "Over the guard · apply anyway?" else "Apply?")
+                .setMessage(LoadImpactUi.message(msg, line(combined)))
+                .setPositiveButton(if (overAll) "Apply anyway" else "Apply") { _, _ ->
+                    val toApply = sel
+                    bg({
+                        val r = PhaseWrites.apply(this, toApply, pc.tag)
+                        selected.clear()
+                        if (r.failed.isEmpty()) "Applied: ${r.recs.size} change${if (r.recs.size == 1) "" else "s"} (Undo on the Changes page)"
+                        else "Applied ${r.recs.size}; not applied: ${r.failed.joinToString("; ").take(300)}"
+                    }) { pickItems = null; loadPicks() }
+                }.setNegativeButton("Cancel", null).show()
+        }
+        ui.button(col, "Changes (Undo) ›") { startActivity(intent(this, MODE_CHANGES)) }
+    }
+
+    /** One pick: title, its impact line (red and asking first when it crosses the guard), and an on / off switch. */
+    private fun pickRow(parent: LinearLayout, p: BuildKit.Pick, on: Boolean, impact: String?, overGuard: Boolean, guard: Int, toggle: (Boolean) -> Unit) {
+        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, ui.dp(8), 0, ui.dp(6)) }
+        val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        left.addView(TextView(this).apply { text = p.title; textSize = 14f; setTextColor(if (p.applicable) GymColors.TEXT else GymColors.DIM) })
+        val sub = listOfNotNull(impact, p.note, if (overGuard) "over the ${FormCalc.fmt(guard.toDouble())} guard · Apply anyway?" else null).joinToString("\n")
+        if (sub.isNotEmpty()) left.addView(TextView(this).apply { text = sub; textSize = 12f; setTextColor(if (overGuard) GymColors.BAD else GymColors.FAINT) })
+        r.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        r.addView(TextView(this).apply { text = WhatIf.signedInt(p.load); textSize = 13f; setTextColor(if (p.load >= 0) GymColors.DIM else GymColors.GOOD); setPadding(ui.dp(8), 0, ui.dp(8), 0) })
+        if (p.applicable) {
+            val chip = ui.chip(if (on) "On" else "Off", on) {
+                if (!on && overGuard) AlertDialog.Builder(this).setTitle("Over the guard")
+                    .setMessage(LoadImpactUi.message("${p.title} takes Form below your ${FormCalc.fmt(guard.toDouble())} guard. Add it anyway?", impact))
+                    .setPositiveButton("Yes, add it") { _, _ -> toggle(true) }.setNegativeButton("Cancel", null).show()
+                else toggle(!on)
+            }
+            r.addView(chip)
+        } else r.addView(TextView(this).apply { text = "advice"; textSize = 12f; setTextColor(GymColors.FAINT) })
+        parent.addView(r)
     }
 
     // ================================================================ plan ahead

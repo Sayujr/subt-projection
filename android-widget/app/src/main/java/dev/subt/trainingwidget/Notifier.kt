@@ -51,6 +51,9 @@ object Notifier {
     internal fun post(ctx: Context, channel: String, id: Int, title: String, text: String, tab: String, action: android.app.Notification.Action? = null,
                       undo: String? = null) {
         if (!allowed(ctx)) return
+        // race profile ([PhaseNotify]): no "more load" pushes in a taper; only the race-morning notice (and the morning check) on race day.
+        // The morning check is never gated; outside a race phase every notification goes out exactly as before.
+        if (id !in PhaseNotify.NEVER_GATED && !runCatching { PhaseStore.notifyAllowed(ctx, id) }.getOrDefault(true)) return
         if (NotifyQueue.urgent(id, action != null)) {
             show(ctx, channel, id, title, text, tab, action ?: undo?.let { IcuUndo.action(ctx, it) })
             runCatching { NotifyQueue.noteSent(ctx, urgent = true) }

@@ -102,6 +102,7 @@ object Streaks {
     const val TRAVEL_NOTE = "Travel day"
     const val BUILD_IN_NOTE = "Build-in (before travel)"
     const val BUILD_OUT_NOTE = "Build-out (after travel)"
+    const val RACE_OUT_NOTE = "Build-out (after a race)"
 
     // 2nd week after an A race: fresh but building, so a little more Form is fine, Fatigue may be lower, and Fitness must rise
     const val RELAXED_FORM_MAX = 12.0
@@ -126,6 +127,8 @@ object Streaks {
         val races = (Prefs.raceHistory(ctx)?.second.orEmpty().map { RaceRef(LocalDate.parse(it.date), it.category, it.name) } +
             s.races.map { RaceRef(LocalDate.parse(it.date), it.category, it.name) }).distinctBy { it.date }
         val raceDates = races.map { it.date }.toSet()
+        // Race build-out ([RacePhases]): after the 3 recovery days, above the zone doesn't break a streak (like travel build-out). Race rules win.
+        val racePhaseOf: (LocalDate) -> TravelPhases.Phase? = runCatching { PhaseStore.raceStreakPhase(ctx, races) }.getOrDefault { _: LocalDate -> null }
         // Scheduled / done time trials (not races) → mini-taper windows
         val ttDates = (s.week.filter { isTtName(it.name) }.map { it.date } + s.runs.filter { isTtName(it.name) }.map { it.date } +
             Prefs.ttDates(ctx)?.second.orEmpty())
@@ -157,7 +160,8 @@ object Streaks {
             val mini = ttDates.any { tt -> ChronoUnit.DAYS.between(d, tt) in -1L..2L }
             val floorOk = day.ctl >= (1 - band) * ref
             val notes = mutableListOf<String>()
-            val phase = phaseOf(d)
+            val racePhase = racePhaseOf(d)
+            val phase = racePhase ?: phaseOf(d)
             val status = when {
                 after != null -> { notes += "Race / recovery (${after.name.take(24)})"; Status.EXEMPT }
                 phase == TravelPhases.Phase.TRAVEL -> { notes += TRAVEL_NOTE; Status.EXEMPT }
@@ -181,7 +185,7 @@ object Streaks {
                     if (floorOk && !dailyOk) notes += "3-day Form ${FormCalc.fmt(f3)} (limit −15${FormCalc.unit} to +8${FormCalc.unit})"
                     if (!fatOk) notes += "Fatigue low"
                     if (!formOk) notes += "Form outside Grey"
-                    if (PhaseStreaks.isBuild(phase)) notes += if (phase == TravelPhases.Phase.BUILD_IN) BUILD_IN_NOTE else BUILD_OUT_NOTE
+                    if (PhaseStreaks.isBuild(phase)) notes += if (racePhase != null) RACE_OUT_NOTE else if (phase == TravelPhases.Phase.BUILD_IN) BUILD_IN_NOTE else BUILD_OUT_NOTE
                     when { !dailyOk -> Status.RED; fatOk && formOk -> Status.GREEN; else -> Status.AMBER }
                 }
             }
@@ -221,7 +225,7 @@ object Streaks {
             val normal = withData.filter { it.status == Status.GREEN || it.status == Status.AMBER || it.status == Status.RED }
             val taperish = withData.count { it.status == Status.TAPER_OK || it.status == Status.TAPER_MISS || it.status == Status.EXEMPT }
             val travelDays = withData.count { TRAVEL_NOTE in it.notes }
-            val buildWeek = ds.any { BUILD_IN_NOTE in it.notes || BUILD_OUT_NOTE in it.notes }
+            val buildWeek = ds.any { BUILD_IN_NOTE in it.notes || BUILD_OUT_NOTE in it.notes || RACE_OUT_NOTE in it.notes }
             val exit = withData.lastOrNull()
             val reasons = mutableListOf<String>()
             val green = ds.count { it.status == Status.GREEN }

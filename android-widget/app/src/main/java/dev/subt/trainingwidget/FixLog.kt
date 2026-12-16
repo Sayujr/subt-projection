@@ -13,12 +13,12 @@ import java.time.LocalDate
  * listed, and put back with Undo (not for deletions). Stored as JSON in the app's files, newest last.
  */
 object FixLog {
-    enum class Kind { ACTIVITY, EVENT, EVENT_CREATED, ACTIVITY_DELETED, ACTIVITY_CREATED, NOTE }
+    enum class Kind { ACTIVITY, EVENT, EVENT_CREATED, ACTIVITY_DELETED, ACTIVITY_CREATED, NOTE, EVENT_DELETED }
 
     enum class Why(val label: String) {
         GYM_FIX("Gym fix"), PAIRING("Paired with plan"), LOAD_FILL("Load fill"), RUN_RATING("Run rating"), DUPLICATE("Duplicate removed"),
         PLANNED_LOAD("Planned load copied"), TM_UPDATE("Training max"), PLAN_CHANGE("Plan change"), HEVY("Hevy"), MANUAL_GYM("Gym from Strava"), GYM_ROLL("Gym moved"), RUN_TARGETS("Run targets"),
-        TRAVEL_PLAN("Travel plan"), PROXY_WALK("Walk from steps"), OTHER("Change")
+        TRAVEL_PLAN("Travel plan"), PROXY_WALK("Walk from steps"), BUILD_IN("Build-in"), BUILD_OUT("Build-out"), TAPER("Taper"), OTHER("Change")
     }
 
     /**
@@ -33,7 +33,7 @@ object FixLog {
         val pending: Boolean = false,
     ) {
         /** A deleted activity whose full fields were saved first can be re-created ([GymIcu.recreateActivity]); older records only kept a few fields. */
-        val recreatable get() = kind == Kind.ACTIVITY_DELETED && before?.let { it.has("start_date_local") && !it.isNull("start_date_local") } == true
+        val recreatable get() = (kind == Kind.ACTIVITY_DELETED || kind == Kind.EVENT_DELETED) && before?.let { it.has("start_date_local") && !it.isNull("start_date_local") } == true
         val undoable get() = !undone && (kind == Kind.ACTIVITY || kind == Kind.EVENT || kind == Kind.EVENT_CREATED || kind == Kind.ACTIVITY_CREATED || recreatable)
         val cannotUndo get() = kind == Kind.ACTIVITY_DELETED && !recreatable && !undone
 
@@ -98,6 +98,7 @@ object FixLog {
         if (r.kind == Kind.ACTIVITY_CREATED) return "added gym activity ${r.after?.optString("name")?.ifBlank { null } ?: r.title}" +
             (r.after?.optInt("moving_time")?.takeIf { it > 0 }?.let { " (${it / 60} min)" } ?: "") +
             (r.after?.optInt("icu_training_load")?.takeIf { it > 0 }?.let { ", load $it" } ?: "") + " (the Strava copy is read-only)"
+        if (r.kind == Kind.EVENT_DELETED) return "removed planned session " + (r.before?.optString("name")?.ifBlank { null } ?: r.title) + " (Undo puts it back)"
         if (r.kind == Kind.EVENT_CREATED) return "added planned session " + (r.after?.optString("name")?.ifBlank { null } ?: r.title)
         if (r.kind == Kind.NOTE) return r.note ?: r.title
         val keys = (r.after?.keys()?.asSequence()?.toList() ?: emptyList()).filter { it != "elapsed_time" }
@@ -198,6 +199,7 @@ object FixLog {
             Kind.EVENT_CREATED -> IcuApi(creds).deleteEvent(r.target.toLong())
             Kind.ACTIVITY_CREATED -> api.deleteActivity(r.target)
             Kind.ACTIVITY_DELETED -> api.recreateActivity(r.before ?: throw IllegalStateException("Nothing saved to put back"))
+            Kind.EVENT_DELETED -> IcuApi(creds).restoreEvent(r.before ?: throw IllegalStateException("Nothing saved to put back"))
             else -> {}
         }
         markUndone(ctx, setOf(r.id))

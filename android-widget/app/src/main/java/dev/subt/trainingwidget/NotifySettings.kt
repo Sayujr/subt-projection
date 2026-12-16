@@ -105,12 +105,14 @@ object NotifySettings {
             example = "Home again?"),
         Cat("travel_upnext", "Travel: up next", "A run or session from your saved travel plan, up to an hour before it", true, null, group = G_OTHER,
             example = "Up next: Easy run 30m\nEarly · from 05:30"),
+        Cat("race_morning", "Race morning", "On race day: the weather at the start time and when to warm up. Everything else is quiet that day; in the taper no \"more load\" pushes (load gap, week-at-risk fixes, missed-session fit-ins, steps)", true, null,
+            group = G_OTHER, example = "Race day: Half\nStart 08:00 · 9 °C · rain 10% · wind 12 km/h\nWarm up 07:25–07:45"),
         Cat("steps_risk", "10k steps week at risk", "Evening, in the last days of a week whose average is under 10,000 steps", true, 19 * 60, group = G_OTHER,
             example = "10k steps week at risk\n11,800 a day for the rest of the week keeps it."),
     )
     private val NEW_KEYS = setOf("load_wed", "load_gap", "load_trend", "load_outlook", "gym_after", "gym_closing", "gym_last", "gym_special", "gym_roll",
         "mot_streak", "mot_lift", "mot_why", "mot_wins", "mot_recap", "mot_missed", "mot_usual",
-        "travel_plan", "travel_long", "travel_steps", "travel_home", "travel_upnext", "steps_risk")
+        "travel_plan", "travel_long", "travel_steps", "travel_home", "travel_upnext", "steps_risk", "race_morning")
 
     const val ALERTS_FROM_DEFAULT = 9 * 60
 
