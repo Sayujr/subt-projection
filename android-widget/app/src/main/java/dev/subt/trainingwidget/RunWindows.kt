@@ -167,6 +167,21 @@ object RunWindows {
         return list
     }
 
+    /**
+     * Travel widgets (move day): [date]'s plan at another place ([lat] / [lon], e.g. where you arrive), counting only windows from [fromSec].
+     * Uses that place's cached forecast; null when none is cached yet (nothing is fetched here).
+     */
+    fun planAt(ctx: Context, date: LocalDate, lat: Double, lon: Double, fromSec: Long): Weather.DayPlan? {
+        val s = RwStore.load(ctx)
+        val dd = if (lat == s.lat && lon == s.lon) data(ctx) else altData(ctx, lat, lon)
+        dd ?: return null
+        val week = runCatching { weekRuns(ctx) }.getOrDefault(emptyList())
+        val sd = runCatching { RwStore.loadFor(ctx, date) }.getOrDefault(s).copy(lat = lat, lon = lon)
+        return runCatching {
+            Weather.plan(date, dd.all, dd.rb, dd.suns, Weather.runOf(week, date.toString()), sd, fromSec, ZoneId.systemDefault(), fine = dd.fine)
+        }.getOrNull()?.takeIf { !it.noData }
+    }
+
     /** This week's sessions plus the planned ones over the next week (with their intervals.icu event ids). */
     fun weekRuns(ctx: Context): List<Workout> {
         val snap = Prefs.snapshot(ctx) ?: return emptyList()
