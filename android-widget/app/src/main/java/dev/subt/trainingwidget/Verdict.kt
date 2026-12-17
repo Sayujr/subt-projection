@@ -81,13 +81,16 @@ object Verdict {
     private const val WARN = 0xFFFFC53D.toInt()
     private const val BAD = 0xFFFF7A7A.toInt()
 
-    /** HR cap on a HOLD day, by what today's plan asks for: SubT quality 172, long run LT1 (Settings), easy runs the easy limit. */
-    const val QUALITY_CAP_HR = 172
+    /** HR caps on a HOLD day, by what today's plan asks for (the user's numbers): SubT quality 168, long run 145, easy 124. */
+    const val HOLD_CAP_QUALITY = 168
+    const val HOLD_CAP_LONG = 145
+    const val HOLD_CAP_EASY = 124
 
-    fun capHr(plan: Plan, lt1: Int): Int? = when (plan) {
-        Plan.QUALITY -> QUALITY_CAP_HR
-        Plan.LONG -> lt1
-        Plan.EASY -> Zones.EASY_HR.toInt()
+    @Suppress("UNUSED_PARAMETER")
+    fun capHr(plan: Plan, lt1: Int = 0): Int? = when (plan) {
+        Plan.QUALITY -> HOLD_CAP_QUALITY
+        Plan.LONG -> HOLD_CAP_LONG
+        Plan.EASY -> HOLD_CAP_EASY
         else -> null
     }
 
@@ -171,7 +174,7 @@ object Verdict {
             Call.HOLD -> when (plan) {
                 Plan.QUALITY -> "Do the session, but stay at the bottom of the range and cap HR at ${capHr(plan, lt1)}"
                 Plan.REST -> "Rest well today"
-                Plan.LONG -> "Long run fits: keep HR under ${capHr(plan, lt1)} (LT1)"
+                Plan.LONG -> "Long run fits: keep HR under ${capHr(plan, lt1)}"
                 Plan.EASY -> "Easy day fits: keep HR under ${capHr(plan, lt1)}"
             }
             Call.BACK_OFF -> if (plan == Plan.QUALITY) "Swap today's session for easy or rest" else "Keep it short and easy, or rest"

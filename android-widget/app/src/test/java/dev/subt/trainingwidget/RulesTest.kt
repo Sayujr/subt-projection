@@ -342,8 +342,8 @@ class RulesTest {
         assertTrue(Verdict.compute(snapWith(50.5, -2.0, long))!!.headline.contains("long run"))
         assertEquals(Verdict.Call.RECOVER, Verdict.compute(snapWith(50.5, -2.0, emptyList()))!!.call)
         // Hold on an easy day says keep it easy, not "keep intensity controlled"
-        assertEquals("Easy day fits: keep HR under 135", Verdict.compute(snapWith(58.0, -2.0, easy))!!.headline)
-        assertEquals("Long run fits: keep HR under 150 (LT1)", Verdict.compute(snapWith(58.0, -2.0, long), lt1 = 150)!!.headline)
+        assertEquals("Easy day fits: keep HR under 124", Verdict.compute(snapWith(58.0, -2.0, easy))!!.headline)
+        assertEquals("Long run fits: keep HR under 145", Verdict.compute(snapWith(58.0, -2.0, long))!!.headline)
     }
 
     @Test fun verdictCalls() {

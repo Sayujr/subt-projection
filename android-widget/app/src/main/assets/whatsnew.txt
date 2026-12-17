@@ -1,4 +1,4 @@
-Today's call is shorter: the call and what to do sit side by side, and the reasons are small coloured chips. On a Hold day the HR cap follows the day: 172 on SubT days, your LT1 (Settings) on long runs, 135 on easy days
+Today's call is shorter: the call and what to do sit side by side, and the reasons are small coloured chips. On a Hold day the HR cap follows the day: 168 on SubT days, 145 on long runs, 124 on easy days
 Run window: the planned time from intervals.icu sits as a small tag after the workout name ("6'x6 SubT Repeats 1h12")
 Run window: on a gym day, a small orange line shows only when the gym is at risk ("Gym at risk: to fit it mid-run, start by 18:54 (closes 20:00)"); the window itself stays the same
 Gym card: follows the gym session planned in intervals.icu (e.g. Compound · Press) until you apply a suggested change; smaller title and small side-by-side buttons; no more "from about 01:22" when the run has no set time

@@ -498,9 +498,9 @@ class BatchRulesTest {
     }
 
     @Test fun holdHrCapFollowsTheDayType() {
-        assertEquals(172, Verdict.capHr(Verdict.Plan.QUALITY, 153))
-        assertEquals(153, Verdict.capHr(Verdict.Plan.LONG, 153))
-        assertEquals(135, Verdict.capHr(Verdict.Plan.EASY, 153))
+        assertEquals(168, Verdict.capHr(Verdict.Plan.QUALITY, 153))
+        assertEquals(145, Verdict.capHr(Verdict.Plan.LONG, 153))
+        assertEquals(124, Verdict.capHr(Verdict.Plan.EASY, 153))
         assertNull(Verdict.capHr(Verdict.Plan.REST, 153))
     }
 }
