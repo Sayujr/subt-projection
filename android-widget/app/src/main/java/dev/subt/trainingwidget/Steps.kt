@@ -242,13 +242,13 @@ object Steps {
  * Proxy walks: steps well above an everyday baseline with no walk logged mean walking that intervals.icu doesn't know about. Never
  * overestimated: 3,000 everyday steps are taken off first, then the steps of the day's logged runs and walks (counted high: 180 a minute
  * running, 110 walking), and what's left is turned into minutes at 110 steps a minute, rounded down. Load is intervals.icu's planned
- * "40m Walk" (6): floor(minutes × 6 / 40). Only 20 minutes or more is offered.
+ * "40m Walk" (6): floor(minutes × 6 / 40). Only 10 minutes or more is offered.
  */
 object ProxyWalk {
     const val BASELINE = 3000
     const val STEPS_PER_MIN = 110
     const val RUN_STEPS_PER_MIN = 180
-    const val MIN_MINUTES = 20
+    const val MIN_MINUTES = 10
     const val MAX_MINUTES = 360
     /** Travel mode adds it on its own from this hour (local), so the day's steps are mostly in. */
     const val AUTO_FROM_HOUR = 21

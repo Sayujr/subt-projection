@@ -13,7 +13,7 @@ import java.util.Locale
 
 /**
  * Walks from steps for past days, pure (no Android), tested. The same rules as today's walk ([ProxyWalk]: 3,000 everyday steps and the
- * day's logged runs and walks taken off, 110 steps a minute, rounded down, 20 minutes or more), for each day from yesterday back to
+ * day's logged runs and walks taken off, 110 steps a minute, rounded down, 10 minutes or more), for each day from yesterday back to
  * [DAYS_BACK] days ago, with that day's steps (the lower of intervals.icu and Health Connect while Settings › Steps says so) and that day's
  * activities in intervals.icu. A day that already has the app's walk ([ProxyWalk.WALK_NAME]) in intervals.icu, or a local record of one
  * (added, still being added, or undone), is left out: a walk is never added twice, and an undone day is left alone.
@@ -70,7 +70,7 @@ object PastWalks {
             .sortedWith(compareBy({ it.startMin == null }, { it.startMin ?: 0 }))
     }
 
-    /** The day's walks still to add as one total, or null: no step count, the app's walks already cover it, or under 20 minutes. */
+    /** The day's walks still to add as one total, or null: no step count, the app's walks already cover it, or under 10 minutes. */
     fun dueDay(d: Day, skips: List<WalkSplit.Skip> = emptyList()): Due? {
         val w = walks(d, skips)
         if (w.isEmpty()) return null
