@@ -181,14 +181,18 @@ object TravelUi {
     private fun walksPill(a: Activity, ui: GymUi, col: LinearLayout, onChange: () -> Unit) {
         runCatching { PastWalksRun.refreshAsync(a) { onChange() } }
         val walks = PastWalksRun.walks(a)
-        if (walks.isEmpty()) return
+        // nothing left to add: today's added walks keep a small "Walks added today · Undo ›" pill so Undo stays one tap away
+        val addedToday = if (walks.isEmpty()) runCatching { TravelWrites.recs(a, LocalDate.now()) }.getOrDefault(emptyList()) else emptyList()
+        if (walks.isEmpty() && addedToday.isEmpty()) return
         // a fresh Health Connect count first (the walks use the lower number), then Today is drawn again
-        runCatching { StepsCheckRun.refreshAsync(a) { onChange() } }
+        if (walks.isNotEmpty()) runCatching { StepsCheckRun.refreshAsync(a) { onChange() } }
+        val pillText = if (walks.isNotEmpty()) WalkSplit.pill(walks)
+            else "Walk${if (addedToday.size == 1) "" else "s"} added today: ${addedToday.size} · Undo ›"
         val p = TextView(a).apply {
-            text = WalkSplit.pill(walks); textSize = 12f; setTextColor(BLUE); maxLines = 1
+            text = pillText; textSize = 12f; setTextColor(BLUE); maxLines = 1
             background = GradientDrawable().apply { cornerRadius = ui.dp(12).toFloat(); setStroke(ui.dp(1), (BLUE and 0x00FFFFFF) or 0xA0000000.toInt()); setColor((BLUE and 0x00FFFFFF) or 0x14000000) }
             setPadding(ui.dp(10), ui.dp(3), ui.dp(10), ui.dp(3))
-            contentDescription = "Walks from steps not in intervals.icu: ${walks.size}, load ${walks.sumOf { it.load }}. Tap for the list."
+            contentDescription = pillText.removeSuffix(" ›") + ". Tap for the list."
             setOnClickListener { walksDialog(a, onChange) }
         }
         val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(ui.dp(2), 0, 0, ui.dp(8)) }
