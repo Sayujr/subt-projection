@@ -128,7 +128,8 @@ object StepsCheck {
         else -> minOf(deduped, aggregate)
     }
 
-    data class Read(val status: HcStepsSource.Status, val days: Map<LocalDate, Day>) {
+    /** A read: the days' counts, and the last [PastWalks.DAYS_BACK] days' timed steps ([timelines], for splitting walks from steps by time). */
+    data class Read(val status: HcStepsSource.Status, val days: Map<LocalDate, Day>, val timelines: Map<LocalDate, WalkSplit.Timeline> = emptyMap()) {
         val garmin: Boolean get() = days.values.any { it.garmin }
     }
 
@@ -144,7 +145,13 @@ object StepsCheck {
             day(d, raw, agg[d], zone)?.let { out[d] = it }
             d = d.plusDays(1)
         }
-        return Read(st, out)
+        val tl = HashMap<LocalDate, WalkSplit.Timeline>()
+        for (k in 0..PastWalks.DAYS_BACK) {
+            val day = to.minusDays(k.toLong())
+            if (day.isBefore(from)) break
+            runCatching { WalkSplit.timeline(day, raw, zone) }.getOrNull()?.let { tl[day] = it }
+        }
+        return Read(st, out, tl)
     }
 
     /** "Garmin" when the counts come from Garmin Connect, else "Health Connect". */

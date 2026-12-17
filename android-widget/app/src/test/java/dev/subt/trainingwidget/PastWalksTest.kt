@@ -143,7 +143,24 @@ class PastWalksTest {
     }
 
     @Test fun cacheRoundTrip() {
-        val c = PastWalksRun.Cache(123L, ago(7), today, mapOf(ago(1) to listOf(PastWalks.Act("Walk", ProxyWalk.WALK_NAME, 600)), ago(2) to emptyList()), setOf(ago(3)))
+        val c = PastWalksRun.Cache(123L, ago(7), today, mapOf(ago(1) to listOf(PastWalks.Act("Walk", ProxyWalk.WALK_NAME, 600), PastWalks.Act("Run", "Easy run", 1800, 18 * 60)),
+            ago(2) to emptyList()), setOf(ago(3)))
         assertEquals(c, PastWalksRun.parse(PastWalksRun.toJson(c)))
+    }
+
+    @Test fun timelinesRoundTrip() {
+        val m = mapOf(ago(1) to WalkSplit.Timeline(listOf(WalkSplit.Piece(27_300, 27_360, 110.0), WalkSplit.Piece(27_360, 28_200, 1540.5)), "Garmin"))
+        assertEquals(m, StepsCheckRun.parseTimelines(StepsCheckRun.timelinesJson(m)))
+        assertTrue(StepsCheckRun.parseTimelines(null).isEmpty())
+    }
+
+    @Test fun skippedWalksAreNotDue() {
+        val d = PastWalks.Day(ago(1), stepsFor(90), emptyList())
+        val w = PastWalks.walks(d)
+        assertEquals(1, w.size)
+        assertEquals(null, PastWalks.dueDay(d, listOf(WalkSplit.Skip.of(w[0]))))
+        assertEquals(listOf(ago(1)), PastWalks.due(listOf(d), today).map { it.date })
+        assertTrue(PastWalks.due(listOf(d), today, listOf(WalkSplit.Skip.of(w[0]))).isEmpty())
+        assertEquals("Today", PastWalks.listDay(today, today)); assertEquals("Yesterday", PastWalks.listDay(ago(1), today)); assertEquals("Mon 14 Dec", PastWalks.listDay(ago(3), today))
     }
 }

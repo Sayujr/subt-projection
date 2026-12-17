@@ -227,6 +227,31 @@ class TravelScreensTest {
         return texts(v)
     }
 
+    // ---------------------------------------------------------------- Walks from steps: the list (one row per walk, Skip, Undo)
+
+    @Test fun walksList() {
+        val act = Robolectric.buildActivity(Activity::class.java).create().get()
+        val d1 = today.minusDays(1); val d2 = today.minusDays(2); val d3 = today.minusDays(3)
+        // a day with two timed walks and the rest spread over it, a day with a walk skipped, a day with a walk already added
+        val walks = listOf(
+            WalkSplit.Walk(d1, 7 * 60 + 37, 8 * 60 + 15, 35, "Garmin"),
+            WalkSplit.Walk(d1, 18 * 60 + 5, 18 * 60 + 40, 28, "Garmin"),
+            WalkSplit.Walk(d1, null, null, 23),
+            WalkSplit.Walk(d2, null, null, 41),
+        )
+        val skipped = listOf(WalkSplit.Walk(d2, 12 * 60 + 14, 12 * 60 + 50, 30, "Garmin"))
+        val added = listOf(FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), d3.toString(), FixLog.Why.PROXY_WALK, FixLog.Kind.ACTIVITY_CREATED, "example-1",
+            "Walk from steps · ${Gym.dayLabel(d3)} ~09:10", null, org.json.JSONObject().put("name", ProxyWalk.WALK_NAME).put("moving_time", 40 * 60).put("icu_training_load", 6)))
+        val t = snap(TravelUi.walksListView(act, walks, added, skipped), "walks_list")
+        assertTrue("header: $t", t.contains(WalkSplit.header(walks)) && t.contains("4 walks · load 18 not in intervals.icu"))
+        assertTrue("timed walks: $t", t.contains("Walk ~07:35") && t.contains("Walk ~18:05") && t.contains("walk 35m · load 5 · Garmin, 07:37–08:15"))
+        assertTrue("spread: $t", t.contains("Spread over the day") && t.contains("walk 23m · load 3 · no single walk"))
+        assertTrue("skipped: $t", t.contains("Walk ~12:15 · skipped"))
+        assertTrue("day once: $t", t.count { it == "Yesterday" } == 1)
+        assertTrue("added: $t", t.contains("Walk ~09:10 · added"))
+        assertTrue("buttons: $t", t.contains("Skip") && t.contains("Add") && t.contains("Undo") && t.contains("Add all 4 · load 18"))
+    }
+
     /** Today (normal mode): the top (steps pill, walks), the run windows card and Busy today under it, as MainActivity stacks them. */
     private fun todayParts(name: String): List<String> {
         TravelStore.saveTrip(ctx, null)

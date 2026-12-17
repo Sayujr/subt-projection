@@ -26,14 +26,16 @@ object PastWalks {
     /** Travel mode adds past days on its own from this hour (local), in the background refresh. */
     const val AUTO_FROM_HOUR = 8
 
-    /** One activity of the day in intervals.icu (type, name, moving time). */
-    data class Act(val type: String, val name: String, val seconds: Int)
+    /** One activity of the day in intervals.icu (type, name, moving time, and its start as a minute of the day when known). */
+    data class Act(val type: String, val name: String, val seconds: Int, val startMin: Int? = null)
 
     /**
      * One past day as read: [steps] the count the walk uses (null: no count), [acts] the day's activities in intervals.icu, [openRun] a
-     * planned run that day not done, [recorded] the app's own local record for the day (added, being added, or undone).
+     * planned run that day not done, [recorded] the day is on hold (nothing offered), [timeline] its timed steps from Health Connect, [marks]
+     * the walks the app wrote that day (added, being added, or undone).
      */
-    data class Day(val date: LocalDate, val steps: Int?, val acts: List<Act>, val openRun: Boolean = false, val recorded: Boolean = false)
+    data class Day(val date: LocalDate, val steps: Int?, val acts: List<Act>, val openRun: Boolean = false, val recorded: Boolean = false,
+                   val timeline: WalkSplit.Timeline? = null, val marks: List<WalkSplit.Mark> = emptyList())
 
     /** A day whose walk is not in intervals.icu: [minutes] (rounded down), from [steps]. */
     data class Due(val date: LocalDate, val minutes: Int, val steps: Int) {
@@ -42,19 +44,49 @@ object PastWalks {
 
     fun workouts(d: Day): List<Workout> = d.acts.map { Workout(it.name, it.type, it.seconds, 0, 0.0, WorkoutStatus.DONE, d.date.toString()) }
 
-    /** The walk due for [d], or null: no step count, the app's walk already there (by name, or the local record), or under 20 minutes. */
-    fun dueDay(d: Day): Due? {
-        if (d.recorded) return null
-        val s = d.steps ?: return null
-        if (ProxyWalk.alreadyAdded(d.acts.map { it.type to it.name })) return null
-        val m = ProxyWalk.proposal(s, workouts(d)) ?: return null
-        return Due(d.date, m, s)
+    /** The minutes of the day's logged activities (not the app's own walks), with room either side, to leave out of the split. */
+    fun excluded(acts: List<Act>): List<Pair<Int, Int>> = acts.filter { it.startMin != null && it.seconds > 0 }.map { a ->
+        val s = a.startMin ?: 0
+        (s - WalkSplit.PAD_MIN) to (s + (a.seconds + 59) / 60 + WalkSplit.PAD_MIN)
+    }
+
+    /**
+     * The walks still to add for [d], one per walk ([WalkSplit]): the daily rule's minutes (the app's own walks not counted) are the cap; the
+     * day's Health Connect timeline splits them into walks when every logged run or walk that day has a start time (else one walk spread over
+     * the day); the walks the app added (the local records [Day.marks], and the app's walks found in intervals.icu by name) and [skips] are left
+     * out, and the rest fits in what the cap has left. [Day.recorded]: the day is on hold (nothing offered).
+     */
+    fun walks(d: Day, skips: List<WalkSplit.Skip> = emptyList()): List<WalkSplit.Walk> {
+        if (d.recorded) return emptyList()
+        val s = d.steps ?: return emptyList()
+        val app = d.acts.filter { ProxyWalk.alreadyAdded(listOf(it.type to it.name)) }
+        val other = d.acts.filter { a -> app.none { it === a } }
+        val cap = ProxyWalk.proposal(s, workouts(d.copy(acts = other))) ?: return emptyList()
+        val tl = d.timeline
+        // a run or walk without a start time can't be taken out of the timeline: then no split (one walk spread over the day)
+        val timesKnown = other.none { (it.type.contains("Run", ignoreCase = true) || ProxyWalk.isWalk(it.type)) && it.startMin == null && it.seconds > 0 }
+        val stretches = if (tl != null && timesKnown) WalkSplit.stretches(tl, excluded(other)) else emptyList()
+        return WalkSplit.offer(d.date, cap, stretches, tl?.source, d.marks, app.map { it.startMin to it.seconds / 60 }, skips)
+            .sortedWith(compareBy({ it.startMin == null }, { it.startMin ?: 0 }))
+    }
+
+    /** The day's walks still to add as one total, or null: no step count, the app's walks already cover it, or under 20 minutes. */
+    fun dueDay(d: Day, skips: List<WalkSplit.Skip> = emptyList()): Due? {
+        val w = walks(d, skips)
+        if (w.isEmpty()) return null
+        return Due(d.date, w.sumOf { it.minutes }, d.steps ?: 0)
     }
 
     /** The past days due (yesterday back to [DAYS_BACK] days ago; today is [TravelWrites.proposal]'s), newest first. */
-    fun due(days: List<Day>, today: LocalDate): List<Due> =
-        days.filter { it.date.isBefore(today) && !it.date.isBefore(today.minusDays(DAYS_BACK.toLong())) }
-            .distinctBy { it.date }.mapNotNull { dueDay(it) }.sortedByDescending { it.date }
+    fun due(days: List<Day>, today: LocalDate, skips: List<WalkSplit.Skip> = emptyList()): List<Due> =
+        pastDays(days, today).mapNotNull { dueDay(it, skips) }.sortedByDescending { it.date }
+
+    /** Yesterday back to [DAYS_BACK] days ago, one each. */
+    fun pastDays(days: List<Day>, today: LocalDate): List<Day> =
+        days.filter { it.date.isBefore(today) && !it.date.isBefore(today.minusDays(DAYS_BACK.toLong())) }.distinctBy { it.date }
+
+    /** "Today", "Yesterday", or "Mon 14 Dec" (the list's day column). */
+    fun listDay(d: LocalDate, today: LocalDate): String = when (d) { today -> "Today"; today.minusDays(1) -> "Yesterday"; else -> dayLabel(d) }
 
     // ---------------------------------------------------------------- travel: added on their own
 
@@ -181,7 +213,7 @@ object PastWalksRun {
         val ao = o.getJSONObject("acts")
         for (k in ao.keys()) {
             val a = ao.getJSONArray(k)
-            acts[LocalDate.parse(k)] = (0 until a.length()).map { i -> a.getJSONObject(i).let { PastWalks.Act(it.optString("t"), it.optString("n"), it.optInt("s")) } }
+            acts[LocalDate.parse(k)] = (0 until a.length()).map { i -> a.getJSONObject(i).let { PastWalks.Act(it.optString("t"), it.optString("n"), it.optInt("s"), if (it.has("m")) it.optInt("m") else null) } }
         }
         val op = o.getJSONArray("open")
         return Cache(o.getLong("at"), LocalDate.parse(o.getString("from")), LocalDate.parse(o.getString("to")), acts, (0 until op.length()).map { LocalDate.parse(op.getString(it)) }.toSet())
@@ -191,7 +223,7 @@ object PastWalksRun {
 
     fun toJson(c: Cache): String {
         val ao = JSONObject()
-        for ((d, l) in c.acts) ao.put(d.toString(), JSONArray().apply { l.forEach { put(JSONObject().put("t", it.type).put("n", it.name).put("s", it.seconds)) } })
+        for ((d, l) in c.acts) ao.put(d.toString(), JSONArray().apply { l.forEach { put(JSONObject().put("t", it.type).put("n", it.name).put("s", it.seconds).apply { it.startMin?.let { m -> put("m", m) } }) } })
         val o = JSONObject().put("at", c.at).put("from", c.from.toString()).put("to", c.to.toString()).put("acts", ao)
             .put("open", JSONArray().apply { c.openRun.forEach { put(it.toString()) } })
         return o.toString()
@@ -201,7 +233,7 @@ object PastWalksRun {
     fun fetch(ctx: Context, creds: Credentials, today: LocalDate = LocalDate.now()): Cache {
         val from = today.minusDays(PastWalks.DAYS_BACK.toLong())
         val (wk, rows) = IcuApi(creds).fetchPastDays(from, today)
-        val acts = rows.mapNotNull { r -> runCatching { LocalDate.parse(r.date.take(10)) }.getOrNull()?.let { it to PastWalks.Act(r.type, r.name, r.seconds) } }
+        val acts = rows.mapNotNull { r -> runCatching { LocalDate.parse(r.date.take(10)) }.getOrNull()?.let { it to PastWalks.Act(r.type, r.name, r.seconds, WalkSplit.minuteOf(r.start)) } }
             .groupBy({ it.first }, { it.second })
         val open = wk.filter { it.type.contains("Run", ignoreCase = true) && it.status != WorkoutStatus.DONE }
             .mapNotNull { runCatching { LocalDate.parse(it.date.take(10)) }.getOrNull() }.toSet()
@@ -214,7 +246,8 @@ object PastWalksRun {
     /** Whether a past day of the window may be due on its steps alone (an upper bound): otherwise intervals.icu isn't read at all. */
     fun anyCandidate(ctx: Context, today: LocalDate = LocalDate.now()): Boolean = (1..PastWalks.DAYS_BACK).any { k ->
         val d = today.minusDays(k.toLong())
-        TravelWrites.proxyFor(ctx, d) == null && (StepsCheckRun.walkSteps(ctx, d)?.let { ProxyWalk.minutes(it, 0) >= ProxyWalk.MIN_MINUTES } ?: false)
+        // per walk now: a day with one walk added may still have others, so only the steps decide
+        StepsCheckRun.walkSteps(ctx, d)?.let { ProxyWalk.minutes(it, 0) >= ProxyWalk.MIN_MINUTES } ?: false
     }
 
     /** Background: reads the window again when a day may be due and the last read is older than [maxAgeMs] (or from another day). Blocking. */
@@ -233,16 +266,68 @@ object PastWalksRun {
         return (1..PastWalks.DAYS_BACK).mapNotNull { k ->
             val d = today.minusDays(k.toLong())
             if (d.isBefore(c.from) || d.isAfter(c.to) || c.at < PastWalks.endOf(d, zone)) return@mapNotNull null
-            PastWalks.Day(d, runCatching { StepsCheckRun.walkSteps(ctx, d) }.getOrNull(), c.acts[d].orEmpty(), d in c.openRun, TravelWrites.proxyFor(ctx, d) != null)
+            PastWalks.Day(d, runCatching { StepsCheckRun.walkSteps(ctx, d) }.getOrNull(), c.acts[d].orEmpty(), d in c.openRun,
+                timeline = runCatching { StepsCheckRun.timeline(ctx, d) }.getOrNull(), marks = runCatching { TravelWrites.marks(ctx, d) }.getOrDefault(emptyList()))
         }
     }
 
-    /** The past days due, newest first. */
-    fun due(ctx: Context, today: LocalDate = LocalDate.now()): List<PastWalks.Due> = runCatching { PastWalks.due(days(ctx, today), today) }.getOrDefault(emptyList())
+    /**
+     * Today as the walks see it: the step count so far, the day's activities from the last read when it covers today and has at least what
+     * the week shows as done (with start times: the split can leave runs out), else the week's (no start times: one walk spread over the day).
+     */
+    fun todayDay(ctx: Context, today: LocalDate = LocalDate.now()): PastWalks.Day {
+        val s = Prefs.snapshot(ctx)
+        val week = s?.week.orEmpty().filter { it.date == today.toString() && it.status == WorkoutStatus.DONE }
+        val c = cache(ctx)
+        val fromCache = c?.takeIf { it.to == today && System.currentTimeMillis() - it.at in 0 until 3 * MAX_AGE_MS }?.acts?.get(today)
+        val acts = if (fromCache != null && fromCache.size >= week.size) fromCache else week.map { PastWalks.Act(it.type, it.name, it.seconds) }
+        return PastWalks.Day(today, runCatching { StepsCheckRun.walkSteps(ctx, today) }.getOrNull(), acts,
+            timeline = runCatching { StepsCheckRun.timeline(ctx, today) }.getOrNull(), marks = runCatching { TravelWrites.marks(ctx, today) }.getOrDefault(emptyList()))
+    }
 
-    /** The past walks the app added in the window and still in intervals.icu (not undone), newest first. */
-    fun added(ctx: Context, today: LocalDate = LocalDate.now()): List<FixLog.Rec> = (1..PastWalks.DAYS_BACK).mapNotNull { k ->
-        TravelWrites.proxyRec(ctx, today.minusDays(k.toLong()))?.takeIf { !it.undone }
+    /** The past days due (each day's walks as one total, skips left out), newest first. */
+    fun due(ctx: Context, today: LocalDate = LocalDate.now()): List<PastWalks.Due> = runCatching { PastWalks.due(days(ctx, today), today, skips(ctx)) }.getOrDefault(emptyList())
+
+    /** The walks of one day still to add (skips left out). */
+    fun walksOn(ctx: Context, date: LocalDate, today: LocalDate = LocalDate.now()): List<WalkSplit.Walk> = runCatching {
+        val d = if (date == today) todayDay(ctx, today) else days(ctx, today).firstOrNull { it.date == date } ?: return@runCatching emptyList<WalkSplit.Walk>()
+        PastWalks.walks(d, skips(ctx))
+    }.getOrDefault(emptyList())
+
+    /** Every walk still to add, today first, then newest first (by time within a day, the spread walk last). Skips left out. */
+    fun walks(ctx: Context, today: LocalDate = LocalDate.now()): List<WalkSplit.Walk> = runCatching {
+        val sk = skips(ctx)
+        val todays = runCatching { PastWalks.walks(todayDay(ctx, today), sk) }.getOrDefault(emptyList())
+        todays + PastWalks.pastDays(days(ctx, today), today).sortedByDescending { it.date }.flatMap { PastWalks.walks(it, sk) }
+    }.getOrDefault(emptyList())
+
+    /** The walks the app added in the window (today included unless [withToday] is false) and still in intervals.icu (not undone), newest first. */
+    fun added(ctx: Context, today: LocalDate = LocalDate.now(), withToday: Boolean = false): List<FixLog.Rec> =
+        ((if (withToday) 0 else 1)..PastWalks.DAYS_BACK).flatMap { k -> TravelWrites.recs(ctx, today.minusDays(k.toLong())) }
+
+    // ---------------------------------------------------------------- skips (on the phone only)
+
+    fun skips(ctx: Context): List<WalkSplit.Skip> = runCatching {
+        val a = JSONArray(sp(ctx).getString("skips", "[]"))
+        (0 until a.length()).mapNotNull { WalkSplit.Skip.decode(a.getString(it)) }
+    }.getOrDefault(emptyList())
+
+    private fun saveSkips(ctx: Context, l: List<WalkSplit.Skip>) {
+        val keep = l.filter { !it.date.isBefore(LocalDate.now().minusDays(PastWalks.DAYS_BACK + 7L)) }.map { it.encode() }.distinct()
+        sp(ctx).edit().putString("skips", JSONArray(keep).toString()).apply()
+    }
+
+    /** Skip: the walk is never offered again (nothing is written to intervals.icu). */
+    fun skip(ctx: Context, w: WalkSplit.Walk) {
+        saveSkips(ctx, skips(ctx) + WalkSplit.Skip.of(w))
+        DebugLog.decision(ctx, "walks from steps: ${w.key} skipped")
+    }
+
+    /** Undo of a skip: the walk is offered again. */
+    fun unskip(ctx: Context, w: WalkSplit.Walk) {
+        val s = WalkSplit.Skip.of(w)
+        saveSkips(ctx, skips(ctx).filter { it != s })
+        DebugLog.decision(ctx, "walks from steps: ${w.key} offered again")
     }
 
     fun minutesOf(r: FixLog.Rec): Int = (r.after?.optInt("moving_time") ?: 0) / 60
@@ -251,8 +336,8 @@ object PastWalksRun {
     // ---------------------------------------------------------------- travel: added on their own
 
     /**
-     * Travel mode (real travel only, never in the preview), from 08:00 in the background refresh: adds each due past day of the trip that
-     * passes every check of [PastWalks.autoWait]; the others wait for a tap. One notice for what was added, with Undo (a write result: it
+     * Travel mode (real travel only, never in the preview), from 08:00 in the background refresh: adds each walk of a due past day of the
+     * trip (one per walk, skipped walks never) when the day's total passes every check of [PastWalks.autoWait]; the others wait for a tap. One notice for what was added, with Undo (a write result: it
      * goes out in the days before a race too, neutrally; queued notices wait out quiet hours). Blocking.
      */
     fun autoAdd(ctx: Context, today: LocalDate = LocalDate.now(), now: LocalTime = LocalTime.now()) {
@@ -263,23 +348,26 @@ object PastWalksRun {
         val creds = Prefs.credentials(ctx) ?: return
         runCatching { syncIfDue(ctx, creds) }.onFailure { DebugLog.error("walks from steps: past days not read", it) }
         val c = cache(ctx) ?: return
-        val due = due(ctx, today)
-        if (due.isEmpty()) return
+        val sk = skips(ctx)
+        val byDay = PastWalks.pastDays(days(ctx, today), today).map { it to PastWalks.walks(it, sk) }.filter { it.second.isNotEmpty() }
+        if (byDay.isEmpty()) return
         val rows = runCatching { StepsCheck.rows(StepsStore.all(ctx), StepsCheckRun.days(ctx), today, now.hour) }.getOrDefault(emptyList())
         val syncedAt = StepsStore.syncedAt(ctx)
         val added = ArrayList<PastWalks.Added>()
         val recs = ArrayList<FixLog.Rec>()
-        for (d in due.sortedBy { it.date }) {
+        for ((day, walks) in byDay.sortedBy { it.first.date }) {
+            // the day's checks on its total (4h at most, …), then each walk on its own
+            val d = PastWalks.Due(day.date, walks.sumOf { it.minutes }, day.steps ?: 0)
             val tripDay = PastWalks.tripDay(d.date, trip.start, trip.end, runCatching { TravelStore.isTravelDay(ctx, d.date) }.getOrDefault(false))
             val hcDoubt = runCatching { StepsCheckRun.hcDoubt(ctx, d.date) }.getOrDefault(true)
-            val w = PastWalks.autoWait(d, today, now.hour, tripDay, syncedAt, c.at, d.date in c.openRun, PastWalks.flagged(rows, d.date), hcDoubt)
-            if (w != PastWalks.Wait.NONE) {
-                DebugLog.decision(ctx, "travel: walk from steps for ${d.date} not added on its own (${w.why}): tap to add")
+            val wait = PastWalks.autoWait(d, today, now.hour, tripDay, syncedAt, c.at, d.date in c.openRun, PastWalks.flagged(rows, d.date), hcDoubt)
+            if (wait != PastWalks.Wait.NONE) {
+                DebugLog.decision(ctx, "travel: walks from steps for ${d.date} not added on their own (${wait.why}): tap to add")
                 continue
             }
-            runCatching { TravelWrites.addProxyWalk(ctx, d.date, d.minutes, auto = true) }
+            for (walk in walks) runCatching { TravelWrites.addWalk(ctx, walk, auto = true) }
                 .onSuccess { rec -> val m = minutesOf(rec); added += PastWalks.Added(d.date, m, loadOf(rec), d.steps); recs += rec }
-                .onFailure { DebugLog.error("travel: walk from steps for ${d.date} not added", it) }
+                .onFailure { DebugLog.error("travel: walk from steps ${walk.key} not added", it) }
         }
         if (recs.isEmpty()) return
         Notifier.post(ctx, Notifier.DAILY, NOTICE_ID, PastWalks.noticeTitle(added, today), PastWalks.noticeText(added), "HOME", undo = IcuUndo.fix(recs.map { it.id }))

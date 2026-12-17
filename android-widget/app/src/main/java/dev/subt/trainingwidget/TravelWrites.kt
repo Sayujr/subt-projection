@@ -18,23 +18,60 @@ object TravelWrites {
 
     // ---------------------------------------------------------------- walk from steps
 
-    /** The walk from steps already added (or being added) for [date]: its change-log id, "pending", or null. */
+    /**
+     * The walk spread over the day already added (or being added) for [date]: its change-log id, "pending:<ms>", "undone", or null. Until
+     * walks were split by time this was the day's one walk, so an older record here counts as that day's spread walk.
+     */
     fun proxyFor(ctx: Context, date: LocalDate): String? = sp(ctx).getString("proxy_$date", null)
 
-    /** The change-log record of the walk added for [date], while it is not undone. */
+    /** The change-log record of the spread walk added for [date] (may be undone). */
     fun proxyRec(ctx: Context, date: LocalDate): FixLog.Rec? {
         val id = proxyFor(ctx, date) ?: return null
         return FixLog.all(ctx).lastOrNull { it.id == id && it.why == FixLog.Why.PROXY_WALK }
     }
 
-    /** Today's walk from steps, if one is due: minutes from the step count and the day's logged activities, or null. */
-    fun proposal(ctx: Context, date: LocalDate = LocalDate.now()): Int? {
-        if (proxyFor(ctx, date) != null) return null
-        val s = Prefs.snapshot(ctx) ?: return null
-        val day = s.week.filter { it.date == date.toString() }
-        // the lower of intervals.icu and Health Connect while Settings › Steps says so ([StepsCheckRun.walkSteps]): never raised
-        return ProxyWalk.proposal(StepsCheckRun.walkSteps(ctx, date), day)
+    /** Where a walk's record is kept: "proxy_<date>" for the spread walk, "proxy_<date>_<start minute>" for a timed one. */
+    fun keyOf(date: LocalDate, startMin: Int?): String = if (startMin == null) "proxy_$date" else "proxy_${date}_$startMin"
+
+    /** The records of [date]'s walks (key → mark), spread and timed. */
+    private fun markEntries(ctx: Context, date: LocalDate): List<Pair<String, String>> = sp(ctx).all.entries
+        .filter { it.key == "proxy_$date" || it.key.startsWith("proxy_${date}_") }
+        .mapNotNull { e -> (e.value as? String)?.let { e.key to it } }
+
+    private fun startOfKey(key: String, date: LocalDate): Int? = if (key == "proxy_$date") null else key.removePrefix("proxy_${date}_").toIntOrNull()
+
+    /** [date]'s walks the app wrote or is writing, for [WalkSplit.offer]: each with its start (null: spread), minutes, in force, pending. */
+    fun marks(ctx: Context, date: LocalDate): List<WalkSplit.Mark> {
+        val entries = markEntries(ctx, date)
+        if (entries.isEmpty()) return emptyList()
+        val log = FixLog.all(ctx)
+        return entries.mapNotNull { (k, v) ->
+            if (k != "proxy_$date" && startOfKey(k, date) == null) return@mapNotNull null
+            val start = startOfKey(k, date)
+            when {
+                v.startsWith("pending") -> WalkSplit.Mark(start, 0, inForce = true, pending = true)
+                v == "undone" -> WalkSplit.Mark(start, 0, inForce = false)
+                else -> {
+                    val r = log.lastOrNull { it.id == v && it.why == FixLog.Why.PROXY_WALK }
+                    if (r == null || r.undone) WalkSplit.Mark(start, 0, inForce = false)
+                    else WalkSplit.Mark(start, (r.after?.optInt("moving_time") ?: 0) / 60, inForce = true)
+                }
+            }
+        }
     }
+
+    /** The change-log records of [date]'s walks still in force (not undone), by start (the spread walk last). */
+    fun recs(ctx: Context, date: LocalDate): List<FixLog.Rec> {
+        val entries = markEntries(ctx, date)
+        if (entries.isEmpty()) return emptyList()
+        val log = FixLog.all(ctx)
+        return entries.sortedWith(compareBy({ startOfKey(it.first, date) == null }, { startOfKey(it.first, date) ?: 0 }))
+            .mapNotNull { (_, v) -> log.lastOrNull { it.id == v && it.why == FixLog.Why.PROXY_WALK }?.takeIf { !it.undone } }
+    }
+
+    /** The day's walks from steps still to add, in minutes all together ([PastWalksRun.walksOn]: one per walk, skips left out), or null under 20. */
+    fun proposal(ctx: Context, date: LocalDate = LocalDate.now()): Int? =
+        PastWalksRun.walksOn(ctx, date).sumOf { it.minutes }.takeIf { it >= ProxyWalk.MIN_MINUTES }
 
     /**
      * The walk to add on its own (travel mode, from 21:00), or null: [proposal] plus [ProxyWalk.autoOk] (a fresh week and step count from the
@@ -61,67 +98,103 @@ object TravelWrites {
      */
     fun resolvePending(ctx: Context, creds: Credentials, today: LocalDate = LocalDate.now()) {
         // today and the past days a walk may be added for ([PastWalks.DAYS_BACK])
-        for (date in (PastWalks.DAYS_BACK downTo 0).map { today.minusDays(it.toLong()) }) {
-            val mark = proxyFor(ctx, date)
+        for (date in (PastWalks.DAYS_BACK downTo 0).map { today.minusDays(it.toLong()) }) for ((key, mark) in markEntries(ctx, date)) {
             if (!ProxyWalk.pendingDue(mark, System.currentTimeMillis())) continue
+            val start = startOfKey(key, date)
             IcuWriteLock.hold {
-                if (!ProxyWalk.pendingDue(proxyFor(ctx, date), System.currentTimeMillis())) return@hold
-                val row = IcuApi(creds).fetchActivityRows(date, date).firstOrNull { ProxyWalk.alreadyAdded(listOf(it.type to it.name)) }
+                if (!ProxyWalk.pendingDue(sp(ctx).getString(key, null), System.currentTimeMillis())) return@hold
+                val ours = IcuApi(creds).fetchActivityRows(date, date).filter { ProxyWalk.alreadyAdded(listOf(it.type to it.name)) }
+                // the walk this key wrote: a timed one by its start minute; the spread one at 12:00 (or, with no timed walk recorded that day, any)
+                val known = markEntries(ctx, date).mapNotNull { startOfKey(it.first, date) }.toSet()
+                val row = if (start != null) ours.firstOrNull { r -> WalkSplit.minuteOf(r.start)?.let { kotlin.math.abs(it - start) <= 1 } == true }
+                    else ours.firstOrNull { WalkSplit.minuteOf(it.start) == WalkSplit.SPREAD_AT_MIN } ?: ours.firstOrNull { known.isEmpty() }
                 if (row != null) {
                     val min = row.seconds / 60
                     val rec = FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), date.toString(), FixLog.Why.PROXY_WALK, FixLog.Kind.ACTIVITY_CREATED, row.id,
-                        "Walk from steps · ${Gym.dayLabel(date)}", null, JSONObject().put("name", row.name).put("moving_time", row.seconds).put("icu_training_load", row.load ?: ProxyWalk.load(min)))
+                        recTitle(date, start), null, JSONObject().put("name", row.name).put("moving_time", row.seconds).put("icu_training_load", row.load ?: ProxyWalk.load(min)))
                     FixLog.add(ctx, rec)
-                    sp(ctx).edit().putString("proxy_$date", rec.id).apply()
-                    DebugLog.decision(ctx, "travel: walk from steps for $date was added after all (recorded, with Undo)")
+                    sp(ctx).edit().putString(key, rec.id).apply()
+                    DebugLog.decision(ctx, "travel: walk from steps ${WalkSplit.key(date, start)} was added after all (recorded, with Undo)")
                 } else {
-                    sp(ctx).edit().remove("proxy_$date").apply()
-                    DebugLog.decision(ctx, "travel: walk from steps for $date wasn't added (cleared, may be added again)")
+                    sp(ctx).edit().remove(key).apply()
+                    DebugLog.decision(ctx, "travel: walk from steps ${WalkSplit.key(date, start)} wasn't added (cleared, may be added again)")
                 }
             }
         }
     }
 
-    /** Adds the walk as a manual activity (the day's steps, [minutes], load floor(min × 6 / 40)). Blocking. */
-    fun addProxyWalk(ctx: Context, date: LocalDate, minutes: Int, auto: Boolean): FixLog.Rec {
+    private fun recTitle(date: LocalDate, startMin: Int?): String =
+        "Walk from steps · ${Gym.dayLabel(date)}" + (startMin?.let { " ~" + WalkSplit.hhmm(WalkSplit.round5(it)) } ?: "")
+
+    /** Adds the day's walk spread over the day ([minutes]): the walk as it was before walks were split by time. Blocking. */
+    fun addProxyWalk(ctx: Context, date: LocalDate, minutes: Int, auto: Boolean): FixLog.Rec = addWalk(ctx, WalkSplit.Walk(date, null, null, minutes), auto)
+
+    /**
+     * Adds one walk as a manual activity ([WalkSplit.Walk]: a timed one at its start, the spread one at 12:00), load floor(min × 6 / 40).
+     * Never twice, never over the day's cap: under the write lock intervals.icu is read again, a walk the app added at that time stops it,
+     * and the minutes are cut to what the day's steps still allow after its other activities and the app's walks already there. Blocking.
+     */
+    fun addWalk(ctx: Context, w: WalkSplit.Walk, auto: Boolean): FixLog.Rec {
+        val date = w.date
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
         val steps = StepsCheckRun.walkSteps(ctx, date) ?: throw IllegalStateException("No step count for that day yet")
         val lower = (StepsStore.all(ctx)[date] ?: steps) > steps
+        val key = keyOf(date, w.startMin)
         return IcuWriteLock.hold {
-            if (proxyFor(ctx, date) != null) throw IllegalStateException("A walk from steps was already added for that day")
-            // never twice: a walk the app added that day (an earlier answer that never came back) is already in intervals.icu
+            if (sp(ctx).getString(key, null) != null) throw IllegalStateException("That walk from steps was already added")
+            if (marks(ctx, date).any { it.pending }) throw IllegalStateException("A walk from steps for that day is still being added: try again in a few minutes")
+            // never twice: a walk the app added at that time (an earlier answer that never came back) is already in intervals.icu
             val rows = IcuApi(creds).fetchActivityRows(date, date)
-            if (ProxyWalk.alreadyAdded(rows.map { it.type to it.name })) throw IllegalStateException("A walk from steps is already in intervals.icu for that day")
+            val ours = rows.filter { ProxyWalk.alreadyAdded(listOf(it.type to it.name)) }
+            val others = rows.filter { r -> ours.none { it === r } }
+            val start = w.startMin
+            if (start == null) {
+                if (ours.any { WalkSplit.minuteOf(it.start) == WalkSplit.SPREAD_AT_MIN }) throw IllegalStateException("A walk from steps is already in intervals.icu for that day")
+            } else {
+                val end = maxOf(w.endMin ?: start, start + w.minutes)
+                // the day's own spread walk (12:00, recorded here) isn't this walk even when this one crosses noon
+                val spreadOurs = proxyFor(ctx, date) != null
+                if (ours.any { r -> !(spreadOurs && WalkSplit.minuteOf(r.start) == WalkSplit.SPREAD_AT_MIN) && WalkSplit.minuteOf(r.start)?.let { s -> s < end && start < s + maxOf(1, r.seconds / 60) } == true })
+                    throw IllegalStateException("That walk is already in intervals.icu")
+            }
             // the minutes are worked out again from the activities just read (the smaller number wins: never overestimated)
-            val fresh = ProxyWalk.minutes(steps, ProxyWalk.loggedSteps(rows.map { Workout(it.name, it.type, it.seconds, it.load ?: 0, 0.0, WorkoutStatus.DONE, it.date) }))
+            val cap = ProxyWalk.minutes(steps, ProxyWalk.loggedSteps(others.map { Workout(it.name, it.type, it.seconds, it.load ?: 0, 0.0, WorkoutStatus.DONE, it.date) }))
+            val used = maxOf(ours.sumOf { it.seconds / 60 }, marks(ctx, date).filter { it.inForce }.sumOf { it.minutes })
+            val fresh = cap - used
             if (fresh < ProxyWalk.MIN_MINUTES) throw IllegalStateException("The activities in intervals.icu already cover that day's steps")
-            val mins = minOf(minutes, fresh)
+            val mins = minOf(w.minutes, fresh)
             // marked before the write: a kill in between never leads to a second walk (a later refresh checks and clears it)
-            if (!sp(ctx).edit().putString("proxy_$date", "pending:${System.currentTimeMillis()}").commit()) throw java.io.IOException("Couldn't record the change, so it wasn't made")
+            if (!sp(ctx).edit().putString(key, "pending:${System.currentTimeMillis()}").commit()) throw java.io.IOException("Couldn't record the change, so it wasn't made")
             val load = ProxyWalk.load(mins)
             val name = ProxyWalk.WALK_NAME
+            // a timed walk from exactly 12:00 is written a minute later, so it is never taken for the spread walk
+            val at = if (start == null) "${date}T12:00:00" else "${date}T${WalkSplit.hhmm(if (start == WalkSplit.SPREAD_AT_MIN) start + 1 else start)}:00"
             val desc = "Added by Training Today from your step count (${Steps.fmt(steps)} steps${if (lower) ", Health Connect's count, lower than intervals.icu's" else ""}, after 3,000 everyday steps and the steps of " +
-                "logged runs and walks: ${Fmt.dur(mins)} at 110 steps a minute). Load ${load}, as intervals.icu's 40m Walk (6). " +
+                "logged runs and walks: ${Fmt.dur(mins)} at 110 steps a minute" +
+                (if (start != null) "; a walk of ${WalkSplit.hhmm(start)}–${WalkSplit.hhmm(w.endMin ?: start)} in ${w.source ?: "Health Connect"}'s step records" else if (used > 0) "; the part not in a single walk" else "") +
+                "). Load ${load}, as intervals.icu's 40m Walk (6). " +
                 (if (auto) "Added on its own in travel mode; " else "") + "Undo removes it."
             val id = try {
-                GymIcu(creds).createManualWalk(name, "${date}T12:00:00", mins * 60, load, desc)
+                GymIcu(creds).createManualWalk(name, at, mins * 60, load, desc)
             } catch (e: Exception) {
-                if (FixWrite.refused(e)) sp(ctx).edit().remove("proxy_$date").apply()
+                if (FixWrite.refused(e)) sp(ctx).edit().remove(key).apply()
                 throw e
             }
             val rec = FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), date.toString(), FixLog.Why.PROXY_WALK, FixLog.Kind.ACTIVITY_CREATED, id,
-                "Walk from steps · ${Gym.dayLabel(date)}", null, JSONObject().put("name", name).put("moving_time", mins * 60).put("icu_training_load", load))
+                recTitle(date, start), null, JSONObject().put("name", name).put("moving_time", mins * 60).put("icu_training_load", load))
             FixLog.add(ctx, rec)
-            sp(ctx).edit().putString("proxy_$date", rec.id).apply()
-            DebugLog.decision(ctx, "travel: walk from steps added for $date (${mins} min, load $load, ${if (auto) "auto" else "tap"})")
+            sp(ctx).edit().putString(key, rec.id).apply()
+            DebugLog.decision(ctx, "travel: walk from steps added ${w.key} (${mins} min, load $load, ${if (auto) "auto" else "tap"})")
             rec
         }
     }
 
-    /** Undo of the walk from steps; the day is then left alone (never added again on its own). */
+    /** Undo of a walk from steps; that walk is then left alone (never added again on its own). The day's other walks stay as they are. */
     fun undoProxy(ctx: Context, rec: FixLog.Rec) {
         FixLog.undo(ctx, rec)
-        sp(ctx).edit().putString("proxy_${rec.date}", "undone").apply()
+        val date = runCatching { LocalDate.parse(rec.date) }.getOrNull()
+        val key = date?.let { d -> markEntries(ctx, d).firstOrNull { it.second == rec.id }?.first } ?: "proxy_${rec.date}"
+        sp(ctx).edit().putString(key, "undone").apply()
     }
 
     // ---------------------------------------------------------------- plan ahead

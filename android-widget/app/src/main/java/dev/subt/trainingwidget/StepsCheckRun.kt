@@ -100,12 +100,36 @@ object StepsCheckRun {
         (0 until a.length()).mapNotNull { runCatching { StepsCheck.Day.fromJson(a.getJSONObject(it)) }.getOrNull() }.associateBy { it.date }.toSortedMap()
     }.getOrDefault(emptyMap())
 
+    /** The last read's timed steps of [date] (records under an hour, merged), for splitting walks from steps by time; null: none. */
+    fun timeline(ctx: Context, date: LocalDate): WalkSplit.Timeline? = runCatching {
+        parseTimelines(sp(ctx).getString("timelines", null))[date]
+    }.getOrNull()
+
+    fun timelinesJson(m: Map<LocalDate, WalkSplit.Timeline>): String {
+        val o = org.json.JSONObject()
+        for ((d, t) in m) o.put(d.toString(), org.json.JSONObject().put("s", t.source)
+            .put("p", JSONArray().apply { t.pieces.forEach { p -> put(JSONArray().put(p.startSec).put(p.endSec).put(Math.round(p.steps * 10) / 10.0)) } }))
+        return o.toString()
+    }
+
+    fun parseTimelines(raw: String?): Map<LocalDate, WalkSplit.Timeline> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val o = org.json.JSONObject(raw)
+        val out = HashMap<LocalDate, WalkSplit.Timeline>()
+        for (k in o.keys()) runCatching {
+            val t = o.getJSONObject(k)
+            val p = t.getJSONArray("p")
+            out[LocalDate.parse(k)] = WalkSplit.Timeline((0 until p.length()).map { i -> p.getJSONArray(i).let { WalkSplit.Piece(it.getInt(0), it.getInt(1), it.getDouble(2)) } }, t.optString("s", "Health Connect"))
+        }
+        return out
+    }
+
     /** Keeps a read (tests seed the card with it too). A read that failed keeps the days read before. */
     fun save(ctx: Context, r: StepsCheck.Read, atMs: Long = System.currentTimeMillis()) {
         val e = sp(ctx).edit().putString("status", r.status.name)
         if (r.status == HcStepsSource.Status.OK) {
             val a = JSONArray(); r.days.values.forEach { a.put(it.toJson()) }
-            e.putString("days", a.toString()).putLong("read_at", atMs)
+            e.putString("days", a.toString()).putLong("read_at", atMs).putString("timelines", timelinesJson(r.timelines))
         }
         e.apply()
     }

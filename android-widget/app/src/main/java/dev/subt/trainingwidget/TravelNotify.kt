@@ -52,10 +52,16 @@ object TravelNotify {
         if (travel && now.hour >= ProxyWalk.AUTO_FROM_HOUR) runCatching {
             val m = TravelWrites.autoProposal(ctx, today)
             if (m != null) {
-                val rec = TravelWrites.addProxyWalk(ctx, today, m, auto = true)
-                val got = (rec.after?.optInt("moving_time") ?: (m * 60)) / 60
-                Notifier.post(ctx, Notifier.DAILY, PROXY_ID, "Added: walk ${Fmt.dur(got)} · load ${ProxyWalk.load(got)}",
-                    "From today's steps, after everyday steps and your logged runs and walks. Undo removes it.", "HOME", undo = IcuUndo.fix(listOf(rec.id)))
+                // one per walk (skipped walks never), the day's checks on the total
+                val recs = PastWalksRun.walksOn(ctx, today, today).mapNotNull { w ->
+                    runCatching { TravelWrites.addWalk(ctx, w, auto = true) }.onFailure { DebugLog.error("travel: walk from steps ${w.key} not added", it) }.getOrNull()
+                }
+                if (recs.isNotEmpty()) {
+                    val got = recs.sumOf { (it.after?.optInt("moving_time") ?: 0) / 60 }
+                    val load = recs.sumOf { it.after?.optInt("icu_training_load") ?: ProxyWalk.load((it.after?.optInt("moving_time") ?: 0) / 60) }
+                    Notifier.post(ctx, Notifier.DAILY, PROXY_ID, if (recs.size == 1) "Added: walk ${Fmt.dur(got)} · load $load" else "Added: ${recs.size} walks · ${Fmt.dur(got)} · load $load",
+                        "From today's steps, after everyday steps and your logged runs and walks. Undo removes ${if (recs.size == 1) "it" else "them"}.", "HOME", undo = IcuUndo.fix(recs.map { it.id }))
+                }
             }
         }.onFailure { DebugLog.error("travel: walk from steps not added", it) }
 
