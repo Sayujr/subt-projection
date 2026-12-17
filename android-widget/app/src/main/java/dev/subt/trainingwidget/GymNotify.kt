@@ -18,7 +18,7 @@ object GymDay {
     fun state(ctx: Context, nowMin: Int = LocalTime.now().let { it.hour * 60 + it.minute }): State? {
         val b = runCatching { GymPlan.build(ctx) }.getOrNull() ?: return null
         val today = b.today
-        val s = b.session(today)
+        val s = GymPlan.calendarSession(b, today)
         val gymDay = s != null && s.kind != Gym.Kind.NONE
         val done = GymStore.isDone(ctx, today) || GymPlan.doneDates(b).contains(today)
         val run = Weather.runOf(RunWindows.weekRuns(ctx), today.toString())

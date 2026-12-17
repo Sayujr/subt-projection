@@ -550,7 +550,26 @@ object GymPlan {
         val sl = r.startLocal ?: return null
         if (sl.length < 16) return null
         val m = (sl.substring(11, 13).toIntOrNull() ?: return null) * 60 + (sl.substring(14, 16).toIntOrNull() ?: return null)
-        return (m + r.seconds / 60 + 10) % (24 * 60)
+        // a run planned without a time starts at 00:00 in intervals.icu: no real time to add to
+        if (m == 0) return null
+        return (m + r.seconds / 60 + 10).takeIf { it < 24 * 60 }
+    }
+
+    /**
+     * The session the calendar has for [d]: the planned intervals.icu gym event wins over the app's re-plan until the user applies the
+     * re-plan suggestion (which renames the event). A body part the user flagged still turns it into the app's safer session.
+     */
+    fun calendarSession(b: Built, d: LocalDate): Gym.Session? {
+        val s = b.session(d)
+        if (s != null && s.avoid.isNotEmpty()) return s
+        val ev = b.plannedGym(d) ?: return s
+        val light = s?.light ?: false
+        val l = Gym.liftOfEventName(ev.name)
+        return when {
+            l != null -> if (s?.kind == Gym.Kind.COMPOUND && s.lift == l) s else Gym.Session(d, Gym.Kind.COMPOUND, l, light = light)
+            Gym.isIsoEventName(ev.name) -> if (s?.kind == Gym.Kind.ISO) s else Gym.Session(d, Gym.Kind.ISO, light = light)
+            else -> s
+        }
     }
 
     fun hhmm(min: Int) = String.format(java.util.Locale.US, "%02d:%02d", min / 60, min % 60)

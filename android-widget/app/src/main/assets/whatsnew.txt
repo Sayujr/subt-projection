@@ -1,3 +1,7 @@
+Today's call is shorter: the call and what to do sit side by side, and the reasons are small coloured chips. On a Hold day the HR cap follows the day: 172 on SubT days, your LT1 (Settings) on long runs, 135 on easy days
+Run window: the planned time from intervals.icu sits as a small tag after the workout name ("6'x6 SubT Repeats 1h12")
+Run window: on a gym day, a small warning shows only when the gym squeezes the window ("⚠ Gym too: start by 18:54 at the latest (gym closes 20:00)")
+Gym card: follows the gym session planned in intervals.icu (e.g. Compound · Press) until you apply a suggested change; smaller title and small side-by-side buttons; no more "from about 01:22" when the run has no set time
 Walks from steps: each day in the list shows a small graph of your steps through the day (06–22), the walk offered in blue and logged runs in purple, so you can see where each walk is; the notes under the list are gone
 Health Connect: "Allow Steps" (and the gym's heart-rate Allow) works on Android 14 and later; it said "Health Connect couldn't open" there
 Walks from steps: a day now needs only 10 min of walking (was 20) before a walk is offered

@@ -81,7 +81,17 @@ object Verdict {
     private const val WARN = 0xFFFFC53D.toInt()
     private const val BAD = 0xFFFF7A7A.toInt()
 
-    fun compute(s: Snapshot?, rhrToday: Double? = null, hrvToday: Double? = null): Result? {
+    /** HR cap on a HOLD day, by what today's plan asks for: SubT quality 172, long run LT1 (Settings), easy runs the easy limit. */
+    const val QUALITY_CAP_HR = 172
+
+    fun capHr(plan: Plan, lt1: Int): Int? = when (plan) {
+        Plan.QUALITY -> QUALITY_CAP_HR
+        Plan.LONG -> lt1
+        Plan.EASY -> Zones.EASY_HR.toInt()
+        else -> null
+    }
+
+    fun compute(s: Snapshot?, rhrToday: Double? = null, hrvToday: Double? = null, lt1: Int = 153): Result? {
         if (s == null || s.days.isEmpty()) return null
         // Your entered RHR / HRV (Settings) are treated as today's readings; Form, Fitness and Fatigue are yesterday's end of day
         val d = callDay(s, rhrToday, hrvToday)
@@ -159,9 +169,10 @@ object Verdict {
             Call.BUILD -> if (plan == Plan.LONG) "Recovering well: good day for the long run" else "Recovering well: easy day, build the volume"
             Call.RECOVER -> "Recovery going well"
             Call.HOLD -> when (plan) {
-                Plan.QUALITY -> "Do the session, but stay at the bottom of the range and cap HR at 172"
+                Plan.QUALITY -> "Do the session, but stay at the bottom of the range and cap HR at ${capHr(plan, lt1)}"
                 Plan.REST -> "Rest well today"
-                else -> "Easy day fits: keep it truly easy"
+                Plan.LONG -> "Long run fits: keep HR under ${capHr(plan, lt1)} (LT1)"
+                Plan.EASY -> "Easy day fits: keep HR under ${capHr(plan, lt1)}"
             }
             Call.BACK_OFF -> if (plan == Plan.QUALITY) "Swap today's session for easy or rest" else "Keep it short and easy, or rest"
             Call.TAPER -> "Taper: ${race?.name?.take(22)} in $daysTo d. Keep it short and sharp"

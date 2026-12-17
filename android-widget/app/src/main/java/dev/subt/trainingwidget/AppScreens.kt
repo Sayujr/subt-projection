@@ -1318,13 +1318,32 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
 
     /** Push / Hold / Back off / Taper: a clean stack (label, call, one-line reason, signals as bullets). */
     fun verdictCard(col: LinearLayout) {
-        val v = Verdict.compute(Prefs.snapshot(a), Prefs.rhrOverride(a), Prefs.hrvOverride(a)) ?: return
+        val v = Verdict.compute(Prefs.snapshot(a), Prefs.rhrOverride(a), Prefs.hrvOverride(a), Prefs.lt1(a)) ?: return
         val c = card(col)
         c.setOnClickListener { FitnessActivity.open(a) }
         label(c, "Today's call")
-        text(c, v.call.label, 26f, v.call.color, bold = true, top = 2).apply { letterSpacing = 0.02f }
-        text(c, v.headline, 14.5f, DIM, top = 0)
-        for ((color, t) in v.reasons) bullet(c, color, t)
+        // compact: the call and what to do side by side, the reasons as small coloured chips
+        val top = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(2), 0, 0) }
+        top.addView(TextView(a).apply {
+            text = v.call.label; setTextColor(v.call.color); setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f); letterSpacing = 0.02f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); setPadding(0, 0, dp(14), 0)
+        })
+        top.addView(TextView(a).apply {
+            text = v.headline; setTextColor(DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setLineSpacing(dpf(2f).toFloat(), 1f)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        c.addView(top)
+        if (v.reasons.isNotEmpty()) {
+            val chips = FlowRow(a, dp(6))
+            for ((color, t) in v.reasons) chips.addView(TextView(a).apply {
+                text = android.text.SpannableString("● $t").apply { setSpan(android.text.style.ForegroundColorSpan(color), 0, 1, 0) }
+                setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor((color and 0x00FFFFFF) or 0x22000000); setStroke(dp(1), (color and 0x00FFFFFF) or 0x66000000); cornerRadius = dp(14).toFloat()
+                }
+                setPadding(dp(9), dp(4), dp(10), dp(4))
+            })
+            c.addView(chips, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        }
         // "Why this call?": the numbers behind it, folded away until tapped
         val facts = Verdict.explain(Prefs.snapshot(a), Prefs.rhrOverride(a), Prefs.hrvOverride(a), Prefs.loadIndex(a)?.first)
         if (facts.isEmpty()) { CoachSheet.attach(a, c) { Coach.today(a) }; return }
@@ -1418,6 +1437,20 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         c.addView(body)
     }
 
+    /** Today's gym warning under the window, only when the gym squeezes it (see [GymHours.squeezeText]). */
+    private fun gymSqueeze(p: Weather.DayPlan, zone: java.time.ZoneId): String? = runCatching {
+        if (!p.run.planned || p.run.done || p.windows.isEmpty() || p.second != null) return@runCatching null
+        val today = LocalDate.now()
+        if (TravelStore.isTravelling(a, today) || !GymDay.isGymDay(a)) return@runCatching null
+        val cfg = GymHours.Store.config(a)
+        val gym = GymHours.effectiveGym(cfg, GymStore.defaultGym(a), today)
+        val h = GymHours.hoursFor(cfg, gym, today)
+        if (h.isClosed) return@runCatching null
+        fun min(sec: Long) = java.time.Instant.ofEpochSecond(sec).atZone(zone).toLocalTime().let { it.hour * 60 + it.minute }
+        val now = java.time.LocalTime.now().let { it.hour * 60 + it.minute }
+        GymHours.squeezeText(h.close, cfg.travelMin(gym), p.run.minutes, min(p.windows.minOf { it.start }), min(p.windows.maxOf { it.end }), now)
+    }.onFailure { DebugLog.error("gym squeeze", it) }.getOrNull()
+
     /** The v3 window block for one day: headline, sub lines, best stretch, the chart, the bike swap, and the links. */
     private fun windowBlock(c: LinearLayout, p: Weather.DayPlan, s: RwSettings, zone: java.time.ZoneId, today: Boolean,
                             compact: Boolean = false, shade: List<Pair<Int, Int>>? = null) {
@@ -1433,9 +1466,21 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         if (p.second != null && p.windows.isNotEmpty()) RwUi.twoRunLines(a, c, p, zone)
         else {
             val sub = RwText.subLine(p, s, zone) + (if (head.tight) RwText.nextText(p, zone, nowSec)?.let { " · $it" }.orEmpty() else "")
-            text(c, (if (passed) "Was ${RwText.windowsList(p.windows, zone)} · " else "") + sub, 13.5f, DIM, top = 3)
+            val pre = if (passed) "Was ${RwText.windowsList(p.windows, zone)} · " else ""
+            val line = android.text.SpannableStringBuilder(pre + sub)
+            // the planned time from intervals.icu as a small tag right after the workout name ("6'x6 SubT Repeats  1h12 ")
+            if (p.run.planned && p.run.timed && sub.startsWith(p.run.name)) {
+                val at = pre.length + p.run.name.length
+                val tag = "\u00A0${Fmt.dur(p.run.minutes)}\u00A0"
+                line.insert(at, " $tag")
+                line.setSpan(android.text.style.BackgroundColorSpan(0x334EA1FF), at + 1, at + 1 + tag.length, 0)
+                line.setSpan(android.text.style.ForegroundColorSpan(0xFF4EA1FF.toInt()), at + 1, at + 1 + tag.length, 0)
+                line.setSpan(android.text.style.StyleSpan(Typeface.BOLD), at + 1, at + 1 + tag.length, 0)
+            }
+            text(c, line, 13.5f, DIM, top = 3)
         }
         RwText.bestLine(p.best, p.run, p.hours, zone)?.let { text(c, it, 13.5f, GOOD, top = 3) }
+        if (today && !passed) gymSqueeze(p, zone)?.let { text(c, it, 13f, WARN, top = 3) }
         if (today && head.none) runCatching { RunWindows.fallbackLines(a, p) }.getOrDefault(emptyList()).forEach { text(c, it, 13.5f, WARN, top = 3) }
         p.summary.note?.let { text(c, it, 12.5f, DIM, top = 2) }
         if (head.none && !passed && p.split == null) text(c, p.summary.pick, 13f, DIM, top = 2)

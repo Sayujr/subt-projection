@@ -71,7 +71,7 @@ object Coach {
     fun today(ctx: Context): Readout? {
         val s = Prefs.snapshot(ctx) ?: return null
         val rhrToday = Prefs.rhrOverride(ctx); val hrvToday = Prefs.hrvOverride(ctx)
-        val v = Verdict.compute(s, rhrToday, hrvToday) ?: return null
+        val v = Verdict.compute(s, rhrToday, hrvToday, Prefs.lt1(ctx)) ?: return null
         val facts = Verdict.explain(s, rhrToday, hrvToday, Prefs.loadIndex(ctx)?.first)
         val d = Verdict.callDay(s, rhrToday, hrvToday)   // yesterday's end-of-day Form, Fitness, Fatigue; today's recovery readings
         val lines = mutableListOf<Line>()

@@ -782,7 +782,9 @@ object Weather {
 
     // ================================================================ the planned run
 
-    data class PlannedRun(val name: String, val minutes: Int, val type: RunType, val planned: Boolean, val done: Boolean = false, val load: Double? = null)
+    data class PlannedRun(val name: String, val minutes: Int, val type: RunType, val planned: Boolean, val done: Boolean = false, val load: Double? = null,
+                          /** [minutes] is the planned time from intervals.icu (not a distance estimate or the 60 min default). */
+                          val timed: Boolean = false)
 
     fun typeOf(w: Workout): RunType = when {
         w.status == WorkoutStatus.RACE || Streaks.isTtName(w.name) -> RunType.TT
@@ -808,7 +810,7 @@ object Weather {
             ?: runs.maxByOrNull { it.seconds }
             ?: return PlannedRun("No run planned", 60, RunType.EASY, planned = false)
         // Any run synced as done that day counts: the planned session is complete
-        return PlannedRun(w.name, minutesOf(w), typeOf(w), planned = true, done = runs.any { it.status == WorkoutStatus.DONE }, load = w.load.toDouble().takeIf { it > 0 })
+        return PlannedRun(w.name, minutesOf(w), typeOf(w), planned = true, done = runs.any { it.status == WorkoutStatus.DONE }, load = w.load.toDouble().takeIf { it > 0 }, timed = w.seconds > 0)
     }
 
     /** The day's second planned run (a double), when two runs are planned and the first isn't done; null otherwise. */
@@ -818,7 +820,7 @@ object Weather {
         if (planned.size < 2) return null
         if (week.any { it.date == date && it.type.contains("Run", ignoreCase = true) && it.status == WorkoutStatus.DONE }) return null
         val w = planned[1]
-        return PlannedRun(w.name, minutesOf(w), typeOf(w), planned = true, load = w.load.toDouble().takeIf { it > 0 })
+        return PlannedRun(w.name, minutesOf(w), typeOf(w), planned = true, load = w.load.toDouble().takeIf { it > 0 }, timed = w.seconds > 0)
     }
 
     // ================================================================ scoring

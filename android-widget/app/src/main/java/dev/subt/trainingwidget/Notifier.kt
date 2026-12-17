@@ -200,7 +200,7 @@ object Notifier {
         fun at(key: String) = N.time(ctx, N.cat(key))
         // Recovery-type notifications pause from 2 days before a race through race day
         val pausedFor = if (N.pauseNearRace(ctx)) N.pausingRace(LocalDate.now(), s.races) else null
-        val v = Verdict.compute(s, Prefs.rhrOverride(ctx), Prefs.hrvOverride(ctx))
+        val v = Verdict.compute(s, Prefs.rhrOverride(ctx), Prefs.hrvOverride(ctx), Prefs.lt1(ctx))
         val rhrIn = Prefs.rhrOverride(ctx) != null || s.days.lastOrNull()?.takeIf { it.date == today }?.rhr != null
 
         // Today's workout (default 04:00)

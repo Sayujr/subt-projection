@@ -107,6 +107,22 @@ class GymUi(val a: Activity) {
         return b
     }
 
+    /** Small buttons side by side (the Today gym card), wrapping their text instead of filling the width. */
+    fun smallButtons(parent: LinearLayout, items: List<Triple<String, Boolean, () -> Unit>>) {
+        val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
+        for ((t, primary, onClick) in items) r.addView(TextView(a).apply {
+            text = t; setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); gravity = Gravity.CENTER; maxLines = 1
+            setTextColor(if (primary) 0xFF0B0E13.toInt() else GymColors.TEXT)
+            if (primary) {
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                background = android.graphics.drawable.GradientDrawable().apply { setColor(GymColors.GOOD); cornerRadius = dp(10).toFloat() }
+            } else setBackgroundResource(R.drawable.input_bg)
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            setOnClickListener { onClick() }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+        parent.addView(r)
+    }
+
     fun header(parent: LinearLayout, title: String, sub: String, onBack: (() -> Unit)? = null, debug: (() -> Pair<String, List<String>>)? = null) {
         val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, dp(10)) }
         r.addView(TextView(a).apply { text = "‹"; textSize = 28f; setTextColor(GymColors.TEXT); setPadding(dp(4), 0, dp(14), 0); setOnClickListener { if (onBack != null) onBack() else a.finish() } })
@@ -473,7 +489,7 @@ object GymCards {
         val ui = GymUi(a)
         if (Prefs.credentials(a) == null) return
         val b = runCatching { GymPlan.build(a) }.getOrNull() ?: return
-        val s = b.session(b.today)
+        val s = GymPlan.calendarSession(b, b.today)
         if (GymSync.stale(a)) GymSync.refreshAsync(a) { a.runOnUiThread { onChange() } }
         val c = ui.card(col)
         val open = { GymDetailActivity.open(a, b.today) }
@@ -504,7 +520,7 @@ object GymCards {
             return
         }
         val done = GymStore.isDone(a, b.today) || b.logged.contains(b.today)
-        ui.text(c, (if (s.kind == Gym.Kind.COMPOUND) "Compound · ${s.lift!!.label}" else "Isometric") + if (done) "  ✓" else "", 22f, GymColors.TEXT, bold = true, top = 4)
+        ui.text(c, (if (s.kind == Gym.Kind.COMPOUND) "Compound · ${s.lift!!.label}" else "Isometric") + if (done) "  ✓" else "", 17f, GymColors.TEXT, bold = true, top = 4)
         val summary = if (s.kind == Gym.Kind.COMPOUND) {
             val p = GymPlan.workPlanFor(b, s).let { if (s.technique) Gym.techniquePlan(it) else it }
             "${s.lift!!.main} ${p.text}" + (if (s.technique) " · technique" else "") + (if (s.capRpe8) " · cap RPE 8" else "") + " · 25 min"
@@ -516,8 +532,9 @@ object GymCards {
         GymPlan.lastTime(b, s)?.let { ui.text(c, it, 12.5f, GymColors.GOOD, top = 3) }
         if (s.kind == Gym.Kind.ISO) GymPlan.nextCompound(b)?.let { ui.text(c, it, 12.5f, GymColors.DIM, top = 2) }
         if (!done) {
-            ui.button(c, "▶  Start in Hevy", primary = true) { GymDetailActivity.startInHevy(ui, b, s) }
-            if (s.kind == Gym.Kind.COMPOUND) ui.button(c, "Swap to isometric") { GymDetailActivity.swapToIso(ui, b, s) { onChange() } }
+            val start: () -> Unit = { GymDetailActivity.startInHevy(ui, b, s) }
+            val swap: () -> Unit = { GymDetailActivity.swapToIso(ui, b, s) { onChange() } }
+            ui.smallButtons(c, listOfNotNull(Triple("▶ Start in Hevy", true, start), if (s.kind == Gym.Kind.COMPOUND) Triple("Swap to isometric", false, swap) else null))
         }
         ui.text(c, Gym.streakText(thisWeekCount(b), Gym.streakWeeks(GymPlan.doneDates(b), b.today)), 12f, GymColors.FAINT, top = 6)
         val sug = suggestions(a, b)

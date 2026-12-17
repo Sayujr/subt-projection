@@ -488,4 +488,19 @@ class BatchRulesTest {
         assertEquals("Back squat 3×5 @ 145 lb · technique", SessionRules.compoundPreview("Back squat", "3×5 @ 145 lb", true, false))
         assertEquals("Deadlift 3×5 @ 200 lb", SessionRules.compoundPreview("Deadlift", "3×5 @ 200 lb", false, false))
     }
+
+    @Test fun gymSqueezeOnlyWhenItMatters() {
+        // gym closes 20:00, 63 min run: start by 18:54
+        assertNull("window ends early enough: no warning", GymHours.squeezeText(1200, 20, 63, 15 * 60, 19 * 60, 12 * 60))
+        assertEquals("⚠ Gym too: start by 18:54 at the latest (gym closes 20:00)", GymHours.squeezeText(1200, 20, 63, 15 * 60, 22 * 60, 12 * 60))
+        assertNull("latest start passed: the late nudge covers it", GymHours.squeezeText(1200, 20, 63, 15 * 60, 22 * 60, 19 * 60))
+        assertEquals("⚠ Gym too: it won't fit around the run in this window (gym closes 20:00)", GymHours.squeezeText(1200, 20, 63, 19 * 60, 22 * 60, 12 * 60))
+    }
+
+    @Test fun holdHrCapFollowsTheDayType() {
+        assertEquals(172, Verdict.capHr(Verdict.Plan.QUALITY, 153))
+        assertEquals(153, Verdict.capHr(Verdict.Plan.LONG, 153))
+        assertEquals(135, Verdict.capHr(Verdict.Plan.EASY, 153))
+        assertNull(Verdict.capHr(Verdict.Plan.REST, 153))
+    }
 }
