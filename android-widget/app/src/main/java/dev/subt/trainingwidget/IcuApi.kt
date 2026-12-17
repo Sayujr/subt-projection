@@ -153,7 +153,7 @@ class IcuApi(private val creds: Credentials) {
         val ahead = merge(aheadEvents, emptyList())
 
         // ---- Project Fitness / Fatigue forward from today using planned loads
-        val doneEventIds = weekActivities.mapNotNull { it.optNum("paired_event_id")?.toLong() }.toSet()
+        val doneEventIds = weekActivities.mapNotNull { it.optNum("paired_event_id")?.toLong() }.toSet() + softPairs(weekEvents, weekActivities).keys
         // Fitness and Fatigue loads per day, each weighted by intervals.icu's per-sport factors
         val plannedList = events
             .filter { it.optString("category") == "WORKOUT" && it.optLong("id") !in doneEventIds && date(it) >= todayStr }
@@ -987,11 +987,22 @@ class IcuApi(private val creds: Credentials) {
         return n
     }
 
-    /** Planned events (marked done when an activity is paired with them) + unplanned completed activities. */
+    /** Unlinked done runs / rides matched to the day's unlinked planned workout of the same sport ([SoftPair]); event id → activity. */
+    private fun softPairs(events: List<JSONObject>, activities: List<JSONObject>): Map<Long, JSONObject> {
+        val eventIds = events.map { it.optLong("id") }.toSet()
+        val linkedActs = activities.filter { a -> a.optNum("paired_event_id")?.toLong()?.let { it in eventIds } == true }.map { it.optString("id") }.toSet()
+        val linkedEvents = activities.mapNotNull { it.optNum("paired_event_id")?.toLong() }.toSet()
+        val evs = events.map { SoftPair.Ev(it.optLong("id"), date(it), it.optString("type"), it.optString("name"), it.optString("description"), it.optString("start_date_local"), it.optString("category")) }
+        val acts = activities.map { SoftPair.Act(it.optString("id"), date(it), it.optString("type"), it.optString("start_date_local")) }
+        val byId = activities.associateBy { it.optString("id") }
+        return SoftPair.pairs(evs, acts, linkedEvents, linkedActs).mapNotNull { (e, a) -> byId[a]?.let { e to it } }.toMap()
+    }
+
+    /** Planned events (marked done when an activity is paired with them, or matched by [softPairs]) + unplanned completed activities. */
     private fun merge(events: List<JSONObject>, activities: List<JSONObject>): List<Workout> {
         val activityByEvent = activities.mapNotNull { a ->
             a.optNum("paired_event_id")?.toLong()?.let { it to a }
-        }.toMap()
+        }.toMap() + softPairs(events, activities)
         val used = mutableSetOf<String>()
         val out = mutableListOf<Workout>()
         for (e in events) {
