@@ -77,7 +77,7 @@
         android:textColor="@color/done"
         android:textSize="12sp"
         android:visibility="gone" />
-    <View
+    <FrameLayout
         android:id="@+id/ps_fill"
         android:layout_width="match_parent"
         android:layout_height="0dp"

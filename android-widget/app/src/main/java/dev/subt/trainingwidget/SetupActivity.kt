@@ -240,7 +240,7 @@ class SetupActivity : Activity() {
         }
         val dev = Deviations.compute(this).size
         section("acc", "Account", if (hasCreds) "Connected to intervals.icu" else "Not connected yet", !hasCreds, groups["acc"]!!)
-        section("num", "Your numbers", if (dev > 0) "$dev differ from intervals.icu" else "Weight, CP, RHR, HRV, SubT, PBs", !widgetMode, groups["num"]!!)
+        section("num", "Your numbers", if (dev > 0) "$dev differ from intervals.icu" else "Weight, CP, RHR, HRV, SubT, PBs", false, groups["num"]!!)
         section("send", "Send to intervals.icu", "Optional, asks before each change", false, groups["send"]!!)
         section("rules", "Rules", "Plan tolerance, streak bands, marathon power", false, rulesViews())
         section("targets", "Training targets", "Easy & E-Steady runs: ${RunTargetsStore.mode(this).label}", false, runTargetViews())
@@ -258,10 +258,10 @@ class SetupActivity : Activity() {
         val crashes = CrashLog.count(this)
         section("crash", "Crash reports", if (crashes == 0) "No crashes recorded" else "⚠ $crashes recorded, last ${CrashLog.lastTime(this)}", false, crashViews())
         section("dbg", "Debug log", if (DebugLog.isOn(this)) "On · off in ${DebugLog.hoursLeft(this)} h" else "Off · records requests and decisions for troubleshooting", false, debugViews())
-        section("not", "Notifications & refresh", if (batteryOk) "Background refresh allowed" else "⚠ Battery saving may block refresh", !batteryOk, groups["not"]!!)
+        section("not", "Notifications & refresh", if (batteryOk) "Background refresh allowed" else "⚠ Battery saving may block refresh", false, groups["not"]!!)
         val upd = Updater.available(this)
         section("update", "App updates", if (upd != null) "⚠ ${upd.name} ready to install (you have ${Updater.currentName(this)})" else "Version ${Updater.currentName(this)}",
-            upd != null || intent?.getStringExtra(EXTRA_OPEN) == "update", updateViews())
+            intent?.getStringExtra(EXTRA_OPEN) == "update", updateViews())
         tail.forEach { root.addView(it) }
     }
 
