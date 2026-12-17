@@ -100,26 +100,57 @@ object TravelUi {
         col.addView(r)
     }
 
-    /** One small pill: "👟 10k · N wk" (blue on pace, amber at risk, red ended), with an amber ● when Check steps has a day to fix. Tap: Streaks › Steps. */
+    /**
+     * One small pill: a ring (this week's average against the line), then "20k wk 63% · need 25.5k/day · 10k streak 37 wk" (the highest line
+     * still within reach; "✓ on pace" once the average meets it; "5k wk · missed this week"), green on pace, amber behind, with an amber ●
+     * when Check steps has a day to fix. The steps are intervals.icu's, with Health Connect's lower count on the days Check steps flags.
+     * Tap: Streaks › Steps.
+     */
     private fun stepsPill(a: Activity, ui: GymUi, col: LinearLayout) {
         val v = StepsStore.view(a) ?: return
         val n = v.weekStreaks[Steps.PILL_LINE]?.current ?: 0
-        val color = when (v.pill) { Steps.Pill.ON_PACE -> BLUE; Steps.Pill.AT_RISK -> GymColors.WARN; Steps.Pill.ENDED -> GymColors.BAD }
+        val lower = runCatching {
+            StepsCheck.rows(v.steps, StepsCheckRun.days(a), v.today, LocalTime.now().hour, 7)
+                .filter { it.state == StepsCheck.State.MISMATCH }.associate { it.date to it.hc.count }
+        }.getOrDefault(emptyMap())
+        val t = Steps.weekTarget(Steps.lowered(v.steps, lower), v.today)
+        val color = if (t.onPace) GymColors.GOOD else GymColors.WARN
+        val label = Steps.targetPill(t, n)
         val p = TextView(a).apply {
             val check = StepsCheckRun.needsAttention(a)
-            text = if (!check) Steps.pillText(v.pill, n) else android.text.SpannableString(Steps.pillText(v.pill, n) + "  ●").apply {
+            text = if (!check) label else android.text.SpannableString("$label  ●").apply {
                 setSpan(android.text.style.ForegroundColorSpan(GymColors.WARN), length - 1, length, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             textSize = 12.5f; setTextColor(color)
             background = GradientDrawable().apply { cornerRadius = ui.dp(14).toFloat(); setStroke(ui.dp(1), (color and 0x00FFFFFF) or 0x80000000.toInt()); setColor((color and 0x00FFFFFF) or 0x1A000000) }
-            setPadding(ui.dp(10), ui.dp(4), ui.dp(10), ui.dp(4))
-            contentDescription = if (check) "Steps streak · a day's steps don't match Garmin" else "Steps streak"
+            val ring = RingDrawable(t.pct / 100f, color, GymColors.TRACK, ui.dpf(2.5f)).apply { setBounds(0, 0, ui.dp(18), ui.dp(18)) }
+            setCompoundDrawablesRelative(ring, null, null, null)
+            compoundDrawablePadding = ui.dp(6)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(ui.dp(8), ui.dp(4), ui.dp(10), ui.dp(4))
+            contentDescription = "Steps: $label" + if (check) " · a day's steps don't match Garmin" else ""
             setOnClickListener { a.startActivity(android.content.Intent(a, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "STREAKS").putExtra(MainActivity.EXTRA_SCROLL, MainActivity.SCROLL_STEPS)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
         }
         val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(ui.dp(2), 0, 0, ui.dp(8)) }
         r.addView(p)
         col.addView(r)
+    }
+
+    /** A small progress ring ([frac] of a full turn from the top), for the steps pill. */
+    class RingDrawable(private val frac: Float, color: Int, track: Int, private val stroke: Float) : android.graphics.drawable.Drawable() {
+        private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = stroke; this.color = track }
+        private val fg = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = stroke; this.color = color; strokeCap = Paint.Cap.ROUND }
+        override fun draw(c: Canvas) {
+            val b = bounds
+            val r = RectF(b.left + stroke / 2, b.top + stroke / 2, b.right - stroke / 2, b.bottom - stroke / 2)
+            c.drawArc(r, 0f, 360f, false, bg)
+            if (frac > 0f) c.drawArc(r, -90f, 360f * frac.coerceIn(0f, 1f), false, fg)
+        }
+        override fun setAlpha(alpha: Int) { bg.alpha = alpha; fg.alpha = alpha }
+        override fun setColorFilter(cf: android.graphics.ColorFilter?) { bg.colorFilter = cf; fg.colorFilter = cf }
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
     }
 
     /**

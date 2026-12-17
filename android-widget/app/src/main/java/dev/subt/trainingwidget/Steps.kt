@@ -133,6 +133,52 @@ object Steps {
         Pill.ENDED -> "👟 10k · ended"
     }
 
+    // ---------------------------------------------------------------- the week target on the Today pill
+
+    /** Above this a day's need is out of reach: the pill moves down to the next line. */
+    const val MAX_NEED_PER_DAY = 40000
+
+    /**
+     * This week's target for the Today pill: [line] (5k / 10k / 20k), the average so far [avg] (steps Monday to today over the days so far,
+     * today included, a day without a count as 0: never overstated), [pct] of the line (capped at 100), and [need] a day for the rest of the
+     * week, today included (rounded down to 0.1k). [missed]: even 5k can't be reached any more.
+     */
+    data class WeekTarget(val line: Int, val avg: Double, val pct: Int, val need: Int, val onPace: Boolean, val missed: Boolean)
+
+    /** Steps the rest of the week (today included, [daysLeft] days) needs a day for the week to reach [line] × 7, rounded down to 100. */
+    fun needPerDay(line: Int, total: Int, daysLeft: Int): Int {
+        val rest = (line * 7 - total).coerceAtLeast(0)
+        if (daysLeft <= 0) return rest
+        return (rest / daysLeft) / 100 * 100
+    }
+
+    /** The highest line still within reach this week (a need of at most [MAX_NEED_PER_DAY] a day); 5k marked missed when none is. */
+    fun weekTarget(steps: Map<LocalDate, Int>, today: LocalDate): WeekTarget {
+        val m = monday(today)
+        val elapsed = (ChronoUnit.DAYS.between(m, today) + 1).toInt()
+        var total = 0
+        for (k in 0 until elapsed) total += steps[m.plusDays(k.toLong())] ?: 0
+        val avg = total.toDouble() / elapsed
+        val left = 8 - elapsed
+        val line = LINES.lastOrNull { (it * 7 - total).coerceAtLeast(0).toDouble() / left <= MAX_NEED_PER_DAY }
+        val l = line ?: LINES.first()
+        return WeekTarget(l, avg, minOf(100, floor(avg * 100 / l).toInt()), needPerDay(l, total, left), avg >= l, line == null)
+    }
+
+    /** "20k wk 63% · need 25.5k/day", "20k wk ✓ on pace", "5k wk · missed this week". */
+    fun targetText(t: WeekTarget): String = when {
+        t.missed -> "${k(t.line)} wk · missed this week"
+        t.onPace -> "${k(t.line)} wk ✓ on pace"
+        else -> "${k(t.line)} wk ${t.pct}% · need ${String.format(java.util.Locale.US, "%.1f", t.need / 1000.0)}k/day"
+    }
+
+    /** The pill: the target, then the 10k weekly streak ("… · 10k streak 37 wk"). */
+    fun targetPill(t: WeekTarget, streakWeeks: Int): String = "${targetText(t)} · ${k(PILL_LINE)} streak $streakWeeks wk"
+
+    /** intervals.icu's counts with the lower Health Connect count on the days Check steps flags ([lower]): never raised. */
+    fun lowered(icu: Map<LocalDate, Int>, lower: Map<LocalDate, Int>): Map<LocalDate, Int> =
+        if (lower.isEmpty()) icu else icu.mapValues { (d, n) -> lower[d]?.takeIf { it in 0 until n } ?: n }
+
     /** Totals per calendar month ("2026-12" → steps), oldest first. */
     fun months(steps: Map<LocalDate, Int>): List<Pair<String, Int>> =
         steps.entries.groupBy { it.key.toString().take(7) }.map { (k, v) -> k to v.sumOf { it.value } }.sortedBy { it.first }
