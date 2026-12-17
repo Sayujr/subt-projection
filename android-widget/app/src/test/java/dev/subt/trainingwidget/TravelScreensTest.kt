@@ -199,4 +199,76 @@ class TravelScreensTest {
         assertTrue("note: $t", t.any { it.startsWith("Writes only the steps of those days in intervals.icu.") })
         assertTrue("switches: $t", t.contains("Walk from steps uses the lower number") && t.contains("Check every day at 21:00"))
     }
+
+    // ---------------------------------------------------------------- Busy times: Today with a busy evening, the Busy times screen, widgets
+
+    /** Sample busy times: an evening today, and a few used before (generic names, no real schedule). */
+    private fun seedBusy() {
+        var s = BusyTimes.State()
+        val t0 = System.currentTimeMillis() - 20L * 86_400_000
+        fun add(b: BusyBlock, d: LocalDate, n: Int) { repeat(n) { i -> s = BusyTimes.add(s, b, d.minusDays(7L * (i + 1)), false, t0 + i * 1000L, t0 + i * 1000L + b.startMin) } }
+        add(BusyBlock(17 * 60 + 35, 19 * 60, "Evening"), today, 3)
+        add(BusyBlock(17 * 60 + 35, 18 * 60 + 30, "Evening"), today, 2)
+        add(BusyBlock(7 * 60 + 30, 8 * 60 + 30, "Meeting"), today, 2)
+        add(BusyBlock(12 * 60, 13 * 60, "Lunch"), today, 1)
+        s = BusyTimes.add(s, BusyBlock(17 * 60 + 35, 19 * 60, "Evening"), today, false, System.currentTimeMillis())
+        BusyStore.save(ctx, s)
+    }
+
+    /** Measures [v] at phone width (natural height), draws it on the app's background and saves [name].png; returns its words. */
+    private fun snap(v: View, name: String): List<String> {
+        val w = (412 * v.resources.displayMetrics.density).toInt()
+        v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        val h = v.measuredHeight.coerceIn(1, 16000)
+        v.layout(0, 0, w, h)
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp); c.drawColor(0xFF0F1218.toInt()); v.draw(c)
+        FileOutputStream(File(outDir, "$name.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return texts(v)
+    }
+
+    /** Today (normal mode): the top (steps pill, walks), the run windows card and Busy today under it, as MainActivity stacks them. */
+    private fun todayParts(name: String): List<String> {
+        TravelStore.saveTrip(ctx, null)
+        val act = Robolectric.buildActivity(Activity::class.java).create().get()
+        val col = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
+        ScrollView(act).addView(col)
+        runCatching { TravelUi.homeTop(act, col) {} }
+        runCatching { AppScreens(act, 412) {}.runWindowCard(col) }
+        BusyUi.todayCard(act, col)
+        return snap(col, name)
+    }
+
+    @Test fun busyTimesScreens() {
+        val errors = StringBuilder()
+        // Today with nothing busy: one quiet line
+        BusyStore.save(ctx, BusyTimes.State())
+        runCatching {
+            val t = todayParts("today_busy_none")
+            assertTrue("quiet line: $t", t.any { it.contains("Busy today") && it.contains("none") })
+        }.onFailure { errors.append("today none: $it\n") }
+        // Today with a busy evening
+        seedBusy()
+        runCatching {
+            val t = todayParts("today_busy")
+            assertTrue("busy line: $t", t.any { it.contains("17:35–19:00") })
+        }.onFailure { errors.append("today busy: $it\n") }
+        // the Busy times screen
+        runCatching {
+            val act = Robolectric.buildActivity(BusyActivity::class.java,
+                android.content.Intent(ctx, BusyActivity::class.java).putExtra(BusyActivity.EXTRA_DATE, today.toString())).setup().get()
+            val root = act.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+            val inner = if (root is ScrollView) root.getChildAt(0) else root
+            (inner.parent as? ViewGroup)?.removeView(inner)
+            val t = snap(inner, "busy_screen")
+            assertTrue("history chips: $t", t.any { it.contains("Meeting") })
+        }.onFailure { errors.append("busy screen: $it\n${it.stackTrace.take(6).joinToString("\n") { s -> "    at $s" }}\n") }
+        // widgets with the busy evening on their day bar
+        for (k in listOf(PlanWidgets.Kind.SMART, PlanWidgets.Kind.COUNTDOWN, PlanWidgets.Kind.MOVE_NORMAL)) runCatching {
+            val (w, h) = size(k); widget("busy_${k.name.lowercase()}", k, w, h)
+        }.onFailure { errors.append("widget ${k.name}: $it\n") }
+        File(outDir, "busy_errors.txt").writeText(errors.toString().ifEmpty { "No busy-times rendering errors.\n" })
+        BusyStore.save(ctx, BusyTimes.State())
+        assertEquals("busy render errors: $errors", "", errors.toString())
+    }
 }
