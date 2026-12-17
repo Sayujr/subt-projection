@@ -51,6 +51,8 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         if (creds != null) runCatching { StepsStore.sync(ctx, creds) }.onFailure { DebugLog.error("steps sync failed", it) }
         // Health Connect's steps (read only, only when allowed): the walk from steps uses the lower number, and Check Steps compares them
         runCatching { if (StepsCheckRun.status(ctx) != HcStepsSource.Status.UNAVAILABLE || inputData.getBoolean(FORCE, false)) StepsCheckRun.refreshIfStale(ctx, 10 * 60_000L) }
+        // walks from steps of the last 7 days: their activities and planned runs, read only, only while a day may be due
+        if (creds != null) runCatching { PastWalksRun.syncIfDue(ctx, creds) }.onFailure { DebugLog.error("walks from steps: past days not read", it) }
         if (creds != null && Prefs.coachSync(ctx)) runCatching { CoachSync.run(ctx, creds) }
         // PBs change rarely: refresh daily (or on a manual refresh)
         if (creds != null) {

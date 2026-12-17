@@ -230,6 +230,27 @@ class IcuApi(private val creds: Credentials) {
                 it.optString("start_date_local").takeIf { s -> s.isNotBlank() }, it.optInt("moving_time", 0)) }
     }
 
+    /**
+     * The walk from steps of past days ([PastWalksRun]), read only, one events and one activities read for [start]..[end]: the days' planned
+     * workouts merged with what was done (an open planned run shows as not done), and the activities' own rows (name, type, time).
+     */
+    fun fetchPastDays(start: LocalDate, end: LocalDate): Pair<List<Workout>, List<ActRow>> {
+        val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        val s = start.toString()
+        val e = end.toString()
+        val events = getArray("/athlete/$ath/events", mapOf("oldest" to s, "newest" to end.plusDays(1).toString())).objects().filter {
+            val cat = it.optString("category")
+            (cat == "WORKOUT" || cat.startsWith("RACE")) && date(it) in s..e && it.optLong("id") !in BuildPending.hidden
+        }.sortedBy { it.optString("start_date_local") }
+        val acts = getArray("/athlete/$ath/activities", mapOf("oldest" to s, "newest" to end.plusDays(1).toString()))
+            .objects().filter { date(it) in s..e }.sortedBy { it.optString("start_date_local") }
+        val rows = acts.filter { it.has("start_date_local") && !it.has("_note") && it.optString("id").isNotBlank() }
+            .map { ActRow(it.optString("id"), if (it.isNull("type")) "" else it.optString("type"), if (it.isNull("name")) "" else it.optString("name"),
+                date(it), if (it.isNull("icu_training_load")) null else it.optNum("icu_training_load")?.roundToInt(),
+                it.optString("start_date_local").takeIf { x -> x.isNotBlank() }, it.optInt("moving_time", 0)) }
+        return merge(events, acts) to rows
+    }
+
     /** Daily wellness rows (id, ctl, atl, ctlLoad) for one calendar year; [Years refresh] aggregates them. */
     fun fetchWellnessYear(year: Int, today: LocalDate = LocalDate.now()): List<YearsData.Row> {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")

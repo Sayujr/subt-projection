@@ -60,7 +60,8 @@ object TravelWrites {
      * day; found, it's recorded (with Undo); not found, the mark is cleared so it can be added again. Blocking.
      */
     fun resolvePending(ctx: Context, creds: Credentials, today: LocalDate = LocalDate.now()) {
-        for (date in listOf(today.minusDays(1), today)) {
+        // today and the past days a walk may be added for ([PastWalks.DAYS_BACK])
+        for (date in (PastWalks.DAYS_BACK downTo 0).map { today.minusDays(it.toLong()) }) {
             val mark = proxyFor(ctx, date)
             if (!ProxyWalk.pendingDue(mark, System.currentTimeMillis())) continue
             IcuWriteLock.hold {

@@ -1,0 +1,313 @@
+package dev.subt.trainingwidget
+
+import android.app.Activity
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.TextStyle
+import java.util.Locale
+
+/**
+ * Walks from steps for past days, pure (no Android), tested. The same rules as today's walk ([ProxyWalk]: 3,000 everyday steps and the
+ * day's logged runs and walks taken off, 110 steps a minute, rounded down, 20 minutes or more), for each day from yesterday back to
+ * [DAYS_BACK] days ago, with that day's steps (the lower of intervals.icu and Health Connect while Settings › Steps says so) and that day's
+ * activities in intervals.icu. A day that already has the app's walk ([ProxyWalk.WALK_NAME]) in intervals.icu, or a local record of one
+ * (added, still being added, or undone), is left out: a walk is never added twice, and an undone day is left alone.
+ *
+ * Normal days only offer Add / Add all. In travel mode, from [AUTO_FROM_HOUR] the morning refresh adds a past trip day on its own only when
+ * every check of [autoWait] passes; any doubt and it waits for a tap.
+ */
+object PastWalks {
+    const val DAYS_BACK = 7
+    /** Travel mode adds past days on its own from this hour (local), in the background refresh. */
+    const val AUTO_FROM_HOUR = 8
+
+    /** One activity of the day in intervals.icu (type, name, moving time). */
+    data class Act(val type: String, val name: String, val seconds: Int)
+
+    /**
+     * One past day as read: [steps] the count the walk uses (null: no count), [acts] the day's activities in intervals.icu, [openRun] a
+     * planned run that day not done, [recorded] the app's own local record for the day (added, being added, or undone).
+     */
+    data class Day(val date: LocalDate, val steps: Int?, val acts: List<Act>, val openRun: Boolean = false, val recorded: Boolean = false)
+
+    /** A day whose walk is not in intervals.icu: [minutes] (rounded down), from [steps]. */
+    data class Due(val date: LocalDate, val minutes: Int, val steps: Int) {
+        val load: Int get() = ProxyWalk.load(minutes)
+    }
+
+    fun workouts(d: Day): List<Workout> = d.acts.map { Workout(it.name, it.type, it.seconds, 0, 0.0, WorkoutStatus.DONE, d.date.toString()) }
+
+    /** The walk due for [d], or null: no step count, the app's walk already there (by name, or the local record), or under 20 minutes. */
+    fun dueDay(d: Day): Due? {
+        if (d.recorded) return null
+        val s = d.steps ?: return null
+        if (ProxyWalk.alreadyAdded(d.acts.map { it.type to it.name })) return null
+        val m = ProxyWalk.proposal(s, workouts(d)) ?: return null
+        return Due(d.date, m, s)
+    }
+
+    /** The past days due (yesterday back to [DAYS_BACK] days ago; today is [TravelWrites.proposal]'s), newest first. */
+    fun due(days: List<Day>, today: LocalDate): List<Due> =
+        days.filter { it.date.isBefore(today) && !it.date.isBefore(today.minusDays(DAYS_BACK.toLong())) }
+            .distinctBy { it.date }.mapNotNull { dueDay(it) }.sortedByDescending { it.date }
+
+    // ---------------------------------------------------------------- travel: added on their own
+
+    /** Why a due day waits for a tap instead of being added on its own ([NONE]: it may be added). */
+    enum class Wait(val why: String) {
+        NONE(""),
+        TOO_EARLY("before 08:00"),
+        NOT_TRAVEL("not a day of the trip"),
+        NOT_FINISHED("the day isn't over"),
+        NOT_SYNCED("the step count wasn't synced after the day ended"),
+        NOT_READ("intervals.icu wasn't read after the day ended"),
+        TOO_LONG("more than 4h of walking"),
+        RUN_OPEN("a planned run that day is still open"),
+        FLAGGED("Check steps: intervals.icu and Health Connect disagree that day"),
+        HC_NOT_FRESH("Health Connect's count for that day isn't in yet"),
+    }
+
+    /** The moment [date] ended (local midnight after it), in ms. */
+    fun endOf(date: LocalDate, zone: ZoneId): Long = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+
+    /**
+     * Whether [due] may be added on its own (travel mode). Every one must hold, else it waits for a tap:
+     *  - it is [AUTO_FROM_HOUR] or later ([nowHour]);
+     *  - [tripDay]: the day is a travel day within the trip's dates;
+     *  - the day is over (before [today]), the step count was synced after it ended ([stepsSyncedAt]) and the day's activities were read
+     *    after it ended ([readAt]);
+     *  - at most [ProxyWalk.AUTO_MAX_MINUTES] minutes;
+     *  - no planned run that day is still open ([openRun]);
+     *  - Check steps doesn't flag the day ([flagged]: intervals.icu and Health Connect differ, or unsure) and Health Connect's count for it
+     *    is in when it is used ([hcDoubt]).
+     */
+    fun autoWait(due: Due, today: LocalDate, nowHour: Int, tripDay: Boolean, stepsSyncedAt: Long, readAt: Long, openRun: Boolean,
+                 flagged: Boolean, hcDoubt: Boolean, zone: ZoneId = ZoneId.systemDefault()): Wait {
+        val end = endOf(due.date, zone)
+        return when {
+            nowHour < AUTO_FROM_HOUR -> Wait.TOO_EARLY
+            !tripDay -> Wait.NOT_TRAVEL
+            !due.date.isBefore(today) -> Wait.NOT_FINISHED
+            stepsSyncedAt < end -> Wait.NOT_SYNCED
+            readAt < end -> Wait.NOT_READ
+            due.minutes > ProxyWalk.AUTO_MAX_MINUTES || due.minutes < ProxyWalk.MIN_MINUTES -> Wait.TOO_LONG
+            openRun -> Wait.RUN_OPEN
+            flagged -> Wait.FLAGGED
+            hcDoubt -> Wait.HC_NOT_FRESH
+            else -> Wait.NONE
+        }
+    }
+
+    /** Check steps flags [date]: intervals.icu and Health Connect differ that day (either way, or unsure). */
+    fun flagged(rows: List<StepsCheck.Row>, date: LocalDate): Boolean = rows.any { it.date == date && it.state == StepsCheck.State.MISMATCH }
+
+    /** A day within the trip's dates that travel mode counts as a travel day. */
+    fun tripDay(date: LocalDate, tripStart: LocalDate?, tripEnd: LocalDate?, travelDay: Boolean): Boolean =
+        travelDay && tripStart != null && tripEnd != null && !date.isBefore(tripStart) && !date.isAfter(tripEnd)
+
+    // ---------------------------------------------------------------- texts
+
+    /** "Mon 14 Dec". */
+    fun dayLabel(d: LocalDate): String = Gym.dayLabel(d) + " " + d.month.getDisplayName(TextStyle.SHORT, Locale.US)
+
+    /** "yesterday", or "Mon 14 Dec". */
+    fun dayWord(d: LocalDate, today: LocalDate): String = if (d == today.minusDays(1)) "yesterday" else dayLabel(d)
+
+    /** "walk 1h20 · load 12". */
+    fun rowText(minutes: Int, load: Int = ProxyWalk.load(minutes)): String = "walk ${Fmt.dur(minutes)} · load $load"
+
+    /** "3 days · load 36 not in intervals.icu" (today's walk so far included when [todayMin] is set). */
+    fun header(due: List<Due>, todayMin: Int?): String {
+        val n = due.size + if (todayMin != null) 1 else 0
+        val load = due.sumOf { it.load } + (todayMin?.let { ProxyWalk.load(it) } ?: 0)
+        return "$n day${if (n == 1) "" else "s"} · load $load not in intervals.icu"
+    }
+
+    /** "Add all 2 · load 30" (past days only; today waits for its count). */
+    fun addAllText(due: List<Due>): String = "Add all ${due.size} · load ${due.sumOf { it.load }}"
+
+    /** "3 walks added · load 34". */
+    fun addedText(n: Int, load: Int): String = "$n walk${if (n == 1) "" else "s"} added · load $load"
+
+    /** The Focus home line: "Added while away: 3 walks · load 34 ›". */
+    fun awayLine(n: Int, load: Int): String = "Added while away: $n walk${if (n == 1) "" else "s"} · load $load ›"
+
+    /** The Focus home line when nothing was added yet: "Walks from steps: 2 days to add · load 30 ›". */
+    fun toAddLine(due: List<Due>): String = "Walks from steps: ${due.size} day${if (due.size == 1) "" else "s"} to add · load ${due.sumOf { it.load }} ›"
+
+    /** One walk added on its own (for the morning notice). */
+    data class Added(val date: LocalDate, val minutes: Int, val load: Int, val steps: Int)
+
+    /** "Walk added for yesterday: 1h40 · load 15", or "3 walks added · load 34". */
+    fun noticeTitle(added: List<Added>, today: LocalDate): String =
+        if (added.size == 1) added[0].let { "Walk added for ${dayWord(it.date, today)}: ${Fmt.dur(it.minutes)} · load ${it.load}" }
+        else addedText(added.size, added.sumOf { it.load })
+
+    /** "from 22,410 steps · Undo", or "Sun 13 Dec 1h10 · Mon 14 Dec 1h05 · Tue 15 Dec 1h40 · Undo". */
+    fun noticeText(added: List<Added>): String =
+        if (added.size == 1) "from ${Steps.fmt(added[0].steps)} steps · Undo"
+        else added.sortedBy { it.date }.joinToString(" · ") { "${dayLabel(it.date)} ${Fmt.dur(it.minutes)}" } + " · Undo"
+}
+
+/**
+ * Walks from steps for past days on the phone: the last read of the days' activities in intervals.icu (read only, kept for the Today card),
+ * the travel-mode morning add (with one notice, Undo), and the taps. Every write goes through [TravelWrites.addProxyWalk] (the same POST,
+ * the same change-log record with Undo, never twice for a day) and [TravelWrites.undoProxy].
+ */
+object PastWalksRun {
+    /** Notice: walks from steps added on their own for past days (with Undo). */
+    const val NOTICE_ID = 119
+    /** The background refresh reads the days again after this long (only while a day may be due). */
+    const val MAX_AGE_MS = 20 * 60_000L
+
+    private fun sp(ctx: Context) = ctx.getSharedPreferences("past_walks", Context.MODE_PRIVATE)
+
+    /** The last read: when, the window, each day's activities, the days with a planned run still open. */
+    data class Cache(val at: Long, val from: LocalDate, val to: LocalDate, val acts: Map<LocalDate, List<PastWalks.Act>>, val openRun: Set<LocalDate>)
+
+    fun cache(ctx: Context): Cache? {
+        val raw = sp(ctx).getString("cache", null) ?: return null
+        return runCatching { parse(raw) }.getOrNull()
+    }
+
+    fun parse(raw: String): Cache {
+        val o = JSONObject(raw)
+        val acts = HashMap<LocalDate, List<PastWalks.Act>>()
+        val ao = o.getJSONObject("acts")
+        for (k in ao.keys()) {
+            val a = ao.getJSONArray(k)
+            acts[LocalDate.parse(k)] = (0 until a.length()).map { i -> a.getJSONObject(i).let { PastWalks.Act(it.optString("t"), it.optString("n"), it.optInt("s")) } }
+        }
+        val op = o.getJSONArray("open")
+        return Cache(o.getLong("at"), LocalDate.parse(o.getString("from")), LocalDate.parse(o.getString("to")), acts, (0 until op.length()).map { LocalDate.parse(op.getString(it)) }.toSet())
+    }
+
+    fun save(ctx: Context, c: Cache) { sp(ctx).edit().putString("cache", toJson(c)).apply() }
+
+    fun toJson(c: Cache): String {
+        val ao = JSONObject()
+        for ((d, l) in c.acts) ao.put(d.toString(), JSONArray().apply { l.forEach { put(JSONObject().put("t", it.type).put("n", it.name).put("s", it.seconds)) } })
+        val o = JSONObject().put("at", c.at).put("from", c.from.toString()).put("to", c.to.toString()).put("acts", ao)
+            .put("open", JSONArray().apply { c.openRun.forEach { put(it.toString()) } })
+        return o.toString()
+    }
+
+    /** Reads the window's activities and planned runs from intervals.icu (read only) and keeps them. Blocking. */
+    fun fetch(ctx: Context, creds: Credentials, today: LocalDate = LocalDate.now()): Cache {
+        val from = today.minusDays(PastWalks.DAYS_BACK.toLong())
+        val (wk, rows) = IcuApi(creds).fetchPastDays(from, today)
+        val acts = rows.mapNotNull { r -> runCatching { LocalDate.parse(r.date.take(10)) }.getOrNull()?.let { it to PastWalks.Act(r.type, r.name, r.seconds) } }
+            .groupBy({ it.first }, { it.second })
+        val open = wk.filter { it.type.contains("Run", ignoreCase = true) && it.status != WorkoutStatus.DONE }
+            .mapNotNull { runCatching { LocalDate.parse(it.date.take(10)) }.getOrNull() }.toSet()
+        val c = Cache(System.currentTimeMillis(), from, today, acts, open)
+        save(ctx, c)
+        DebugLog.decision(ctx, "walks from steps: read ${rows.size} activities of the last ${PastWalks.DAYS_BACK} days")
+        return c
+    }
+
+    /** Whether a past day of the window may be due on its steps alone (an upper bound): otherwise intervals.icu isn't read at all. */
+    fun anyCandidate(ctx: Context, today: LocalDate = LocalDate.now()): Boolean = (1..PastWalks.DAYS_BACK).any { k ->
+        val d = today.minusDays(k.toLong())
+        TravelWrites.proxyFor(ctx, d) == null && (StepsCheckRun.walkSteps(ctx, d)?.let { ProxyWalk.minutes(it, 0) >= ProxyWalk.MIN_MINUTES } ?: false)
+    }
+
+    /** Background: reads the window again when a day may be due and the last read is older than [maxAgeMs] (or from another day). Blocking. */
+    fun syncIfDue(ctx: Context, creds: Credentials, maxAgeMs: Long = MAX_AGE_MS) {
+        val today = LocalDate.now()
+        if (!anyCandidate(ctx, today)) return
+        val c = cache(ctx)
+        if (c != null && c.to == today && System.currentTimeMillis() - c.at in 0 until maxAgeMs) return
+        fetch(ctx, creds, today)
+    }
+
+    /** The past days of the window that the last read covers (read after the day ended), with their steps and local records. */
+    fun days(ctx: Context, today: LocalDate = LocalDate.now()): List<PastWalks.Day> {
+        val c = cache(ctx) ?: return emptyList()
+        val zone = ZoneId.systemDefault()
+        return (1..PastWalks.DAYS_BACK).mapNotNull { k ->
+            val d = today.minusDays(k.toLong())
+            if (d.isBefore(c.from) || d.isAfter(c.to) || c.at < PastWalks.endOf(d, zone)) return@mapNotNull null
+            PastWalks.Day(d, runCatching { StepsCheckRun.walkSteps(ctx, d) }.getOrNull(), c.acts[d].orEmpty(), d in c.openRun, TravelWrites.proxyFor(ctx, d) != null)
+        }
+    }
+
+    /** The past days due, newest first. */
+    fun due(ctx: Context, today: LocalDate = LocalDate.now()): List<PastWalks.Due> = runCatching { PastWalks.due(days(ctx, today), today) }.getOrDefault(emptyList())
+
+    /** The past walks the app added in the window and still in intervals.icu (not undone), newest first. */
+    fun added(ctx: Context, today: LocalDate = LocalDate.now()): List<FixLog.Rec> = (1..PastWalks.DAYS_BACK).mapNotNull { k ->
+        TravelWrites.proxyRec(ctx, today.minusDays(k.toLong()))?.takeIf { !it.undone }
+    }
+
+    fun minutesOf(r: FixLog.Rec): Int = (r.after?.optInt("moving_time") ?: 0) / 60
+    fun loadOf(r: FixLog.Rec): Int = r.after?.optInt("icu_training_load", ProxyWalk.load(minutesOf(r))) ?: ProxyWalk.load(minutesOf(r))
+
+    // ---------------------------------------------------------------- travel: added on their own
+
+    /**
+     * Travel mode (real travel only, never in the preview), from 08:00 in the background refresh: adds each due past day of the trip that
+     * passes every check of [PastWalks.autoWait]; the others wait for a tap. One notice for what was added, with Undo (a write result: it
+     * goes out in the days before a race too, neutrally; queued notices wait out quiet hours). Blocking.
+     */
+    fun autoAdd(ctx: Context, today: LocalDate = LocalDate.now(), now: LocalTime = LocalTime.now()) {
+        if (now.hour < PastWalks.AUTO_FROM_HOUR || QuietHours.isQuiet(now)) return
+        if (PreviewStore.active(ctx)) return
+        if (!TravelStore.isTravelDay(ctx, today)) return
+        val trip = TravelStore.trip(ctx) ?: return
+        val creds = Prefs.credentials(ctx) ?: return
+        runCatching { syncIfDue(ctx, creds) }.onFailure { DebugLog.error("walks from steps: past days not read", it) }
+        val c = cache(ctx) ?: return
+        val due = due(ctx, today)
+        if (due.isEmpty()) return
+        val rows = runCatching { StepsCheck.rows(StepsStore.all(ctx), StepsCheckRun.days(ctx), today, now.hour) }.getOrDefault(emptyList())
+        val syncedAt = StepsStore.syncedAt(ctx)
+        val added = ArrayList<PastWalks.Added>()
+        val recs = ArrayList<FixLog.Rec>()
+        for (d in due.sortedBy { it.date }) {
+            val tripDay = PastWalks.tripDay(d.date, trip.start, trip.end, runCatching { TravelStore.isTravelDay(ctx, d.date) }.getOrDefault(false))
+            val hcDoubt = runCatching { StepsCheckRun.hcDoubt(ctx, d.date) }.getOrDefault(true)
+            val w = PastWalks.autoWait(d, today, now.hour, tripDay, syncedAt, c.at, d.date in c.openRun, PastWalks.flagged(rows, d.date), hcDoubt)
+            if (w != PastWalks.Wait.NONE) {
+                DebugLog.decision(ctx, "travel: walk from steps for ${d.date} not added on its own (${w.why}): tap to add")
+                continue
+            }
+            runCatching { TravelWrites.addProxyWalk(ctx, d.date, d.minutes, auto = true) }
+                .onSuccess { rec -> val m = minutesOf(rec); added += PastWalks.Added(d.date, m, loadOf(rec), d.steps); recs += rec }
+                .onFailure { DebugLog.error("travel: walk from steps for ${d.date} not added", it) }
+        }
+        if (recs.isEmpty()) return
+        Notifier.post(ctx, Notifier.DAILY, NOTICE_ID, PastWalks.noticeTitle(added, today), PastWalks.noticeText(added), "HOME", undo = IcuUndo.fix(recs.map { it.id }))
+    }
+
+    // ---------------------------------------------------------------- foreground
+
+    @Volatile private var busy = false
+    @Volatile private var lastTry = 0L
+
+    /** Foreground: reads the window again when a day may be due and the last read is old, then [done] on the main thread. */
+    fun refreshAsync(a: Activity, done: () -> Unit) {
+        if (busy || Net.offline) return
+        val now = System.currentTimeMillis()
+        if (now - lastTry < MAX_AGE_MS) return
+        val creds = Prefs.credentials(a) ?: return
+        busy = true; lastTry = now
+        val app = a.applicationContext
+        Thread {
+            val before = cache(app)?.at
+            try { runCatching { syncIfDue(app, creds) }.onFailure { DebugLog.error("walks from steps: past days not read", it) } } finally { busy = false }
+            if (cache(app)?.at != before) a.runOnUiThread { if (!a.isFinishing) done() }
+        }.start()
+    }
+
+    /** "added Wed 08:00". */
+    fun addedAt(r: FixLog.Rec): String {
+        val t = Instant.ofEpochMilli(r.at).atZone(ZoneId.systemDefault())
+        return "added ${t.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)} ${String.format(Locale.US, "%02d:%02d", t.hour, t.minute)}"
+    }
+}

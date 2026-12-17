@@ -17,6 +17,7 @@ import java.time.ZoneId
  *  114 plan reminder (an exact alarm [TravelAlarm] 30 min before a saved pick; from 05:00 only for a time you set yourself)
  *                                                                       115 walk from steps added (with Undo)
  *  116 10k steps week at risk                                           117 walk from steps to add (normal days: tap to add)
+ *  119 walks from steps added for past trip days (08:00, with Undo; [PastWalksRun.NOTICE_ID])
  */
 object TravelNotify {
     const val PLAN_ID = 110
@@ -40,6 +41,11 @@ object TravelNotify {
 
         // a walk write whose answer never came: checked in intervals.icu, recorded or cleared (then it may be added again below)
         Prefs.credentials(ctx)?.let { cr -> runCatching { TravelWrites.resolvePending(ctx, cr, today) }.onFailure { DebugLog.error("travel: pending walk check failed", it) } }
+
+        // walks from steps of past trip days (last 7): added on their own from 08:00 when every check passes ([PastWalksRun.autoAdd]: day over,
+        // steps synced after it, at most 4h, no open planned run, Check steps happy), with one notice and Undo; any doubt: Add on Today
+        if (travel && now.hour >= PastWalks.AUTO_FROM_HOUR) runCatching { PastWalksRun.autoAdd(ctx, today, now) }
+            .onFailure { DebugLog.error("travel: past walks from steps not added", it) }
 
         // walk from steps: added on its own in travel mode after 21:00 (visible, undoable), only from fresh data; auto-add is part of travel
         // mode, not a notice setting. Any doubt: it waits on Today as "Tap to add".

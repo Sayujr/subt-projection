@@ -132,8 +132,9 @@ object PhaseNotify {
     const val LOAD_ADD_RESULT_ID = 74
 
     /** Notices of the app's own writes and tap results: 40 update ready, 66 bike removed (Restore), 67 gym moved, 68 undo result,
-     *  69 intervals.icu updated, 74 one-tap add result, 115 walk from steps added (Undo). Never gated. */
-    val WRITE_NOTICES = setOf(40, 66, 67, 68, 69, LOAD_ADD_RESULT_ID, 115)
+     *  69 intervals.icu updated, 74 one-tap add result, 115 walk from steps added (Undo), 119 walks from steps added for past days (Undo).
+     *  Never gated. */
+    val WRITE_NOTICES = setOf(40, 66, 67, 68, 69, LOAD_ADD_RESULT_ID, 115, 119)
 
     /** "Do more load" pushes, held back in a taper: 22 missed-session options, 70 load pace, 71 load gap (one-tap add), 73 week at risk
      *  (its fix adds load), 111 travel long run, 112 travel steps to 20k, 116 10k steps week at risk, 117 walk from steps to add. */

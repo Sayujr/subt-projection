@@ -122,9 +122,23 @@ object TravelUi {
         col.addView(r)
     }
 
-    /** Walk from steps: "Added: walk 48m · load 7 · Undo" once added; otherwise (when steps imply 20+ unlogged minutes) "Tap to add". */
-    fun proxyCard(a: Activity, ui: GymUi, col: LinearLayout, onChange: () -> Unit) {
+    /**
+     * Walk from steps: "Added: walk 48m · load 7 · Undo" once added; otherwise (when steps imply 20+ unlogged minutes) "Tap to add".
+     * With [past] and a past day of the last 7 to show (a walk not in intervals.icu, or one the app added), the card lists them all
+     * ([pastCard]), today's walk included.
+     */
+    fun proxyCard(a: Activity, ui: GymUi, col: LinearLayout, onChange: () -> Unit, past: Boolean = true) {
         val today = LocalDate.now()
+        if (past) {
+            runCatching { PastWalksRun.refreshAsync(a) { onChange() } }
+            val due = PastWalksRun.due(a, today)
+            val added = PastWalksRun.added(a, today)
+            if (due.isNotEmpty() || added.isNotEmpty()) {
+                runCatching { StepsCheckRun.refreshAsync(a) { onChange() } }
+                pastCard(a, ui, col, due, added, onChange)
+                return
+            }
+        }
         val rec = TravelWrites.proxyRec(a, today)
         if (rec != null) {
             if (rec.undone) return
@@ -173,6 +187,177 @@ object TravelUi {
                         .onFailure { SessionFlow.fail(a, it) }
                 }.start()
             }.setNegativeButton("Not now", null).show()
+    }
+
+    // ---------------------------------------------------------------- walks from steps, last 7 days
+
+    private const val INFO = "Steps beyond 3,000 everyday steps and your logged runs and walks, at 110 a minute, rounded down. Load as intervals.icu's walk (40m = 6)."
+
+    /** "WALKS FROM STEPS · NOT LOGGED" (travel: "· ADDED WHILE AWAY"): today and the past days, Add / Undo each, Add all. */
+    private fun pastCard(a: Activity, ui: GymUi, col: LinearLayout, due: List<PastWalks.Due>, added: List<FixLog.Rec>, onChange: () -> Unit) {
+        val c = ui.card(col)
+        val travel = TravelStore.isTravellingForUi(a)
+        ui.label(c, if (travel && added.isNotEmpty()) "Walks from steps · added while away" else "Walks from steps · not logged", INFO)
+        pastList(a, ui, c, due, added, includeToday = true, onChange = onChange)
+    }
+
+    /**
+     * The list itself (the Today card, and the Focus home's list): a header, a row per day (today first, then newest first) with Add or
+     * Undo, Add all for two or more past days, and the footnotes. Writes only on a tap, never in the preview.
+     */
+    private fun pastList(a: Activity, ui: GymUi, c: LinearLayout, due: List<PastWalks.Due>, added: List<FixLog.Rec>, includeToday: Boolean, onChange: () -> Unit) {
+        val today = LocalDate.now()
+        val travel = TravelStore.isTravellingForUi(a)
+        val previewing = PreviewStore.active(a)
+        val todayRec = if (includeToday) TravelWrites.proxyRec(a, today)?.takeIf { !it.undone } else null
+        val todayMin = if (includeToday && todayRec == null) TravelWrites.proposal(a, today) else null
+        val addedLoad = added.sumOf { PastWalksRun.loadOf(it) }
+
+        // header
+        when {
+            travel && added.isNotEmpty() -> ui.text(c, PastWalks.addedText(added.size, addedLoad), 18f, GymColors.GOOD, bold = true, top = 4)
+            due.isNotEmpty() || todayMin != null -> ui.text(c, PastWalks.header(due, todayMin), 18f, GymColors.TEXT, bold = true, top = 4)
+            else -> {
+                val all = added + listOfNotNull(todayRec)
+                ui.text(c, PastWalks.addedText(all.size, all.sumOf { PastWalksRun.loadOf(it) }), 18f, GymColors.GOOD, bold = true, top = 4)
+            }
+        }
+
+        // today (travel: a line under the list instead, as it is added at 21:00 or the next morning)
+        if (todayRec != null) {
+            val m = PastWalksRun.minutesOf(todayRec)
+            walkRow(a, ui, c, "Today", PastWalks.rowText(m, PastWalksRun.loadOf(todayRec)), PastWalksRun.addedAt(todayRec), "Undo", GymColors.DIM) { undoWalk(a, ui, todayRec, onChange) }
+        } else if (todayMin != null && !travel) {
+            walkRow(a, ui, c, "Today", PastWalks.rowText(todayMin), if (LocalTime.now().hour < Steps.DAY_DONE_HOUR) "so far" else null, "Add", BLUE) {
+                if (previewing) ui.toast(PreviewStore.NOTHING_SAVED) else confirmProxy(a, todayMin, onChange)
+            }
+        }
+
+        // past days, newest first: Add for a walk not in intervals.icu, Undo for one the app added
+        val dueBy = due.associateBy { it.date }
+        val addedBy = added.mapNotNull { r -> runCatching { LocalDate.parse(r.date) }.getOrNull()?.let { it to r } }.toMap()
+        for (d in (dueBy.keys + addedBy.keys).sortedDescending()) {
+            val r = addedBy[d]
+            val x = dueBy[d]
+            if (r != null) {
+                walkRow(a, ui, c, PastWalks.dayLabel(d), PastWalks.rowText(PastWalksRun.minutesOf(r), PastWalksRun.loadOf(r)), PastWalksRun.addedAt(r), "Undo", GymColors.DIM) {
+                    undoWalk(a, ui, r, onChange)
+                }
+            } else if (x != null) {
+                walkRow(a, ui, c, PastWalks.dayLabel(d), PastWalks.rowText(x.minutes, x.load), null, "Add", BLUE) {
+                    if (previewing) ui.toast(PreviewStore.NOTHING_SAVED) else confirmPast(a, listOf(x), onChange)
+                }
+            }
+        }
+
+        // Add all (past days only: today waits for its count)
+        if (due.size >= 2) {
+            val b = TextView(a).apply {
+                text = PastWalks.addAllText(due); textSize = 14.5f; setTextColor(0xFF0B0E13.toInt())
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                background = GradientDrawable().apply { cornerRadius = ui.dp(18).toFloat(); setColor(GymColors.GOOD) }
+                setPadding(ui.dp(16), ui.dp(9), ui.dp(16), ui.dp(9))
+                setOnClickListener { if (previewing) ui.toast(PreviewStore.NOTHING_SAVED) else confirmPast(a, due, onChange) }
+            }
+            val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(12), 0, ui.dp(4)) }
+            r.addView(b)
+            c.addView(r)
+        }
+
+        // footnotes
+        if (previewing) ui.text(c, PreviewStore.NOTHING_SAVED, 12.5f, GymColors.WARN, top = 8)
+        if (travel) {
+            if (todayMin != null) ui.text(c, "Today: walk ${Fmt.dur(todayMin)} so far · adds at 21:00 or tomorrow 08:00", 13f, GymColors.DIM, top = 10).apply {
+                setOnClickListener { if (previewing) ui.toast(PreviewStore.NOTHING_SAVED) else confirmProxy(a, todayMin, onChange) }
+            }
+            ui.text(c, "Waits for your tap instead when a day's steps look wrong (intervals.icu vs ${hcName(a)} off, or more than 4h of walking)", 12.5f, GymColors.DIM, top = 6)
+        } else {
+            val lower = StepsCheckRun.useLower(a) && StepsCheckRun.status(a) == HcStepsSource.Status.OK
+            ui.text(c, if (lower) "Last 7 days · ${hcName(a)}'s steps when they're lower (Check steps)" else "Last 7 days · intervals.icu's steps", 12.5f, GymColors.DIM, top = 10)
+            ui.text(c, "Days already with a walk from steps are left out · Undo each", 12.5f, GymColors.DIM, top = 2)
+        }
+    }
+
+    private fun hcName(a: Activity): String = StepsCheck.sourceName(runCatching { StepsCheckRun.days(a).values.any { it.garmin } }.getOrDefault(false))
+
+    /** One row: day · "walk 1h20 · load 12" (and a small line under it) · Add / Undo. */
+    private fun walkRow(a: Activity, ui: GymUi, parent: LinearLayout, day: String, main: String, sub: String?, action: String, color: Int, onAction: () -> Unit) {
+        parent.addView(View(a).apply { setBackgroundColor(0xFF2E3445.toInt()) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(1)).apply { topMargin = ui.dp(8) })
+        val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, ui.dp(8), 0, 0) }
+        r.addView(TextView(a).apply { text = day; textSize = 14f; setTextColor(GymColors.TEXT); typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL) },
+            LinearLayout.LayoutParams(ui.dp(92), ViewGroup.LayoutParams.WRAP_CONTENT))
+        val mid = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        mid.addView(TextView(a).apply { text = main; textSize = 14f; setTextColor(GymColors.TEXT) })
+        if (sub != null) mid.addView(TextView(a).apply { text = sub; textSize = 12f; setTextColor(GymColors.FAINT) })
+        r.addView(mid, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        r.addView(TextView(a).apply {
+            text = action; textSize = 13.5f; setTextColor(color)
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            background = GradientDrawable().apply { cornerRadius = ui.dp(16).toFloat(); setStroke(ui.dp(1), color) }
+            setPadding(ui.dp(14), ui.dp(6), ui.dp(14), ui.dp(6))
+            contentDescription = "$action walk from steps, $day"
+            setOnClickListener { onAction() }
+        })
+        parent.addView(r)
+    }
+
+    private fun undoWalk(a: Activity, ui: GymUi, rec: FixLog.Rec, onChange: () -> Unit) {
+        if (PreviewStore.active(a)) { ui.toast(PreviewStore.NOTHING_SAVED); return }
+        Thread {
+            val r = runCatching { TravelWrites.undoProxy(a, rec); "Walk removed from intervals.icu" }.getOrElse { "Couldn't undo: ${it.message ?: it.javaClass.simpleName}" }
+            a.runOnUiThread { ui.toast(r); Refresh.now(a.applicationContext, replace = true); onChange() }
+        }.start()
+    }
+
+    /** Add (one past day) or Add all: the load impact first, then each walk as a manual activity (recorded, Undo each). */
+    private fun confirmPast(a: Activity, days: List<PastWalks.Due>, onChange: () -> Unit) {
+        val load = days.sumOf { it.load }
+        val one = days.singleOrNull()
+        val title = if (one != null) "Add walk ${Fmt.dur(one.minutes)} for ${PastWalks.dayLabel(one.date)}?" else "Add ${days.size} walks?"
+        val body = (if (one != null) "Adds a Walk of ${Fmt.dur(one.minutes)} (load ${one.load}) to ${PastWalks.dayLabel(one.date)} in intervals.icu, from that day's steps."
+            else "Adds a Walk to each day in intervals.icu, from that day's steps: " + days.sortedBy { it.date }.joinToString(", ") { "${PastWalks.dayLabel(it.date)} ${Fmt.dur(it.minutes)}" } + " (load $load).") +
+            " The minutes are checked again against the day's activities first (the smaller number is used). Undo removes each."
+        AlertDialog.Builder(a).setTitle(title)
+            .setMessage(LoadImpactUi.message(a, body, LoadImpact.Plan(days.map { LoadImpact.Change(it.date, it.load.toDouble(), "Walk") }, approx = true)))
+            .setPositiveButton("Add") { _, _ ->
+                Thread {
+                    val recs = ArrayList<FixLog.Rec>()
+                    var err: Throwable? = null
+                    for (d in days.sortedBy { it.date }) runCatching { TravelWrites.addProxyWalk(a, d.date, d.minutes, auto = false) }
+                        .onSuccess { recs += it }.onFailure { err = it }
+                    if (recs.isEmpty()) { SessionFlow.fail(a, err ?: IllegalStateException("Nothing was added")); return@Thread }
+                    val got = recs.sumOf { PastWalksRun.loadOf(it) }
+                    val msg = (if (recs.size == 1) "Added: walk ${Fmt.dur(PastWalksRun.minutesOf(recs[0]))} · load $got" else "Added: ${recs.size} walks · load $got") +
+                        (if (recs.size < days.size) " (${days.size - recs.size} not added: ${err?.message ?: "error"})" else "")
+                    SessionFlow.done(a, msg, { recs.forEach { TravelWrites.undoProxy(a, it) }; if (recs.size == 1) "Walk removed from intervals.icu" else "Walks removed from intervals.icu" }, onChange)
+                }.start()
+            }.setNegativeButton("Not now", null).show()
+    }
+
+    /** Travel Focus home, under the hero: "Added while away: 3 walks · load 34 ›" (or the days still to add); tap for the list. */
+    private fun awayCard(a: Activity, ui: GymUi, col: LinearLayout, onChange: () -> Unit) {
+        val today = LocalDate.now()
+        runCatching { PastWalksRun.refreshAsync(a) { onChange() } }
+        val added = PastWalksRun.added(a, today).filter { r -> runCatching { TravelStore.isTravelling(a, LocalDate.parse(r.date)) }.getOrDefault(false) }
+        val due = PastWalksRun.due(a, today)
+        if (added.isEmpty() && due.isEmpty()) return
+        val c = ui.card(col)
+        ui.label(c, "Walks from steps", INFO)
+        if (added.isNotEmpty()) ui.text(c, PastWalks.awayLine(added.size, added.sumOf { PastWalksRun.loadOf(it) }), 16f, GymColors.GOOD, bold = true, top = 2)
+        else ui.text(c, PastWalks.toAddLine(due), 16f, GymColors.TEXT, bold = true, top = 2)
+        ui.text(c, if (added.isNotEmpty()) "week load counts them · tap for the list and Undo" else "tap for the list and Add", 12.5f, GymColors.DIM, top = 2)
+        c.setOnClickListener { pastDialog(a, onChange) }
+    }
+
+    /** The list of the last 7 days (Undo each added walk, Add the others), over the Focus home. */
+    private fun pastDialog(a: Activity, onChange: () -> Unit) {
+        val ui = GymUi(a)
+        val today = LocalDate.now()
+        val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(20), ui.dp(8), ui.dp(20), ui.dp(8)) }
+        val sv = android.widget.ScrollView(a).apply { addView(box) }
+        val dlg = AlertDialog.Builder(a).setTitle("Walks from steps").setView(sv).setPositiveButton("Close", null).create()
+        pastList(a, ui, box, PastWalksRun.due(a, today), PastWalksRun.added(a, today), includeToday = false) { dlg.dismiss(); onChange() }
+        dlg.show()
     }
 
     private fun homeAgainCard(a: Activity, ui: GymUi, col: LinearLayout, onChange: () -> Unit) {
@@ -235,8 +420,9 @@ object TravelUi {
         // hero: sky, sun, stop, weather, mini rings, the trip drop-down, today's sessions or the move day (tap the sky: Trip)
         runCatching { TravelHome.hero(a, col, info, stop, previewing, c, lands, onChange) }.onFailure { DebugLog.error("travel focus: hero", it) }
 
-        // only when they apply: walk from steps (Undo), Home again?, a move day tomorrow (today's is in the hero)
-        runCatching { proxyCard(a, ui, col, onChange) }
+        // only when they apply: walk from steps (Undo), the walks added while away (last 7 days), Home again?, a move day tomorrow (today's is in the hero)
+        runCatching { proxyCard(a, ui, col, onChange, past = false) }
+        runCatching { awayCard(a, ui, col, onChange) }.onFailure { DebugLog.error("travel focus: walks added while away", it) }
         runCatching { homeAgainCard(a, ui, col, onChange) }
         val moveToday = !previewing && runCatching { TravelStore.trip(a)?.isMoveDay(today) }.getOrNull() == true
         if (!moveToday) runCatching { RouteUi.moveDayCard(a, col, onChange) }.onFailure { DebugLog.error("travel focus: move day", it) }
