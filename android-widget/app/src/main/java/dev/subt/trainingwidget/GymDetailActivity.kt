@@ -224,7 +224,7 @@ class GymDetailActivity : Activity() {
         } else if (res.series.isEmpty() && res.avg == null) {
             ui.text(hc, "No heart-rate data for this session", 13f, GymColors.DIM, top = 4)
             res.why?.let { ui.text(hc, it, 12.5f, GymColors.FAINT, top = 2) }
-            if (res.needsPermission) ui.button(hc, "Allow Health Connect heart rate") { if (!GymHr.request(this)) ui.toast("Health Connect couldn't open") }
+            if (res.needsPermission) ui.button(hc, "Allow Health Connect heart rate") { if (!GymHr.request(this)) ui.toast(HcAsk.failText()) }
         } else {
             ui.text(hc, (res.source ?: "Heart rate") + (res.avg?.let { " · avg $it bpm" } ?: "") + (res.max?.let { " · max $it" } ?: ""), 13f, GymColors.HEART, top = 4)
             if (res.series.isNotEmpty()) ui.addView(hc, HrView(this, res.series, hrBlocks(w, mainEx)), top = 8)

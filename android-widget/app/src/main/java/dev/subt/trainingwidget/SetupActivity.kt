@@ -934,7 +934,7 @@ class SetupActivity : Activity() {
             }.start()
         }
         show()
-        out += smallButton("Allow Steps") { if (!StepsCheckRun.request(this)) android.widget.Toast.makeText(this, "Health Connect couldn't open", android.widget.Toast.LENGTH_LONG).show() }
+        out += smallButton("Allow Steps") { if (!StepsCheckRun.request(this)) android.widget.Toast.makeText(this, HcAsk.failText(), android.widget.Toast.LENGTH_LONG).show() }
         out += note("Garmin Connect → Settings → Connected Apps → Health Connect → Steps on. Training Today only reads Steps from Health Connect; it never writes there. The steps of a day in intervals.icu change only when you tap Fix on Streaks › Steps (Undo any time).")
         return out
     }

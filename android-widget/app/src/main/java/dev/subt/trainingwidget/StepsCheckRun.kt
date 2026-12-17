@@ -80,9 +80,19 @@ object StepsCheckRun {
         runBlocking { HealthConnectClient.getOrCreate(ctx).permissionController.getGrantedPermissions() }.contains(PERM)
     }.getOrDefault(false)
 
-    /** Opens Health Connect's permission screen for Steps (read; and reading in the background on Android 15+, for the 21:00 check). */
-    fun request(a: Activity): Boolean =
-        HcAsk.request(a, if (android.os.Build.VERSION.SDK_INT >= 35) setOf(PERM, BG_PERM) else setOf(PERM), REQ_STEPS, "steps")
+    /**
+     * Asks for Steps alone first (asking for reading in the background in the same request makes some phones refuse the whole request).
+     * Once Steps is allowed, on Android 15+ the next tap asks for reading in the background (the 21:00 check), if Health Connect refuses that, Steps still works.
+     */
+    fun request(a: Activity): Boolean {
+        val ask = if (granted(a) && needsBackground(a)) setOf(BG_PERM) else setOf(PERM)
+        return HcAsk.request(a, ask, REQ_STEPS, "steps")
+    }
+
+    /** Android 15+ and reading in the background isn't allowed yet. */
+    fun needsBackground(ctx: Context): Boolean = android.os.Build.VERSION.SDK_INT >= 35 && runCatching {
+        !runBlocking { HealthConnectClient.getOrCreate(ctx).permissionController.getGrantedPermissions() }.contains(BG_PERM)
+    }.getOrDefault(false)
 
     // ---------------------------------------------------------------- the last read
 

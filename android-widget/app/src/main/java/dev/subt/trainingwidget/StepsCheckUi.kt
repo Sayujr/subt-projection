@@ -49,7 +49,7 @@ object StepsCheckUi {
         }, 13.5f, GymColors.DIM, top = 4)
         ui.text(c, "1. Garmin Connect → Settings → Connected Apps → Health Connect → Steps on", 13.5f, GymColors.TEXT, top = 8)
         ui.text(c, "2. Tap Allow Steps below.", 13.5f, GymColors.TEXT, top = 4)
-        if (st != HcStepsSource.Status.UNAVAILABLE) ui.button(c, "Allow Steps", primary = true) { if (!StepsCheckRun.request(a)) ui.toast("Health Connect couldn't open") }
+        if (st != HcStepsSource.Status.UNAVAILABLE) ui.button(c, "Allow Steps", primary = true) { if (!StepsCheckRun.request(a)) ui.toast(HcAsk.failText()) }
         ui.button(c, "Check again") { StepsCheckRun.refreshAsync(a, force = true) { onChange() } }
         ui.text(c, "Days before Garmin started sharing with Health Connect can't be checked.", 12f, GymColors.FAINT, top = 8)
     }
