@@ -223,7 +223,7 @@ object TravelUi {
         val sv = android.widget.ScrollView(a).apply { addView(box) }
         val dlg = AlertDialog.Builder(a).setTitle("Walks from steps").setView(sv).setPositiveButton("Close", null).create()
         var changed = false
-        walksList(a, ui, box, PastWalksRun.walks(a, today), PastWalksRun.added(a, today, withToday = true), emptyList()) { changed = true; dlg.dismiss(); onChange() }
+        walksList(a, ui, box, PastWalksRun.walks(a, today), PastWalksRun.added(a, today, withToday = true), emptyList(), onChange = { changed = true; dlg.dismiss(); onChange() })
         dlg.setOnDismissListener { if (!changed) onChange() }
         dlg.show()
     }
