@@ -100,16 +100,20 @@ object TravelUi {
         col.addView(r)
     }
 
-    /** One small pill: "👟 10k · N wk" (blue on pace, amber at risk, red ended). Tap: Streaks › Steps. */
+    /** One small pill: "👟 10k · N wk" (blue on pace, amber at risk, red ended), with an amber ● when Check steps has a day to fix. Tap: Streaks › Steps. */
     private fun stepsPill(a: Activity, ui: GymUi, col: LinearLayout) {
         val v = StepsStore.view(a) ?: return
         val n = v.weekStreaks[Steps.PILL_LINE]?.current ?: 0
         val color = when (v.pill) { Steps.Pill.ON_PACE -> BLUE; Steps.Pill.AT_RISK -> GymColors.WARN; Steps.Pill.ENDED -> GymColors.BAD }
         val p = TextView(a).apply {
-            text = Steps.pillText(v.pill, n); textSize = 12.5f; setTextColor(color)
+            val check = StepsCheckRun.needsAttention(a)
+            text = if (!check) Steps.pillText(v.pill, n) else android.text.SpannableString(Steps.pillText(v.pill, n) + "  ●").apply {
+                setSpan(android.text.style.ForegroundColorSpan(GymColors.WARN), length - 1, length, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            textSize = 12.5f; setTextColor(color)
             background = GradientDrawable().apply { cornerRadius = ui.dp(14).toFloat(); setStroke(ui.dp(1), (color and 0x00FFFFFF) or 0x80000000.toInt()); setColor((color and 0x00FFFFFF) or 0x1A000000) }
             setPadding(ui.dp(10), ui.dp(4), ui.dp(10), ui.dp(4))
-            contentDescription = "Steps streak"
+            contentDescription = if (check) "Steps streak · a day's steps don't match Garmin" else "Steps streak"
             setOnClickListener { a.startActivity(android.content.Intent(a, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "STREAKS").putExtra(MainActivity.EXTRA_SCROLL, MainActivity.SCROLL_STEPS)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
         }

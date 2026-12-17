@@ -63,6 +63,12 @@ object StepsCheckRun {
 
     // ---------------------------------------------------------------- switches
 
+    /** True when a recent day (last 14) has intervals.icu steps too high against Garmin (a fix to look at): the amber dot on the steps pill. */
+    fun needsAttention(ctx: Context, today: LocalDate = LocalDate.now()): Boolean = runCatching {
+        StepsCheck.rows(StepsStore.all(ctx), days(ctx), today, java.time.LocalTime.now().hour)
+            .any { it.fixable || (it.unsure && it.hc.count < it.icu) }
+    }.getOrDefault(false)
+
     fun useLower(ctx: Context): Boolean = sp(ctx).getBoolean("use_lower", true)
     fun setUseLower(ctx: Context, on: Boolean) { sp(ctx).edit().putBoolean("use_lower", on).apply(); runCatching { WidgetRenderer.renderAll(ctx) } }
     fun dailyCheck(ctx: Context): Boolean = sp(ctx).getBoolean("daily", true)
