@@ -1,4 +1,4 @@
-Run window: a started window is only 'missed' once the run itself no longer fits; with the run still fitting but no spare time it says Tight with a start-by time
+Run window: getting the run in beats getting all of it in. A started window is only 'missed' once even the run cut by 15 min no longer fits; until then it says Tight, and when the whole run won't fit it suggests the cut ("Short on time: start now and cut about 12 min (drop a rep or shorten the cool-down) to finish by 17:10")
 Health Connect "Allow": asks for Steps alone first (reading in the background is a second tap on Android 15+); if the request screen can't open it opens Health Connect's permissions for this app instead, and the message says why when nothing opens
 Today's call is shorter: the call and what to do sit side by side, and the reasons are small coloured chips. On a Hold day the HR cap follows the day: 168 on SubT days, 145 on long runs, 124 on easy days
 Run window: the planned time from intervals.icu sits as a small tag after the workout name ("6'x6 SubT Repeats 1h12")

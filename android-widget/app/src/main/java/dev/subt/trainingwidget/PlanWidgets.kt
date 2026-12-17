@@ -169,7 +169,7 @@ object PlanWidgets {
         val p1 = plans.getOrNull(1)?.takeIf { !it.noData }
         val mode = PlanCalc.mode(run.planned, run.done, nowMin)
         val ahead: List<Weather.Window> = p0?.let { RwText.remaining(it, nowSec) }.orEmpty()
-        val nightAhead: List<Weather.Window> = p0?.let { Weather.ahead(it.night, nowSec, it.needSec, it.run.minutes * 60L) }.orEmpty()
+        val nightAhead: List<Weather.Window> = p0?.let { Weather.ahead(it.night, nowSec, it.needSec, Weather.fitSec(it.run.minutes)) }.orEmpty()
         val gymDay by lazy { runCatching { GymDay.isGymDay(ctx) }.getOrDefault(false) }
         val buffer by lazy { PlanCalc.bufferMin(NotifySettings.readyMin(ctx), gymDay) }
         /** Busy times (on this phone): today's blocks, the buffers, and the start-by around them (null with none: the plain 18:00 rule). */
@@ -933,7 +933,7 @@ object PlanWidgets {
             val arr = (Travel.minuteOf(dest.arrive) ?: leaveMin).coerceAtLeast(d.nowMin)
             val fromSec = Weather.atMinutes(d.today, arr, zone)
             (if (la != null && lo != null) runCatching { RunWindows.planAt(ctx, d.today, la, lo, fromSec) }.getOrNull()
-                ?.let { p -> (Weather.ahead(p.windows, fromSec, p.needSec, p.run.minutes * 60L) + Weather.ahead(p.night, fromSec, p.needSec, p.run.minutes * 60L)).minByOrNull { it.start } }
+                ?.let { p -> (Weather.ahead(p.windows, fromSec, p.needSec, Weather.fitSec(p.run.minutes)) + Weather.ahead(p.night, fromSec, p.needSec, Weather.fitSec(p.run.minutes))).minByOrNull { it.start } }
                 ?.let { "Backup: run in ${Travel.splitCity(dest.city).first} ${range(it)}" } else null) ?: "Backup: treadmill any time"
         } else null
         set(v, R.id.pw_extra, backup?.let { bold(it) }, AMBER)

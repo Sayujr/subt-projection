@@ -4249,9 +4249,15 @@ class RulesTest {
         val d = RW_WINTER
         val w = win(rwT(d, 15, 15), rwT(d, 17, 10))
         // 1h12 run + 30 min spare = 1h42; at 15:30 only 1h40 is left, but the run itself fits: tight, not missed
-        val kept = Weather.ahead(listOf(w), rwT(d, 15, 30), 102 * 60L, 72 * 60L).single()
+        val kept = Weather.ahead(listOf(w), rwT(d, 15, 30), 102 * 60L, Weather.fitSec(72)).single()
         assertEquals(rwT(d, 15, 30), kept.start); assertTrue(kept.narrow)
-        assertTrue("at 16:00 the 1h12 run no longer fits before 17:10: missed", Weather.ahead(listOf(w), rwT(d, 16), 102 * 60L, 72 * 60L).isEmpty())
+        assertEquals("cut up to 15 min: 57 min still counts", 57 * 60L, Weather.fitSec(72))
+        val at4 = Weather.ahead(listOf(w), rwT(d, 16), 102 * 60L, Weather.fitSec(72)).single()
+        assertEquals("Short on time: start now and cut about 2 min (drop a rep or shorten the cool-down) to finish by 17:10",
+            RwText.cutLine(Weather.RunType.SUBT, 72, rwT(d, 16), at4, UTC))
+        assertEquals("Short on time: start now and run 1h10 instead of 1h12 to finish by 17:10", RwText.cutLine(Weather.RunType.EASY, 72, rwT(d, 16), at4, UTC))
+        assertNull("whole run fits: no line", RwText.cutLine(Weather.RunType.SUBT, 72, rwT(d, 15, 30), kept, UTC))
+        assertTrue("at 16:20 even a cut run doesn't fit before 17:10: missed", Weather.ahead(listOf(w), rwT(d, 16, 20), 102 * 60L, Weather.fitSec(72)).isEmpty())
     }
 
     @Test fun startedWindowIsClippedAndDroppedWhenTooShort() {

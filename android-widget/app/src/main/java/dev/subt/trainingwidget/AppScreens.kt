@@ -1480,6 +1480,8 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             text(c, line, 13.5f, DIM, top = 3)
         }
         RwText.bestLine(p.best, p.run, p.hours, zone)?.let { text(c, it, 13.5f, GOOD, top = 3) }
+        if (today && !passed && nowSec != null && p.run.planned && !p.run.done && p.second == null)
+            RwText.remaining(p, nowSec).firstOrNull()?.let { w -> RwText.cutLine(p.run.type, p.run.minutes, nowSec, w, zone) }?.let { text(c, it, 13.5f, WARN, top = 3) }
         if (today && !passed) gymSqueeze(p, zone)?.let { text(c, it, 13f, 0xFFFF9F43.toInt(), top = 3) }
         if (today && head.none) runCatching { RunWindows.fallbackLines(a, p) }.getOrDefault(emptyList()).forEach { text(c, it, 13.5f, WARN, top = 3) }
         p.summary.note?.let { text(c, it, 12.5f, DIM, top = 2) }

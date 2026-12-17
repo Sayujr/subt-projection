@@ -298,7 +298,7 @@ object BusyTimes {
         val night = cutWins(p.night)
         val changed = wins != p.windows || night != p.night || listOfNotNull(p.window, p.best, p.secondWindow, p.split?.first, p.split?.second).any { hits(it) }
         if (!changed) return p
-        val usable = Weather.ahead(wins, nowSec, p.needSec, p.run.minutes * 60L)
+        val usable = Weather.ahead(wins, nowSec, p.needSec, Weather.fitSec(p.run.minutes))
         val window = if (wins.isNotEmpty()) usable.firstOrNull() ?: wins.maxByOrNull { it.end - it.start } else p.window?.takeIf { !hits(it) }
         val passed = if (wins.isNotEmpty()) nowSec != null && usable.isEmpty() else if (p.windows.isNotEmpty()) false else p.passed
         val best = p.best?.let { bw ->

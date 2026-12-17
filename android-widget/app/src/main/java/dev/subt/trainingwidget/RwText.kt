@@ -59,9 +59,22 @@ object RwText {
 
     /** The windows still to come (or open) now; all of them for another day. */
     fun remaining(p: Weather.DayPlan, nowSec: Long?): List<Weather.Window> =
-        Weather.ahead(p.windows, nowSec, p.needSec, p.run.minutes * 60L)
+        Weather.ahead(p.windows, nowSec, p.needSec, Weather.fitSec(p.run.minutes))
 
     class Head(val text: String, val tight: Boolean, val none: Boolean)
+
+    /**
+     * Started window, run longer than what's left: "Start now and cut about 12 min (drop a rep or shorten the cool-down) to finish by 17:10".
+     * Null when the whole run fits, or the window hasn't started. Getting the run in beats getting all of it in (up to [Weather.CUT_GRACE_MIN]).
+     */
+    fun cutLine(type: Weather.RunType, runMin: Int, nowSec: Long, w: Weather.Window, zone: ZoneId): String? {
+        if (runMin <= 0 || w.start > nowSec + 15 * 60) return null
+        val over = ((maxOf(nowSec, w.start) + runMin * 60L - w.end + 59) / 60).toInt()
+        if (over <= 0 || runMin * 60L - over * 60L < Weather.fitSec(runMin)) return null
+        val by = Weather.hhmm(w.end, zone)
+        return if (type == Weather.RunType.SUBT || type == Weather.RunType.TT) "Short on time: start now and cut about $over min (drop a rep or shorten the cool-down) to finish by $by"
+        else "Short on time: start now and run ${Fmt.dur(runMin - over)} instead of ${Fmt.dur(runMin)} to finish by $by"
+    }
 
     /** "Run any time A–B", amber "Tight: A–B ⚠", "A–B and C–D", or "No window fits". */
     fun headline(p: Weather.DayPlan, zone: ZoneId, nowSec: Long? = null): Head {

@@ -624,7 +624,7 @@ object TravelHome {
             val range = if (dl != null && dn != null) runCatching {
                 val arr = (Travel.minuteOf(dest.arrive) ?: leaveMin).coerceAtLeast(nowMin)
                 val fromSec = Weather.atMinutes(today, arr, zone)
-                RunWindows.planAt(a, today, dl, dn, fromSec)?.let { p -> (Weather.ahead(p.windows, fromSec, p.needSec, p.run.minutes * 60L) + Weather.ahead(p.night, fromSec, p.needSec, p.run.minutes * 60L)).minByOrNull { it.start } }
+                RunWindows.planAt(a, today, dl, dn, fromSec)?.let { p -> (Weather.ahead(p.windows, fromSec, p.needSec, Weather.fitSec(p.run.minutes)) + Weather.ahead(p.night, fromSec, p.needSec, Weather.fitSec(p.run.minutes))).minByOrNull { it.start } }
             }.getOrNull()?.let { Weather.range(it, zone) } else null
             val dSum = dKey?.let { RouteStore.summary(a, it) }
             if (dKey != null && dSum == null) RouteUi.refreshAsync(a, RouteInputs.forStop(dest, today), onChange)

@@ -1064,6 +1064,12 @@ object Weather {
      * 15 minutes) and kept only if what's left is at least [needSec] (the run plus the buffer); otherwise it counts as missed.
      * Windows not started yet are untouched; closed ones are gone. Null [nowSec] = another day: all of them.
      */
+    /** A run can be cut short by up to this much (drop a rep, shorter cool-down) rather than be missed. */
+    const val CUT_GRACE_MIN = 15
+
+    /** The least of the run that still counts as getting it in: the run less [CUT_GRACE_MIN], never under three quarters of it. */
+    fun fitSec(runMin: Int): Long = maxOf(runMin - CUT_GRACE_MIN, runMin * 3 / 4) * 60L
+
     /**
      * Windows still ahead at [nowSec]; a started one is clipped to now. It stays while [fitSec] still fits (the run itself, for "missed":
      * the run is what counts, the spare buffer and the gym are droppable), and is narrow ("Tight") once less than [needSec] + 1 h is left.
@@ -1367,7 +1373,7 @@ object Weather {
         var secondW: Window? = null
         var bike: BikeSwap? = null
         if (wins.isNotEmpty()) {
-            val usable = ahead(wins, nowSec, needSec, run.minutes * 60L)
+            val usable = ahead(wins, nowSec, needSec, fitSec(run.minutes))
             window = usable.firstOrNull() ?: wins.maxByOrNull { it.end - it.start }
             passed = nowSec != null && usable.isEmpty()
             risky = false
