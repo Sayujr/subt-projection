@@ -813,7 +813,7 @@ class RingView(ctx: Context, private val frac: Double, private val color: Int, p
     private val d = resources.displayMetrics.density
     private val sw = if (mini) 4 * d else 8 * d
     private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = sw; color = if (mini) 0xCC1A1F2A.toInt() else GymColors.TRACK }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = sw; strokeCap = Paint.Cap.ROUND; this.color = color }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = sw; strokeCap = Paint.Cap.ROUND; this.color = this@RingView.color }
     private val bigP = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = GymColors.TEXT; textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD) }
     private val smallP = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = GymColors.DIM; textAlign = Paint.Align.CENTER }
     private val oval = RectF()

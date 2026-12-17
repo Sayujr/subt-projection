@@ -456,16 +456,19 @@ object RwChart {
     /** The compact chart: the same sky (squeezed), rain boxed, windows boxed (the best stretch in white), hour labels, window and shade rows. */
     fun renderCompact(spec: Spec, widthPx: Int, d: Float, shade: List<Pair<Int, Int>>?): Bitmap {
         val w = widthPx / d
-        val g = Geo(w, compactHeight(shade != null), spec.start.toFloat(), spec.end.toFloat(), 0f, 0f)
+        val full = Geo(w, compactHeight(shade != null), spec.start.toFloat(), spec.end.toFloat(), 0f, 0f)
+        // travel mode shows 05–23 only (the hours a run outside is possible)
+        val lo = max(spec.start, TravelDry.FROM_H); val hi = min(spec.end, TravelDry.TO_H)
+        val g = if (hi - lo >= 6) Geo(w, full.h, lo.toFloat(), hi.toFloat(), 0f, 0f) else full
         val bmp = Bitmap.createBitmap(widthPx.coerceAtLeast(1), ceil(g.h * d).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.scale(d, d)
-        drawCompact(c, spec, g, shade)
+        drawCompact(c, spec, g, full, shade)
         return bmp
     }
 
-    private fun drawCompact(c: Canvas, spec: Spec, g: Geo, shade: List<Pair<Int, Int>>?) {
-        val start = g.start.toInt()
+    private fun drawCompact(c: Canvas, spec: Spec, g: Geo, full: Geo, shade: List<Pair<Int, Int>>?) {
+        val start = spec.start
         val x0 = g.x0; val x1 = g.x1; val w = g.w
         fun X(h: Float) = g.x(h)
         val sy = C_SKY / (BASE - TOP)
@@ -475,7 +478,13 @@ object RwChart {
         c.save()
         c.scale(1f, sy)
         c.translate(0f, -TOP)
-        drawSky(c, spec, g)
+        // the sky is laid out over the spec's whole day; stretch it so the shown hours fill the box
+        c.save()
+        c.translate(g.x0, 0f)
+        c.scale((g.x(1f) - g.x(0f)) / (full.x(1f) - full.x(0f)), 1f)
+        c.translate(-full.x(g.start), 0f)
+        drawSky(c, spec, full)
+        c.restore()
         tempRange(spec)?.let { tr ->
             val path = Path()
             var first = true
@@ -518,8 +527,12 @@ object RwChart {
         var y = C_SKY + 16f
         c.drawText("window", x0, y + 7f, lab)
         c.drawRoundRect(RectF(x0, y + 9f, x1, y + 14f), 2.5f, 2.5f, fill(0xFF262C3A.toInt()))
-        for (s in spec.wins) if (s.usableFrom < s.b) c.drawRoundRect(RectF(X(s.usableFrom), y + 9f, X(s.b), y + 14f), 2.5f, 2.5f, fill(if (s.tight) AMBER else GOOD))
-        spec.best?.let { b -> c.drawRoundRect(RectF(X(b.a), y + 9f, X(b.b), y + 14f), 2.5f, 2.5f, fill(0xFF1E9E63.toInt())) }
+        fun bar(a: Float, b: Float, col: Int) {
+            val l = max(a, g.start); val r = min(b, g.end)
+            if (r > l) c.drawRoundRect(RectF(X(l), y + 9f, X(r), y + 14f), 2.5f, 2.5f, fill(col))
+        }
+        for (s in spec.wins) if (s.usableFrom < s.b) bar(s.usableFrom, s.b, if (s.tight) AMBER else GOOD)
+        spec.best?.let { b -> bar(b.a, b.b, 0xFF1E9E63.toInt()) }
         if (shade != null) {
             y += 16f
             c.drawText(if (shade.isEmpty()) "shade · under 60% all day" else "shade", x0, y + 7f, lab)
