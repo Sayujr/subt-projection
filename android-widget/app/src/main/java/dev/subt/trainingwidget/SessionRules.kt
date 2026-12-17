@@ -169,6 +169,74 @@ object SessionRules {
         return Shortened(text, oldSec, newSec, note)
     }
 
+    /**
+     * The run window's cut: the smallest change to [desc] that takes off at least [overSec], from dropping up to [MAX_DROP_REPS] reps of
+     * the largest repeat set (at least one kept) and trimming the warm-up and the cool-down by up to [TRIM_MIN] minutes each (never under
+     * [TRIM_FLOOR_MIN] minutes). Among cuts that are enough, the one taking off least; on a tie, fewer reps dropped. Only a repeat count or a
+     * step's whole minutes are rewritten; every target stays. Null when nothing within those limits is enough, or the text can't be read.
+     */
+    fun cutToFit(desc: String?, overSec: Int): Shortened? {
+        if (desc.isNullOrBlank() || overSec <= 0) return null
+        val lines = desc.lines()
+        val oldSec = PowerBars.parseDescription(desc).sumOf { it.seconds }
+        if (oldSec <= 0) return null
+        // the largest repeat set, and the warm-up / cool-down step lines (plain "- Nm ..." only)
+        var bestGroup: Pair<Int, Int>? = null
+        val warm = ArrayList<Int>(); val cool = ArrayList<Int>()
+        var section = ""
+        for ((i, raw) in lines.withIndex()) {
+            val t = raw.trim()
+            if (t.isEmpty()) { section = ""; continue }
+            if (!t.startsWith("-")) {
+                val reps = REPEAT.find(t)?.groupValues?.get(1)?.toIntOrNull()
+                if (reps != null) { section = "rep"; if (bestGroup == null || reps > bestGroup.second) bestGroup = i to reps }
+                else { val lt = t.lowercase(); section = if (lt.contains("warm")) "warm" else if (lt.contains("cool")) "cool" else "" }
+                continue
+            }
+            if (MINUTES_STEP.matchEntire(raw) == null) continue
+            if (section == "warm") warm += i else if (section == "cool") cool += i
+        }
+        fun trimmed(ls: MutableList<String>, idx: List<Int>, by: Int): Int {
+            var left = by
+            for (i in idx) {
+                if (left <= 0) break
+                val m = MINUTES_STEP.matchEntire(ls[i]) ?: continue
+                val min = m.groupValues[2].toInt()
+                val cut = minOf(left, min - TRIM_FLOOR_MIN).coerceAtLeast(0)
+                if (cut > 0) { ls[i] = m.groupValues[1] + (min - cut) + "m" + m.groupValues[3]; left -= cut }
+            }
+            return by - left
+        }
+        var best: Triple<Shortened, Int, Int>? = null      // (cut, seconds taken off, reps dropped)
+        val maxDrop = bestGroup?.let { minOf(MAX_DROP_REPS, it.second - 1) } ?: 0
+        for (drop in 0..maxDrop) for (w in 0..TRIM_MIN step 5) for (c in 0..TRIM_MIN step 5) {
+            if (drop == 0 && w == 0 && c == 0) continue
+            val ls = lines.toMutableList()
+            val parts = ArrayList<String>()
+            if (drop > 0) {
+                val (gi, reps) = bestGroup!!
+                val h = ls[gi]; val r = REPEAT.find(h.trim()) ?: continue
+                val off = h.indexOf(h.trim()); val range = r.groups[1]!!.range
+                ls[gi] = h.replaceRange(off + range.first, off + range.last + 1, (reps - drop).toString())
+                parts += "$reps× → ${reps - drop}×"
+            }
+            if (w > 0) { val got = trimmed(ls, warm, w); if (got < w) continue; parts += "warm-up −${w}m" }
+            if (c > 0) { val got = trimmed(ls, cool, c); if (got < c) continue; parts += "cool-down −${c}m" }
+            val text = ls.joinToString("\n")
+            val newSec = PowerBars.parseDescription(text).sumOf { it.seconds }
+            val off = oldSec - newSec
+            if (newSec <= 0 || off < overSec) continue
+            val cur = best
+            if (cur == null || off < cur.second || (off == cur.second && drop < cur.third)) best = Triple(Shortened(text, oldSec, newSec, parts.joinToString(", ")), off, drop)
+        }
+        return best?.first
+    }
+
+    const val MAX_DROP_REPS = 3
+    const val TRIM_MIN = 5
+    const val TRIM_FLOOR_MIN = 5
+    private val MINUTES_STEP = Regex("""^(\s*-\s*)(\d+)m(\s.*|)$""")
+
     /** The event's moving time after a shorten: the old moving time minus what the steps lost (the steps' own total when it had none). */
     fun newMovingSeconds(oldMoving: Int, s: Shortened): Int =
         if (oldMoving > 0) (oldMoving - (s.oldSeconds - s.newSeconds)).coerceAtLeast(60) else s.newSeconds

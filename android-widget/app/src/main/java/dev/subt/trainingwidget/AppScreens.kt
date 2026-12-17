@@ -1481,10 +1481,10 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         }
         RwText.bestLine(p.best, p.run, p.hours, zone)?.let { text(c, it, 13.5f, GOOD, top = 3) }
         if (today && !passed && nowSec != null && p.run.planned && !p.run.done && p.second == null)
-            RwText.remaining(p, nowSec).firstOrNull()?.let { w -> RwText.cutLine(p.run.type, p.run.minutes, nowSec, w, zone)?.let { it to w } }?.let { (line, w) ->
+            RwText.remaining(p, nowSec).firstOrNull()?.let { w -> RwText.cutLine(p.run.type, p.run.minutes, p.needSec, nowSec, w, zone)?.let { it to w } }?.let { (line, w) ->
                 // offer the same cut in intervals.icu (confirm first, Undo after), when today's planned run can be shortened there
                 val run = runCatching { Weather.plannedWorkout(RunWindows.weekRuns(a), LocalDate.now().toString()) }.getOrNull()?.takeIf { SessionFlow.canShorten(it) }
-                val over = ((nowSec + p.run.minutes * 60L - w.end + 59) / 60).toInt()
+                val over = RwText.overMin(p.run.minutes, p.needSec, nowSec, w) ?: 0
                 text(c, if (run != null) "$line · Shorten in intervals.icu ›" else line, 13.5f, WARN, top = 3).apply {
                     if (run != null) setOnClickListener { SessionFlow.shortenToFit(a, run, over) { onChange() } }
                 }

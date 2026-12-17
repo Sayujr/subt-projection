@@ -4245,19 +4245,32 @@ class RulesTest {
 
     private fun win(a: Long, b: Long) = Weather.Window(a, b, 0.0, false, false, false, false, false, 5, 5, emptyList(), null, null, null, null, null, 0.0, 0.0, 0.0, null, null)
 
-    @Test fun startedWindowStaysWhileTheRunItselfFits() {
+    @Test fun startedWindowStaysWhileACutRunFits() {
         val d = RW_WINTER
         val w = win(rwT(d, 15, 15), rwT(d, 17, 10))
-        // 1h12 run + 30 min spare = 1h42; at 15:30 only 1h40 is left, but the run itself fits: tight, not missed
-        val kept = Weather.ahead(listOf(w), rwT(d, 15, 30), 102 * 60L, Weather.fitSec(72)).single()
-        assertEquals(rwT(d, 15, 30), kept.start); assertTrue(kept.narrow)
-        assertEquals("cut up to 15 min: 57 min still counts", 57 * 60L, Weather.fitSec(72))
-        val at4 = Weather.ahead(listOf(w), rwT(d, 16), 102 * 60L, Weather.fitSec(72)).single()
-        assertEquals("Short on time: start now and cut about 2 min (drop a rep or shorten the cool-down) to finish by 17:10",
-            RwText.cutLine(Weather.RunType.SUBT, 72, rwT(d, 16), at4, UTC))
-        assertEquals("Short on time: start now and run 1h10 instead of 1h12 to finish by 17:10", RwText.cutLine(Weather.RunType.EASY, 72, rwT(d, 16), at4, UTC))
-        assertNull("whole run fits: no line", RwText.cutLine(Weather.RunType.SUBT, 72, rwT(d, 15, 30), kept, UTC))
-        assertTrue("at 16:20 even a cut run doesn't fit before 17:10: missed", Weather.ahead(listOf(w), rwT(d, 16, 20), 102 * 60L, Weather.fitSec(72)).isEmpty())
+        val need = (72 + 20) * 60L       // 1h12 run + 20 min buffer
+        assertEquals("cut up to 18 min (a quarter of 72): 74 min must still fit", 74 * 60L, Weather.fitSec(need, 72))
+        val at345 = Weather.ahead(listOf(w), rwT(d, 15, 45), need, Weather.fitSec(need, 72)).single()
+        assertTrue(at345.narrow)
+        assertEquals("85 min left, 92 needed", 7, RwText.overMin(72, need, rwT(d, 15, 45), at345))
+        assertEquals("Short on time: start now and cut about 7 min (drop a rep or two, trim warm-up and cool-down) to fit by 17:10",
+            RwText.cutLine(Weather.RunType.SUBT, 72, need, rwT(d, 15, 45), at345, UTC))
+        assertNull("run + buffer fits: no line", RwText.cutLine(Weather.RunType.SUBT, 72, need, rwT(d, 15, 30), Weather.ahead(listOf(w), rwT(d, 15, 30), need).single(), UTC))
+        assertTrue("at 16:00 even an 18 min cut doesn't fit: missed", Weather.ahead(listOf(w), rwT(d, 16), need, Weather.fitSec(need, 72)).isEmpty())
+    }
+
+    @Test fun cutToFitDropsRepsAndTrimsWarmCool() {
+        val desc = "Warmup\n- 15m 60-70%\n\nMain set 6x\n- 6m 95-100%\n- 1m 50%\n\nCooldown\n- 10m 60%"
+        // 15 + 6×7 + 10 = 67 min
+        val c5 = SessionRules.cutToFit(desc, 5 * 60)!!
+        assertEquals("cool-down −5m", c5.note)
+        val c7 = SessionRules.cutToFit(desc, 7 * 60)!!
+        assertEquals("one rep is exactly 7 min", "6× → 5×", c7.note)
+        val c17 = SessionRules.cutToFit(desc, 17 * 60)!!
+        assertEquals(67 * 60 - c17.newSeconds, c17.oldSeconds - c17.newSeconds)
+        assertTrue(c17.note, c17.oldSeconds - c17.newSeconds in 17 * 60..19 * 60)
+        assertTrue("targets untouched", c17.text.contains("- 6m 95-100%") && c17.text.contains("60-70%"))
+        assertNull("over 3 reps + 10 min of trims can't be cut", SessionRules.cutToFit(desc, 40 * 60))
     }
 
     @Test fun startedWindowIsClippedAndDroppedWhenTooShort() {

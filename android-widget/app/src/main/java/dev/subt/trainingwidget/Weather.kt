@@ -27,7 +27,7 @@ data class RwSettings(
     val hotSummer: Double = 20.0,
     val cold: Double = 5.0,
     val humid: Double = 16.0,
-    val bufferMin: Int = 30,
+    val bufferMin: Int = 20,
     /** true = daylight (sunrise − 30 min to sunset + 30 min); false = the custom hours below. */
     val auto: Boolean = true,
     val summerFrom: Int = 5 * 60,
@@ -1064,11 +1064,11 @@ object Weather {
      * 15 minutes) and kept only if what's left is at least [needSec] (the run plus the buffer); otherwise it counts as missed.
      * Windows not started yet are untouched; closed ones are gone. Null [nowSec] = another day: all of them.
      */
-    /** A run can be cut short by up to this much (drop a rep, shorter cool-down) rather than be missed. */
-    const val CUT_GRACE_MIN = 15
+    /** A run can be cut short by up to this much (drop reps, trim warm-up and cool-down) rather than be missed. */
+    const val CUT_GRACE_MIN = 20
 
-    /** The least of the run that still counts as getting it in: the run less [CUT_GRACE_MIN], never under three quarters of it. */
-    fun fitSec(runMin: Int): Long = maxOf(runMin - CUT_GRACE_MIN, runMin * 3 / 4) * 60L
+    /** What a started window must still hold: the run and its buffer ([needSec]) less the cut, up to [CUT_GRACE_MIN] and a quarter of the run. */
+    fun fitSec(needSec: Long, runMin: Int): Long = needSec - minOf(CUT_GRACE_MIN, runMin / 4) * 60L
 
     /**
      * Windows still ahead at [nowSec]; a started one is clipped to now. It stays while [fitSec] still fits (the run itself, for "missed":
@@ -1373,7 +1373,7 @@ object Weather {
         var secondW: Window? = null
         var bike: BikeSwap? = null
         if (wins.isNotEmpty()) {
-            val usable = ahead(wins, nowSec, needSec, fitSec(run.minutes))
+            val usable = ahead(wins, nowSec, needSec, fitSec(needSec, run.minutes))
             window = usable.firstOrNull() ?: wins.maxByOrNull { it.end - it.start }
             passed = nowSec != null && usable.isEmpty()
             risky = false

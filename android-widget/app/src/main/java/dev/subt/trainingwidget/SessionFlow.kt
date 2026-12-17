@@ -253,10 +253,12 @@ object SessionFlow {
             try {
                 val ev = getEvent(creds(app), id)
                 val desc = if (ev.isNull("description")) null else ev.optString("description")
-                val pick = (5..50 step 5).firstNotNullOfOrNull { p -> SessionRules.shorten(desc, p)?.takeIf { it.oldSeconds - it.newSeconds >= overMin * 60 }?.let { p to it } }
+                // reps dropped and warm-up / cool-down trimmed first; a proportional shorten only when that can't reach it
+                val pick = SessionRules.cutToFit(desc, overMin * 60)?.let { 0 to it }
+                    ?: (5..50 step 5).firstNotNullOfOrNull { p -> SessionRules.shorten(desc, p)?.takeIf { it.oldSeconds - it.newSeconds >= overMin * 60 }?.let { p to it } }
                 a.runOnUiThread {
                     if (gone(a)) return@runOnUiThread
-                    if (pick == null) shorten(a, w, onChange) else confirmShorten(a, w, ev, pick.first, pick.second, onChange)
+                    if (pick == null) shorten(a, w, onChange) else confirmShorten(a, w, ev, pick.first, pick.second, onChange, overMin * 60)
                 }
             } catch (e: Exception) { fail(a, e) }
         }.start()
@@ -271,17 +273,18 @@ object SessionFlow {
         return LoadImpactUi.line(ctx, LoadImpact.add(date, delta, LoadFactors.typeOf(w), true))
     }
 
-    private fun confirmShorten(a: Activity, w: Workout, ev: JSONObject, pct: Int, s: SessionRules.Shortened, onChange: () -> Unit) {
+    /** [pct] 0 = the run window's cut to fit ([SessionRules.cutToFit] for [overSec]); otherwise the proportional shorten. */
+    private fun confirmShorten(a: Activity, w: Workout, ev: JSONObject, pct: Int, s: SessionRules.Shortened, onChange: () -> Unit, overSec: Int = 0) {
         val before = loadOf(ev) ?: w.plannedLoad.takeIf { it > 0 } ?: w.load.takeIf { it > 0 }
-        AlertDialog.Builder(a).setTitle("Shorten by $pct%?")
+        AlertDialog.Builder(a).setTitle(if (pct == 0) "Cut to fit the window?" else "Shorten by $pct%?")
             .setMessage(LoadImpactUi.message("“${w.name}” on ${Gym.dayLabel(dateOf(w) ?: LocalDate.now())}: ${Fmt.durSec(s.oldSeconds)} → ${Fmt.durSec(s.newSeconds)} (${s.note}).\n\n" +
                 "Power targets stay exactly as they are; only the time or the number of reps changes. " +
                 "Planned load is ${before?.toString() ?: "not set"} now; intervals.icu works out the new one from the shortened workout and it is shown right after.\n\nUndo puts the original back.", shortenImpact(a, w, ev, s)))
             .setNegativeButton("Cancel", null)
-            .setPositiveButton("Shorten") { _, _ -> applyShorten(a, w, pct, before, onChange) }.show()
+            .setPositiveButton(if (pct == 0) "Cut it" else "Shorten") { _, _ -> applyShorten(a, w, pct, before, onChange, overSec) }.show()
     }
 
-    private fun applyShorten(a: Activity, w: Workout, pct: Int, loadBefore: Int?, onChange: () -> Unit) {
+    private fun applyShorten(a: Activity, w: Workout, pct: Int, loadBefore: Int?, onChange: () -> Unit, overSec: Int = 0) {
         val id = w.eventId ?: return
         val app = a.applicationContext
         Thread {
@@ -292,13 +295,13 @@ object SessionFlow {
                     // read again under the lock: the full event is saved in the record before the PUT, and the text is shortened from this copy
                     val cur = getEvent(c, id)
                     val desc = if (cur.isNull("description")) null else cur.optString("description")
-                    val s = SessionRules.shorten(desc, pct) ?: throw IllegalStateException("The workout changed in intervals.icu; open it again")
+                    val s = (if (pct == 0) SessionRules.cutToFit(desc, overSec) else SessionRules.shorten(desc, pct)) ?: throw IllegalStateException("The workout changed in intervals.icu; open it again")
                     val oldMoving = if (cur.isNull("moving_time")) 0 else cur.optInt("moving_time")
                     val newMoving = SessionRules.newMovingSeconds(oldMoving, s)
                     val after = JSONObject().put("description", s.text).put("moving_time", newMoving)
                     val day = cur.optString("start_date_local").take(10).ifBlank { w.date }
                     val r = FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), day, FixLog.Why.PLAN_CHANGE, FixLog.Kind.EVENT, id.toString(),
-                        "Shorten $pct%: ${cur.optString("name").ifBlank { w.name }}", cur, after)
+                        (if (pct == 0) "Cut to fit (${s.note})" else "Shorten $pct%") + ": ${cur.optString("name").ifBlank { w.name }}", cur, after)
                     FixWrite.recorded(app, r) { api.updateEventDuration(id, newMoving, s.text) }
                     r
                 }
@@ -307,7 +310,7 @@ object SessionFlow {
                 val load = now?.let { loadOf(it) }
                 val secs = now?.takeIf { !it.isNull("moving_time") }?.optInt("moving_time")?.takeIf { it > 0 } ?: rec.after?.optInt("moving_time") ?: 0
                 DebugLog.decision(app, "session sheet: event $id '${w.name}' shortened $pct% (${Fmt.durSec(secs)}, load ${load ?: "?"})")
-                done(a, "Shortened “${w.name}” by $pct%: now ${Fmt.durSec(secs)}" +
+                done(a, (if (pct == 0) "Cut “${w.name}” to fit" else "Shortened “${w.name}” by $pct%") + ": now ${Fmt.durSec(secs)}" +
                     (if (load != null) ", planned load $load" + (loadBefore?.let { " (was $it)" } ?: "") else ", planned load not updated yet in intervals.icu") + ".", {
                     FixLog.undo(app, rec)
                     "Undone: the original workout is back"
