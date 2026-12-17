@@ -4245,6 +4245,15 @@ class RulesTest {
 
     private fun win(a: Long, b: Long) = Weather.Window(a, b, 0.0, false, false, false, false, false, 5, 5, emptyList(), null, null, null, null, null, 0.0, 0.0, 0.0, null, null)
 
+    @Test fun startedWindowStaysWhileTheRunItselfFits() {
+        val d = RW_WINTER
+        val w = win(rwT(d, 15, 15), rwT(d, 17, 10))
+        // 1h12 run + 30 min spare = 1h42; at 15:30 only 1h40 is left, but the run itself fits: tight, not missed
+        val kept = Weather.ahead(listOf(w), rwT(d, 15, 30), 102 * 60L, 72 * 60L).single()
+        assertEquals(rwT(d, 15, 30), kept.start); assertTrue(kept.narrow)
+        assertTrue("at 16:00 the 1h12 run no longer fits before 17:10: missed", Weather.ahead(listOf(w), rwT(d, 16), 102 * 60L, 72 * 60L).isEmpty())
+    }
+
     @Test fun startedWindowIsClippedAndDroppedWhenTooShort() {
         val d = RW_WINTER
         val need = 90 * 60L

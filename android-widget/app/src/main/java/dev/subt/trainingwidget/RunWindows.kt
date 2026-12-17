@@ -221,7 +221,7 @@ object RunWindows {
         if (RwText.remaining(p, nowSec).isNotEmpty()) return emptyList()
         val zone = ZoneId.systemDefault()
         val nowMin = LocalTime.now().let { it.hour * 60 + it.minute }
-        val night = Weather.ahead(p.night, nowSec, p.needSec).firstOrNull()
+        val night = Weather.ahead(p.night, nowSec, p.needSec, p.run.minutes * 60L).firstOrNull()
         // travelling: no home gym (Pottruck) lines, a treadmill or hotel gym instead
         if (TravelStore.isTravelling(ctx, today)) return RwText.travelFallbackLines(night, zone)
         val cfg = GymHours.Store.config(ctx)

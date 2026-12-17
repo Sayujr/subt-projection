@@ -1064,14 +1064,18 @@ object Weather {
      * 15 minutes) and kept only if what's left is at least [needSec] (the run plus the buffer); otherwise it counts as missed.
      * Windows not started yet are untouched; closed ones are gone. Null [nowSec] = another day: all of them.
      */
-    fun ahead(wins: List<Window>, nowSec: Long?, needSec: Long): List<Window> {
+    /**
+     * Windows still ahead at [nowSec]; a started one is clipped to now. It stays while [fitSec] still fits (the run itself, for "missed":
+     * the run is what counts, the spare buffer and the gym are droppable), and is narrow ("Tight") once less than [needSec] + 1 h is left.
+     */
+    fun ahead(wins: List<Window>, nowSec: Long?, needSec: Long, fitSec: Long = needSec): List<Window> {
         if (nowSec == null) return wins
         val from = ceil15(nowSec)
         return wins.mapNotNull { w ->
             when {
                 w.end <= nowSec -> null
                 w.start >= from || w.start > nowSec -> w
-                w.end - from >= needSec -> w.copy(start = from, narrow = w.end - from < needSec + 3600L)
+                w.end - from >= fitSec -> w.copy(start = from, narrow = w.end - from < needSec + 3600L)
                 else -> null
             }
         }
@@ -1363,7 +1367,7 @@ object Weather {
         var secondW: Window? = null
         var bike: BikeSwap? = null
         if (wins.isNotEmpty()) {
-            val usable = ahead(wins, nowSec, needSec)
+            val usable = ahead(wins, nowSec, needSec, run.minutes * 60L)
             window = usable.firstOrNull() ?: wins.maxByOrNull { it.end - it.start }
             passed = nowSec != null && usable.isEmpty()
             risky = false
