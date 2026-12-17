@@ -17,9 +17,11 @@ import kotlin.math.floor
  *  3. the timed steps are laid out per minute, the minutes of logged activities (start + moving time, 5 min either side) are taken out, and
  *     stretches of steady walking are found: minutes at [ACTIVE_SPM] steps a minute or more, joined across gaps under [GAP_MIN] minutes while the
  *     whole stretch still averages [ACTIVE_SPM]; a stretch counts from [MIN_STRETCH_MIN] minutes;
- *  4. each stretch is a walk of steps ÷ 110 minutes (rounded down), kept from [ProxyWalk.MIN_MINUTES];
- *  5. the walks never add up to more than the cap: if they would, each is scaled down (rounded down; one that drops under 20 min is left
- *     out); what the cap has beyond the walks, from 20 min, is one more walk "Spread over the day". No stretch (or no timed records) gives
+ *  4. a steady stretch of [MIN_STRETCH_MIN]+ minutes worth [WALK_MIN]+ walk minutes (steps ÷ 110, rounded down) is its own walk; the shorter
+ *     bits are joined into one walk when they fall within a [WINDOW_MIN]-minute window (never across a walk of their own) and add up to
+ *     [WALK_MIN]+ walk minutes; the rest goes to the spread walk;
+ *  5. the walks never add up to more than the cap: if they would, each is scaled down (rounded down; one that drops under [WALK_MIN] min is
+ *     left out); what the cap has beyond the walks, from [WALK_MIN] min, is one more walk "Spread over the day". No stretch (or no timed records) gives
  *     only the spread walk with the whole cap: the old one-walk-a-day behaviour.
  * Walks already added (or being added, or undone) and walks you skipped are not offered again; the ones offered fit in what the cap has left
  * after the walks already in intervals.icu. Never overcounted.
@@ -31,6 +33,10 @@ object WalkSplit {
     const val ACTIVE_SPM = 60.0
     /** A stretch counts from this long. */
     const val MIN_STRETCH_MIN = 10
+    /** A walk of its own (a steady stretch, joined short bits, or the spread rest) from this many minutes. */
+    const val WALK_MIN = 10
+    /** Short bits of walking within this many minutes are joined into one walk. */
+    const val WINDOW_MIN = 3 * 60
     /** A pause this long (or longer) starts a new walk. */
     const val GAP_MIN = 15
     /** Logged activities are taken out with this much room either side (watch clocks, warm-up, cool-down). */
@@ -46,10 +52,10 @@ object WalkSplit {
     data class Timeline(val pieces: List<Piece>, val source: String)
 
     /** A stretch of steady walking: minutes of the day [startMin, endMin) and its steps. */
-    data class Stretch(val startMin: Int, val endMin: Int, val steps: Int)
+    data class Stretch(val startMin: Int, val endMin: Int, val steps: Int, val parts: Int = 1)
 
     /** One walk to add: timed ([startMin]..[endMin], minutes of the day) or spread over the day ([startMin] null). */
-    data class Walk(val date: LocalDate, val startMin: Int?, val endMin: Int?, val minutes: Int, val source: String? = null) {
+    data class Walk(val date: LocalDate, val startMin: Int?, val endMin: Int?, val minutes: Int, val source: String? = null, val parts: Int = 1) {
         val spread: Boolean get() = startMin == null
         val load: Int get() = ProxyWalk.load(minutes)
         /** How the walk is known on the phone (its record, a skip): "2026-12-14@455", or "2026-12-14@spread". */
@@ -130,7 +136,10 @@ object WalkSplit {
         return per
     }
 
-    /** The stretches of steady walking in [t], with the [exclude] minutes (logged activities) taken out. */
+    /**
+     * The walks in [t] ([exclude]: logged activities' minutes taken out): each steady stretch of [MIN_STRETCH_MIN]+ minutes and [WALK_MIN]+ walk
+     * minutes, and the shorter bits joined per [WINDOW_MIN]-minute window (when they add up to [WALK_MIN]+ walk minutes; [Stretch.parts] > 1).
+     */
     fun stretches(t: Timeline, exclude: List<Pair<Int, Int>> = emptyList()): List<Stretch> {
         val per = perMinute(t, exclude)
         // runs of walking minutes
@@ -154,27 +163,46 @@ object WalkSplit {
             else { out += Stretch(c[0], c[1], floor(sum(c[0], c[1]) + 1e-6).toInt()); cur = r }
         }
         cur?.let { out += Stretch(it[0], it[1], floor(sum(it[0], it[1]) + 1e-6).toInt()) }
-        return out.filter { it.endMin - it.startMin >= MIN_STRETCH_MIN }
+        val own = out.filter { it.endMin - it.startMin >= MIN_STRETCH_MIN && it.steps / ProxyWalk.STEPS_PER_MIN >= WALK_MIN }
+        val bits = out.filter { b -> own.none { it === b } }.sortedBy { it.startMin }
+        return (own + joinBits(bits, own)).sortedBy { it.startMin }
+    }
+
+    /** Short [bits] joined: a window opens at a bit and takes the next ones ending within [WINDOW_MIN] minutes of its start (never across one of [own]). */
+    fun joinBits(bits: List<Stretch>, own: List<Stretch>): List<Stretch> {
+        val out = ArrayList<Stretch>()
+        var i = 0
+        while (i < bits.size) {
+            val first = bits[i]
+            var j = i + 1
+            while (j < bits.size && bits[j].endMin - first.startMin <= WINDOW_MIN &&
+                own.none { o -> o.startMin >= bits[j - 1].endMin && o.endMin <= bits[j].startMin }) j++
+            val group = bits.subList(i, j)
+            val steps = group.sumOf { it.steps }
+            if (steps / ProxyWalk.STEPS_PER_MIN >= WALK_MIN) out += Stretch(first.startMin, group.last().endMin, steps, group.size)
+            i = j
+        }
+        return out
     }
 
     // ---------------------------------------------------------------- stretches → walks, capped by the daily rule
 
-    /** Scales [walks] down so their minutes add up to at most [budget] (each rounded down; under 20 min left out). Unchanged when they fit. */
+    /** Scales [walks] down so their minutes add up to at most [budget] (each rounded down; under [WALK_MIN] min left out). Unchanged when they fit. */
     fun fit(walks: List<Walk>, budget: Int): List<Walk> {
-        if (budget < ProxyWalk.MIN_MINUTES) return emptyList()
+        if (budget < WALK_MIN) return emptyList()
         val sum = walks.sumOf { it.minutes }
         if (sum <= budget) return walks
-        return walks.map { it.copy(minutes = (it.minutes.toLong() * budget / sum).toInt()) }.filter { it.minutes >= ProxyWalk.MIN_MINUTES }
+        return walks.map { it.copy(minutes = (it.minutes.toLong() * budget / sum).toInt()) }.filter { it.minutes >= WALK_MIN }
     }
 
     /** Every walk of the day ([cap]: the daily rule's minutes): one per stretch, scaled to the cap, plus the rest as "Spread over the day". */
     fun plan(date: LocalDate, cap: Int?, stretches: List<Stretch>, source: String?): List<Walk> {
-        if (cap == null || cap < ProxyWalk.MIN_MINUTES) return emptyList()
+        if (cap == null || cap < WALK_MIN) return emptyList()
         val timed = fit(stretches.sortedBy { it.startMin }
-            .map { Walk(date, it.startMin, it.endMin, it.steps / ProxyWalk.STEPS_PER_MIN, source) }
-            .filter { it.minutes >= ProxyWalk.MIN_MINUTES }, cap)
+            .map { Walk(date, it.startMin, it.endMin, it.steps / ProxyWalk.STEPS_PER_MIN, source, it.parts) }
+            .filter { it.minutes >= WALK_MIN }, cap)
         val rest = cap - timed.sumOf { it.minutes }
-        return if (rest >= ProxyWalk.MIN_MINUTES) timed + Walk(date, null, null, rest) else timed
+        return if (rest >= WALK_MIN) timed + Walk(date, null, null, rest) else timed
     }
 
     private fun overlaps(a0: Int, a1: Int, b0: Int, b1: Int) = a0 < b1 && b0 < a1
@@ -228,11 +256,16 @@ object WalkSplit {
     fun round5(min: Int): Int = (min + 2) / 5 * 5
 
     /** "Walk ~07:40", or "Spread over the day". */
-    fun title(w: Walk): String = if (w.startMin == null) "Spread over the day" else "Walk ~${hhmm(round5(w.startMin))}"
+    fun title(w: Walk): String = when {
+        w.startMin == null -> "Spread over the day"
+        w.parts > 1 -> "Short walks ~${hhmm(round5(w.startMin))}–${hhmm(round5(w.endMin ?: w.startMin))}"
+        else -> "Walk ~${hhmm(round5(w.startMin))}"
+    }
 
     /** "walk 35m · load 5 · Garmin, 07:35–08:15", or "walk 23m · load 3 · no single walk". */
     fun sub(w: Walk): String = "walk ${Fmt.dur(w.minutes)} · load ${w.load} · " +
-        if (w.startMin == null) "no single walk" else "${w.source ?: "Health Connect"}, ${hhmm(w.startMin)}–${hhmm(w.endMin ?: w.startMin)}"
+        if (w.startMin == null) "no single walk" else "${w.source ?: "Health Connect"}, " +
+            (if (w.parts > 1) "${w.parts} short walks " else "") + "${hhmm(w.startMin)}–${hhmm(w.endMin ?: w.startMin)}"
 
     /** "Walk ~12:15 · skipped". */
     fun skippedTitle(w: Walk): String = "${title(w)} · skipped"

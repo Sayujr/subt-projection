@@ -69,9 +69,9 @@ object TravelWrites {
             .mapNotNull { (_, v) -> log.lastOrNull { it.id == v && it.why == FixLog.Why.PROXY_WALK }?.takeIf { !it.undone } }
     }
 
-    /** The day's walks from steps still to add, in minutes all together ([PastWalksRun.walksOn]: one per walk, skips left out), or null under 20. */
+    /** The day's walks from steps still to add, in minutes all together ([PastWalksRun.walksOn]: one per walk, skips left out), or null under [WalkSplit.WALK_MIN]. */
     fun proposal(ctx: Context, date: LocalDate = LocalDate.now()): Int? =
-        PastWalksRun.walksOn(ctx, date).sumOf { it.minutes }.takeIf { it >= ProxyWalk.MIN_MINUTES }
+        PastWalksRun.walksOn(ctx, date).sumOf { it.minutes }.takeIf { it >= WalkSplit.WALK_MIN }
 
     /**
      * The walk to add on its own (travel mode, from 21:00), or null: [proposal] plus [ProxyWalk.autoOk] (a fresh week and step count from the
@@ -161,7 +161,7 @@ object TravelWrites {
             val cap = ProxyWalk.minutes(steps, ProxyWalk.loggedSteps(others.map { Workout(it.name, it.type, it.seconds, it.load ?: 0, 0.0, WorkoutStatus.DONE, it.date) }))
             val used = maxOf(ours.sumOf { it.seconds / 60 }, marks(ctx, date).filter { it.inForce }.sumOf { it.minutes })
             val fresh = cap - used
-            if (fresh < ProxyWalk.MIN_MINUTES) throw IllegalStateException("The activities in intervals.icu already cover that day's steps")
+            if (fresh < WalkSplit.WALK_MIN) throw IllegalStateException("The activities in intervals.icu already cover that day's steps")
             val mins = minOf(w.minutes, fresh)
             // marked before the write: a kill in between never leads to a second walk (a later refresh checks and clears it)
             if (!sp(ctx).edit().putString(key, "pending:${System.currentTimeMillis()}").commit()) throw java.io.IOException("Couldn't record the change, so it wasn't made")
@@ -171,7 +171,7 @@ object TravelWrites {
             val at = if (start == null) "${date}T12:00:00" else "${date}T${WalkSplit.hhmm(if (start == WalkSplit.SPREAD_AT_MIN) start + 1 else start)}:00"
             val desc = "Added by Training Today from your step count (${Steps.fmt(steps)} steps${if (lower) ", Health Connect's count, lower than intervals.icu's" else ""}, after 3,000 everyday steps and the steps of " +
                 "logged runs and walks: ${Fmt.dur(mins)} at 110 steps a minute" +
-                (if (start != null) "; a walk of ${WalkSplit.hhmm(start)}–${WalkSplit.hhmm(w.endMin ?: start)} in ${w.source ?: "Health Connect"}'s step records" else if (used > 0) "; the part not in a single walk" else "") +
+                (if (start != null) "; ${if (w.parts > 1) "${w.parts} short walks" else "a walk"} of ${WalkSplit.hhmm(start)}–${WalkSplit.hhmm(w.endMin ?: start)} in ${w.source ?: "Health Connect"}'s step records" else if (used > 0) "; the part not in a single walk" else "") +
                 "). Load ${load}, as intervals.icu's 40m Walk (6). " +
                 (if (auto) "Added on its own in travel mode; " else "") + "Undo removes it."
             val id = try {

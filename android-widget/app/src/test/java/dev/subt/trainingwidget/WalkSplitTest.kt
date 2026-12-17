@@ -62,6 +62,25 @@ class WalkSplitTest {
         assertTrue(WalkSplit.stretches(WalkSplit.timeline(day, minutes(9, 0, 8, 120), zone)!!).isEmpty())
     }
 
+    @Test fun shortBitsWithinThreeHoursJoin() {
+        // a steady 25-min walk at 08:00; four bits of 5 min (110/min) between 13:00 and 15:30; two lone bits at 18:00 and 22:00
+        val recs = minutes(8, 0, 25, 110) + minutes(13, 0, 5, 110) + minutes(13, 40, 5, 110) + minutes(14, 30, 5, 110) + minutes(15, 25, 5, 110) +
+            minutes(18, 0, 4, 110) + minutes(22, 0, 4, 110)
+        val st = WalkSplit.stretches(WalkSplit.timeline(day, recs, zone)!!)
+        assertEquals(listOf(8 * 60 to 8 * 60 + 25, 13 * 60 to 15 * 60 + 30), st.map { it.startMin to it.endMin })
+        assertEquals(listOf(1, 4), st.map { it.parts })
+        assertEquals(20 * 110, st[1].steps)
+        val w = WalkSplit.plan(day, 60, st, "Garmin")
+        assertEquals(listOf(25, 20, 15), w.map { it.minutes })
+        assertEquals("Short walks ~13:00–15:30", WalkSplit.title(w[1]))
+        assertEquals("walk 20m · load 3 · Garmin, 4 short walks 13:00–15:30", WalkSplit.sub(w[1]))
+        // a steady 12-min walk is its own; bits never join across it
+        val across = WalkSplit.stretches(WalkSplit.timeline(day, minutes(9, 0, 6, 110) + minutes(9, 30, 12, 110) + minutes(10, 0, 6, 110), zone)!!)
+        assertEquals(listOf(9 * 60 + 30 to 9 * 60 + 42), across.map { it.startMin to it.endMin })
+        // bits more than 3 h apart stay apart (each under 10 min: spread)
+        assertTrue(WalkSplit.stretches(WalkSplit.timeline(day, minutes(9, 0, 6, 110) + minutes(12, 30, 6, 110), zone)!!).isEmpty())
+    }
+
     @Test fun quarterHourBlocks() {
         val tl = WalkSplit.timeline(day, listOf(rec(7, 30, 15, 80), rec(7, 45, 15, 110), rec(8, 0, 15, 60), rec(9, 0, 15, 10)), zone)!!
         val st = WalkSplit.stretches(tl)
@@ -104,15 +123,19 @@ class WalkSplitTest {
         assertEquals(listOf(40, 28, 22), w.map { it.minutes })
         assertEquals(listOf(455, 730, null), w.map { it.startMin })
         assertEquals(90, w.sumOf { it.minutes })
-        assertEquals("rest under 20 min: no spread walk", listOf(40, 28), WalkSplit.plan(day, 80, st, "Garmin").map { it.minutes })
+        assertEquals("rest from 10 min: a spread walk", listOf(40, 28, 12), WalkSplit.plan(day, 80, st, "Garmin").map { it.minutes })
+        assertEquals("rest under 10 min: no spread walk", listOf(40, 28), WalkSplit.plan(day, 77, st, "Garmin").map { it.minutes })
         assertEquals("no stretch: one walk spread over the day", listOf<Int?>(null), WalkSplit.plan(day, 75, emptyList(), null).map { it.startMin })
-        assertTrue("under 20 min: nothing", WalkSplit.plan(day, 19, st, "Garmin").isEmpty())
+        assertTrue("under 10 min: nothing", WalkSplit.plan(day, 9, st, "Garmin").isEmpty())
         assertTrue(WalkSplit.plan(day, null, st, "Garmin").isEmpty())
     }
 
     @Test fun capScalesWalksDown() {
         assertEquals(listOf(29, 20), WalkSplit.plan(day, 50, st, "Garmin").map { it.minutes })
-        assertEquals("one scaled under 20 min is left out", listOf(23), WalkSplit.plan(day, 40, st, "Garmin").map { it.minutes })
+        assertEquals(listOf(23, 16), WalkSplit.plan(day, 40, st, "Garmin").map { it.minutes })
+        // one scaled under 10 min is left out; its minutes go to the spread walk
+        assertEquals(listOf(14, 10), WalkSplit.plan(day, 24, st, "Garmin").map { it.minutes })
+        assertEquals(listOf<Int?>(455, null), WalkSplit.plan(day, 24, st, "Garmin").map { it.startMin })
         for (cap in 0..200) assertTrue("cap $cap", WalkSplit.plan(day, cap, st, "Garmin").sumOf { it.minutes } <= cap)
     }
 
