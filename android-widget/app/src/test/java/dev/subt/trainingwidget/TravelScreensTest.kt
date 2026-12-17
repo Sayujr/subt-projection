@@ -167,4 +167,36 @@ class TravelScreensTest {
         assertTrue("trip strip: ${words["travel_trip_strip"]}", words["travel_trip_strip"].orEmpty().any { it.contains("today: day 3 of 8") && it.contains("next move") })
         assertTrue("auto-swap travelling: ${words["travel_auto"]}", words["travel_auto"].orEmpty().any { it.contains("Example City") })
     }
+    // ---------------------------------------------------------------- Streaks › Steps: Check Steps (sample counts, no Health Connect)
+
+    @Test fun stepsCheckCard() {
+        val g = StepsCheck.GARMIN_PKG
+        fun day(d: LocalDate, n: Int, agg: Int? = null, other: Int? = null, merged: Int = 0) = StepsCheck.Day(d, n, n, agg,
+            if (other != null) mapOf(g to n, "com.example.phone" to other) else mapOf(g to n), merged, 0, true,
+            other != null && StepsCheck.unsure(mapOf(g to n, "com.example.phone" to other)), (agg ?: 0) >= StepsCheck.DOUBLED_RATIO * n)
+        val d1 = today.minusDays(1); val d2 = today.minusDays(2); val d4 = today.minusDays(4); val d12 = today.minusDays(12); val d13 = today.minusDays(13)
+        val hc = listOf(day(d1, 17200, agg = 30400, merged = 3), day(d2, 18200), day(d4, 28500), day(d12, 16400, other = 12100), day(d13, 15600))
+        StepsStore.merge(ctx, mapOf(d1.toString() to 30300, d2.toString() to 18200, d4.toString() to 28500, d12.toString() to 32100, d13.toString() to 25000))
+        StepsCheckRun.save(ctx, StepsCheck.Read(HcStepsSource.Status.OK, hc.associateBy { it.date }))
+        val act = Robolectric.buildActivity(Activity::class.java).create().get()
+        val col = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
+        ScrollView(act).addView(col)
+        StepsUi.section(act, col, 412, onChange = {})
+        val w = (412 * act.resources.displayMetrics.density).toInt()
+        col.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        val h = col.measuredHeight.coerceIn(1, 16000)
+        col.layout(0, 0, w, h)
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp); c.drawColor(0xFF0F1218.toInt()); col.draw(c)
+        FileOutputStream(File(outDir, "steps_check.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val t = texts(col)
+        assertTrue("title: $t", t.contains("3 days don't match"))
+        assertTrue("Use Garmin: $t", t.contains("Use Garmin"))
+        assertTrue("Fix all (the unsure day is left out): $t", t.contains("Fix all 2 with Garmin's numbers"))
+        assertTrue("unsure: $t", t.contains("unsure"))
+        assertTrue("doubled hint: $t", t.contains(StepsCheck.DOUBLE_HINT))
+        assertTrue("sources: $t", t.any { it.contains("3 overlapping records merged") })
+        assertTrue("note: $t", t.any { it.startsWith("Writes only the steps of those days in intervals.icu.") })
+        assertTrue("switches: $t", t.contains("Walk from steps uses the lower number") && t.contains("Check every day at 21:00"))
+    }
 }

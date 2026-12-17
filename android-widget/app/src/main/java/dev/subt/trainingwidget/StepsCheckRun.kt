@@ -1,0 +1,240 @@
+package dev.subt.trainingwidget
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.PermissionController
+import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
+import androidx.health.connect.client.request.ReadRecordsRequest
+import androidx.health.connect.client.time.TimeRangeFilter
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.Period
+import java.time.ZoneId
+
+/** The real Health Connect behind [HcStepsSource]: read only (READ_STEPS), never writes. */
+class HealthConnectSteps(private val ctx: Context, private val zone: ZoneId = ZoneId.systemDefault()) : HcStepsSource {
+    override fun status(): HcStepsSource.Status {
+        if (!StepsCheckRun.available(ctx)) return HcStepsSource.Status.UNAVAILABLE
+        return if (StepsCheckRun.granted(ctx)) HcStepsSource.Status.OK else HcStepsSource.Status.NO_PERMISSION
+    }
+
+    override fun records(from: LocalDate, to: LocalDate): List<RawSteps> = runBlocking {
+        val client = HealthConnectClient.getOrCreate(ctx)
+        val out = ArrayList<RawSteps>()
+        var token: String? = null
+        var pages = 0
+        // a record that started the evening before still counts for its share of [from]
+        val start = from.minusDays(1).atStartOfDay(zone).toInstant()
+        val end = to.plusDays(1).atStartOfDay(zone).toInstant()
+        do {
+            val r = client.readRecords(ReadRecordsRequest(StepsRecord::class, TimeRangeFilter.between(start, end), pageSize = 5000, pageToken = token))
+            for (rec in r.records) out += RawSteps(rec.metadata.dataOrigin.packageName, rec.startTime.epochSecond, rec.endTime.epochSecond, rec.count)
+            token = r.pageToken
+            pages++
+        } while (!token.isNullOrEmpty() && pages < 40)
+        out
+    }
+
+    override fun aggregate(from: LocalDate, to: LocalDate): Map<LocalDate, Int> = runBlocking {
+        val client = HealthConnectClient.getOrCreate(ctx)
+        val res = client.aggregateGroupByPeriod(AggregateGroupByPeriodRequest(setOf(StepsRecord.COUNT_TOTAL),
+            TimeRangeFilter.between(from.atStartOfDay(), to.plusDays(1).atStartOfDay()), Period.ofDays(1)))
+        res.mapNotNull { g -> g.result[StepsRecord.COUNT_TOTAL]?.let { g.startTime.toLocalDate() to it.toInt() } }.toMap()
+    }
+}
+
+/**
+ * Check Steps on the phone: reads Health Connect (only when allowed), keeps the last read, the two switches (Settings › Steps), the
+ * intervals.icu steps fix with Undo (only on your tap), and the 21:00 notice. See [StepsCheck] for the rules.
+ */
+object StepsCheckRun {
+    const val REQ_STEPS = 4712
+    const val NOTICE_ID = 118
+    private const val BG_PERM = "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
+    private val PERM: String get() = HealthPermission.getReadPermission(StepsRecord::class)
+
+    private fun sp(ctx: Context) = ctx.getSharedPreferences("steps_check", Context.MODE_PRIVATE)
+
+    // ---------------------------------------------------------------- switches
+
+    fun useLower(ctx: Context): Boolean = sp(ctx).getBoolean("use_lower", true)
+    fun setUseLower(ctx: Context, on: Boolean) { sp(ctx).edit().putBoolean("use_lower", on).apply(); runCatching { WidgetRenderer.renderAll(ctx) } }
+    fun dailyCheck(ctx: Context): Boolean = sp(ctx).getBoolean("daily", true)
+    fun setDailyCheck(ctx: Context, on: Boolean) = sp(ctx).edit().putBoolean("daily", on).apply()
+
+    // ---------------------------------------------------------------- Health Connect access
+
+    fun available(ctx: Context): Boolean = runCatching { HealthConnectClient.getSdkStatus(ctx) == HealthConnectClient.SDK_AVAILABLE }.getOrDefault(false)
+
+    fun granted(ctx: Context): Boolean = runCatching {
+        runBlocking { HealthConnectClient.getOrCreate(ctx).permissionController.getGrantedPermissions() }.contains(PERM)
+    }.getOrDefault(false)
+
+    /** Opens Health Connect's permission screen for Steps (read; and reading in the background on Android 15+, for the 21:00 check). */
+    fun request(a: Activity): Boolean = runCatching {
+        val perms = if (android.os.Build.VERSION.SDK_INT >= 35) setOf(PERM, BG_PERM) else setOf(PERM)
+        val i: Intent = PermissionController.createRequestPermissionResultContract().createIntent(a, perms)
+        a.startActivityForResult(i, REQ_STEPS)
+        true
+    }.getOrDefault(false)
+
+    // ---------------------------------------------------------------- the last read
+
+    fun status(ctx: Context): HcStepsSource.Status? = sp(ctx).getString("status", null)?.let { s -> HcStepsSource.Status.entries.firstOrNull { it.name == s } }
+    fun readAt(ctx: Context): Long = sp(ctx).getLong("read_at", 0L)
+
+    fun days(ctx: Context): Map<LocalDate, StepsCheck.Day> = runCatching {
+        val a = JSONArray(sp(ctx).getString("days", "[]"))
+        (0 until a.length()).mapNotNull { runCatching { StepsCheck.Day.fromJson(a.getJSONObject(it)) }.getOrNull() }.associateBy { it.date }.toSortedMap()
+    }.getOrDefault(emptyMap())
+
+    /** Keeps a read (tests seed the card with it too). A read that failed keeps the days read before. */
+    fun save(ctx: Context, r: StepsCheck.Read, atMs: Long = System.currentTimeMillis()) {
+        val e = sp(ctx).edit().putString("status", r.status.name)
+        if (r.status == HcStepsSource.Status.OK) {
+            val a = JSONArray(); r.days.values.forEach { a.put(it.toJson()) }
+            e.putString("days", a.toString()).putLong("read_at", atMs)
+        }
+        e.apply()
+    }
+
+    /** Reads the last 90 days from Health Connect and keeps them. Blocking; never throws. */
+    fun refresh(ctx: Context, src: HcStepsSource = HealthConnectSteps(ctx)): StepsCheck.Read? {
+        val today = LocalDate.now()
+        return runCatching { StepsCheck.read(src, today.minusDays(StepsCheck.DAYS.toLong() - 1), today) }
+            .onSuccess { save(ctx, it); DebugLog.decision(ctx, "steps check: Health Connect ${it.status.name.lowercase()}, ${it.days.size} days") }
+            .onFailure { DebugLog.error("steps check: Health Connect read failed", it) }
+            .getOrNull()
+    }
+
+    fun refreshIfStale(ctx: Context, maxAgeMs: Long) {
+        if (System.currentTimeMillis() - readAt(ctx) < maxAgeMs && status(ctx) == HcStepsSource.Status.OK) return
+        refresh(ctx)
+    }
+
+    @Volatile private var busy = false
+    @Volatile private var lastTry = 0L
+
+    /** Foreground: reads again when the last read (or try) is over [maxAgeMs] old (or [force]), then [done] on the main thread. */
+    fun refreshAsync(a: Activity, maxAgeMs: Long = 10 * 60_000L, force: Boolean = false, done: () -> Unit) {
+        if (busy) return
+        val now = System.currentTimeMillis()
+        if (!force && (now - lastTry < maxAgeMs || (now - readAt(a) < maxAgeMs && status(a) != null))) return
+        busy = true; lastTry = now
+        val app = a.applicationContext
+        Thread {
+            try { refresh(app) } finally { busy = false }
+            a.runOnUiThread { if (!a.isFinishing) done() }
+        }.start()
+    }
+
+    // ---------------------------------------------------------------- walk from steps
+
+    /** Health Connect's count for [date] when it may be used now ([StepsCheck.hcUsable]). */
+    fun hcFor(ctx: Context, date: LocalDate): Int? {
+        val d = days(ctx)[date] ?: return null
+        return d.count.takeIf { StepsCheck.hcUsable(date, LocalDate.now(), readAt(ctx), StepsStore.syncedAt(ctx)) }
+    }
+
+    /** The count the walk from steps uses for [date]: min(intervals.icu, Health Connect) while the switch is on; never raised. */
+    fun walkSteps(ctx: Context, date: LocalDate): Int? =
+        StepsCheck.walkSteps(StepsStore.all(ctx)[date], runCatching { hcFor(ctx, date) }.getOrNull(), useLower(ctx))
+
+    /** "Steps: 17,238 from Garmin (via Health Connect), lower than intervals.icu's 30,324", or which source was used. */
+    fun walkSource(ctx: Context, date: LocalDate): String? {
+        val icu = StepsStore.all(ctx)[date] ?: return null
+        val used = walkSteps(ctx, date) ?: return null
+        val garmin = days(ctx)[date]?.garmin ?: false
+        return if (used < icu) "Steps: ${Steps.fmt(used)} from ${StepsCheck.sourceName(garmin)}${if (garmin) " (via Health Connect)" else ""}, lower than intervals.icu's ${Steps.fmt(icu)}."
+        else "Steps: ${Steps.fmt(icu)} from intervals.icu."
+    }
+
+    /** Doubt for the walk added on its own: Health Connect is in use but today's count from it isn't fresh (the walk then waits for a tap). */
+    fun hcDoubt(ctx: Context, date: LocalDate): Boolean {
+        if (!useLower(ctx) || status(ctx) != HcStepsSource.Status.OK) return false
+        val recent = days(ctx).keys.any { !it.isBefore(date.minusDays(6)) }
+        return recent && hcFor(ctx, date) == null
+    }
+
+    // ---------------------------------------------------------------- the fix (your tap only)
+
+    /** The fix records that are still in force, by day. */
+    fun fixes(ctx: Context): Map<String, FixLog.Rec> =
+        FixLog.all(ctx).filter { it.why == FixLog.Why.STEPS_FIX && it.kind == FixLog.Kind.WELLNESS && !it.undone && !it.pending }.associateBy { it.date }
+
+    /** Writes [steps] as [date]'s steps in intervals.icu (only the steps field), the old count kept for Undo. Blocking; on a tap only. */
+    fun fix(ctx: Context, date: LocalDate, steps: Int): FixLog.Rec {
+        if (PreviewStore.active(ctx)) throw IllegalStateException(PreviewStore.NOTHING_SAVED)
+        val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
+        return IcuWriteLock.hold {
+            val api = IcuApi(creds)
+            val cur = api.fetchSteps(date, date)[date.toString()] ?: throw IllegalStateException("intervals.icu has no steps for ${Gym.dayLabel(date)}")
+            if (!StepsCheck.typedOk(steps, cur)) throw IllegalStateException("intervals.icu has ${Steps.fmt(cur)} for ${Gym.dayLabel(date)}: not changed (the app only lowers a count)")
+            val rec = FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), date.toString(), FixLog.Why.STEPS_FIX, FixLog.Kind.WELLNESS, date.toString(),
+                "Steps · ${Gym.dayLabel(date)}", StepsCheck.undoBody(cur), StepsCheck.fixBody(steps))
+            FixWrite.recorded(ctx, rec) { api.updateWellness(date.toString(), StepsCheck.fixBody(steps)) }
+            StepsStore.merge(ctx, mapOf(date.toString() to steps))
+            DebugLog.decision(ctx, "steps check: $date steps ${cur} → $steps (tap)")
+            rec
+        }
+    }
+
+    /** Puts the old count back (Undo). Blocking. */
+    fun undo(ctx: Context, rec: FixLog.Rec) {
+        if (PreviewStore.active(ctx)) throw IllegalStateException(PreviewStore.NOTHING_SAVED)
+        IcuWriteLock.hold { FixLog.undo(ctx, rec) }
+    }
+
+    // ---------------------------------------------------------------- 21:00 notice
+
+    private fun notified(ctx: Context): Set<String> = runCatching {
+        val a = JSONArray(sp(ctx).getString("notified", "[]")); (0 until a.length()).map { a.getString(it) }.toSet()
+    }.getOrDefault(emptySet())
+
+    private fun markNotified(ctx: Context, day: String) {
+        val keep = (notified(ctx) + day).sorted().takeLast(30)
+        sp(ctx).edit().putString("notified", JSONArray(keep).toString()).apply()
+    }
+
+    /** From 21:00 (not in quiet hours): one notice when a day of the last 7 has too many steps in intervals.icu; never twice for a day. */
+    fun notifyIfDue(ctx: Context) {
+        if (!dailyCheck(ctx)) return
+        val now = LocalTime.now()
+        if (now.hour < StepsCheck.TODAY_FROM_HOUR || QuietHours.isQuiet(now)) return
+        if (status(ctx) == HcStepsSource.Status.UNAVAILABLE) return
+        refreshIfStale(ctx, 30 * 60_000L)
+        if (status(ctx) != HcStepsSource.Status.OK) return
+        val today = LocalDate.now()
+        val rows = StepsCheck.rows(StepsStore.all(ctx), days(ctx), today, now.hour)
+        val n = StepsCheck.notice(rows, today, notified(ctx), runCatching { PhaseStore.profile(ctx) }.getOrDefault(PhaseNotify.Profile.NORMAL)) ?: return
+        Notifier.post(ctx, Notifier.DAILY, NOTICE_ID, n.title(),
+            "${StepsCheck.sourceName(n.garmin)} (via Health Connect) counts fewer steps that day. Tap to check; nothing is written until you tap Fix.", "STEPS")
+        markNotified(ctx, n.date.toString())
+    }
+
+    // ---------------------------------------------------------------- labels
+
+    fun originLabel(pkg: String): String = when {
+        pkg == StepsCheck.GARMIN_PKG -> "Garmin Connect"
+        pkg == "com.google.android.apps.fitness" -> "Google Fit"
+        pkg.startsWith("com.google.android.apps.healthdata") -> "Health Connect"
+        pkg == "com.sec.android.app.shealth" -> "Samsung Health"
+        pkg == "android" || pkg.startsWith("com.android") -> "Phone"
+        else -> pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+    }
+
+    /** "Garmin Connect 17,238 · Google Fit 13,100 · 3 overlapping records merged · Health Connect total 30,479". */
+    fun sourcesLine(d: StepsCheck.Day): String {
+        val parts = d.origins.entries.sortedByDescending { it.key == StepsCheck.GARMIN_PKG }.map { "${originLabel(it.key)} ${Steps.fmt(it.value)}" }.toMutableList()
+        if (d.merged > 0) parts += "${d.merged} overlapping records merged"
+        if (d.duplicates > 0) parts += "${d.duplicates} duplicate${if (d.duplicates == 1) "" else "s"} dropped"
+        d.aggregate?.let { parts += "Health Connect total ${Steps.fmt(it)}" }
+        return parts.joinToString(" · ")
+    }
+}

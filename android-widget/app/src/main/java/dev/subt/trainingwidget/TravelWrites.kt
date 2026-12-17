@@ -32,7 +32,8 @@ object TravelWrites {
         if (proxyFor(ctx, date) != null) return null
         val s = Prefs.snapshot(ctx) ?: return null
         val day = s.week.filter { it.date == date.toString() }
-        return ProxyWalk.proposal(StepsStore.all(ctx)[date], day)
+        // the lower of intervals.icu and Health Connect while Settings › Steps says so ([StepsCheckRun.walkSteps]): never raised
+        return ProxyWalk.proposal(StepsCheckRun.walkSteps(ctx, date), day)
     }
 
     /**
@@ -41,6 +42,10 @@ object TravelWrites {
      */
     fun autoProposal(ctx: Context, date: LocalDate = LocalDate.now()): Int? {
         val m = proposal(ctx, date) ?: return null
+        if (runCatching { StepsCheckRun.hcDoubt(ctx, date) }.getOrDefault(true)) {
+            DebugLog.decision(ctx, "travel: walk from steps not added on its own (Health Connect's count for today isn't fresh): tap to add")
+            return null
+        }
         val s = Prefs.snapshot(ctx) ?: return null
         val day = (s.week + s.ahead).filter { it.date == date.toString() }.distinctBy { Triple(it.name, it.eventId, it.activityId) }
         if (!ProxyWalk.autoOk(System.currentTimeMillis(), s.fetchedAt, s.today, date, StepsStore.syncedAt(ctx), day, m)) {
@@ -79,7 +84,8 @@ object TravelWrites {
     /** Adds the walk as a manual activity (the day's steps, [minutes], load floor(min × 6 / 40)). Blocking. */
     fun addProxyWalk(ctx: Context, date: LocalDate, minutes: Int, auto: Boolean): FixLog.Rec {
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
-        val steps = StepsStore.all(ctx)[date] ?: throw IllegalStateException("No step count for that day yet")
+        val steps = StepsCheckRun.walkSteps(ctx, date) ?: throw IllegalStateException("No step count for that day yet")
+        val lower = (StepsStore.all(ctx)[date] ?: steps) > steps
         return IcuWriteLock.hold {
             if (proxyFor(ctx, date) != null) throw IllegalStateException("A walk from steps was already added for that day")
             // never twice: a walk the app added that day (an earlier answer that never came back) is already in intervals.icu
@@ -93,7 +99,7 @@ object TravelWrites {
             if (!sp(ctx).edit().putString("proxy_$date", "pending:${System.currentTimeMillis()}").commit()) throw java.io.IOException("Couldn't record the change, so it wasn't made")
             val load = ProxyWalk.load(mins)
             val name = ProxyWalk.WALK_NAME
-            val desc = "Added by Training Today from your step count (${Steps.fmt(steps)} steps, after 3,000 everyday steps and the steps of " +
+            val desc = "Added by Training Today from your step count (${Steps.fmt(steps)} steps${if (lower) ", Health Connect's count, lower than intervals.icu's" else ""}, after 3,000 everyday steps and the steps of " +
                 "logged runs and walks: ${Fmt.dur(mins)} at 110 steps a minute). Load ${load}, as intervals.icu's 40m Walk (6). " +
                 (if (auto) "Added on its own in travel mode; " else "") + "Undo removes it."
             val id = try {

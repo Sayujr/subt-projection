@@ -14,6 +14,10 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Gym: heart rate of a Hevy session from Health Connect, read-only, asked once from the Gym page -->
     <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
+    <!-- Check Steps: daily steps from Health Connect (Garmin Connect writes them there), read-only, asked from Streaks › Steps or Settings › Steps.
+         Reading in the background is only for the 21:00 check (Android 15+ asks for it separately). The app never writes to Health Connect. -->
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
 
     <queries>
         <package android:name="com.anthropic.claude" />

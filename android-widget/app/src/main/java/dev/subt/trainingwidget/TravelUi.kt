@@ -139,6 +139,8 @@ object TravelUi {
             }
             return
         }
+        // a fresh Health Connect count first (the walk uses the lower number), then the card is drawn again
+        runCatching { StepsCheckRun.refreshAsync(a) { onChange() } }
         val m = TravelWrites.proposal(a, today) ?: return
         val load = ProxyWalk.load(m)
         val travel = TravelStore.isTravellingForUi(a, today)
@@ -146,6 +148,7 @@ object TravelUi {
         val c = ui.card(col)
         ui.label(c, "Walk from steps", "Steps beyond 3,000 everyday steps and your logged runs and walks, at 110 a minute, rounded down. Load as intervals.icu's walk (40m = 6).")
         ui.text(c, "Walk ${Fmt.dur(m)} · load $load not logged", 15f, GymColors.TEXT, top = 4)
+        runCatching { StepsCheckRun.walkSource(a, today) }.getOrNull()?.let { ui.text(c, it, 12f, GymColors.DIM, top = 2) }
         ui.text(c, if (previewing) PreviewStore.NOTHING_SAVED else if (travel) "Travel mode adds it on its own after 21:00 (with Undo), or tap to add now." else "Tap to add it to intervals.icu (Undo any time).", 12.5f, if (previewing) GymColors.WARN else GymColors.DIM, top = 2)
         c.setOnClickListener { if (previewing) ui.toast(PreviewStore.NOTHING_SAVED) else confirmProxy(a, m, onChange) }
     }
@@ -299,13 +302,15 @@ object TravelUi {
     }
 }
 
-/** Streaks › Steps: weekly-average streaks (primary), this week's pace, the charts, day streaks. */
+/** Streaks › Steps: Check Steps, weekly-average streaks (primary), this week's pace, the charts, day streaks. */
 object StepsUi {
     private const val BLUE = 0xFF4EA1FF.toInt()
     private val LINE_COLORS = mapOf(5000 to GymColors.DIM, 10000 to BLUE, 20000 to GymColors.GOOD)
 
-    fun section(a: Activity, col: LinearLayout, wDp: Int, onSync: (() -> Unit)? = null) {
+    fun section(a: Activity, col: LinearLayout, wDp: Int, onChange: (() -> Unit)? = null, onSync: (() -> Unit)? = null) {
         val ui = GymUi(a)
+        // Check Steps (Garmin in Health Connect against intervals.icu) at the top
+        runCatching { StepsCheckUi.cards(a, col) { onChange?.invoke() } }.onFailure { DebugLog.error("steps check card", it) }
         val v = StepsStore.view(a)
         if (v == null) {
             val c = ui.card(col)

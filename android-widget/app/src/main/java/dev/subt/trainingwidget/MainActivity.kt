@@ -189,6 +189,13 @@ class MainActivity : Activity() {
         customEnd?.let { outState.putString("ce", it.toString()) }
     }
 
+    @Deprecated("Activity result API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        // Health Connect's Steps permission screen: read again and redraw the Steps page
+        if (requestCode == StepsCheckRun.REQ_STEPS && !isFinishing) StepsCheckRun.refreshAsync(this, force = true) { drawContent() }
+    }
+
     override fun onResume() {
         super.onResume()
         getSharedPreferences("training_widget", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(prefsListener)
@@ -1242,7 +1249,7 @@ class MainActivity : Activity() {
                             calendarMulti, calendarYear, histLongUnread, calendarBlock) { loadLongHistory(force = true); drawContent() }
                     }, full)
                 } else if (stepsOpen) content.addView(scrollPage("steps") { col ->
-                    StepsUi.section(this, col, wDp) { Prefs.credentials(this)?.let { cr -> Thread { runCatching { StepsStore.sync(this, cr, force = true) }; runOnUiThread { drawContent() } }.start() } }
+                    StepsUi.section(this, col, wDp, onChange = { content.post { drawContent() } }) { Prefs.credentials(this)?.let { cr -> Thread { runCatching { StepsStore.sync(this, cr, force = true) }; runOnUiThread { drawContent() } }.start() } }
                 }, full)
                 else content.addView(scrollPage("streaks") { AppScreens(this, wDp) { drawContent() }.streaks(it) }, full)
                 Tab.POWER -> content.addView(scrollPage("power$powerView") { AppScreens(this, wDp) { drawContent() }.power(it, powerView) }, full)

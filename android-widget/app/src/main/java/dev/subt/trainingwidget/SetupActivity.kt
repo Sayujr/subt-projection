@@ -245,6 +245,7 @@ class SetupActivity : Activity() {
         section("rules", "Rules", "Plan tolerance, streak bands, marathon power", false, rulesViews())
         section("targets", "Training targets", "Easy & E-Steady runs: ${RunTargetsStore.mode(this).label}", false, runTargetViews())
         section("rw", "Run windows", rwSub(), intent?.getStringExtra(EXTRA_OPEN) == "rw", runWindowViews())
+        section("steps", "Steps", stepsSub(), intent?.getStringExtra(EXTRA_OPEN) == "steps", stepsViews())
         section("gym", "Gym", gymSub(), intent?.getStringExtra(EXTRA_OPEN) == "gym", gymViews())
         section("routes", "Routes", RouteUi.settingsSub(this), intent?.getStringExtra(EXTRA_OPEN) == "routes",
             RouteUi.settingsViews(this, { note(it) }, { t, f -> smallButton(t, f) }) { android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_LONG).show() })
@@ -718,6 +719,7 @@ class SetupActivity : Activity() {
     @Deprecated("Activity result API")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == StepsCheckRun.REQ_STEPS) { sectionOpen["steps"] = true; recreate(); return }
         val uri = data?.data ?: return
         if (resultCode != RESULT_OK) return
         val status = findViewById<TextView>(R.id.status)
@@ -854,6 +856,49 @@ class SetupActivity : Activity() {
     private var gymKeyLabel: TextView? = null
     private var gymStatus: TextView? = null
     private fun gymSay(t: String) { gymStatus?.text = t }
+    private fun stepsSub(): String = when (StepsCheckRun.status(this)) {
+        HcStepsSource.Status.OK -> "Check Steps on · Health Connect: Steps (read)"
+        HcStepsSource.Status.NO_PERMISSION -> "Health Connect: allow Steps to check them"
+        HcStepsSource.Status.UNAVAILABLE -> "Health Connect isn't available"
+        null -> "Check Steps against Garmin (Health Connect)"
+    }
+
+    /** Settings → Steps: the walk-from-steps lower-number switch, the 21:00 check, Health Connect's status and Allow Steps. */
+    private fun stepsViews(): List<View> {
+        val d = resources.displayMetrics.density
+        val out = ArrayList<View>()
+        val box = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        row2(box, "Walk from steps uses the lower number", "When Health Connect's count differs from intervals.icu's, the walk from steps (card, travel auto-add at 21:00, notices) uses the lower one. Never raised.",
+            StepsCheckRun.useLower(this)) { StepsCheckRun.setUseLower(this, it) }
+        row2(box, "Check every day at 21:00", "One notice when a day of the last 7 is off by 1,000+ steps (quiet hours and the last days before a race respected). Nothing is written until you tap Fix.",
+            StepsCheckRun.dailyCheck(this)) { StepsCheckRun.setDailyCheck(this, it) }
+        out += box
+        val status = TextView(this).apply { setTextColor(0xFF9AA3B2.toInt()); textSize = 13f; setPadding(0, (10 * d).toInt(), 0, 0); text = "Health Connect: checking…" }
+        out += status
+        fun show() {
+            val app = applicationContext
+            Thread {
+                StepsCheckRun.refresh(app)
+                val st = StepsCheckRun.status(app)
+                val n = StepsCheckRun.days(app).size
+                val garmin = StepsCheckRun.days(app).values.any { it.garmin }
+                runOnUiThread {
+                    status.text = "Health Connect: " + when (st) {
+                        HcStepsSource.Status.OK -> if (n == 0) "Steps allowed (read) · no step data yet" else "Steps allowed (read) · $n days · from ${if (garmin) "Garmin Connect" else "all sources (no Garmin data)"}"
+                        HcStepsSource.Status.NO_PERMISSION -> "Steps not allowed yet"
+                        HcStepsSource.Status.UNAVAILABLE -> "not available on this phone"
+                        null -> "couldn't be read"
+                    }
+                    status.setTextColor(if (st == HcStepsSource.Status.OK && n > 0) 0xFF3DD68C.toInt() else 0xFFFFC53D.toInt())
+                }
+            }.start()
+        }
+        show()
+        out += smallButton("Allow Steps") { if (!StepsCheckRun.request(this)) android.widget.Toast.makeText(this, "Health Connect couldn't open", android.widget.Toast.LENGTH_LONG).show() }
+        out += note("Garmin Connect → Settings → Connected Apps → Health Connect → Steps on. Training Today only reads Steps from Health Connect; it never writes there. The steps of a day in intervals.icu change only when you tap Fix on Streaks › Steps (Undo any time).")
+        return out
+    }
+
     private fun gymSub(): String = if (SecureKey.hasHevy(this)) "Hevy key saved · ${GymStore.defaultGym(this)}" else "Hevy key, gym, one-time setup"
 
     /** Settings → Gym: the Hevy key (its own encrypted slot), the default gym, and the two one-time buttons (both ask before writing). */

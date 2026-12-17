@@ -49,6 +49,8 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         // Travel mode (the itinerary note, the place run windows follow) and step counts: read-only on intervals.icu
         runCatching { TravelStore.sync(ctx, creds, force = inputData.getBoolean(FORCE, false)) }.onFailure { DebugLog.error("travel sync failed", it) }
         if (creds != null) runCatching { StepsStore.sync(ctx, creds) }.onFailure { DebugLog.error("steps sync failed", it) }
+        // Health Connect's steps (read only, only when allowed): the walk from steps uses the lower number, and Check Steps compares them
+        runCatching { if (StepsCheckRun.status(ctx) != HcStepsSource.Status.UNAVAILABLE || inputData.getBoolean(FORCE, false)) StepsCheckRun.refreshIfStale(ctx, 10 * 60_000L) }
         if (creds != null && Prefs.coachSync(ctx)) runCatching { CoachSync.run(ctx, creds) }
         // PBs change rarely: refresh daily (or on a manual refresh)
         if (creds != null) {
@@ -89,6 +91,7 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         runCatching { NotifyExtras.run(ctx) }
         runCatching { Notifier.updateReady(ctx) }
         runCatching { TravelNotify.run(ctx) }.onFailure { DebugLog.error("travel notifications failed", it) }
+        runCatching { PhaseStore.withRunProfile(ctx) { StepsCheckRun.notifyIfDue(ctx) } }.onFailure { DebugLog.error("steps check notice failed", it) }
         runCatching { RaceMorning.run(ctx) }.onFailure { DebugLog.error("race morning notification failed", it) }
         runCatching { WidgetNudge.run(ctx) }.onFailure { DebugLog.error("widget reminder failed", it) }
         runCatching { IcuUndo.notifyChanges(ctx) }

@@ -13,12 +13,12 @@ import java.time.LocalDate
  * listed, and put back with Undo (not for deletions). Stored as JSON in the app's files, newest last.
  */
 object FixLog {
-    enum class Kind { ACTIVITY, EVENT, EVENT_CREATED, ACTIVITY_DELETED, ACTIVITY_CREATED, NOTE, EVENT_DELETED }
+    enum class Kind { ACTIVITY, EVENT, EVENT_CREATED, ACTIVITY_DELETED, ACTIVITY_CREATED, NOTE, EVENT_DELETED, WELLNESS }
 
     enum class Why(val label: String) {
         GYM_FIX("Gym fix"), PAIRING("Paired with plan"), LOAD_FILL("Load fill"), RUN_RATING("Run rating"), DUPLICATE("Duplicate removed"),
         PLANNED_LOAD("Planned load copied"), TM_UPDATE("Training max"), PLAN_CHANGE("Plan change"), HEVY("Hevy"), MANUAL_GYM("Gym from Strava"), GYM_ROLL("Gym moved"), RUN_TARGETS("Run targets"),
-        TRAVEL_PLAN("Travel plan"), PROXY_WALK("Walk from steps"), BUILD_IN("Build-in"), BUILD_OUT("Build-out"), TAPER("Taper"), OTHER("Change")
+        TRAVEL_PLAN("Travel plan"), PROXY_WALK("Walk from steps"), STEPS_FIX("Steps fix"), BUILD_IN("Build-in"), BUILD_OUT("Build-out"), TAPER("Taper"), OTHER("Change")
     }
 
     /**
@@ -34,7 +34,7 @@ object FixLog {
     ) {
         /** A deleted activity whose full fields were saved first can be re-created ([GymIcu.recreateActivity]); older records only kept a few fields. */
         val recreatable get() = (kind == Kind.ACTIVITY_DELETED || kind == Kind.EVENT_DELETED) && before?.let { it.has("start_date_local") && !it.isNull("start_date_local") } == true
-        val undoable get() = !undone && (kind == Kind.ACTIVITY || kind == Kind.EVENT || kind == Kind.EVENT_CREATED || kind == Kind.ACTIVITY_CREATED || recreatable)
+        val undoable get() = !undone && (kind == Kind.ACTIVITY || kind == Kind.EVENT || kind == Kind.EVENT_CREATED || kind == Kind.ACTIVITY_CREATED || kind == Kind.WELLNESS || recreatable)
         val cannotUndo get() = kind == Kind.ACTIVITY_DELETED && !recreatable && !undone
 
         fun toJson(): JSONObject = JSONObject().put("id", id).put("at", at).put("d", date).put("w", why.name).put("k", kind.name).put("t", target).put("ti", title)
@@ -76,6 +76,7 @@ object FixLog {
     private fun show(k: String, o: JSONObject?): String {
         if (o == null || !o.has(k) || o.isNull(k)) return when (k) { "paired_event_id" -> "not paired"; "icu_training_load" -> "none"; "type" -> "no type"; "description" -> "empty"; else -> "none" }
         return when (k) {
+            "steps" -> Steps.fmt(o.optInt(k))
             "moving_time" -> o.optInt(k).let { if (it <= 0) "0 min" else "${it / 60} min" }
             "paired_event_id" -> "paired with plan"
             "start_date_local" -> o.optString(k).take(10)
@@ -207,6 +208,11 @@ object FixLog {
                 if (r.after?.has("paired_event_id") == true) api.putActivity(r.target, undoBody(r, zeroPair = true)) else throw e
             }
             Kind.EVENT -> api.putEvent(r.target.toLong(), undoBody(r))
+            // a day's wellness (the steps fix): only the fields the fix wrote are put back, then the stored count follows
+            Kind.WELLNESS -> {
+                IcuApi(creds).updateWellness(r.date, undoBody(r))
+                r.before?.takeIf { it.has("steps") && !it.isNull("steps") }?.let { runCatching { StepsStore.merge(ctx, mapOf(r.date to it.getInt("steps"))) } }
+            }
             Kind.EVENT_CREATED -> IcuApi(creds).deleteEvent(r.target.toLongOrNull() ?: throw IllegalStateException("The event's id isn't known (the write's answer never came): check intervals.icu"))
             Kind.ACTIVITY_CREATED -> api.deleteActivity(r.target)
             Kind.ACTIVITY_DELETED -> api.recreateActivity(r.before ?: throw IllegalStateException("Nothing saved to put back"))
