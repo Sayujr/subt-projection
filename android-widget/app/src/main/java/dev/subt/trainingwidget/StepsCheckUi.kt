@@ -146,7 +146,7 @@ object StepsCheckUi {
     private fun typedRow(a: Activity, ui: GymUi, table: LinearLayout, r: StepsCheck.Row, onChange: () -> Unit) {
         val box = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, ui.dp(4), 0, ui.dp(6)) }
         val et = EditText(a).apply {
-            setText(r.hc.lowest.toString()); inputType = InputType.TYPE_CLASS_NUMBER; setTextColor(GymColors.TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setText((if (r.hc.garmin) r.hc.count else r.hc.lowest).toString()); inputType = InputType.TYPE_CLASS_NUMBER; setTextColor(GymColors.TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setBackgroundResource(R.drawable.input_bg); setPadding(ui.dp(10), ui.dp(6), ui.dp(10), ui.dp(6)); contentDescription = "Steps for ${dayText(r.date)}"
         }
         box.addView(TextView(a).apply { text = "Steps:"; setTextColor(GymColors.DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); setPadding(0, 0, ui.dp(8), 0) })

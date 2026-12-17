@@ -107,7 +107,11 @@ class StepsCheckTest {
         assertTrue(StepsCheck.unsure(mapOf(G to 17000, PHONE to 13000)))
         assertFalse(StepsCheck.unsure(mapOf(G to 17000, PHONE to 15000)))
         assertFalse("one origin is never unsure", StepsCheck.unsure(mapOf(G to 17000)))
-        val d = StepsCheck.day(day, listOf(rec(G, 8, 0, 18, 0, 17000), rec(PHONE, 8, 0, 18, 0, 12000)), null, utc)!!
+        val withGarmin = StepsCheck.day(day, listOf(rec(G, 8, 0, 18, 0, 17000), rec(PHONE, 8, 0, 18, 0, 12000)), null, utc)!!
+        assertFalse("Garmin's own records decide; another app disagreeing doesn't make the day unsure", withGarmin.unsure)
+        assertEquals(17000, withGarmin.count)
+        assertTrue(StepsCheck.rows(mapOf(day to 30000), mapOf(day to withGarmin), today, 12).single().fixable)
+        val d = StepsCheck.day(day, listOf(rec("com.other.app", 8, 0, 18, 0, 17000), rec(PHONE, 8, 0, 18, 0, 12000)), null, utc)!!
         assertTrue(d.unsure)
         assertEquals("prefilled with the lowest", 12000, d.lowest)
         val row = StepsCheck.rows(mapOf(day to 30000), mapOf(day to d), today, 12).single()

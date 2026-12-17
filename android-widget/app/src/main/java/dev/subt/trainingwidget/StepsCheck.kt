@@ -29,7 +29,7 @@ interface HcStepsSource {
  *  2. within an origin, overlapping records are merged on a timeline: where they overlap the highest steps-per-second rate counts, never the sum;
  *  3. Garmin Connect's origin is preferred when it has records that day; otherwise every origin is merged together the same way;
  *  4. the day's number is the LOWER of that deduped total and Health Connect's own aggregate. Never overestimated.
- * A day is "unsure" when more than one origin has steps and they differ by more than 20%: no one-tap fix then, a number can be typed.
+ * A day is "unsure" when Garmin has no steps that day and more than one other origin has steps that differ by more than 20%: no one-tap fix then, a number can be typed.
  */
 object StepsCheck {
     const val GARMIN_PKG = "com.garmin.android.apps.connectmobile"
@@ -118,7 +118,7 @@ object StepsCheck {
         // what a plain sum would say: every record's share of the day (all origins), and Health Connect's own aggregate
         val rawSum = clean.sumOf { r -> if (r.endSec <= r.startSec) r.count.toDouble() else r.count.toDouble() * (minOf(r.endSec, to) - maxOf(r.startSec, from)).coerceAtLeast(0) / (r.endSec - r.startSec) }
         val doubled = deduped > 0 && maxOf(rawSum, (agg ?: 0).toDouble()) >= DOUBLED_RATIO * deduped
-        return Day(date, count, deduped, agg, origins, overlaps, dupes, garmin, unsure(origins), doubled)
+        return Day(date, count, deduped, agg, origins, overlaps, dupes, garmin, !garmin && unsure(origins), doubled)
     }
 
     /** The lower of the deduped total and Health Connect's aggregate (either may be missing). Never the higher. */
