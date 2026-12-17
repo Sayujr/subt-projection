@@ -6,11 +6,16 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 
-/** Check Steps: dedupe and overlap merge, the lower-of rule, mismatches, the walk's min(), the fix payload, the notice. Made-up counts. */
+/** Check Steps: dedupe and overlap merge, the lower-of rule, mismatches, the walk's min(), the fix payload, the notice. Made-up counts. Robolectric for org.json. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class StepsCheckTest {
     private val utc: ZoneId = ZoneOffset.UTC
     private val day = LocalDate.of(2026, 12, 16)
