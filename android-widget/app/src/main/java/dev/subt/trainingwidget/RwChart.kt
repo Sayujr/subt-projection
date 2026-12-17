@@ -521,7 +521,7 @@ object RwChart {
         c.restore()
         // hour labels every 3 h
         val axisP = textPaint(DIM, 9.5f)
-        for (hh in start..g.end.toInt()) if (hh % 3 == 0) c.label("${hh % 24}:00", X(hh.toFloat()), C_SKY + 12f, axisP, w)
+        for (hh in g.start.toInt()..g.end.toInt()) if (hh % 3 == 0) c.label("${hh % 24}:00", X(hh.toFloat()), C_SKY + 12f, axisP, w)
         // the window row, then the shade row (hours today's top route is 60 %+ shaded)
         val lab = textPaint(FAINT, 8.5f, align = Paint.Align.LEFT)
         var y = C_SKY + 16f
