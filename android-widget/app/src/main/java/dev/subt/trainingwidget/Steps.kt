@@ -169,6 +169,48 @@ object Steps {
         return WeekTarget(l, avg, minOf(100, floor(avg * 100 / l).toInt()), needPerDay(l, total, left), finished > 0 && avg >= l, line == null, finished > 0)
     }
 
+    /**
+     * Today against the week's [line]: [need] = what the week still needs (finished days, Monday to yesterday) ÷ the days left today included,
+     * rounded down to 0.1k; [expected] = the share of [need] an even pace from [PACE_FROM] to [PACE_TO] would have by [nowMin] (minutes after
+     * midnight); [done] = today's count so far.
+     */
+    data class TodayPace(val need: Int, val done: Int, val expected: Int) {
+        val met: Boolean get() = need > 0 && done >= need
+        val diff: Int get() = done - expected
+        val frac: Float get() = if (need <= 0) 1f else (done.toFloat() / need).coerceIn(0f, 1f)
+        val paceFrac: Float get() = if (need <= 0) 1f else (expected.toFloat() / need).coerceIn(0f, 1f)
+    }
+    const val PACE_FROM = 7 * 60
+    const val PACE_TO = 21 * 60
+
+    fun todayPace(steps: Map<LocalDate, Int>, today: LocalDate, line: Int, nowMin: Int): TodayPace {
+        val m = monday(today)
+        val elapsed = (ChronoUnit.DAYS.between(m, today) + 1).toInt()
+        var doneTotal = 0
+        for (k in 0 until elapsed - 1) doneTotal += steps[m.plusDays(k.toLong())] ?: 0
+        val need = needPerDay(line, doneTotal, 8 - elapsed)
+        val share = ((nowMin - PACE_FROM).toDouble() / (PACE_TO - PACE_FROM)).coerceIn(0.0, 1.0)
+        return TodayPace(need, steps[today] ?: 0, floor(need * share).toInt())
+    }
+
+    private fun kk(n: Int) = String.format(java.util.Locale.US, "%.1fk", floor(n / 100.0) / 10.0)
+
+    /** "today 8.2k/25.5k · 4.5k behind", "· 1.2k ahead", "· on pace" (within 0.5k), "today ✓ 26.1k". */
+    fun todayText(p: TodayPace): String = when {
+        p.met -> "today ✓ ${kk(p.done)}"
+        kotlin.math.abs(p.diff) < 500 -> "today ${kk(p.done)}/${kk(p.need)} · on pace"
+        p.diff < 0 -> "today ${kk(p.done)}/${kk(p.need)} · ${kk(-p.diff)} behind"
+        else -> "today ${kk(p.done)}/${kk(p.need)} · ${kk(p.diff)} ahead"
+    }
+
+    /** The week half of the one-line pill: "20k wk 63%", "20k wk ✓", "20k wk" (Monday, no finished day yet), "5k wk · missed". */
+    fun weekShort(t: WeekTarget): String = when {
+        t.missed -> "${k(t.line)} wk · missed"
+        t.onPace -> "${k(t.line)} wk ✓"
+        !t.hasAvg -> "${k(t.line)} wk"
+        else -> "${k(t.line)} wk ${t.pct}%"
+    }
+
     /** "20k wk 63% · need 25.5k/day", "20k wk ✓ on pace", "5k wk · missed this week". */
     fun targetText(t: WeekTarget): String = when {
         t.missed -> "${k(t.line)} wk · missed this week"

@@ -101,34 +101,45 @@ object TravelUi {
     }
 
     /**
-     * One small pill: a ring (this week's average against the line), then "20k wk 63% · need 25.5k/day · 10k streak 37 wk" (the highest line
-     * still within reach; "✓ on pace" once the average meets it; "5k wk · missed this week"), green on pace, amber behind, with an amber ●
-     * when Check steps has a day to fix. The steps are intervals.icu's, with Health Connect's lower count on the days Check steps flags.
-     * Tap: Streaks › Steps.
+     * One small pill, two rings: this week's average against the line ("20k wk 63%": the highest line still within reach, "✓" once the
+     * average of the finished days meets it) and today against today's need ("today 8.2k/25.5k · 4.5k behind", a white dot on the ring where an
+     * even 07:00–21:00 pace would be now), with an amber ● when Check steps has a day to fix. The steps are intervals.icu's, with Health
+     * Connect's lower count on the days Check steps flags. Tap: Streaks › Steps.
      */
     private fun stepsPill(a: Activity, ui: GymUi, col: LinearLayout) {
         val v = StepsStore.view(a) ?: return
-        val n = v.weekStreaks[Steps.PILL_LINE]?.current ?: 0
         val lower = runCatching {
             StepsCheck.rows(v.steps, StepsCheckRun.days(a), v.today, LocalTime.now().hour, 7)
                 .filter { it.state == StepsCheck.State.MISMATCH }.associate { it.date to it.hc.count }
         }.getOrDefault(emptyMap())
-        val t = Steps.weekTarget(Steps.lowered(v.steps, lower), v.today)
-        val color = if (t.onPace) GymColors.GOOD else GymColors.WARN
-        val label = Steps.targetPill(t, n)
-        val p = TextView(a).apply {
-            val check = StepsCheckRun.needsAttention(a)
-            text = if (!check) label else android.text.SpannableString("$label  ●").apply {
-                setSpan(android.text.style.ForegroundColorSpan(GymColors.WARN), length - 1, length, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-            textSize = 12.5f; setTextColor(color)
-            background = GradientDrawable().apply { cornerRadius = ui.dp(14).toFloat(); setStroke(ui.dp(1), (color and 0x00FFFFFF) or 0x80000000.toInt()); setColor((color and 0x00FFFFFF) or 0x1A000000) }
-            val ring = RingDrawable(t.pct / 100f, color, GymColors.TRACK, ui.dpf(2.5f)).apply { setBounds(0, 0, ui.dp(18), ui.dp(18)) }
-            setCompoundDrawablesRelative(ring, null, null, null)
-            compoundDrawablePadding = ui.dp(6)
-            gravity = Gravity.CENTER_VERTICAL
+        val steps = Steps.lowered(v.steps, lower)
+        val t = Steps.weekTarget(steps, v.today)
+        val now = LocalTime.now()
+        val tp = Steps.todayPace(steps, v.today, t.line, now.hour * 60 + now.minute)
+        val weekColor = if (t.onPace) GymColors.GOOD else GymColors.WARN
+        val todayColor = if (tp.met || tp.diff >= 0) GymColors.GOOD else 0xFF5EC8FF.toInt()
+        val check = StepsCheckRun.needsAttention(a)
+        val weekLabel = Steps.weekShort(t)
+        val todayLabel = Steps.todayText(tp)
+        fun ringView(frac: Float, color: Int, pace: Float?) = android.view.View(a).apply {
+            background = RingDrawable(frac, color, GymColors.TRACK, ui.dpf(2.5f), pace)
+            layoutParams = LinearLayout.LayoutParams(ui.dp(18), ui.dp(18)).apply { marginEnd = ui.dp(6) }
+        }
+        fun label(text: CharSequence, color: Int, end: Int) = TextView(a).apply {
+            this.text = text; textSize = 12.5f; setTextColor(color); maxLines = 1
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = end }
+        }
+        val p = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply { cornerRadius = ui.dp(14).toFloat(); setStroke(ui.dp(1), (weekColor and 0x00FFFFFF) or 0x80000000.toInt()); setColor((weekColor and 0x00FFFFFF) or 0x1A000000) }
             setPadding(ui.dp(8), ui.dp(4), ui.dp(10), ui.dp(4))
-            contentDescription = "Steps: $label" + if (check) " · a day's steps don't match Garmin" else ""
+            addView(ringView(t.pct / 100f, weekColor, null))
+            addView(label(weekLabel, weekColor, ui.dp(10)))
+            addView(ringView(tp.frac, todayColor, if (tp.met) null else tp.paceFrac))
+            addView(label(if (!check) todayLabel else android.text.SpannableString("$todayLabel  ●").apply {
+                setSpan(android.text.style.ForegroundColorSpan(GymColors.WARN), length - 1, length, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }, todayColor, 0))
+            contentDescription = "Steps: $weekLabel, $todayLabel" + if (check) " · a day's steps don't match Garmin" else ""
             setOnClickListener { a.startActivity(android.content.Intent(a, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "STREAKS").putExtra(MainActivity.EXTRA_SCROLL, MainActivity.SCROLL_STEPS)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
         }
@@ -138,7 +149,8 @@ object TravelUi {
     }
 
     /** A small progress ring ([frac] of a full turn from the top), for the steps pill. */
-    class RingDrawable(private val frac: Float, color: Int, track: Int, private val stroke: Float) : android.graphics.drawable.Drawable() {
+    class RingDrawable(private val frac: Float, color: Int, track: Int, private val stroke: Float, private val pace: Float? = null) : android.graphics.drawable.Drawable() {
+        private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; this.color = 0xFFFFFFFF.toInt() }
         private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = stroke; this.color = track }
         private val fg = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = stroke; this.color = color; strokeCap = Paint.Cap.ROUND }
         override fun draw(c: Canvas) {
@@ -146,8 +158,12 @@ object TravelUi {
             val r = RectF(b.left + stroke / 2, b.top + stroke / 2, b.right - stroke / 2, b.bottom - stroke / 2)
             c.drawArc(r, 0f, 360f, false, bg)
             if (frac > 0f) c.drawArc(r, -90f, 360f * frac.coerceIn(0f, 1f), false, fg)
+            pace?.let { pf ->   // where an even pace would be now
+                val ang = Math.toRadians((-90.0 + 360.0 * pf.coerceIn(0f, 1f)))
+                c.drawCircle(r.centerX() + r.width() / 2 * Math.cos(ang).toFloat(), r.centerY() + r.height() / 2 * Math.sin(ang).toFloat(), stroke * 0.9f, dot)
+            }
         }
-        override fun setAlpha(alpha: Int) { bg.alpha = alpha; fg.alpha = alpha }
+        override fun setAlpha(alpha: Int) { bg.alpha = alpha; fg.alpha = alpha; dot.alpha = alpha }
         override fun setColorFilter(cf: android.graphics.ColorFilter?) { bg.colorFilter = cf; fg.colorFilter = cf }
         @Deprecated("Deprecated in Java")
         override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT

@@ -81,4 +81,24 @@ class StepsTargetTest {
         assertEquals("lower count used", 14000, out[d])
         assertEquals("never raised", 12000, out[monday])
     }
+
+    @Test fun todayRingNeedPaceAndText() {
+        val thu = monday.plusDays(3)
+        val steps = week(12600, 12600, 12600, 8200)
+        // need: (140,000 − 37,800 finished) ÷ 4 days left = 25,550 → 25,500; at 14:00 half the pace day has gone: 12,750 expected
+        val p = Steps.todayPace(steps, thu, 20000, 14 * 60)
+        assertEquals(25500, p.need)
+        assertEquals(12750, p.expected)
+        assertEquals("today 8.2k/25.5k · 4.5k behind", Steps.todayText(p))
+        assertEquals("today 14.0k/25.5k · 1.2k ahead", Steps.todayText(p.copy(done = 14000)))
+        assertEquals("today ✓ 26.1k", Steps.todayText(p.copy(done = 26100)))
+        assertEquals("before 07:00 nothing is expected yet", "today 0.4k/25.5k · on pace", Steps.todayText(Steps.todayPace(week(12600, 12600, 12600, 400), thu, 20000, 6 * 60)))
+    }
+
+    @Test fun weekShortTexts() {
+        val thu = monday.plusDays(3)
+        assertEquals("20k wk 63%", Steps.weekShort(Steps.weekTarget(week(12600, 12600, 12600, 12600), thu)))
+        assertEquals("20k wk ✓", Steps.weekShort(Steps.weekTarget(week(21000, 22000, 25000, 100), thu)))
+        assertEquals("20k wk", Steps.weekShort(Steps.weekTarget(week(4000), monday)))
+    }
 }
