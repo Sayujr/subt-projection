@@ -241,6 +241,27 @@ object SessionFlow {
         }.start()
     }
 
+    /**
+     * From the run window's "Short on time" line: the smallest cut (5% steps) that takes off at least [overMin] minutes, offered with the
+     * same confirm, load impact and Undo as Shorten. When no cut is that exact (or the text can't be read), the usual Shorten list opens.
+     */
+    fun shortenToFit(a: Activity, w: Workout, overMin: Int, onChange: () -> Unit) {
+        if (!canShorten(w)) return
+        val id = w.eventId ?: return
+        val app = a.applicationContext
+        Thread {
+            try {
+                val ev = getEvent(creds(app), id)
+                val desc = if (ev.isNull("description")) null else ev.optString("description")
+                val pick = (5..50 step 5).firstNotNullOfOrNull { p -> SessionRules.shorten(desc, p)?.takeIf { it.oldSeconds - it.newSeconds >= overMin * 60 }?.let { p to it } }
+                a.runOnUiThread {
+                    if (gone(a)) return@runOnUiThread
+                    if (pick == null) shorten(a, w, onChange) else confirmShorten(a, w, ev, pick.first, pick.second, onChange)
+                }
+            } catch (e: Exception) { fail(a, e) }
+        }.start()
+    }
+
     /** Shortening keeps the targets, so the load falls about with the time: the planned load × (new ÷ old time), an estimate. */
     private fun shortenImpact(ctx: Context, w: Workout, ev: JSONObject, s: SessionRules.Shortened): String? {
         val before = (loadOf(ev) ?: w.plannedLoad.takeIf { it > 0 } ?: w.load.takeIf { it > 0 })?.toDouble() ?: return null
