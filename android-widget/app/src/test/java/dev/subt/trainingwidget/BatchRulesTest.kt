@@ -492,9 +492,9 @@ class BatchRulesTest {
     @Test fun gymSqueezeOnlyWhenItMatters() {
         // gym closes 20:00, 63 min run: start by 18:54
         assertNull("window ends early enough: no warning", GymHours.squeezeText(1200, 20, 63, 15 * 60, 19 * 60, 12 * 60))
-        assertEquals("⚠ Gym too: start by 18:54 at the latest (gym closes 20:00)", GymHours.squeezeText(1200, 20, 63, 15 * 60, 22 * 60, 12 * 60))
+        assertEquals("Gym at risk: to fit it mid-run, start by 18:54 (closes 20:00)", GymHours.squeezeText(1200, 20, 63, 15 * 60, 22 * 60, 12 * 60))
         assertNull("latest start passed: the late nudge covers it", GymHours.squeezeText(1200, 20, 63, 15 * 60, 22 * 60, 19 * 60))
-        assertEquals("⚠ Gym too: it won't fit around the run in this window (gym closes 20:00)", GymHours.squeezeText(1200, 20, 63, 19 * 60, 22 * 60, 12 * 60))
+        assertEquals("Gym at risk: it won't fit mid-run in this window (closes 20:00). The run still fits", GymHours.squeezeText(1200, 20, 63, 19 * 60, 22 * 60, 12 * 60))
     }
 
     @Test fun holdHrCapFollowsTheDayType() {

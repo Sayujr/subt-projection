@@ -240,14 +240,15 @@ object GymHours {
         "Start your ${Fmt.dur(runMin)} run by ${hhmm(stackStartBy(close, travel, runMin, session))}: run to ${title(gym)}, $session min gym before it closes at ${hhmm(close)}, last ${minOf(RUN_TAIL_MIN, runMin)} min after"
 
     /**
-     * The run window's gym warning (only when the gym squeezes the window): "⚠ Gym too: start by 15:40 at the latest (gym closes 19:00)".
+     * The run window's gym line (only when the gym squeezes the window; the window itself never shrinks, the gym is optional):
+     * "Gym at risk: to fit it mid-run, start by 18:54 (closes 20:00)".
      * Null when the gym fits anywhere in the window, or the latest start has already passed (the late nudge covers that).
      */
     fun squeezeText(close: Int, travel: Int, runMin: Int, winStart: Int, winEnd: Int, nowMin: Int, session: Int = SESSION_MIN): String? {
         val by = stackStartBy(close, travel, runMin, session)
         if (by >= winEnd - runMin || by < nowMin) return null
-        return if (by < winStart) "⚠ Gym too: it won't fit around the run in this window (gym closes ${hhmm(close)})"
-        else "⚠ Gym too: start by ${hhmm(by)} at the latest (gym closes ${hhmm(close)})"
+        return if (by < winStart) "Gym at risk: it won't fit mid-run in this window (closes ${hhmm(close)}). The run still fits"
+        else "Gym at risk: to fit it mid-run, start by ${hhmm(by)} (closes ${hhmm(close)})"
     }
 
     fun stackMissedText(gym: String, close: Int, session: Int = SESSION_MIN) =
