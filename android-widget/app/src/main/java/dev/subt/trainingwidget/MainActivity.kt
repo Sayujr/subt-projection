@@ -1196,6 +1196,7 @@ class MainActivity : Activity() {
                     if (!focus) for (key in HomeOrder.load(this)) when (key) {
                         "verdict" -> screens.verdictCard(col)
                         "window" -> runCatching { screens.runWindowCard(col) }
+                        "busy" -> runCatching { BusyUi.todayCard(this, col) }.onFailure { DebugLog.error("busy today card", it) }
                         "coach" -> screens.coachRepliedCard(col)
                         "gym" -> runCatching { GymCards.today(this, col) { drawContent() } }
                         "today" -> {

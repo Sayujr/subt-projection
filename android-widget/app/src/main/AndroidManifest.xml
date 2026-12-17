@@ -116,6 +116,12 @@
             android:name=".FixedActivity"
             android:exported="false" />
 
+        <!-- Busy times: when you can't run (on this phone only) -->
+        <activity
+            android:name=".BusyActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- Travel mode: trip, changes, plan ahead; itinerary text can be shared here from any app -->
         <activity
             android:name=".TravelActivity"

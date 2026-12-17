@@ -210,7 +210,8 @@ object Notifier {
                 val k = todo.maxByOrNull { it.load }!!
                 val more = if (todo.size > 1) " (+${todo.size - 1} more)" else ""
                 val window = if (on("rw_today")) runCatching { RunWindows.todayLine(ctx) }.getOrNull() else null
-                post(ctx, DAILY, 8, "Today: ${k.name}$more", listOfNotNull(k.steps, WidgetRenderer.meta(k).takeIf { it.isNotBlank() }, window).joinToString("\n").ifEmpty { "Planned for today" }, "HOME")
+                val busy = runCatching { BusyTimes.notifLine(BusyStore.blocksOn(ctx, LocalDate.now())) }.getOrNull()   // "Busy 17:35–19:00"
+                post(ctx, DAILY, 8, "Today: ${k.name}$more", listOfNotNull(k.steps, WidgetRenderer.meta(k).takeIf { it.isNotBlank() }, window, busy).joinToString("\n").ifEmpty { "Planned for today" }, "HOME")
             }
         }
         // Workout not done yet (off by default)

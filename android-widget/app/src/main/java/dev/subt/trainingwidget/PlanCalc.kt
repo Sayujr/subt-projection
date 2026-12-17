@@ -57,19 +57,19 @@ object PlanCalc {
 
     /**
      * Steps per hour still needed to reach [target] by [endMin] (21:00) from [nowMin] (not before 07:00): the steps left over the waking
-     * hours left. Null when the target is met or the day is over.
+     * hours left. [busyMin]: minutes of busy times still ahead (they don't count as walking time). Null when the target is met or the day is over.
      */
-    fun stepsPerHour(steps: Int, target: Int, nowMin: Int, endMin: Int = LATE_MIN): Int? {
+    fun stepsPerHour(steps: Int, target: Int, nowMin: Int, endMin: Int = LATE_MIN, busyMin: Int = 0): Int? {
         val left = target - steps
         if (left <= 0) return null
-        val mins = endMin - maxOf(nowMin, WAKE_MIN)
+        val mins = endMin - maxOf(nowMin, WAKE_MIN) - busyMin.coerceAtLeast(0)
         if (mins <= 0) return null
         return (left * 60.0 / maxOf(mins, 30)).roundToInt()
     }
 
-    /** "~1.6k steps/hour to 20k", or null when met or after 21:00. Only ever what's left, never "behind". */
-    fun paceText(steps: Int, target: Int, nowMin: Int): String? =
-        stepsPerHour(steps, target, nowMin)?.let { "~${kSteps(it)} steps/hour to ${kTarget(target)}" }
+    /** "~1.6k steps/hour to 20k", or null when met or after 21:00. Only ever what's left, never "behind". [busyMin]: see [stepsPerHour]. */
+    fun paceText(steps: Int, target: Int, nowMin: Int, busyMin: Int = 0): String? =
+        stepsPerHour(steps, target, nowMin, busyMin = busyMin)?.let { "~${kSteps(it)} steps/hour to ${kTarget(target)}" }
 
     /** "13.9k to go" or "✓ 20k". */
     fun toGoText(steps: Int, target: Int): String = if (steps >= target) "✓ ${kTarget(target)}" else "${kSteps(target - steps)} to go"

@@ -172,7 +172,20 @@ object PlanWidgets {
         val nightAhead: List<Weather.Window> = p0?.let { Weather.ahead(it.night, nowSec, it.needSec) }.orEmpty()
         val gymDay by lazy { runCatching { GymDay.isGymDay(ctx) }.getOrDefault(false) }
         val buffer by lazy { PlanCalc.bufferMin(NotifySettings.readyMin(ctx), gymDay) }
-        val startBy by lazy { PlanCalc.startBy(run.minutes, buffer) }
+        /** Busy times (on this phone): today's blocks, the buffers, and the start-by around them (null with none: the plain 18:00 rule). */
+        val busyBuf: BusyTimes.Buffers by lazy { runCatching { BusyStore.buffers(ctx) }.getOrDefault(BusyTimes.Buffers()) }
+        val busy: List<BusyBlock> by lazy { busyOn(today) }
+        val busyStart: BusyTimes.Start? by lazy {
+            if (busy.isEmpty()) null else runCatching { BusyTimes.startPlan(run.minutes, buffer, BusyTimes.spans(busy, busyBuf.before, busyBuf.after), nowMin) }.getOrNull()
+        }
+        val startBy by lazy { busyStart?.startBy ?: PlanCalc.startBy(run.minutes, buffer) }
+        /** When the run must be over: 18:00, or a busy block's start minus the get-ready time. */
+        val endBy by lazy { busyStart?.endBy ?: PlanCalc.DEADLINE_MIN }
+        /** "or after 19:15" / "not before 10:15"; null without busy times. */
+        val busyNote: String? by lazy { busyStart?.note }
+        /** Busy minutes still ahead until 21:00 (the steps pace leaves them out). */
+        val busyAhead: Int by lazy { if (busy.isEmpty()) 0 else BusyTimes.busyMinutes(busy, maxOf(nowMin, PlanCalc.WAKE_MIN), PlanCalc.LATE_MIN) }
+        fun busyOn(date: LocalDate): List<BusyBlock> = runCatching { BusyStore.blocksOn(ctx, date) }.getOrDefault(emptyList())
         val history: List<PlanCalc.DayRec> by lazy { runCatching { PlanHistory.load(ctx) }.getOrDefault(emptyList()) }
         val risk: PlanCalc.Risk? by lazy {
             if (mode != PlanCalc.Mode.COUNTDOWN && mode != PlanCalc.Mode.FALLBACK) null
@@ -379,7 +392,9 @@ object PlanWidgets {
     private fun barImage(ctx: Context, v: RemoteViews, id: Int, wDp: Int, p: Weather.DayPlan?, nowMin: Int?, d: Data, markers: Boolean = true) {
         if (!d.t.bar) { v.setViewVisibility(id, View.GONE); return }
         v.setViewVisibility(id, View.VISIBLE)
-        v.setImageViewBitmap(id, PlanDraw.bar(ctx, segs(p), nowMin, px(ctx, (wDp - 28).coerceAtLeast(120).toFloat()), px(ctx, 30f), markers, noRed = d.positiveOnly))
+        val busy = p?.let { d.busyOn(it.date) }.orEmpty().map { it.startMin to it.endMin }
+        v.setImageViewBitmap(id, PlanDraw.bar(ctx, segs(p), nowMin, px(ctx, (wDp - 28).coerceAtLeast(120).toFloat()), px(ctx, 30f), markers, noRed = d.positiveOnly,
+            busy = busy, busyBefore = d.busyBuf.before, busyAfter = d.busyBuf.after))
     }
 
     /** [arrow]: "Risk X% → Y% if you start by HH:MM" when an earlier start lowers it (A, Smart, Training Today). */
@@ -431,7 +446,7 @@ object PlanWidgets {
         if (d.t.countdown) {
             if (left >= 0) {
                 set(v, R.id.pw_big, "Start by ${PlanCalc.hhmm(d.startBy)}", if (left < 30) AMBER else GREEN)
-                set(v, R.id.pw_sub, if (tight) null else "to finish by ${PlanCalc.hhmm(PlanCalc.DEADLINE_MIN)} · ${PlanCalc.dur(left)} left", DIM)
+                set(v, R.id.pw_sub, if (tight) null else listOfNotNull("to finish by ${PlanCalc.hhmm(d.endBy)} · ${PlanCalc.dur(left)} left", d.busyNote).joinToString(" · "), DIM)
                 if (tight && !tight0) set(v, R.id.pw_status, "${PlanCalc.dur(left)} left", TEXT)
             } else {
                 set(v, R.id.pw_big, "Start now", AMBER)
@@ -611,7 +626,7 @@ object PlanWidgets {
                     val span = (d.startBy - PlanCalc.BAR_FROM_H * 60).coerceAtLeast(60)
                     if (left >= 0) {
                         set(v, R.id.pw_big, "Start by ${PlanCalc.hhmm(d.startBy)}", if (left < 30) AMBER else GREEN)
-                        set(v, R.id.pw_sub, if (tight) null else listOfNotNull("${PlanCalc.dur(left)} left", wx).joinToString(" · "), DIM)
+                        set(v, R.id.pw_sub, if (tight) null else listOfNotNull("${PlanCalc.dur(left)} left", d.busyNote, wx).joinToString(" · "), DIM)
                         ring(left.toFloat() / span, if (left < 30) AMBER else GREEN, PlanCalc.dur(left), "left")
                     } else {
                         set(v, R.id.pw_big, "Start now", AMBER)
@@ -931,7 +946,7 @@ object PlanWidgets {
             v.setImageViewBitmap(R.id.pw_steps_bar, PlanDraw.progress(ctx, st / target.toFloat(), if (st >= target) GREEN else BLUE,
                 px(ctx, (wDp - 28).coerceAtLeast(120).toFloat()), px(ctx, 7f)))
             val line = if (st >= target) "Steps ${PlanCalc.kSteps(st)} ✓ 20k — a real move day"
-            else listOfNotNull("Steps ${PlanCalc.kSteps(st)} / 20k", PlanCalc.toGoText(st, target), PlanCalc.paceText(st, target, d.nowMin), "walk at each stop").joinToString(" · ")
+            else listOfNotNull("Steps ${PlanCalc.kSteps(st)} / 20k", PlanCalc.toGoText(st, target), PlanCalc.paceText(st, target, d.nowMin, d.busyAhead), "walk at each stop").joinToString(" · ")
             set(v, R.id.pw_steps_text, line, if (st >= target) GREEN else TEXT)
         }
         if (hDp >= 165) barImage(ctx, v, R.id.pw_bar, wDp, d.p0, d.nowMin, d) else v.setViewVisibility(R.id.pw_bar, View.GONE)
@@ -979,7 +994,7 @@ object PlanWidgets {
                 val left = PlanCalc.leftMin(d.startBy, d.nowMin)
                 if (d.t.countdown) set(v, R.id.pw_big, if (left >= 0) "Start by ${PlanCalc.hhmm(d.startBy)}" else "Start now", if (left < 30) AMBER else GREEN)
                 else set(v, R.id.pw_big, if (w != null) "Go ${range(w)}" else "No window left today", if (w != null) winColor(w) else AMBER)
-                set(v, R.id.pw_sub, if (tight) null else listOfNotNull(w?.let { "Window ${range(it)}" } ?: "Backup: treadmill any time", w?.takeIf { d.t.weather }?.let { wxLine(it) }).joinToString(" · "), DIM)
+                set(v, R.id.pw_sub, if (tight) null else listOfNotNull(w?.let { "Window ${range(it)}" } ?: "Backup: treadmill any time", d.busyNote?.takeIf { d.t.countdown }, w?.takeIf { d.t.weather }?.let { wxLine(it) }).joinToString(" · "), DIM)
             }
         }
         if (st != null) {
@@ -988,7 +1003,7 @@ object PlanWidgets {
             v.setImageViewBitmap(R.id.pw_side_img, PlanDraw.ring(ctx, st / target.toFloat(), if (met) GREEN else BLUE, PlanCalc.kSteps(st), "of ${PlanCalc.kTarget(target)}", px(ctx, 64f)))
             set(v, R.id.pw_side1, if (met) "✓ steps" else PlanCalc.toGoText(st, target), if (met) GREEN else TEXT)
             set(v, R.id.pw_side2, null)
-            set(v, R.id.pw_extra, if (met) null else PlanCalc.paceText(st, target, d.nowMin)?.let { "$it till ${PlanCalc.hhmm(PlanCalc.LATE_MIN)}" }, BLUE)
+            set(v, R.id.pw_extra, if (met) null else PlanCalc.paceText(st, target, d.nowMin, d.busyAhead)?.let { "$it till ${PlanCalc.hhmm(PlanCalc.LATE_MIN)}" }, BLUE)
         } else v.setViewVisibility(R.id.pw_side, View.GONE)
         barImage(ctx, v, R.id.pw_bar, wDp, if (runDone || rest) d.p1 else d.p0, if (runDone || rest) null else d.nowMin, d)
         v.setViewVisibility(R.id.pw_risk, View.GONE)
@@ -1068,14 +1083,20 @@ internal object PlanDraw {
     private const val WHITE = 0xFFF2F4F8.toInt()
     private const val LINE18 = 0xFFF5C542.toInt()
     private const val LINE21 = 0xFFE06666.toInt()
+    /** Busy times on the day bar: the block, its hatch, and the buffers either side. */
+    private const val BUSY = 0xFF6B7180.toInt()
+    private const val BUSY_HATCH = 0xFF9AA3B2.toInt()
+    private const val BUSY_BUF = 0xFF3E4350.toInt()
 
     private fun paint(c: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c }
 
     /**
      * Segments as (start min, end min, colour); [nowMin] draws the now dot; [markers] the 18:00 and 21:00 lines with labels; [noRed] draws
-     * the 21:00 line grey (the last days before a race: nothing red).
+     * the 21:00 line grey (the last days before a race: nothing red). [busy]: busy times (start, end minutes) drawn grey and hatched, with
+     * the get-ready time before ([busyBefore]) and the buffer after ([busyAfter]) in a darker grey either side.
      */
-    fun bar(ctx: Context, segs: List<Triple<Int, Int, Int>>, nowMin: Int?, w: Int, h: Int, markers: Boolean = true, noRed: Boolean = false): Bitmap {
+    fun bar(ctx: Context, segs: List<Triple<Int, Int, Int>>, nowMin: Int?, w: Int, h: Int, markers: Boolean = true, noRed: Boolean = false,
+            busy: List<Pair<Int, Int>> = emptyList(), busyBefore: Int = 0, busyAfter: Int = 0): Bitmap {
         val dn = ctx.resources.displayMetrics.density
         val b = Bitmap.createBitmap(w.coerceAtLeast(10), h.coerceAtLeast(10), Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
@@ -1090,6 +1111,21 @@ internal object PlanDraw {
             val x0 = x(a.toFloat()); val x1 = x(e.toFloat())
             if (x1 - x0 < 1f) continue
             c.drawRoundRect(RectF(x0, top, x1, top + barH), r, r, paint(col))
+        }
+        for ((bs, be) in busy) {
+            if (be <= bs) continue
+            val xb0 = x((bs - busyBefore).toFloat()); val xs = x(bs.toFloat()); val xe = x(be.toFloat()); val xa1 = x((be + busyAfter).toFloat())
+            if (xs - xb0 >= 1f) c.drawRect(xb0, top, xs, top + barH, paint(BUSY_BUF))
+            if (xa1 - xe >= 1f) c.drawRect(xe, top, xa1, top + barH, paint(BUSY_BUF))
+            if (xe - xs < 1f) continue
+            c.drawRect(xs, top, xe, top + barH, paint(BUSY))
+            // hatch: thin diagonal lines inside the block
+            val hatch = paint(BUSY_HATCH).apply { strokeWidth = 1.2f * dn }
+            c.save()
+            c.clipRect(xs, top, xe, top + barH)
+            var hx = xs - barH
+            while (hx < xe) { c.drawLine(hx, top + barH, hx + barH, top, hatch); hx += 4 * dn }
+            c.restore()
         }
         if (markers) {
             val text = paint(WHITE).apply { textSize = 9 * dn; textAlign = Paint.Align.CENTER }

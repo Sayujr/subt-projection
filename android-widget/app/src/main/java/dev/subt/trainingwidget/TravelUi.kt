@@ -505,6 +505,9 @@ object TravelUi {
             val carousel = runCatching { WidgetsUi.travelCarousel(a, col, onChange) }.onFailure { DebugLog.error("travel focus: widget carousel", it) }.getOrDefault(false)
             if (!carousel) WidgetsUi.widgetsLink(a, col)
         }
+
+        // busy times today (a quick way to say "not then"): at the very bottom, never on top
+        runCatching { BusyUi.todayCard(a, col) }.onFailure { DebugLog.error("travel focus: busy today", it) }
     }
 
     // ---------------------------------------------------------------- small views

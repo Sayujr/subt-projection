@@ -245,6 +245,7 @@ class SetupActivity : Activity() {
         section("rules", "Rules", "Plan tolerance, streak bands, marathon power", false, rulesViews())
         section("targets", "Training targets", "Easy & E-Steady runs: ${RunTargetsStore.mode(this).label}", false, runTargetViews())
         section("rw", "Run windows", rwSub(), intent?.getStringExtra(EXTRA_OPEN) == "rw", runWindowViews())
+        section("busy", "Busy times", BusyStore.buffers(this).let { "Get ready ${it.before} min before, ${it.after} min after" }, intent?.getStringExtra(EXTRA_OPEN) == "busy", busyViews())
         section("steps", "Steps", stepsSub(), intent?.getStringExtra(EXTRA_OPEN) == "steps", stepsViews())
         section("gym", "Gym", gymSub(), intent?.getStringExtra(EXTRA_OPEN) == "gym", gymViews())
         section("routes", "Routes", RouteUi.settingsSub(this), intent?.getStringExtra(EXTRA_OPEN) == "routes",
@@ -739,6 +740,45 @@ class SetupActivity : Activity() {
             android.widget.Toast.makeText(this, status.text, android.widget.Toast.LENGTH_LONG).show()
             recreate()
         }
+    }
+
+    /** Settings → Busy times: the buffers around a busy time and a link to the Busy times screen. A change redraws the widgets. */
+    private fun busyViews(): List<View> {
+        val d = resources.displayMetrics.density
+        fun stepper(label: String, help: String, get: () -> Int, set: (Int) -> Unit): View {
+            val box = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(0, (10 * d).toInt(), 0, 0) }
+            val row = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+            val value = TextView(this).apply { setTextColor(0xFFF2F4F8.toInt()); textSize = 16f; gravity = android.view.Gravity.CENTER; minWidth = (64 * d).toInt() }
+            fun refresh() { value.text = "${get()} min" }
+            fun btn(t: String, delta: Int) = TextView(this).apply {
+                text = t; textSize = 18f; setTextColor(0xFF4EA1FF.toInt()); gravity = android.view.Gravity.CENTER
+                setBackgroundResource(R.drawable.chip_off)
+                setOnClickListener { set((get() + delta).coerceIn(0, 60)); refresh(); BusyStore.changed(this@SetupActivity) }
+            }
+            row.addView(TextView(this).apply { text = label; setTextColor(0xFFF2F4F8.toInt()); textSize = 14.5f },
+                android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(btn("−", -5), android.widget.LinearLayout.LayoutParams((40 * d).toInt(), (36 * d).toInt()))
+            row.addView(value)
+            row.addView(btn("+", 5), android.widget.LinearLayout.LayoutParams((40 * d).toInt(), (36 * d).toInt()))
+            refresh()
+            box.addView(row)
+            box.addView(note(help))
+            return box
+        }
+        val c = this
+        val link = TextView(this).apply {
+            text = "Busy times: add or remove ›"; setTextColor(0xFF4EA1FF.toInt()); textSize = 14.5f
+            setPadding(0, (12 * d).toInt(), 0, (8 * d).toInt())
+            setOnClickListener { BusyUi.open(this@SetupActivity) }
+        }
+        return listOf(
+            stepper("Get ready before", "A run has to end this long before a busy time starts (time to get ready for it).",
+                { BusyStore.buffers(c).before }, { BusyStore.setBefore(c, it) }),
+            stepper("Buffer after", "A run can start this long after a busy time ends.",
+                { BusyStore.buffers(c).after }, { BusyStore.setAfter(c, it) }),
+            link,
+            note("Busy times stay on this phone and are never sent to intervals.icu. Add them from Today (Busy today, under the run window) or the travel home."),
+        )
     }
 
     /** −/+ rows for the rule settings the app uses everywhere. */

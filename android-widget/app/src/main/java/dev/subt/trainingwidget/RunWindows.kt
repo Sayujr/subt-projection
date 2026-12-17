@@ -166,7 +166,8 @@ object RunWindows {
                 Weather.plan(date, dd.all, dd.rb, dd.suns, run, sd, now, zone, second = if (run.planned && !run.done) Weather.secondOf(week, date.toString()) else null, fine = dd.fine)
             }.getOrElse { Weather.plan(date, emptyList(), emptyList(), dd?.suns ?: emptyList(), run, sd, null, zone) }   // a plan that can't be built reads "no forecast", never a crash
         }
-        return list
+        // busy times (on this phone): the windows are cut around them; a day without any is unchanged
+        return list.mapIndexed { i, p -> BusyStore.apply(ctx, p, if (useNow && from.plusDays(i.toLong()) == today) nowSec else null) }
     }
 
     /**
@@ -181,7 +182,7 @@ object RunWindows {
         val sd = runCatching { RwStore.loadFor(ctx, date) }.getOrDefault(s).copy(lat = lat, lon = lon)
         return runCatching {
             Weather.plan(date, dd.all, dd.rb, dd.suns, Weather.runOf(week, date.toString()), sd, fromSec, ZoneId.systemDefault(), fine = dd.fine)
-        }.getOrNull()?.takeIf { !it.noData }
+        }.getOrNull()?.takeIf { !it.noData }?.let { BusyStore.apply(ctx, it, fromSec) }
     }
 
     /**

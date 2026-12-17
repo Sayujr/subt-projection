@@ -10,6 +10,7 @@ object HomeOrder {
         "today" to "Today (workouts, Fitness chart)",
         "power" to "Today's power targets",
         "window" to "Best run window",
+        "busy" to "Busy today (times you can't run)",
         "coach" to "Coach replied",
         "gym" to "Gym today",
         "deviations" to "Your numbers vs intervals.icu",
@@ -17,7 +18,7 @@ object HomeOrder {
         "checklist" to "This week's checklist",
         "streak" to "Streak",
     )
-    val DEFAULT = listOf("verdict", "today", "power", "window", "coach", "gym", "deviations", "recent", "checklist", "streak")
+    val DEFAULT = listOf("verdict", "today", "power", "window", "busy", "coach", "gym", "deviations", "recent", "checklist", "streak")
     private const val K = "home_order"
 
     /** Saved order; cards added in later versions are appended in their default place, unknown keys dropped. */
@@ -27,9 +28,13 @@ object HomeOrder {
         return merge(saved)
     }
 
+    /** A card missing from [saved] goes right after the card before it in [DEFAULT] (e.g. Busy today under the run window), else at its default index. */
     fun merge(saved: List<String>): List<String> {
         val out = saved.toMutableList()
-        for ((i, k) in DEFAULT.withIndex()) if (k !in out) out.add(minOf(i, out.size), k)
+        for ((i, k) in DEFAULT.withIndex()) if (k !in out) {
+            val prev = DEFAULT.getOrNull(i - 1)
+            out.add(if (prev != null && prev in out) out.indexOf(prev) + 1 else minOf(i, out.size), k)
+        }
         return out
     }
 
