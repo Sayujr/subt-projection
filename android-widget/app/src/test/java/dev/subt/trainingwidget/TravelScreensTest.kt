@@ -103,7 +103,14 @@ class TravelScreensTest {
     private fun widget(name: String, kind: PlanWidgets.Kind, wDp: Int, hDp: Int): List<String> {
         val d = ctx.resources.displayMetrics.density
         val rv = PlanWidgets.build(ctx, kind, wDp, hDp, PlanWidgets.Data(ctx))
-        val v = rv.apply(ctx, FrameLayout(ctx))
+        // inflated here and the widget's actions re-applied (Robolectric's RemoteViews inflater refuses the layouts' plain spacer Views)
+        val v = try { rv.apply(ctx, FrameLayout(ctx)) } catch (e: Exception) {
+            android.view.LayoutInflater.from(ctx).inflate(rv.layoutId, FrameLayout(ctx), false).also {
+                // reapply wants the root tagged with its layout id, as apply() would have done
+                runCatching { it.setTag(Class.forName("com.android.internal.R\$id").getField("widget_frame").getInt(null), rv.layoutId) }
+                rv.reapply(ctx, it)
+            }
+        }
         val w = (wDp * d).toInt(); val h = (hDp * d).toInt()
         v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
         v.layout(0, 0, w, h)
