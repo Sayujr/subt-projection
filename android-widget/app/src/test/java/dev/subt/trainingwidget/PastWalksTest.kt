@@ -26,8 +26,8 @@ class PastWalksTest {
         val days = listOf(
             PastWalks.Day(ago(1), stepsFor(100), emptyList()),                                                   // due: 1h40 · load 15
             PastWalks.Day(ago(2), 20000, listOf(PastWalks.Act("Run", "Easy run", 30 * 60))),                     // run steps counted high: 1h45
-            PastWalks.Day(ago(3), stepsFor(19), emptyList()),                                                    // under 20 min
-            PastWalks.Day(ago(4), stepsFor(20), emptyList()),                                                    // exactly 20 min: due
+            PastWalks.Day(ago(3), stepsFor(9), emptyList()),                                                     // under 10 min
+            PastWalks.Day(ago(4), stepsFor(10), emptyList()),                                                    // exactly 10 min: due
             PastWalks.Day(ago(5), stepsFor(90), listOf(PastWalks.Act("Walk", ProxyWalk.WALK_NAME, 90 * 60))),     // already in intervals.icu
             PastWalks.Day(ago(6), stepsFor(90), emptyList(), recorded = true),                                    // added / undone before
             PastWalks.Day(ago(7), null, emptyList()),                                                            // no step data
@@ -39,7 +39,7 @@ class PastWalksTest {
         assertEquals(100, due[0].minutes); assertEquals(15, due[0].load); assertEquals(stepsFor(100), due[0].steps)
         assertEquals("(20,000 − 3,000 − 30 min × 180) ÷ 110, rounded down", 105, due[1].minutes)
         assertEquals(15, due[1].load)
-        assertEquals(20, due[2].minutes); assertEquals(3, due[2].load)
+        assertEquals(10, due[2].minutes); assertEquals(1, due[2].load)
     }
 
     @Test fun aWalkTheAppAddedByNameIsNeverDueAgain() {
