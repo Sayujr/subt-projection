@@ -139,11 +139,11 @@ object Steps {
     const val MAX_NEED_PER_DAY = 40000
 
     /**
-     * This week's target for the Today pill: [line] (5k / 10k / 20k), the average so far [avg] (steps Monday to today over the days so far,
-     * today included, a day without a count as 0: never overstated), [pct] of the line (capped at 100), and [need] a day for the rest of the
-     * week, today included (rounded down to 0.1k). [missed]: even 5k can't be reached any more.
+     * This week's target for the Today pill: [line] (5k / 10k / 20k), the average [avg] over the finished days (Monday to yesterday, a day
+     * without a count as 0: never overstated; none on Monday, [hasAvg] false), [pct] of the line (capped at 100), and [need] a day for the rest
+     * of the week, today included with its count so far (rounded down to 0.1k). [missed]: even 5k can't be reached any more.
      */
-    data class WeekTarget(val line: Int, val avg: Double, val pct: Int, val need: Int, val onPace: Boolean, val missed: Boolean)
+    data class WeekTarget(val line: Int, val avg: Double, val pct: Int, val need: Int, val onPace: Boolean, val missed: Boolean, val hasAvg: Boolean = true)
 
     /** Steps the rest of the week (today included, [daysLeft] days) needs a day for the week to reach [line] × 7, rounded down to 100. */
     fun needPerDay(line: Int, total: Int, daysLeft: Int): Int {
@@ -158,17 +158,22 @@ object Steps {
         val elapsed = (ChronoUnit.DAYS.between(m, today) + 1).toInt()
         var total = 0
         for (k in 0 until elapsed) total += steps[m.plusDays(k.toLong())] ?: 0
-        val avg = total.toDouble() / elapsed
+        // the average (and so % and on pace) counts finished days only, Monday to yesterday: today's partial count would pull it down
+        val finished = elapsed - 1
+        var doneTotal = 0
+        for (k in 0 until finished) doneTotal += steps[m.plusDays(k.toLong())] ?: 0
+        val avg = if (finished > 0) doneTotal.toDouble() / finished else 0.0
         val left = 8 - elapsed
         val line = LINES.lastOrNull { (it * 7 - total).coerceAtLeast(0).toDouble() / left <= MAX_NEED_PER_DAY }
         val l = line ?: LINES.first()
-        return WeekTarget(l, avg, minOf(100, floor(avg * 100 / l).toInt()), needPerDay(l, total, left), avg >= l, line == null)
+        return WeekTarget(l, avg, minOf(100, floor(avg * 100 / l).toInt()), needPerDay(l, total, left), finished > 0 && avg >= l, line == null, finished > 0)
     }
 
     /** "20k wk 63% · need 25.5k/day", "20k wk ✓ on pace", "5k wk · missed this week". */
     fun targetText(t: WeekTarget): String = when {
         t.missed -> "${k(t.line)} wk · missed this week"
         t.onPace -> "${k(t.line)} wk ✓ on pace"
+        !t.hasAvg -> "${k(t.line)} wk · need ${String.format(java.util.Locale.US, "%.1f", t.need / 1000.0)}k/day"
         else -> "${k(t.line)} wk ${t.pct}% · need ${String.format(java.util.Locale.US, "%.1f", t.need / 1000.0)}k/day"
     }
 

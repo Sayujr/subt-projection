@@ -45,10 +45,23 @@ class StepsTargetTest {
 
     @Test fun aDayWithoutACountIsZeroNeverOverstated() {
         val thu = monday.plusDays(3)
-        val t = Steps.weekTarget(week(20000, null, 20000, 20000), thu)
-        assertEquals(15000.0, t.avg, 0.0)
+        val t = Steps.weekTarget(week(20000, null, 20000, 3000), thu)
+        assertEquals("finished days Mon–Wed only: 40,000 ÷ 3", 13333.3, t.avg, 0.1)
         assertFalse(t.onPace)
-        assertEquals(75, t.pct)
+        assertEquals(66, t.pct)
+    }
+
+    @Test fun todaysPartialCountLeavesTheAverageAlone() {
+        val thu = monday.plusDays(3)
+        val early = Steps.weekTarget(week(21000, 22000, 25000, 800), thu)
+        assertTrue("today's 800 so far doesn't pull the average down", early.onPace)
+        assertEquals("need still counts today's steps so far", (140000 - 68800) / 4 / 100 * 100, early.need)
+    }
+
+    @Test fun mondayHasNoAverageYet() {
+        val t = Steps.weekTarget(week(4000), monday)
+        assertFalse(t.hasAvg); assertFalse(t.onPace)
+        assertEquals("20k wk · need 19.4k/day", Steps.targetText(t))
     }
 
     @Test fun missedText() {
