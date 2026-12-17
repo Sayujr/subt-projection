@@ -204,8 +204,8 @@ object StepsCheckUi {
             a.runOnUiThread {
                 ui.toast(when {
                     err == null -> if (undo) "Old step count${if (ok == 1) "" else "s"} put back in intervals.icu" else "Steps fixed in intervals.icu ($ok day${if (ok == 1) "" else "s"}) · Undo any time"
-                    ok > 0 -> "$ok done; one failed: ${err.message ?: err.javaClass.simpleName}"
-                    else -> "Not written: ${err.message ?: err.javaClass.simpleName}"
+                    ok > 0 -> "$ok done; one failed: ${err?.message ?: err?.javaClass?.simpleName}"
+                    else -> "Not written: ${err?.message ?: err?.javaClass?.simpleName}"
                 })
                 runCatching { WidgetRenderer.renderAll(a.applicationContext) }
                 onChange()
