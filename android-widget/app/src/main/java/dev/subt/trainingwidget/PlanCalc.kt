@@ -188,6 +188,18 @@ object PlanCalc {
         return plannedRunDates.distinct().sorted().map { DayRec(it, true, first[it]) }
     }
 
+    /**
+     * [days] plus the days with a run but nothing planned (planned = false), so the widgets can show every run day and the hours your runs
+     * start. The risk only ever counts planned days, so these change nothing there.
+     */
+    fun allDays(plannedRunDates: Collection<LocalDate>, runStarts: Collection<String>): List<DayRec> {
+        val planned = days(plannedRunDates, runStarts)
+        val have = planned.map { it.date }.toSet()
+        val extra = days(runStarts.mapNotNull { s -> runCatching { LocalDate.parse(s.take(10)) }.getOrNull() }.filter { it !in have }, runStarts)
+            .map { it.copy(planned = false) }
+        return (planned + extra).sortedBy { it.date }
+    }
+
     // ---------------------------------------------------------------- toggles
 
     /** Settings → Widgets: what the plan widgets show. All on by default. */
@@ -199,6 +211,26 @@ object PlanCalc {
         val heatmap: Boolean = true,
         val countdown: Boolean = true,
         val pct: Boolean = true,
+        /** Heatmap › / Today's plan › / Go › on A and E. */
+        val buttons: Boolean = true,
+        /** "→ Y% if you start by HH:MM" in the risk line. */
+        val arrow: Boolean = true,
+        /** D: the last 14 days as dots and the hours your runs start (off: the traffic light). */
+        val trend: Boolean = true,
+        /** Smart widget: the progress ring. */
+        val smartRing: Boolean = true,
+        /** Week strip: minutes / LR under each day. */
+        val weekMin: Boolean = true,
+        /** Trip strip: the "today: day N · next move" line. */
+        val tripLine: Boolean = true,
+        /** Training Today (auto): travel content while travelling. */
+        val auto: Boolean = true,
+        /** "Race in N days · Taper on track ✓" in the last days before a race. */
+        val prerace: Boolean = true,
+        /** H: the behind-pace figure and the walk nudge. */
+        val pace: Boolean = true,
+        /** E: the route map thumbnail. */
+        val map: Boolean = true,
     )
 
     enum class Part { COUNTDOWN, WEATHER, BAR, RISK, STEPS, HEATMAP }

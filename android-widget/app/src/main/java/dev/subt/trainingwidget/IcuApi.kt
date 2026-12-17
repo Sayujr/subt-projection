@@ -679,7 +679,7 @@ class IcuApi(private val creds: Credentials) {
         val starts = getArray("/athlete/$ath/activities", p).objects()
             .filter { it.optString("type").contains("Run", ignoreCase = true) }
             .mapNotNull { it.optString("start_date_local").takeIf { s -> s.length >= 10 } }
-        return PlanCalc.days(planned, starts)
+        return PlanCalc.allDays(planned, starts)
     }
 
     /** Sets the run FTP in intervals.icu sport settings (only when you tap "Send" in Settings). */

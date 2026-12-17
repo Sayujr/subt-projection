@@ -64,14 +64,23 @@ class TravelSmallWidgetProvider : PlanWidgetProvider() { override val kind = Pla
 class TravelStepsWidgetProvider : PlanWidgetProvider() { override val kind = PlanWidgets.Kind.STEPS_FLOOR }
 /** I · Move day (4×2), normal days: the run window and start-by, and steps against your target. */
 class PlanMoveWidgetProvider : PlanWidgetProvider() { override val kind = PlanWidgets.Kind.MOVE_NORMAL }
+/** Smart (4×2): countdown, then the fallback after 18:00, then ✓ done with the streak, with a progress ring. */
+class PlanSmartWidgetProvider : PlanWidgetProvider() { override val kind = PlanWidgets.Kind.SMART }
+/** Week strip (4×1): Mon–Sun runs, planned against done, from intervals.icu. */
+class PlanWeekWidgetProvider : PlanWidgetProvider() { override val kind = PlanWidgets.Kind.WEEK_STRIP }
+/** Trip strip (4×1, travel): the stops with a dot per day, today's day and the next move. */
+class TravelTripWidgetProvider : PlanWidgetProvider() { override val kind = PlanWidgets.Kind.TRIP_STRIP }
+/** Training Today (4×2): travel content while travelling, the Smart widget's content otherwise. */
+class PlanAutoWidgetProvider : PlanWidgetProvider() { override val kind = PlanWidgets.Kind.AUTO }
 
 /**
- * The plan widgets: four for normal days (countdown, plan & fallback, ring, risk tile) and four for travel (focus, move day, small travel,
- * steps & floor). Data: today's planned run from intervals.icu (the same done-detection as Run windows), the run windows, travel mode, steps
+ * The plan widgets: for normal days countdown, plan & fallback, ring, risk tile, move day, Smart, the week strip and Training Today (which
+ * switches to travel content by itself); for travel focus, move day, small travel, steps & floor and the trip strip. Data: today's planned run from intervals.icu (the same done-detection as Run windows), the run windows, travel mode, steps
  * and the week's load; the risk line from your own run history ([PlanCalc.risk]). Nothing here writes anywhere.
  */
 object PlanWidgets {
-    enum class Kind(val cls: Class<*>, val small: Boolean, val travel: Boolean) {
+    /** [strip]: the slim 4×1 layout. [travel]: reads "Trip over" / "Travel mode off" outside a trip (the auto-swap one doesn't). */
+    enum class Kind(val cls: Class<*>, val small: Boolean, val travel: Boolean, val strip: Boolean = false) {
         COUNTDOWN(PlanCountdownWidgetProvider::class.java, false, false),
         FALLBACK(PlanFallbackWidgetProvider::class.java, false, false),
         RING(PlanRingWidgetProvider::class.java, true, false),
@@ -81,6 +90,10 @@ object PlanWidgets {
         TRAVEL_SMALL(TravelSmallWidgetProvider::class.java, true, true),
         STEPS_FLOOR(TravelStepsWidgetProvider::class.java, true, true),
         MOVE_NORMAL(PlanMoveWidgetProvider::class.java, false, false),
+        SMART(PlanSmartWidgetProvider::class.java, false, false),
+        WEEK_STRIP(PlanWeekWidgetProvider::class.java, false, false, strip = true),
+        TRIP_STRIP(TravelTripWidgetProvider::class.java, false, true, strip = true),
+        AUTO(PlanAutoWidgetProvider::class.java, false, false),
     }
 
     val PROVIDERS: List<Class<*>> = Kind.entries.map { it.cls }
@@ -120,7 +133,7 @@ object PlanWidgets {
     }
 
     private fun draw(ctx: Context, mgr: AppWidgetManager, id: Int, kind: Kind, d: Data) {
-        val (w, h) = R0.sizeDp(mgr, id, if (kind.small) 150 else 300, if (kind.small) 150 else if (kind == Kind.TRAVEL_FOCUS) 220 else 150)
+        val (w, h) = R0.sizeDp(mgr, id, if (kind.small) 150 else 300, if (kind.small) 150 else if (kind == Kind.TRAVEL_FOCUS) 220 else if (kind.strip) 80 else 150)
         mgr.updateAppWidget(id, build(ctx, kind, w, h, d))
     }
 
@@ -160,11 +173,34 @@ object PlanWidgets {
         val gymDay by lazy { runCatching { GymDay.isGymDay(ctx) }.getOrDefault(false) }
         val buffer by lazy { PlanCalc.bufferMin(NotifySettings.readyMin(ctx), gymDay) }
         val startBy by lazy { PlanCalc.startBy(run.minutes, buffer) }
+        val history: List<PlanCalc.DayRec> by lazy { runCatching { PlanHistory.load(ctx) }.getOrDefault(emptyList()) }
         val risk: PlanCalc.Risk? by lazy {
             if (mode != PlanCalc.Mode.COUNTDOWN && mode != PlanCalc.Mode.FALLBACK) null
-            else PlanCalc.risk(PlanHistory.load(ctx), today, nowMin, onlyFallbackLeft = p0 != null && ahead.isEmpty())
+            else PlanCalc.risk(history, today, nowMin, onlyFallbackLeft = p0 != null && ahead.isEmpty())
         }
-        val riskAllowed by lazy { PlanCalc.showRisk(runCatching { PhaseStore.profile(ctx) }.getOrDefault(PhaseNotify.Profile.NORMAL)) }
+        /** "Risk X% → Y% if you start by HH:MM": only before the start-by time, with the countdown on. */
+        val earlier: PlanMore.Earlier? by lazy {
+            if (mode != PlanCalc.Mode.COUNTDOWN || !t.countdown) null
+            else runCatching { PlanMore.earlierStart(history, today, nowMin, startBy, onlyFallbackLeft = p0 != null && ahead.isEmpty()) }.getOrNull()
+        }
+        val profile by lazy { runCatching { PhaseStore.profile(ctx) }.getOrDefault(PhaseNotify.Profile.NORMAL) }
+        val riskAllowed by lazy { PlanCalc.showRisk(profile) }
+        /** The last days before an A / B / C race and race day: no risk and nothing red on any widget. */
+        val positiveOnly by lazy { PlanMore.positiveOnly(profile) }
+        /** "Race in N days" (and "Taper on track ✓" only when true), shown in those days unless switched off. */
+        val race: PreRace? by lazy { if (!positiveOnly || !t.prerace) null else runCatching { preRace(ctx, today, snap) }.getOrNull() }
+        /** Today's top route near the stay (travelling, once worked out). */
+        val route: RouteStore.Brief? by lazy {
+            runCatching {
+                RouteStore.summaryFor(ctx, today)?.takeIf { it.date == today }?.let { sum ->
+                    sum.picks.firstOrNull { it.name == RouteStore.savedPick(ctx, sum.key) } ?: sum.picks.firstOrNull()
+                }
+            }.getOrNull()
+        }
+        /** The stop's weather now, from what is on the phone. */
+        val stopWx: StopWeather.Now? by lazy {
+            runCatching { val s = TravelStore.uiStop(ctx); val la = s?.lat; val lo = s?.lon; if (la != null && lo != null) StopWeather.cached(ctx, la, lo) else null }.getOrNull()
+        }
         val streak: Int? by lazy { runCatching { Streaks.compute(ctx)?.dayStreak }.getOrNull() }
         // travel
         val trip = runCatching { TravelStore.trip(ctx) }.getOrNull()
@@ -183,6 +219,29 @@ object PlanWidgets {
         }
 
         fun showRisk(): Boolean = t.risk && riskAllowed && risk != null
+    }
+
+    /** [days] to the race (0 = race day), its priority, whether the taper is on track, and the Form line (intervals.icu's Form). */
+    internal data class PreRace(val days: Int, val cat: String, val onTrack: Boolean, val formLine: String?)
+
+    /** Built from the race phase the app already uses ([PhaseStore.raceInfo]) and the existing taper check; Form as intervals.icu gives it. */
+    private fun preRace(ctx: Context, today: LocalDate, s: Snapshot?): PreRace? {
+        val info = PhaseStore.raceInfo(ctx, today, s) ?: return null
+        if (info.stage != RacePhases.Stage.TAPER && info.stage != RacePhases.Stage.RACE_DAY) return null
+        val days = if (info.stage == RacePhases.Stage.RACE_DAY) 0 else info.toRace
+        var onTrack = false
+        var formLine: String? = null
+        if (s != null && days > 0) {
+            val rd = info.race.date
+            val r = s.races.firstOrNull { it.date == rd.toString() }
+            val series = (s.days + s.proj).distinctBy { it.date }.sortedBy { it.date }
+            val tt = r?.let { Taper.targets(series, rd, it.category, RaceDistance.of(it.distanceM, it.name), Prefs.raceHistory(ctx)?.second.orEmpty(), Prefs.taperPreset(ctx)) }
+            val eve = series.firstOrNull { it.date == rd.minusDays(1).toString() }
+            val form = s.days.lastOrNull { it.date <= today.toString() }?.shownForm
+            onTrack = PlanMore.taperOnTrack(eve?.atl, tt?.fatHi, form)
+            if (onTrack && form != null) formLine = "${FormZone.of(form).label}: Form ${FormCalc.fmt(form)} from intervals.icu"
+        }
+        return PreRace(days, PlanMore.raceCat(info.race.category), onTrack, formLine)
     }
 
     // ---------------------------------------------------------------- small helpers
@@ -218,7 +277,27 @@ object PlanWidgets {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun heatTap(ctx: Context, lat: Double, lon: Double): PendingIntent = R0.browser(ctx, 0x504E, PlanCalc.heatmapUrl(lat, lon))
+    private fun heatTap(ctx: Context, lat: Double, lon: Double, req: Int = 0x504E): PendingIntent = R0.browser(ctx, req, PlanCalc.heatmapUrl(lat, lon))
+
+    /** Today's run windows and plan (the day screen). */
+    private fun todayPlanTap(ctx: Context): PendingIntent = PendingIntent.getActivity(
+        ctx, 0x5053, Intent(ctx, RunWindowActivity::class.java).putExtra(RunWindowActivity.EXTRA_DATE, LocalDate.now().toString())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    /** Directions to the route's start (Google Maps, else the browser): walking, or driving when you drive there. */
+    private fun goTap(ctx: Context, b: RouteStore.Brief): PendingIntent {
+        val (la, lo) = b.trail.firstOrNull() ?: (b.lat to b.lon)
+        val drive = b.access.startsWith("Drive", ignoreCase = true)
+        val i = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(RGeo.mapsWebUrl(la, lo, drive))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return PendingIntent.getActivity(ctx, 0x5052, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    private fun tripTap(ctx: Context): PendingIntent = PendingIntent.getActivity(
+        ctx, 0x5054, TravelActivity.intent(ctx, TravelActivity.MODE_TRIP).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
 
     /** Day bar segments (minutes after midnight, colour) for a plan: windows green / amber, split amber, night fallback purple. */
     private fun segs(p: Weather.DayPlan?): List<Triple<Int, Int, Int>> {
@@ -233,8 +312,8 @@ object PlanWidgets {
     // ---------------------------------------------------------------- build
 
     internal fun build(ctx: Context, kind: Kind, wDp: Int, hDp: Int, d: Data = Data(ctx)): RemoteViews {
-        val v = RemoteViews(ctx.packageName, if (kind.small) R.layout.widget_plan_small else R.layout.widget_plan_wide)
-        val root = if (kind.small) R.id.ps_root else R.id.pw_root
+        val v = RemoteViews(ctx.packageName, if (kind.small) R.layout.widget_plan_small else if (kind.strip) R.layout.widget_plan_strip else R.layout.widget_plan_wide)
+        val root = if (kind.small) R.id.ps_root else if (kind.strip) R.id.pst_root else R.id.pw_root
         v.setOnClickPendingIntent(root, appTap(ctx))
         // no data yet: one honest line, never a guessed "rest day"
         val msg = when {
@@ -250,7 +329,7 @@ object PlanWidgets {
         }
         if (msg != null) {
             if (d.creds == null) v.setOnClickPendingIntent(root, R0.setupIntent(ctx))
-            if (!kind.small) { v.setViewVisibility(R.id.pw_big, View.GONE); v.setViewVisibility(R.id.pw_sub, View.GONE); v.setViewVisibility(R.id.pw_status, View.GONE) }
+            if (!kind.small && !kind.strip) { v.setViewVisibility(R.id.pw_big, View.GONE); v.setViewVisibility(R.id.pw_sub, View.GONE); v.setViewVisibility(R.id.pw_status, View.GONE) }
             message(v, kind, msg)
             return v
         }
@@ -263,12 +342,23 @@ object PlanWidgets {
             Kind.TRAVEL_SMALL -> travelSmall(ctx, v, d)
             Kind.STEPS_FLOOR -> stepsFloor(ctx, v, wDp, hDp, d)
             Kind.MOVE_NORMAL -> moveNormal(ctx, v, wDp, hDp, d)
+            Kind.SMART -> smart(ctx, v, wDp, hDp, d)
+            Kind.WEEK_STRIP -> weekStrip(ctx, v, wDp, hDp, d)
+            Kind.TRIP_STRIP -> tripStrip(ctx, v, wDp, hDp, d)
+            Kind.AUTO -> when (PlanMore.autoMode(d.travelling, d.trip?.isMoveDay(d.today) == true && !d.preview, d.t.auto)) {
+                PlanMore.AutoMode.NORMAL -> smart(ctx, v, wDp, hDp, d)
+                PlanMore.AutoMode.TRAVEL -> travelFocus(ctx, v, wDp, hDp, d, compact = true)
+                PlanMore.AutoMode.MOVE -> moveDay(ctx, v, wDp, hDp, d)
+            }
         }
         return v
     }
 
     private fun message(v: RemoteViews, kind: Kind, t: String) {
-        if (kind.small) {
+        if (kind.strip) {
+            v.setViewVisibility(R.id.pst_img, View.GONE)
+            set(v, R.id.pst_text, t, DIM)
+        } else if (kind.small) {
             set(v, R.id.ps_top, t, DIM)
             v.setViewVisibility(R.id.ps_fill, View.VISIBLE)
         } else {
@@ -289,29 +379,36 @@ object PlanWidgets {
     private fun barImage(ctx: Context, v: RemoteViews, id: Int, wDp: Int, p: Weather.DayPlan?, nowMin: Int?, d: Data, markers: Boolean = true) {
         if (!d.t.bar) { v.setViewVisibility(id, View.GONE); return }
         v.setViewVisibility(id, View.VISIBLE)
-        v.setImageViewBitmap(id, PlanDraw.bar(ctx, segs(p), nowMin, px(ctx, (wDp - 28).coerceAtLeast(120).toFloat()), px(ctx, 30f), markers))
+        v.setImageViewBitmap(id, PlanDraw.bar(ctx, segs(p), nowMin, px(ctx, (wDp - 28).coerceAtLeast(120).toFloat()), px(ctx, 30f), markers, noRed = d.positiveOnly))
     }
 
-    private fun riskLine(v: RemoteViews, id: Int, d: Data) {
+    /** [arrow]: "Risk X% → Y% if you start by HH:MM" when an earlier start lowers it (A, Smart, Training Today). */
+    private fun riskLine(v: RemoteViews, id: Int, d: Data, arrow: Boolean = false) {
         val r = d.risk
         if (!d.showRisk() || r == null) { v.setViewVisibility(id, View.GONE); return }
-        set(v, id, PlanCalc.riskLine(r, d.t.pct, d.streak), riskColor(r.level))
+        val e = d.earlier?.takeIf { arrow && d.t.arrow && d.t.pct }
+        if (e != null) set(v, id, PlanMore.earlierLine(e), riskColor(e.x.level))
+        else set(v, id, PlanCalc.riskLine(r, d.t.pct, d.streak), riskColor(r.level))
     }
 
     // ---------------------------------------------------------------- A · countdown and B · plan & fallback
 
     private fun normalWide(ctx: Context, v: RemoteViews, kind: Kind, wDp: Int, hDp: Int, d: Data) {
         val tight = hDp < 125
+        // the last days before a race: "Race in N days", taper on track only when it is, else just the plan
+        if (d.race != null && (d.mode == PlanCalc.Mode.COUNTDOWN || d.mode == PlanCalc.Mode.FALLBACK)) { preRaceWide(ctx, v, wDp, d); return }
         when (d.mode) {
-            PlanCalc.Mode.DONE, PlanCalc.Mode.REST -> doneWide(ctx, v, wDp, d)
+            PlanCalc.Mode.DONE, PlanCalc.Mode.REST -> doneWide(ctx, v, wDp, d, streak = kind == Kind.COUNTDOWN)
             PlanCalc.Mode.FALLBACK -> fallbackWide(ctx, v, wDp, d)
-            PlanCalc.Mode.COUNTDOWN -> if (kind == Kind.COUNTDOWN) countdownWide(ctx, v, wDp, tight, d) else planWide(ctx, v, wDp, tight, d)
+            PlanCalc.Mode.COUNTDOWN -> if (kind == Kind.COUNTDOWN) countdownWide(ctx, v, wDp, hDp, tight, d) else planWide(ctx, v, wDp, tight, d)
         }
     }
 
-    private fun doneWide(ctx: Context, v: RemoteViews, wDp: Int, d: Data) {
+    /** [streak]: A shows "✓ streak N d" at the top right once the run is done. */
+    private fun doneWide(ctx: Context, v: RemoteViews, wDp: Int, d: Data, streak: Boolean = false) {
         set(v, R.id.pw_title, if (d.mode == PlanCalc.Mode.DONE) "✓ ${runLabel(d.run)} done" else "✓ Rest day", GREEN)
-        set(v, R.id.pw_status, null)
+        set(v, R.id.pw_status, if (streak && d.mode == PlanCalc.Mode.DONE) d.streak?.takeIf { it > 0 }?.let { "✓ streak $it d" } else null, GREEN)
+        d.race?.let { set(v, R.id.pw_status, "🏁 " + PlanMore.raceIn(it.days), GREEN) }
         val tw = tomorrowWin(d)
         set(v, R.id.pw_big, if (tw != null) "Tomorrow ${range(tw)}" else "Tomorrow", GREEN)
         set(v, R.id.pw_sub, if (d.runTomorrow.planned) runLabel(d.runTomorrow) else "nothing planned tomorrow", DIM)
@@ -320,7 +417,14 @@ object PlanWidgets {
         v.setViewVisibility(R.id.pw_risk, View.GONE)
     }
 
-    private fun countdownWide(ctx: Context, v: RemoteViews, wDp: Int, tight: Boolean, d: Data) {
+    /**
+     * A · Countdown: start by HH:MM, the route line when today's top route is known, the day bar, the risk line with what an earlier start
+     * does, and Heatmap › / Today's plan ›. With the buttons on and not much height, "to finish by" makes room and the time left moves up
+     * into the corner.
+     */
+    private fun countdownWide(ctx: Context, v: RemoteViews, wDp: Int, hDp: Int, tight0: Boolean, d: Data) {
+        val buttons = buttonsA(ctx, v, d)
+        val tight = tight0 || (buttons && hDp < 175)
         set(v, R.id.pw_title, "Run today: ${runLabel(d.run)}", TEXT)
         set(v, R.id.pw_status, "not done yet", AMBER)
         val left = PlanCalc.leftMin(d.startBy, d.nowMin)
@@ -328,6 +432,7 @@ object PlanWidgets {
             if (left >= 0) {
                 set(v, R.id.pw_big, "Start by ${PlanCalc.hhmm(d.startBy)}", if (left < 30) AMBER else GREEN)
                 set(v, R.id.pw_sub, if (tight) null else "to finish by ${PlanCalc.hhmm(PlanCalc.DEADLINE_MIN)} · ${PlanCalc.dur(left)} left", DIM)
+                if (tight && !tight0) set(v, R.id.pw_status, "${PlanCalc.dur(left)} left", TEXT)
             } else {
                 set(v, R.id.pw_big, "Start now", AMBER)
                 set(v, R.id.pw_sub, if (tight) null else "done ~${PlanCalc.hhmm(d.nowMin + d.run.minutes + d.buffer)} · still counts till ${PlanCalc.hhmm(PlanCalc.LATE_MIN)}", DIM)
@@ -338,8 +443,63 @@ object PlanWidgets {
             set(v, R.id.pw_big, if (w != null) "Go ${range(w)}" else "No window left today", if (w != null) winColor(w) else AMBER)
             set(v, R.id.pw_sub, if (!tight && d.t.weather && w != null) wxLine(w) else null, DIM)
         }
+        set(v, R.id.pw_where, if (tight0) null else routeLine(d), GREEN)
         barImage(ctx, v, R.id.pw_bar, wDp, d.p0, d.nowMin, d)
-        riskLine(v, R.id.pw_risk, d)
+        riskLine(v, R.id.pw_risk, d, arrow = true)
+    }
+
+    /** A's buttons: Heatmap › (the Strava heatmap where you are) and Today's plan › (today's run windows). False when none shows. */
+    private fun buttonsA(ctx: Context, v: RemoteViews, d: Data): Boolean {
+        if (!d.t.buttons) { v.setViewVisibility(R.id.pw_buttons, View.GONE); return false }
+        v.setViewVisibility(R.id.pw_buttons, View.VISIBLE)
+        val c = d.coords
+        if (d.t.heatmap && c != null) { set(v, R.id.pw_btn0, "Heatmap ›"); v.setOnClickPendingIntent(R.id.pw_btn0, heatTap(ctx, c.first, c.second, 0x5050)) }
+        else v.setViewVisibility(R.id.pw_btn0, View.GONE)
+        set(v, R.id.pw_btn1, "Today's plan ›"); v.setOnClickPendingIntent(R.id.pw_btn1, todayPlanTap(ctx))
+        v.setViewVisibility(R.id.pw_btn2, View.GONE)
+        return true
+    }
+
+    /** "Creek loop · shaded til 17:30 · dry 52°F (11°C)": today's top route (Where line on, once routes are worked out) and the window's weather. */
+    private fun routeLine(d: Data): String? {
+        if (!PlanHistory.isOn(d.ctx, "w_where")) return null
+        val b = d.route ?: return null
+        val w = d.ahead.firstOrNull()
+        val wx = w?.takeIf { d.t.weather }?.let { win ->
+            listOfNotNull(if (win.wet) "wet" else "dry", listOfNotNull(win.minTemp, win.maxTemp).takeIf { it.isNotEmpty() }?.average()?.let { PlanCalc.temp(it) }).joinToString(" ")
+        }
+        return listOfNotNull(b.name, if (b.night) null else PlanMore.shadeShort(b.byHour), wx).joinToString(" · ")
+    }
+
+    // ---------------------------------------------------------------- the last days before a race (positive only)
+
+    /** "🏁 Race in 3 days · B race", then "Taper on track ✓" with Form from intervals.icu only when that is true, else just today's plan. */
+    private fun preRaceWide(ctx: Context, v: RemoteViews, wDp: Int, d: Data) {
+        val r = d.race ?: return
+        set(v, R.id.pw_title, "🏁 " + PlanMore.raceIn(r.days), TEXT)
+        set(v, R.id.pw_status, r.cat, DIM)
+        val w = d.ahead.firstOrNull()
+        val night = d.nightAhead.firstOrNull()
+        val late = d.nowMin >= PlanCalc.LATE_MIN
+        val (planBig, planCol) = when {
+            late -> (tomorrowWin(d)?.let { "Tomorrow ${range(it)}" } ?: "Fresh start tomorrow") to GREEN
+            w != null && w.start <= d.nowSec + 900 -> "Now → ${hm(w.end)}" to GREEN
+            w != null -> "Go ${range(w)}" to GREEN
+            night != null -> "Night run ${range(night)}" to PURPLE
+            else -> "Treadmill any time" to PURPLE
+        }
+        val today = "Today ${runLabel(d.run)}"
+        if (r.onTrack) {
+            set(v, R.id.pw_big, "Taper on track ✓", GREEN)
+            set(v, R.id.pw_sub, r.formLine, DIM)
+            set(v, R.id.pw_extra, "$today · ${planBig.replaceFirstChar { it.lowercase() }}", TEXT)
+        } else {
+            set(v, R.id.pw_big, planBig, planCol)
+            set(v, R.id.pw_sub, today, DIM)
+        }
+        v.setViewVisibility(R.id.pw_side, View.GONE)
+        barImage(ctx, v, R.id.pw_bar, wDp, if (late) d.p1 else d.p0, if (late) null else d.nowMin, d)
+        v.setViewVisibility(R.id.pw_risk, View.GONE)
     }
 
     /** Right column: the best stretch now ("Best now → 17:20" inside a window, else the next one) and its weather. */
@@ -402,6 +562,102 @@ object PlanWidgets {
         riskLine(v, R.id.pw_risk, d)
     }
 
+    // ---------------------------------------------------------------- Smart (and Training Today at home)
+
+    /**
+     * One widget through the day, reusing A / B / C: before 18:00 the countdown (start by, time left and the weather, a ring of the time
+     * left), after it the night run or treadmill (a purple ring of the time to 21:00), and once the run is done ✓ with the streak (a full
+     * green ring). A / B / C stay as they are.
+     */
+    private fun smart(ctx: Context, v: RemoteViews, wDp: Int, hDp: Int, d: Data) {
+        val tight = hDp < 125
+        if (d.race != null && (d.mode == PlanCalc.Mode.COUNTDOWN || d.mode == PlanCalc.Mode.FALLBACK)) { preRaceWide(ctx, v, wDp, d); return }
+        val size = px(ctx, 64f)
+        fun ring(frac: Float, col: Int, big: String, small: String) {
+            if (!d.t.smartRing) return
+            v.setViewVisibility(R.id.pw_side, View.VISIBLE)
+            v.setViewVisibility(R.id.pw_side_img, View.VISIBLE)
+            v.setImageViewBitmap(R.id.pw_side_img, PlanDraw.ring(ctx, frac, col, big, small, size))
+            set(v, R.id.pw_side1, null); set(v, R.id.pw_side2, null)
+        }
+        when (d.mode) {
+            PlanCalc.Mode.DONE, PlanCalc.Mode.REST -> {
+                val done = d.mode == PlanCalc.Mode.DONE
+                val st = d.streak?.takeIf { it > 0 }
+                set(v, R.id.pw_title, if (done) "Run today: ${runLabel(d.run)}" else "No run planned today", TEXT)
+                set(v, R.id.pw_status, d.race?.let { "🏁 " + PlanMore.raceIn(it.days) } ?: st?.let { "streak $it d" }, GREEN)
+                set(v, R.id.pw_big, if (done) "Done ✓ ${PlanCalc.dur(d.run.minutes)}" else "✓ Rest day", GREEN)
+                val tw = tomorrowWin(d)
+                set(v, R.id.pw_sub, listOfNotNull(st?.takeIf { done }?.let { "streak $it d" }, tw?.let { "tomorrow ${range(it)}" }).joinToString(" · ").ifBlank { null }, DIM)
+                ring(1f, GREEN, "✓", if (done) "done" else "rest day")
+                barImage(ctx, v, R.id.pw_bar, wDp, d.p1, null, d)
+                v.setViewVisibility(R.id.pw_risk, View.GONE)
+            }
+            PlanCalc.Mode.FALLBACK -> {
+                fallbackWide(ctx, v, wDp, d)
+                if (d.nowMin < PlanCalc.LATE_MIN) {
+                    val night = d.nightAhead.firstOrNull()
+                    val leftLate = (PlanCalc.LATE_MIN - d.nowMin).coerceAtLeast(0)
+                    ring(leftLate / 180f, PURPLE, PlanCalc.dur(leftLate), if (night != null) "to 21:00" else "treadmill")
+                } else ring(1f, GREEN, "✓", "tomorrow")
+            }
+            PlanCalc.Mode.COUNTDOWN -> {
+                set(v, R.id.pw_title, "Run today: ${runLabel(d.run)}", TEXT)
+                set(v, R.id.pw_status, "not done yet", AMBER)
+                val left = PlanCalc.leftMin(d.startBy, d.nowMin)
+                val w = d.ahead.firstOrNull()
+                val wx = w?.takeIf { d.t.weather }?.let { wxLine(it) }
+                if (d.t.countdown) {
+                    val span = (d.startBy - PlanCalc.BAR_FROM_H * 60).coerceAtLeast(60)
+                    if (left >= 0) {
+                        set(v, R.id.pw_big, "Start by ${PlanCalc.hhmm(d.startBy)}", if (left < 30) AMBER else GREEN)
+                        set(v, R.id.pw_sub, if (tight) null else listOfNotNull("${PlanCalc.dur(left)} left", wx).joinToString(" · "), DIM)
+                        ring(left.toFloat() / span, if (left < 30) AMBER else GREEN, PlanCalc.dur(left), "left")
+                    } else {
+                        set(v, R.id.pw_big, "Start now", AMBER)
+                        set(v, R.id.pw_sub, if (tight) null else "still counts till ${PlanCalc.hhmm(PlanCalc.LATE_MIN)}" + (wx?.let { " · $it" } ?: ""), DIM)
+                        ring(1f, AMBER, "Now", "start now")
+                    }
+                } else {
+                    set(v, R.id.pw_big, if (w != null) "Go ${range(w)}" else "No window left today", if (w != null) winColor(w) else AMBER)
+                    set(v, R.id.pw_sub, if (tight) null else wx, DIM)
+                    if (w != null) ring(1f, winColor(w), hm(w.start), "window") else ring(1f, PURPLE, "Treadmill", "any time")
+                }
+                set(v, R.id.pw_where, if (tight) null else routeLine(d), GREEN)
+                barImage(ctx, v, R.id.pw_bar, wDp, d.p0, d.nowMin, d)
+                riskLine(v, R.id.pw_risk, d, arrow = true)
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- week strip and trip strip (4×1)
+
+    private fun stripImage(ctx: Context, v: RemoteViews, b: Bitmap) {
+        v.setViewVisibility(R.id.pst_img, View.VISIBLE)
+        v.setImageViewBitmap(R.id.pst_img, b)
+    }
+
+    /** Mon–Sun runs from intervals.icu: done green, missed red (grey in the last days before a race), today outlined, minutes or LR under each. */
+    private fun weekStrip(ctx: Context, v: RemoteViews, wDp: Int, hDp: Int, d: Data) {
+        val snap = d.snap ?: return
+        val days = PlanMore.weekStrip(snap.week, d.today)
+        stripImage(ctx, v, PlanMoreDraw.week(ctx, days, d.t.weekMin, d.positiveOnly, px(ctx, (wDp - 20).coerceAtLeast(160).toFloat()), px(ctx, (hDp - 12).coerceIn(36, 120).toFloat())))
+        v.setViewVisibility(R.id.pst_text, View.GONE)
+        v.setOnClickPendingIntent(R.id.pst_root, R0.appIntent(ctx, "WEEK"))
+    }
+
+    /** The whole trip: stops with a dot per day (done, today, ahead), and "today: day N of M · next move Sat (drive 5h40)". */
+    private fun tripStrip(ctx: Context, v: RemoteViews, wDp: Int, hDp: Int, d: Data) {
+        val trip = d.trip
+        if (trip == null || trip.stops.isEmpty()) { message(v, Kind.TRIP_STRIP, if (d.preview) "Preview · no trip saved to show" else "No trip saved"); return }
+        val strip = PlanMore.tripStrip(trip, d.today)
+        val line = if (d.t.tripLine) PlanMore.tripLine(strip) else null
+        val imgH = (hDp - 12 - if (line != null) 18 else 0).coerceIn(28, 110)
+        stripImage(ctx, v, PlanMoreDraw.trip(ctx, strip, px(ctx, (wDp - 20).coerceAtLeast(160).toFloat()), px(ctx, imgH.toFloat())))
+        set(v, R.id.pst_text, line?.let { (if (d.preview) "Preview · " else "") + it }, DIM)
+        v.setOnClickPendingIntent(R.id.pst_root, tripTap(ctx))
+    }
+
     // ---------------------------------------------------------------- C · small ring
 
     private fun ring(ctx: Context, v: RemoteViews, wDp: Int, hDp: Int, d: Data) {
@@ -437,6 +693,7 @@ object PlanWidgets {
                 set(v, R.id.ps_l1, runLabel(d.run) + riskWord, d.risk?.takeIf { d.showRisk() }?.let { riskColor(it.level) } ?: GREEN)
             }
         }
+        d.race?.let { r -> set(v, R.id.ps_l2, "🏁 " + PlanMore.raceIn(r.days) + if (r.onTrack) " · taper ✓" else "", GREEN) }
     }
 
     // ---------------------------------------------------------------- D · risk tile
@@ -452,6 +709,7 @@ object PlanWidgets {
                 val tw = tomorrowWin(d)
                 set(v, R.id.ps_l3, tw?.let { "Tomorrow: ${range(it)}" }, GREEN)
             }
+            d.showRisk() && r != null && d.t.trend -> riskTrend(ctx, v, wDp, hDp, d, r)
             d.showRisk() && r != null -> {
                 v.setViewVisibility(R.id.ps_img, View.VISIBLE)
                 v.setImageViewBitmap(R.id.ps_img, PlanDraw.lights(ctx, r.level, wImg, px(ctx, 40f)))
@@ -464,9 +722,31 @@ object PlanWidgets {
                 v.setViewVisibility(R.id.ps_fill, View.VISIBLE)
                 set(v, R.id.ps_l1, runLabel(d.run), TEXT)
                 set(v, R.id.ps_l2, "not done yet", DIM)
+                d.race?.let { rc ->
+                    set(v, R.id.ps_top, "🏁 " + PlanMore.raceIn(rc.days), TEXT)
+                    set(v, R.id.ps_l2, if (rc.onTrack) "Taper on track ✓" else null, GREEN)
+                }
                 nextSlot(v, d)
             }
         }
+    }
+
+    /**
+     * D with the trend: "Run risk today · 41%", the last 14 days as dots and the hours your runs start with a now line, "Start by 16:00 →
+     * 22% · streak 12 d" and when your runs usually start, then the next slot.
+     */
+    private fun riskTrend(ctx: Context, v: RemoteViews, wDp: Int, hDp: Int, d: Data, r: PlanCalc.Risk) {
+        set(v, R.id.ps_top, "Run risk today · " + if (d.t.pct) "${r.pct}%" else r.level.word.lowercase(Locale.US), riskColor(r.level))
+        val dots = PlanMore.lastDays(d.history, d.today).map { it.second }
+        val hours = PlanMore.startHours(d.history)
+        v.setViewVisibility(R.id.ps_img, View.VISIBLE)
+        v.setImageViewBitmap(R.id.ps_img, PlanMoreDraw.trend(ctx, dots, hours, d.nowMin, px(ctx, (wDp - 24).coerceAtLeast(100).toFloat()),
+            px(ctx, (hDp - 100).coerceIn(44, 90).toFloat())))
+        val start = PlanMore.startLine(d.earlier?.takeIf { d.t.arrow }, if (d.mode == PlanCalc.Mode.COUNTDOWN && d.t.countdown && d.startBy > d.nowMin) d.startBy else null, d.streak)
+        set(v, R.id.ps_l1, start, if (d.earlier != null && d.t.arrow) GREEN else TEXT)
+        v.setTextViewTextSize(R.id.ps_l1, TypedValue.COMPLEX_UNIT_SP, 12f)
+        set(v, R.id.ps_l2, PlanMore.peakText(hours)?.let { "your runs start: $it" }, DIM)
+        nextSlot(v, d)
     }
 
     private fun nextSlot(v: RemoteViews, d: Data) {
@@ -484,7 +764,9 @@ object PlanWidgets {
     private fun chip(d: Data): String {
         val city = d.stop?.city ?: "On the road"
         val trip = d.trip
-        return (if (d.preview) "Preview · " else "") + "✈ $city · trip day ${d.info.day}" + (trip?.let { " · " + PlanCalc.tripPhaseText(d.today, it.end) } ?: "")
+        // the stop's weather next to its name (from the forecast already on the phone)
+        val wx = d.stopWx?.let { n -> n.icon + (n.tempC?.let { " " + PlanCalc.temp(it) } ?: "") }
+        return (if (d.preview) "Preview · " else "") + "✈ $city" + (wx?.let { " $it" } ?: "") + " · trip day ${d.info.day}" + (trip?.let { " · " + PlanCalc.tripPhaseText(d.today, it.end) } ?: "")
     }
 
     /** Today's line: "60m easy · go 07:30–09:00", or done / rest with tomorrow. */
@@ -529,15 +811,22 @@ object PlanWidgets {
 
     private fun travelFocus(ctx: Context, v: RemoteViews, wDp: Int, hDp: Int, d: Data, compact: Boolean) {
         set(v, R.id.pw_chip, chip(d), ORANGE)
-        v.setViewVisibility(R.id.pw_title, View.GONE)
+        // the last days before a race: "🏁 Race in N days" (· taper on track ✓ only when it is)
+        val rc = d.race
+        if (rc != null) set(v, R.id.pw_title, "🏁 " + PlanMore.raceIn(rc.days) + if (rc.onTrack) " · taper on track ✓" else "", GREEN)
+        else v.setViewVisibility(R.id.pw_title, View.GONE)
         v.setViewVisibility(R.id.pw_status, View.GONE)
         val (line, col) = todayLine(d)
         set(v, R.id.pw_big, line, col)
         v.setTextViewTextSize(R.id.pw_big, TypedValue.COMPLEX_UNIT_SP, 19f)
+        val off = d.mode == PlanCalc.Mode.DONE || d.mode == PlanCalc.Mode.REST
+        // E: today's top route as a small map with its name, length, shade and the way there (Settings → Widgets → E · route map)
+        val route = if (!compact && !off && d.t.map && PlanHistory.isOn(ctx, "w_where")) d.route else null
+        if (route != null) routeRow(ctx, v, route)
         // "Where:" the top route near the stay (Settings → Widgets → Where line), hidden until routes are worked out
-        set(v, R.id.pw_sub, if (d.mode == PlanCalc.Mode.DONE || d.mode == PlanCalc.Mode.REST) null else runCatching { RouteUi.widgetLine(ctx, d.today) }.getOrNull(), BLUE)
-        barImage(ctx, v, R.id.pw_bar, wDp, if (d.mode == PlanCalc.Mode.DONE || d.mode == PlanCalc.Mode.REST) d.p1 else d.p0,
-            if (d.mode == PlanCalc.Mode.DONE || d.mode == PlanCalc.Mode.REST) null else d.nowMin, d)
+        set(v, R.id.pw_sub, if (off || route != null) null else runCatching { RouteUi.widgetLine(ctx, d.today) }.getOrNull(), BLUE)
+        if (route != null && hDp < 260) v.setViewVisibility(R.id.pw_bar, View.GONE)
+        else barImage(ctx, v, R.id.pw_bar, wDp, if (off) d.p1 else d.p0, if (off) null else d.nowMin, d)
         if (compact) {
             val parts = listOfNotNull(
                 loadText(d)?.let { "Load ${it.first}" },
@@ -547,7 +836,7 @@ object PlanWidgets {
             set(v, R.id.pw_extra, parts.joinToString(" · ").ifBlank { null }, DIM)
             return
         }
-        if (hDp >= 190) riskLine(v, R.id.pw_risk, d) else v.setViewVisibility(R.id.pw_risk, View.GONE)
+        if (hDp >= (if (route != null) 280 else 190)) riskLine(v, R.id.pw_risk, d) else v.setViewVisibility(R.id.pw_risk, View.GONE)
         // three stats
         var any = false
         val load = loadText(d)
@@ -561,13 +850,31 @@ object PlanWidgets {
         val lr = longRun(d)
         if (lr != null) { any = true; stat(v, 2, "Long run", lr.first, lr.second, BLUE) } else v.setViewVisibility(R.id.pw_stat2, View.GONE)
         v.setViewVisibility(R.id.pw_stats, if (any) View.VISIBLE else View.GONE)
-        // buttons
+        // buttons: with today's top route, Heatmap › there and Go › (directions to its start; the map itself opens the app), else Map › / Heatmap ›
         v.setViewVisibility(R.id.pw_buttons, View.VISIBLE)
-        set(v, R.id.pw_btn0, "Map ›"); v.setOnClickPendingIntent(R.id.pw_btn0, appTap(ctx))
         val c = d.coords
-        if (d.t.heatmap && c != null) { set(v, R.id.pw_btn1, "Heatmap ›"); v.setOnClickPendingIntent(R.id.pw_btn1, heatTap(ctx, c.first, c.second)) }
-        else v.setViewVisibility(R.id.pw_btn1, View.GONE)
+        if (route != null) {
+            if (d.t.heatmap) { set(v, R.id.pw_btn0, "Heatmap ›"); v.setOnClickPendingIntent(R.id.pw_btn0, heatTap(ctx, route.lat, route.lon, 0x5051)) }
+            else v.setViewVisibility(R.id.pw_btn0, View.GONE)
+            if (d.t.buttons) { set(v, R.id.pw_btn1, "Go ›", GREEN); v.setOnClickPendingIntent(R.id.pw_btn1, goTap(ctx, route)) }
+            else { set(v, R.id.pw_btn1, "Map ›"); v.setOnClickPendingIntent(R.id.pw_btn1, appTap(ctx)) }
+        } else {
+            set(v, R.id.pw_btn0, "Map ›"); v.setOnClickPendingIntent(R.id.pw_btn0, appTap(ctx))
+            if (d.t.heatmap && c != null) { set(v, R.id.pw_btn1, "Heatmap ›"); v.setOnClickPendingIntent(R.id.pw_btn1, heatTap(ctx, c.first, c.second)) }
+            else v.setViewVisibility(R.id.pw_btn1, View.GONE)
+        }
         set(v, R.id.pw_btn2, "Plan tomorrow ›"); v.setOnClickPendingIntent(R.id.pw_btn2, planTap(ctx))
+    }
+
+    /** E's route row: the mini map (as on the travel Focus home), the name, "4.1 mi (6.6 km) out & back", "shaded til 08:10", "walk 6 min". */
+    private fun routeRow(ctx: Context, v: RemoteViews, b: RouteStore.Brief) {
+        v.setViewVisibility(R.id.pw_route, View.VISIBLE)
+        v.setImageViewBitmap(R.id.pw_route_img, PlanMoreDraw.map(ctx, b, px(ctx, 104f), px(ctx, 68f)))
+        v.setOnClickPendingIntent(R.id.pw_route, appTap(ctx))
+        set(v, R.id.pw_route1, b.name, TEXT)
+        set(v, R.id.pw_route2, PlanMore.routeDist(b.outM, b.kindWord), DIM)
+        set(v, R.id.pw_route3, if (b.night) null else PlanMore.shadeShort(b.byHour), GREEN)
+        set(v, R.id.pw_route4, b.access.lowercase(Locale.US).ifBlank { null }, DIM)
     }
 
     private fun stat(v: RemoteViews, i: Int, label: String, value: String, sub: String, color: Int) {
@@ -722,9 +1029,20 @@ object PlanWidgets {
         v.setViewVisibility(R.id.ps_fill, View.VISIBLE)
     }
 
+    /**
+     * H · Steps & floor. Steps come as one daily total (intervals.icu wellness), so there are no hourly bars: the ring stays, and from the
+     * total and the time of day it adds how far you are behind a straight pace line to 20k (07:00–21:00), the walk now that gets you back on
+     * it, and the steps per hour left (Settings → Widgets → H · behind pace and walk nudge). Never "behind" in the last days before a race.
+     */
     private fun stepsFloor(ctx: Context, v: RemoteViews, wDp: Int, hDp: Int, d: Data) {
         if (d.preview) set(v, R.id.ps_top, "Preview", ORANGE) else v.setViewVisibility(R.id.ps_top, View.GONE)
         val st = stepsToday(d)
+        val pace = if (d.t.steps && st != null && st < Steps.TRAVEL_LINE) PlanMore.stepsPace(st, Steps.TRAVEL_LINE, d.nowMin) else null
+        if (pace != null && d.t.pace && !d.positiveOnly) {
+            PlanMore.behindText(pace)?.let { set(v, R.id.ps_top, (if (d.preview) "Preview · " else "") + "$it vs pace", AMBER) }
+            set(v, R.id.ps_l3, PlanMore.walkText(pace), GREEN)
+        }
+        if (pace != null && d.t.pace) set(v, R.id.ps_l4, PlanMore.perHourText(pace), DIM)
         if (d.t.steps && st != null) {
             val size = px(ctx, (minOf(wDp, hDp) - 60).coerceAtLeast(70).toFloat())
             v.setViewVisibility(R.id.ps_img, View.VISIBLE)
@@ -753,8 +1071,11 @@ internal object PlanDraw {
 
     private fun paint(c: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = c }
 
-    /** Segments as (start min, end min, colour); [nowMin] draws the now dot; [markers] the 18:00 and 21:00 lines with labels. */
-    fun bar(ctx: Context, segs: List<Triple<Int, Int, Int>>, nowMin: Int?, w: Int, h: Int, markers: Boolean = true): Bitmap {
+    /**
+     * Segments as (start min, end min, colour); [nowMin] draws the now dot; [markers] the 18:00 and 21:00 lines with labels; [noRed] draws
+     * the 21:00 line grey (the last days before a race: nothing red).
+     */
+    fun bar(ctx: Context, segs: List<Triple<Int, Int, Int>>, nowMin: Int?, w: Int, h: Int, markers: Boolean = true, noRed: Boolean = false): Bitmap {
         val dn = ctx.resources.displayMetrics.density
         val b = Bitmap.createBitmap(w.coerceAtLeast(10), h.coerceAtLeast(10), Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
@@ -772,10 +1093,11 @@ internal object PlanDraw {
         }
         if (markers) {
             val text = paint(WHITE).apply { textSize = 9 * dn; textAlign = Paint.Align.CENTER }
-            for ((m, col) in listOf(PlanCalc.DEADLINE_MIN to LINE18, PlanCalc.LATE_MIN to LINE21)) {
+            val late = if (noRed) 0xFF9AA3B2.toInt() else LINE21
+            for ((m, col) in listOf(PlanCalc.DEADLINE_MIN to LINE18, PlanCalc.LATE_MIN to late)) {
                 val xm = x(m.toFloat())
                 c.drawRect(xm - 0.8f * dn, top - 2 * dn, xm + 0.8f * dn, top + barH + 2 * dn, paint(col))
-                text.color = if (m == PlanCalc.LATE_MIN) LINE21 else WHITE
+                text.color = if (m == PlanCalc.LATE_MIN) late else WHITE
                 c.drawText(PlanCalc.hhmm(m), xm, h - 2 * dn, text)
             }
         }

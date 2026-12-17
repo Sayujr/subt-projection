@@ -22,8 +22,12 @@ object WidgetCatalog {
     data class Entry(
         val key: String, val cls: Class<*>, val group: Group, val label: Int, val desc: Int, val size: String, val preview: Int?,
         val plan: PlanWidgets.Kind? = null,
+        /** Also counts as a travel widget (the auto-swap Training Today widget, listed with the normal ones): the travel carousel offers it and
+         *  the travel-widget reminder stops once it is placed. */
+        val alsoTravel: Boolean = false,
     ) {
         val small: Boolean get() = size.startsWith("2")
+        val slim: Boolean get() = size.endsWith("×1")
     }
 
     val ENTRIES: List<Entry> = listOf(
@@ -37,6 +41,12 @@ object WidgetCatalog {
             "2×2", R.drawable.preview_plan_risk, PlanWidgets.Kind.RISK),
         Entry("plan_move", PlanMoveWidgetProvider::class.java, Group.NORMAL, R.string.plan_move_widget_label, R.string.plan_move_widget_description,
             "4×2", R.drawable.preview_plan_move, PlanWidgets.Kind.MOVE_NORMAL),
+        Entry("plan_smart", PlanSmartWidgetProvider::class.java, Group.NORMAL, R.string.plan_smart_widget_label, R.string.plan_smart_widget_description,
+            "4×2", R.drawable.preview_plan_smart, PlanWidgets.Kind.SMART),
+        Entry("plan_week", PlanWeekWidgetProvider::class.java, Group.NORMAL, R.string.plan_week_widget_label, R.string.plan_week_widget_description,
+            "4×1", R.drawable.preview_plan_week, PlanWidgets.Kind.WEEK_STRIP),
+        Entry("plan_auto", PlanAutoWidgetProvider::class.java, Group.NORMAL, R.string.plan_auto_widget_label, R.string.plan_auto_widget_description,
+            "4×2", R.drawable.preview_plan_auto, PlanWidgets.Kind.AUTO, alsoTravel = true),
         Entry("travel_focus", TravelFocusWidgetProvider::class.java, Group.TRAVEL, R.string.travel_focus_widget_label, R.string.travel_focus_widget_description,
             "4×3", R.drawable.preview_travel_focus, PlanWidgets.Kind.TRAVEL_FOCUS),
         Entry("travel_move", TravelMoveWidgetProvider::class.java, Group.TRAVEL, R.string.travel_move_widget_label, R.string.travel_move_widget_description,
@@ -45,6 +55,8 @@ object WidgetCatalog {
             "2×2", R.drawable.preview_travel_small, PlanWidgets.Kind.TRAVEL_SMALL),
         Entry("travel_steps", TravelStepsWidgetProvider::class.java, Group.TRAVEL, R.string.travel_steps_widget_label, R.string.travel_steps_widget_description,
             "2×2", R.drawable.preview_travel_steps, PlanWidgets.Kind.STEPS_FLOOR),
+        Entry("travel_trip", TravelTripWidgetProvider::class.java, Group.TRAVEL, R.string.travel_trip_widget_label, R.string.travel_trip_widget_description,
+            "4×1", R.drawable.preview_travel_trip, PlanWidgets.Kind.TRIP_STRIP),
         Entry("runwindows", RunWindowsWidgetProvider::class.java, Group.OTHER, R.string.runwindows_widget_label, R.string.runwindows_widget_description, "4×2", null),
         Entry("full", TrainingWidgetProvider::class.java, Group.OTHER, R.string.widget_label, R.string.widget_description, "4×3", R.drawable.preview_full),
         Entry("trend", TrendWidgetProvider::class.java, Group.OTHER, R.string.trend_widget_label, R.string.trend_widget_description, "4×2", R.drawable.preview_trend),
@@ -57,7 +69,8 @@ object WidgetCatalog {
     )
 
     fun inGroup(g: Group) = ENTRIES.filter { it.group == g }
-    val TRAVEL: List<Entry> get() = inGroup(Group.TRAVEL)
+    /** The travel widgets plus those that also count as one (Training Today, which switches to travel content by itself). */
+    val TRAVEL: List<Entry> get() = inGroup(Group.TRAVEL) + ENTRIES.filter { it.alsoTravel && it.group != Group.TRAVEL }
 
     /** The launcher label without the app's name in front ("Training Today · A · Countdown" → "A · Countdown"). */
     fun name(ctx: Context, e: Entry): String = shortName(ctx.getString(e.label))
@@ -67,7 +80,7 @@ object WidgetCatalog {
     fun placed(ctx: Context, e: Entry): Int =
         runCatching { AppWidgetManager.getInstance(ctx).getAppWidgetIds(ComponentName(ctx, e.cls)).size }.getOrDefault(0)
 
-    fun anyPlaced(ctx: Context, group: Group): Boolean = inGroup(group).any { placed(ctx, it) > 0 }
+    fun anyPlaced(ctx: Context, group: Group): Boolean = (if (group == Group.TRAVEL) TRAVEL else inGroup(group)).any { placed(ctx, it) > 0 }
 
     fun pinSupported(ctx: Context): Boolean = runCatching { AppWidgetManager.getInstance(ctx).isRequestPinAppWidgetSupported }.getOrDefault(false)
 

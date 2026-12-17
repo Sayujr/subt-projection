@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Plan widgets, wide (4x2 / 4x3): countdown, plan & fallback, travel focus, move day (F), move day (I). Every row can be GONE, so nothing leaves a gap. -->
+<!-- Plan widgets, wide (4x2 / 4x3): countdown, plan & fallback, travel focus, move day (F), move day (I), Smart, Training Today (auto). Every row can be GONE, so nothing leaves a gap. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/pw_root"
     android:layout_width="match_parent"
@@ -130,6 +130,66 @@
         android:textColor="@color/planned"
         android:textSize="12sp"
         android:visibility="gone" />
+    <!-- E · Travel focus: today's top route, a small map and its name, length, shade and the way there -->
+    <LinearLayout
+        android:id="@+id/pw_route"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+        <ImageView
+            android:id="@+id/pw_route_img"
+            android:layout_width="104dp"
+            android:layout_height="68dp"
+            android:contentDescription="Map of today's top route"
+            android:scaleType="fitCenter" />
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="10dp"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/pw_route1"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:singleLine="true"
+                android:textColor="@color/text"
+                android:textSize="13.5sp"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/pw_route2"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textColor="@color/text_dim"
+                android:textSize="12sp"
+                android:visibility="gone" />
+            <TextView
+                android:id="@+id/pw_route3"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textColor="@color/done"
+                android:textSize="12sp"
+                android:visibility="gone" />
+            <TextView
+                android:id="@+id/pw_route4"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textColor="@color/text_dim"
+                android:textSize="12sp"
+                android:visibility="gone" />
+        </LinearLayout>
+    </LinearLayout>
     <!-- F · Move day: steps today against 20k, and what's left per hour -->
     <ImageView
         android:id="@+id/pw_steps_bar"

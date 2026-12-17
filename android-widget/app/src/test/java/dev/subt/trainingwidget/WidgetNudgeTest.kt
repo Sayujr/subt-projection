@@ -110,7 +110,8 @@ class WidgetNudgeTest {
         val listed = WidgetCatalog.ENTRIES.map { it.cls.simpleName }.toSet()
         assertEquals(receivers, listed)
         assertEquals(WidgetCatalog.ENTRIES.size, WidgetCatalog.ENTRIES.map { it.key }.toSet().size)
-        assertEquals(listOf("TravelFocusWidgetProvider", "TravelMoveWidgetProvider", "TravelSmallWidgetProvider", "TravelStepsWidgetProvider"),
+        assertEquals(listOf("TravelFocusWidgetProvider", "TravelMoveWidgetProvider", "TravelSmallWidgetProvider", "TravelStepsWidgetProvider",
+            "TravelTripWidgetProvider", "PlanAutoWidgetProvider"),
             WidgetCatalog.TRAVEL.map { it.cls.simpleName })
         assertEquals("A · Countdown", WidgetCatalog.shortName("Training Today · A · Countdown"))
     }

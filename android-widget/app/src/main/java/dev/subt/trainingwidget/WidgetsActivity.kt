@@ -84,7 +84,7 @@ class WidgetsActivity : Activity() {
             heads[g.key] = h
             ui.text(col, when (g) {
                 WidgetCatalog.Group.NORMAL -> "Today's run: when to start, the best window and the risk of no run."
-                WidgetCatalog.Group.TRAVEL -> "Show while travel mode is on; after the trip they read \"Trip over\"."
+                WidgetCatalog.Group.TRAVEL -> "Show while travel mode is on; after the trip they read \"Trip over\". Training Today (under Normal days) switches by itself."
                 WidgetCatalog.Group.OTHER -> "Run windows, workouts, Fitness and Form, races, recovery."
             }, 12.5f, GymColors.DIM).apply { setPadding(ui.dp(4), 0, 0, ui.dp(8)) }
             for (e in WidgetCatalog.inGroup(g)) entryCard(e, counts[e] ?: 0)?.let { live += e to it }
@@ -150,6 +150,7 @@ object WidgetsUi {
     private fun sizeDp(e: WidgetCatalog.Entry): Pair<Int, Int> = when {
         e.small -> 150 to 150
         e.plan == PlanWidgets.Kind.TRAVEL_FOCUS -> 300 to 220
+        e.slim -> 300 to 80
         else -> 300 to 150
     }
 

@@ -366,6 +366,54 @@
         </receiver>
 
         <receiver
+            android:name=".PlanSmartWidgetProvider"
+            android:exported="true"
+            android:label="@string/plan_smart_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/plan_smart_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".PlanWeekWidgetProvider"
+            android:exported="true"
+            android:label="@string/plan_week_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/plan_week_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".TravelTripWidgetProvider"
+            android:exported="true"
+            android:label="@string/travel_trip_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/travel_trip_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".PlanAutoWidgetProvider"
+            android:exported="true"
+            android:label="@string/plan_auto_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/plan_auto_widget_info" />
+        </receiver>
+
+        <receiver
             android:name=".DailyRefreshReceiver"
             android:exported="false">
             <intent-filter>

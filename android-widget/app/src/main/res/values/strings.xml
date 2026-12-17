@@ -34,6 +34,14 @@
     <string name="travel_small_widget_description">Travel mode: stop, next run time, steps and the load floor</string>
     <string name="travel_steps_widget_label">Training Today · H · Steps &amp; floor</string>
     <string name="travel_steps_widget_description">Travel mode: steps against 20k and week load against the floor</string>
+    <string name="plan_smart_widget_label">Training Today · Smart</string>
+    <string name="plan_smart_widget_description">One widget through the day: the start-by countdown, the night run or treadmill after 18:00, then ✓ done with your streak, with a progress ring</string>
+    <string name="plan_week_widget_label">Training Today · Week strip</string>
+    <string name="plan_week_widget_description">Mon–Sun runs from intervals.icu, planned against done: today outlined, minutes or LR under each day, missed in red</string>
+    <string name="travel_trip_widget_label">Training Today · Trip strip</string>
+    <string name="travel_trip_widget_description">Travel mode: the whole trip, its stops with a dot per day (done, today, ahead), today\'s day and the next move</string>
+    <string name="plan_auto_widget_label">Training Today</string>
+    <string name="plan_auto_widget_description">Switches by itself: travel content while travel mode is on, the Smart widget\'s content at home. No adding or removing for a trip</string>
     <string name="plan_move_widget_label">Training Today · I · Move day</string>
     <string name="plan_move_widget_description">A day to move a lot: today\'s run window and start-by, steps against your target (10k / 15k / 20k) and the pace per hour to 21:00</string>
 </resources>

@@ -6,11 +6,13 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -93,5 +95,69 @@ class TravelScreensTest {
         assertTrue("the drive: $t", t.any { it.startsWith("🚗 drive ~6h · 10:00–16:00") })
         assertTrue("run before you leave, or why not: $t", t.any { it.startsWith("Run before you leave") || it.startsWith("No window before you leave") || it.startsWith("✓ ") || it.startsWith("Rest day") })
         assertTrue("the move-day card is in the hero, not separate: $t", t.none { it.contains("· move to ") })
+    }
+
+    // ---------------------------------------------------------------- home-screen widgets (the plan widgets, old and new)
+
+    /** Renders [kind] at [wDp]×[hDp] to widget_[name].png on the home-screen colour; returns its words. */
+    private fun widget(name: String, kind: PlanWidgets.Kind, wDp: Int, hDp: Int): List<String> {
+        val d = ctx.resources.displayMetrics.density
+        val rv = PlanWidgets.build(ctx, kind, wDp, hDp, PlanWidgets.Data(ctx))
+        val v = rv.apply(ctx, FrameLayout(ctx))
+        val w = (wDp * d).toInt(); val h = (hDp * d).toInt()
+        v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+        v.layout(0, 0, w, h)
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp); c.drawColor(0xFF2A3140.toInt()); v.draw(c)
+        FileOutputStream(File(outDir, "widget_$name.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return texts(v).filter { it.isNotBlank() }
+    }
+
+    private fun size(k: PlanWidgets.Kind): Pair<Int, Int> = when {
+        k.small -> 170 to 180
+        k.strip -> 350 to 90
+        k == PlanWidgets.Kind.TRAVEL_FOCUS -> 350 to 260
+        else -> 350 to 180
+    }
+
+    /** A made-up run history for the risk tile's 14 days and run hours: mostly mornings and evenings, a few misses. */
+    private fun seedHistory() {
+        val recs = (1..60).map { i ->
+            val d = today.minusDays(i.toLong())
+            PlanCalc.DayRec(d, i % 7 != 3, when { i % 9 == 4 -> null; i % 2 == 0 -> 6 * 60 + 40 + i % 50; else -> 17 * 60 + 30 + i % 40 })
+        }
+        PlanHistory.save(ctx, recs)
+    }
+
+    @Test fun planWidgetRenders() {
+        seedHistory()
+        val errors = StringBuilder()
+        val words = HashMap<String, List<String>>()
+        fun each(prefix: String, kinds: List<PlanWidgets.Kind>) {
+            for (k in kinds) runCatching { val (w, h) = size(k); words["$prefix${k.name.lowercase()}"] = widget("$prefix${k.name.lowercase()}", k, w, h) }
+                .onFailure { errors.append("$prefix${k.name}: ${it.javaClass.simpleName}: ${it.message}\n${it.stackTrace.take(6).joinToString("\n") { s -> "    at $s" }}\n\n") }
+        }
+        // normal days: no trip
+        TravelStore.saveTrip(ctx, null)
+        each("", PlanWidgets.Kind.entries.filter { !it.travel })
+        // travelling: a trip around today with a worked-out top route at the stop
+        val stay = Travel.Stop(today.minusDays(2), today.plusDays(1), "Example City, ST", Travel.Kind.FAMILY, lat = 40.02, lon = -105.27)
+        TravelStore.saveTrip(ctx, Travel.Trip(listOf(
+            stay,
+            Travel.Stop(today.plusDays(2), today.plusDays(5), "Other Town, ST", Travel.Kind.ROAD, depart = "10:00", arrive = "15:40", lat = 39.74, lon = -104.99),
+        ), "paste", "placeholder"))
+        runCatching {
+            val trail = (0..20).map { i -> 40.02 + i * 0.0008 to -105.27 + i * 0.0011 * (if (i > 10) 0.6 else 1.0) }
+            RouteStore.saveSummary(ctx, RouteStore.Summary(RouteStore.stopKey(stay), today, System.currentTimeMillis(), "06:40–08:00", 6 * 60 + 40, false,
+                listOf(RouteStore.Brief("Creek Trail", "Walk 6 min", 82, "water", 40.028, -105.26, 15, listOf(85, 85, 80, 70, 30, 20, 20, 20, 20, 20, 20, 20, 20),
+                    false, "out & back", trail, listOf(40.019 to -105.271, 40.02 to -105.27), 3300.0)), null, null))
+        }.onFailure { errors.append("route summary: ${it.message}\n") }
+        each("travel_", PlanWidgets.Kind.entries.filter { it.travel || it == PlanWidgets.Kind.AUTO })
+        File(outDir, "widget_errors.txt").writeText(errors.toString().ifEmpty { "No widget rendering errors.\n" })
+        File(outDir, "widget_words.txt").writeText(words.entries.sortedBy { it.key }.joinToString("\n\n") { (k, v) -> "$k:\n  " + v.joinToString("\n  ") })
+        assertEquals("render errors: $errors", "", errors.toString())
+        // the trip strip shows today's day and the next move; Training Today shows the trip while travelling
+        assertTrue("trip strip: ${words["travel_trip_strip"]}", words["travel_trip_strip"].orEmpty().any { it.contains("today: day 3 of 8") && it.contains("next move") })
+        assertTrue("auto-swap travelling: ${words["travel_auto"]}", words["travel_auto"].orEmpty().any { it.contains("Example City") })
     }
 }
