@@ -185,6 +185,17 @@ object WalkSplit {
         return out
     }
 
+    /** Steps per quarter hour from [fromMin] to [toMin] (minutes of the day), for the small day graph. */
+    fun quarters(t: Timeline, fromMin: Int = 6 * 60, toMin: Int = 22 * 60): IntArray {
+        val per = perMinute(t)
+        val n = (toMin - fromMin) / 15
+        return IntArray(n) { q ->
+            var sum = 0.0
+            for (m in fromMin + q * 15 until fromMin + (q + 1) * 15) if (m in per.indices) sum += per[m]
+            floor(sum + 1e-6).toInt()
+        }
+    }
+
     // ---------------------------------------------------------------- stretches → walks, capped by the daily rule
 
     /** Scales [walks] down so their minutes add up to at most [budget] (each rounded down; under [WALK_MIN] min left out). Unchanged when they fit. */

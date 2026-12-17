@@ -75,6 +75,11 @@ class GymDetailActivity : Activity() {
         if (requestCode == GymHr.REQ_HEALTH) { hr = null; hrLoading = false; render() }
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == GymHr.REQ_HEALTH) { hr = null; hrLoading = false; render() }
+    }
+
     private fun render() {
         col.removeAllViews()
         val b = GymPlan.build(this)

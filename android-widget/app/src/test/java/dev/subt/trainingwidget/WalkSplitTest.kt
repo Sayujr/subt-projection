@@ -81,6 +81,15 @@ class WalkSplitTest {
         assertTrue(WalkSplit.stretches(WalkSplit.timeline(day, minutes(9, 0, 6, 110) + minutes(12, 30, 6, 110), zone)!!).isEmpty())
     }
 
+    @Test fun quartersForTheDayGraph() {
+        val tl = WalkSplit.timeline(day, minutes(7, 35, 40, 110), zone)!!
+        val q = WalkSplit.quarters(tl)
+        assertEquals(64, q.size)
+        assertEquals("06:00–07:30 empty", 0, q.take(6).sum())
+        assertEquals(4400, q.sum())
+        assertEquals(15 * 110, q[(8 * 60 - 360) / 15])
+    }
+
     @Test fun quarterHourBlocks() {
         val tl = WalkSplit.timeline(day, listOf(rec(7, 30, 15, 80), rec(7, 45, 15, 110), rec(8, 0, 15, 60), rec(9, 0, 15, 10)), zone)!!
         val st = WalkSplit.stretches(tl)

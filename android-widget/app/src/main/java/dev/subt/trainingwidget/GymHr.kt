@@ -2,9 +2,7 @@ package dev.subt.trainingwidget
 
 import android.app.Activity
 import android.content.Context
-import android.content.Intent
 import androidx.health.connect.client.HealthConnectClient
-import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.request.ReadRecordsRequest
@@ -68,11 +66,7 @@ object GymHr {
     }.getOrDefault(false)
 
     /** Opens Health Connect's permission screen for heart-rate reading. Result arrives in the activity's onActivityResult. */
-    fun request(a: Activity): Boolean = runCatching {
-        val i: Intent = PermissionController.createRequestPermissionResultContract().createIntent(a, setOf(PERM))
-        a.startActivityForResult(i, REQ_HEALTH)
-        true
-    }.getOrDefault(false)
+    fun request(a: Activity): Boolean = HcAsk.request(a, setOf(PERM), REQ_HEALTH, "heart rate")
 
     private fun readHc(ctx: Context, start: Instant, end: Instant): List<Pair<Long, Int>> = runBlocking {
         val client = HealthConnectClient.getOrCreate(ctx)

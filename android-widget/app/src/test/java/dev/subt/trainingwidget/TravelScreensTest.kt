@@ -242,13 +242,20 @@ class TravelScreensTest {
         val skipped = listOf(WalkSplit.Walk(d2, 12 * 60 + 14, 12 * 60 + 50, 30, "Garmin"))
         val added = listOf(FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), d3.toString(), FixLog.Why.PROXY_WALK, FixLog.Kind.ACTIVITY_CREATED, "example-1",
             "Walk from steps · ${Gym.dayLabel(d3)} ~09:10", null, org.json.JSONObject().put("name", ProxyWalk.WALK_NAME).put("moving_time", 40 * 60).put("icu_training_load", 6)))
-        val t = snap(TravelUi.walksListView(act, walks, added, skipped), "walks_list")
+        // made-up step times: yesterday a morning walk, short walks 13:00–15:30, a run at 18:00 and bits; two days ago only small bits
+        fun mins(h: Int, m: Int, n: Int, spm: Double) = (0 until n).map { i -> val s = (h * 60 + m + i) * 60; WalkSplit.Piece(s, s + 60, spm) }
+        val t1 = WalkSplit.Timeline(mins(7, 37, 38, 110.0) + mins(13, 0, 5, 110.0) + mins(13, 40, 5, 110.0) + mins(14, 30, 5, 110.0) + mins(15, 25, 5, 110.0) +
+            mins(18, 0, 45, 170.0) + (0 until 30).flatMap { mins(9 + it % 12, (it * 7) % 50, 3, 40.0) }, "Garmin")
+        val t2 = WalkSplit.Timeline((0 until 40).flatMap { mins(7 + it % 14, (it * 11) % 55, 4, 55.0) }, "Garmin")
+        val graphs = mapOf(d1 to TravelUi.DayGraph(t1, listOf(18 * 60 to 18 * 60 + 45)), d2 to TravelUi.DayGraph(t2, emptyList()))
+        val t = snap(TravelUi.walksListView(act, walks, added, skipped, graphOf = { d -> graphs[d] ?: TravelUi.DayGraph(null, emptyList()) }), "walks_list")
         assertTrue("header: $t", t.contains(WalkSplit.header(walks)) && t.contains("4 walks · load 17 not in intervals.icu"))
         assertTrue("timed walks: $t", t.contains("Walk ~07:35") && t.contains("Short walks ~13:00–15:30") && t.contains("walk 20m · load 3 · Garmin, 4 short walks 13:00–15:30") && t.contains("walk 35m · load 5 · Garmin, 07:37–08:15"))
         assertTrue("spread: $t", t.contains("Spread over the day") && t.contains("walk 23m · load 3 · no single walk"))
         assertTrue("skipped: $t", t.contains("Walk ~12:15 · skipped"))
         assertTrue("day once: $t", t.count { it == "Yesterday" } == 1)
         assertTrue("added: $t", t.contains("Walk ~09:10 · added"))
+        assertTrue("no footnotes: $t", t.none { it.startsWith("Walks already added are left out") })
         assertTrue("buttons: $t", t.contains("Skip") && t.contains("Add") && t.contains("Undo") && t.contains("Add all 4 · load 17"))
     }
 

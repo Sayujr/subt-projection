@@ -229,10 +229,11 @@ object TravelUi {
     }
 
     /** The list's content on its own (tests render it): [skipped] rows show as skipped, with Undo. */
-    fun walksListView(a: Activity, walks: List<WalkSplit.Walk>, added: List<FixLog.Rec>, skipped: List<WalkSplit.Walk> = emptyList(), onChange: () -> Unit = {}): LinearLayout {
+    fun walksListView(a: Activity, walks: List<WalkSplit.Walk>, added: List<FixLog.Rec>, skipped: List<WalkSplit.Walk> = emptyList(),
+                      graphOf: ((LocalDate) -> DayGraph)? = null, onChange: () -> Unit = {}): LinearLayout {
         val ui = GymUi(a)
         val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(20), ui.dp(8), ui.dp(20), ui.dp(8)) }
-        walksList(a, ui, box, walks, added, skipped, onChange)
+        walksList(a, ui, box, walks, added, skipped, onChange, graphOf)
         return box
     }
 
@@ -241,8 +242,33 @@ object TravelUi {
      * first row of each), one per walk ("Walk ~07:40" · "walk 35m · load 5 · Garmin, 07:35–08:15" · Skip · Add) and per walk added (Undo),
      * Add all for two or more, and the footnotes. Writes only on a tap, never in the preview; Skip is kept on the phone only.
      */
-    private fun walksList(a: Activity, ui: GymUi, c: LinearLayout, walks: List<WalkSplit.Walk>, added: List<FixLog.Rec>, skipped: List<WalkSplit.Walk>, onChange: () -> Unit) {
+    /** A day's timed steps (null: no times from Health Connect) and its logged activities ([startMin, endMin)), for the small day graph. */
+    data class DayGraph(val timeline: WalkSplit.Timeline?, val acts: List<Pair<Int, Int>>)
+
+    /** The day graph's data from the phone: Health Connect's timed steps of [d] and the day's activities with a start time. */
+    private fun dayGraph(a: Activity, d: LocalDate, past: List<PastWalks.Day>?): DayGraph {
         val today = LocalDate.now()
+        val day = if (d == today) runCatching { PastWalksRun.todayDay(a, today) }.getOrNull() else past?.firstOrNull { it.date == d }
+        val tl = day?.timeline ?: runCatching { StepsCheckRun.timeline(a, d) }.getOrNull()
+        val acts = day?.acts.orEmpty().filter { it.startMin != null && it.seconds > 0 && !ProxyWalk.alreadyAdded(listOf(it.type to it.name)) }
+            .map { (it.startMin ?: 0) to (it.startMin ?: 0) + (it.seconds + 59) / 60 }
+        return DayGraph(tl, acts)
+    }
+
+    /** Steps by quarter hour, 06–22: the walks offered in blue, logged activities in purple, the rest grey. */
+    private fun graphView(a: Activity, ui: GymUi, g: DayGraph, walks: List<WalkSplit.Walk>): View {
+        val t = g.timeline
+        if (t == null) return TextView(a).apply { text = "no times from Health Connect"; textSize = 11.5f; setTextColor(GymColors.FAINT); setPadding(0, ui.dp(6), 0, ui.dp(2)) }
+        return WalkGraphView(a, WalkSplit.quarters(t), walks.mapNotNull { w -> w.startMin?.let { s -> s to (w.endMin ?: s) } }, g.acts).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(52)).apply { topMargin = ui.dp(8) }
+            contentDescription = "Steps through the day" + if (walks.any { it.startMin != null }) ", the walks offered in blue" else ""
+        }
+    }
+
+    private fun walksList(a: Activity, ui: GymUi, c: LinearLayout, walks: List<WalkSplit.Walk>, added: List<FixLog.Rec>, skipped: List<WalkSplit.Walk>, onChange: () -> Unit,
+                          graphOf: ((LocalDate) -> DayGraph)? = null) {
+        val today = LocalDate.now()
+        val past by lazy { runCatching { PastWalksRun.days(a, today) }.getOrNull() }
         val travel = TravelStore.isTravellingForUi(a)
         val previewing = PreviewStore.active(a)
         val live = walks.toMutableList()   // the walks Add all takes (skipped ones leave it)
@@ -263,6 +289,10 @@ object TravelUi {
             fun dayText(): String { val t = if (first) PastWalks.listDay(d, today) else ""; first = false; return t }
             val rows = (walks.filter { it.date == d }.map { it to false } + skipped.filter { it.date == d }.map { it to true })
                 .sortedWith(compareBy({ it.first.startMin == null }, { it.first.startMin ?: 0 }))
+            // the day's steps by time, so you can see where the walks are
+            if (rows.isNotEmpty()) runCatching {
+                c.addView(graphView(a, ui, graphOf?.invoke(d) ?: dayGraph(a, d, past), walks.filter { it.date == d }))
+            }.onFailure { DebugLog.error("walks day graph", it) }
             for ((w, sk) in rows) walkRow(a, ui, c, dayText(), w, sk, previewing, today,
                 onSkip = { live.remove(w); counts() }, onUnskip = { if (w !in live) live.add(w); counts() }) {
                 if (previewing) ui.toast(PreviewStore.NOTHING_SAVED) else confirmWalks(a, listOf(w), onChange)
@@ -287,14 +317,8 @@ object TravelUi {
 
         // footnotes
         if (previewing) ui.text(c, PreviewStore.NOTHING_SAVED, 12.5f, GymColors.WARN, top = 8)
-        if (travel) {
-            if (walks.any { it.date == today }) ui.text(c, "Today's walks add on their own at 21:00 or tomorrow 08:00 (Skip keeps one out)", 13f, GymColors.DIM, top = 10)
-            ui.text(c, "Waits for your tap instead when a day's steps look wrong (intervals.icu vs ${hcName(a)} off, or more than 4h of walking)", 12.5f, GymColors.DIM, top = 6)
-        } else {
-            val lower = StepsCheckRun.useLower(a) && StepsCheckRun.status(a) == HcStepsSource.Status.OK
-            ui.text(c, if (lower) "Today and the last 7 days · ${hcName(a)}'s steps when they're lower (Check steps)" else "Today and the last 7 days · intervals.icu's steps", 12.5f, GymColors.DIM, top = 10)
-            ui.text(c, "Walks already added are left out · Skip: never offered again · Undo each", 12.5f, GymColors.DIM, top = 2)
-        }
+        // one short line in travel (walks add on their own there); the graphs say the rest
+        if (travel && walks.any { it.date == today }) ui.text(c, "Today's walks add on their own at 21:00 or tomorrow 08:00", 12.5f, GymColors.DIM, top = 10)
     }
 
     private fun hcName(a: Activity): String = StepsCheck.sourceName(runCatching { StepsCheckRun.days(a).values.any { it.garmin } }.getOrDefault(false))

@@ -2,9 +2,7 @@ package dev.subt.trainingwidget
 
 import android.app.Activity
 import android.content.Context
-import android.content.Intent
 import androidx.health.connect.client.HealthConnectClient
-import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
@@ -83,12 +81,8 @@ object StepsCheckRun {
     }.getOrDefault(false)
 
     /** Opens Health Connect's permission screen for Steps (read; and reading in the background on Android 15+, for the 21:00 check). */
-    fun request(a: Activity): Boolean = runCatching {
-        val perms = if (android.os.Build.VERSION.SDK_INT >= 35) setOf(PERM, BG_PERM) else setOf(PERM)
-        val i: Intent = PermissionController.createRequestPermissionResultContract().createIntent(a, perms)
-        a.startActivityForResult(i, REQ_STEPS)
-        true
-    }.getOrDefault(false)
+    fun request(a: Activity): Boolean =
+        HcAsk.request(a, if (android.os.Build.VERSION.SDK_INT >= 35) setOf(PERM, BG_PERM) else setOf(PERM), REQ_STEPS, "steps")
 
     // ---------------------------------------------------------------- the last read
 

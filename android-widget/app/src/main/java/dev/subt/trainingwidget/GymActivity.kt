@@ -55,6 +55,11 @@ class GymActivity : Activity() {
         if (requestCode == GymHr.REQ_HEALTH && !isFinishing) render()
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == GymHr.REQ_HEALTH && !isFinishing) render()
+    }
+
     /** Once: explains and opens Health Connect's heart-rate permission (only when Health Connect is there and it isn't granted yet). */
     private fun askHealthOnce() {
         if (GymStore.flag(this, "gym_hc_asked") || !GymHr.available(this)) return

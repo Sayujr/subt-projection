@@ -1076,6 +1076,8 @@ class SetupActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        // Android 14+: Health Connect's Steps permission is answered here
+        if (requestCode == StepsCheckRun.REQ_STEPS) { sectionOpen["steps"] = true; recreate(); return }
         if (requestCode == REQ_LOC) {
             if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) useMyLocation()
             else rwSay("No location permission. Type a place or lat, lon instead.")

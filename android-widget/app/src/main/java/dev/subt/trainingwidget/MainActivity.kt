@@ -225,6 +225,8 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == LocPrompt.REQ) LocPrompt.onPermissionResult(this, grantResults)
+        // Android 14+: Health Connect's Steps permission is answered here
+        if (requestCode == StepsCheckRun.REQ_STEPS && !isFinishing) StepsCheckRun.refreshAsync(this, force = true) { drawContent() }
     }
 
     override fun onPause() {
