@@ -434,6 +434,103 @@ object RwChart {
         }
     }
 
+    // ================================================================ compact (travel Focus home)
+
+    /** Height of the compact chart's sky box (dp); the full chart's is [BASE] − [TOP]. */
+    private const val C_SKY = 52f
+
+    /** The compact chart's height (dp): the sky box, the hour labels, the window row and, when known, the shade row. */
+    fun compactHeight(shadeRow: Boolean): Float = C_SKY + 16f + 16f + if (shadeRow) 16f else 0f
+
+    /** The chart's hours that are not dry (0.25 mm/h or more, or a 40 % chance; as the travel dry lines), as [from, to) spans. */
+    fun rainSpans(spec: Spec): List<Pair<Int, Int>> {
+        val out = ArrayList<Pair<Int, Int>>()
+        spec.hours.forEachIndexed { i, h ->
+            if (h == null || TravelDry.dry(h)) return@forEachIndexed
+            val hh = spec.start + i
+            if (out.isNotEmpty() && out.last().second == hh) out[out.size - 1] = out.last().first to hh + 1 else out += hh to hh + 1
+        }
+        return out
+    }
+
+    /** The compact chart: the same sky (squeezed), rain boxed, windows boxed (the best stretch in white), hour labels, window and shade rows. */
+    fun renderCompact(spec: Spec, widthPx: Int, d: Float, shade: List<Pair<Int, Int>>?): Bitmap {
+        val w = widthPx / d
+        val g = Geo(w, compactHeight(shade != null), spec.start.toFloat(), spec.end.toFloat(), 0f, 0f)
+        val bmp = Bitmap.createBitmap(widthPx.coerceAtLeast(1), ceil(g.h * d).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.scale(d, d)
+        drawCompact(c, spec, g, shade)
+        return bmp
+    }
+
+    private fun drawCompact(c: Canvas, spec: Spec, g: Geo, shade: List<Pair<Int, Int>>?) {
+        val start = g.start.toInt()
+        val x0 = g.x0; val x1 = g.x1; val w = g.w
+        fun X(h: Float) = g.x(h)
+        val sy = C_SKY / (BASE - TOP)
+        c.save()
+        c.clipPath(Path().apply { addRoundRect(RectF(x0, 0f, x1, C_SKY), 8f, 8f, Path.Direction.CW) })
+        // the full chart's sky and temperature line, squeezed into the shorter box
+        c.save()
+        c.scale(1f, sy)
+        c.translate(0f, -TOP)
+        drawSky(c, spec, g)
+        tempRange(spec)?.let { tr ->
+            val path = Path()
+            var first = true
+            spec.hours.forEachIndexed { i, h ->
+                val t = h?.temp ?: return@forEachIndexed
+                val px = X(start + i + 0.5f); val py = g.ty(t, tr.first, tr.second)
+                if (first) { path.moveTo(px, py); first = false } else path.lineTo(px, py)
+            }
+            c.drawPath(path, stroke(0xE6FFFFFF.toInt(), 1.6f).apply { strokeJoin = Paint.Join.ROUND })
+        }
+        c.restore()
+        // rain boxed, with its hours when they fit
+        val rainT = textPaint(0xFFDCE6FF.toInt(), 9.5f, align = Paint.Align.LEFT).apply { setShadowLayer(2f, 0f, 0.5f, 0xCC000000.toInt()) }
+        for ((ra, rb) in rainSpans(spec)) {
+            val a = X(ra.toFloat()); val b = X(rb.toFloat())
+            c.drawRect(RectF(a + 1f, 1f, b - 1f, C_SKY - 1f), stroke(0xFF8FB8FF.toInt(), 1.2f))
+            val t = "rain ${hhmm(ra.toFloat())}–${hhmm(rb.toFloat())}"
+            if (b - a > rainT.measureText(t) + 8f) c.drawText(t, a + 5f, C_SKY - 6f, rainT)
+            else if (b - a > rainT.measureText("rain") + 8f) c.drawText("rain", a + 5f, C_SKY - 6f, rainT)
+        }
+        // windows boxed: green (amber when tight); the best stretch in white
+        for (s in spec.wins) {
+            if (s.usableFrom >= s.b) continue
+            val col = if (s.tight) AMBER else GOOD
+            c.drawRect(X(s.usableFrom), 0f, X(s.b), C_SKY, fill(col).apply { alpha = (255 * 0.12f).toInt() })
+            c.drawRect(RectF(X(s.usableFrom) + 1f, 1f, X(s.b) - 1f, C_SKY - 1f), stroke(col, 1.5f))
+        }
+        spec.best?.let { b -> c.drawRect(RectF(X(b.a) + 1.5f, 1.5f, X(b.b) - 1.5f, C_SKY - 1.5f), stroke(WHITE, 2f)) }
+        // now
+        spec.nowSec?.let { n ->
+            val h = spec.fh(n)
+            if (h > g.start && h < g.end) c.drawLine(X(h), 0f, X(h), C_SKY, stroke(0xB3FFFFFF.toInt(), 1f).apply { pathEffect = DashPathEffect(floatArrayOf(3f, 3f), 0f) })
+        }
+        c.restore()
+        // hour labels every 3 h
+        val axisP = textPaint(DIM, 9.5f)
+        for (hh in start..g.end.toInt()) if (hh % 3 == 0) c.label("${hh % 24}:00", X(hh.toFloat()), C_SKY + 12f, axisP, w)
+        // the window row, then the shade row (hours today's top route is 60 %+ shaded)
+        val lab = textPaint(FAINT, 8.5f, align = Paint.Align.LEFT)
+        var y = C_SKY + 16f
+        c.drawText("window", x0, y + 7f, lab)
+        c.drawRoundRect(RectF(x0, y + 9f, x1, y + 14f), 2.5f, 2.5f, fill(0xFF262C3A.toInt()))
+        for (s in spec.wins) if (s.usableFrom < s.b) c.drawRoundRect(RectF(X(s.usableFrom), y + 9f, X(s.b), y + 14f), 2.5f, 2.5f, fill(if (s.tight) AMBER else GOOD))
+        spec.best?.let { b -> c.drawRoundRect(RectF(X(b.a), y + 9f, X(b.b), y + 14f), 2.5f, 2.5f, fill(0xFF1E9E63.toInt())) }
+        if (shade != null) {
+            y += 16f
+            c.drawText(if (shade.isEmpty()) "shade · under 60% all day" else "shade", x0, y + 7f, lab)
+            c.drawRoundRect(RectF(x0, y + 9f, x1, y + 14f), 2.5f, 2.5f, fill(0xFF262C3A.toInt()))
+            for ((sa, sb) in shade) {
+                val a = max(sa.toFloat(), g.start); val b = min(sb.toFloat(), g.end)
+                if (b > a) c.drawRoundRect(RectF(X(a), y + 9f, X(b), y + 14f), 2.5f, 2.5f, fill(0xFF2E8B57.toInt()))
+            }
+        }
+    }
+
     // ================================================================ scrubbing
 
     /** What a touch at some x shows: the snapped time, that hour's weather, rain (nowcast within 4 h), and whether it is inside a window. */
@@ -614,5 +711,27 @@ class RwChartView(ctx: Context) : View(ctx) {
             }
         }
         return true
+    }
+}
+
+/** The compact sky chart on the travel Focus home: no scrubbing, so a tap opens the day plan like the rest of the card. */
+class RwCompactChartView(ctx: Context, private val spec: RwChart.Spec, private val shade: List<Pair<Int, Int>>?) : View(ctx) {
+    private val dens = resources.displayMetrics.density
+    private var bmp: Bitmap? = null
+    private var bmpW = 0
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        var w = MeasureSpec.getSize(widthMeasureSpec)
+        if (w <= 0) w = resources.displayMetrics.widthPixels
+        setMeasuredDimension(w, ceil(RwChart.compactHeight(shade != null) * dens).toInt())
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.coerceAtLeast(1)
+        if (bmp == null || bmpW != w) {
+            bmp = try { RwChart.renderCompact(spec, w, dens, shade) } catch (e: Throwable) { android.util.Log.w("RwChart", "compact chart not drawn", e); null }
+            bmpW = w
+        }
+        bmp?.let { canvas.drawBitmap(it, 0f, 0f, null) }
     }
 }

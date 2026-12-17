@@ -570,10 +570,10 @@ class ScreensTest {
     @Test fun hourListRendersAsATimeline() {
         WxFixture.seed(ctx)
         val p = RunWindows.plan(ctx, Fixture.today)!!
-        val act = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "HOME")).setup().get()
+        // no main screen here (starting it hung the CI step): the hour list only needs a context
         val zone = java.time.ZoneId.systemDefault()
         val noon = Weather.atMinutes(Fixture.today, 12 * 60 + 10, zone)
-        val v = RwHourList.build(act, p, RwStore.load(ctx), zone, noon)
+        val v = RwHourList.build(ctx, p, RwStore.load(ctx), zone, noon)
         val w = (392 * ctx.resources.displayMetrics.density).toInt()
         v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         assertTrue("it has height", v.measuredHeight > 0)

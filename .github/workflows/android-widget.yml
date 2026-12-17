@@ -84,6 +84,12 @@ jobs:
           # one retry if Maven Central rate-limits the first download (HTTP 429)
           ./gradlew --no-daemon testReleaseUnitTest -PskipScreens || { sleep 45; ./gradlew --no-daemon testReleaseUnitTest -PskipScreens; }
 
+      # The travel Focus home (a normal day and a move day) rendered to PNGs first, in a plain activity (never blocks the build)
+      - name: Render travel screens
+        timeout-minutes: 8
+        continue-on-error: true
+        run: ./gradlew --no-daemon testReleaseUnitTest --tests 'dev.subt.trainingwidget.TravelScreensTest'
+
       # Every screen and widget rendered from sample data to PNGs (never blocks the build)
       - name: Render screens
         timeout-minutes: 12

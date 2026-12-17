@@ -67,6 +67,22 @@ object RwUi {
         return TextView(a).apply { text = "Forecast not loaded yet"; setTextColor(DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setPadding(0, (8 * a.resources.displayMetrics.density).roundToInt(), 0, 0) }
     }
 
+    /**
+     * Travel: the compact chart (about half the height: the sky, rain and windows boxed, the hours, the window row and, when known, the
+     * row of hours today's top route is 60 %+ shaded). Without a forecast, the same "Forecast not loaded yet" line as [chart].
+     */
+    fun compactChart(a: Activity, p: Weather.DayPlan, s: RwSettings, today: Boolean, shade: List<Pair<Int, Int>>?): View {
+        val zone = ZoneId.systemDefault()
+        val v = runCatching {
+            if (p.noData || p.hours.isEmpty()) return@runCatching null
+            RwCompactChartView(a, RwChart.spec(p, s, zone, if (today) System.currentTimeMillis() / 1000 else null), shade).apply {
+                contentDescription = "Sky chart" + (shade?.let { if (it.isEmpty()) " · the top route is under 60% shade all day" else " · top route 60%+ shaded " + FocusText.shadeText(it) } ?: "")
+            }
+        }.getOrNull()
+        if (v != null) return v
+        return TextView(a).apply { text = "Forecast not loaded yet"; setTextColor(DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setPadding(0, (8 * a.resources.displayMetrics.density).roundToInt(), 0, 0) }
+    }
+
     /** ① and ② lines on a two-run day (② in light blue, or red when it has no window). */
     fun twoRunLines(a: Activity, parent: LinearLayout, p: Weather.DayPlan, zone: ZoneId) {
         val l = RwText.twoRunLines(p, zone) ?: return

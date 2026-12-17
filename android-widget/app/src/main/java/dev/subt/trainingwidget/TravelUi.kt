@@ -207,9 +207,9 @@ object TravelUi {
 
     /**
      * The travel Focus home, top to bottom: the preview banner; the hero (sky by time of day and weather, the sun on its arc, the stop,
-     * its weather, sunrise / sunset, the run bar); walk from steps, Home again? and a move day when they apply; Where (mini-map and the
-     * three picks); the rings (steps, week load, long run) with SubT minutes; the trip timeline; Today and today's plan; the full run
-     * window; the travel widget card; the buttons.
+     * its weather, sunrise / sunset, mini rings, the pill that drops down the trip timeline, and a panel with today's sessions, Where,
+     * Today's plan › and Heatmap ›, or the move day); walk from steps and Home again? when they apply (and tomorrow's move); Where to run
+     * near you; the run windows (compact); This week (rings and SubT); the action chips; the travel widget card until one is placed.
      */
     fun focus(a: Activity, col: LinearLayout, wDp: Int, onChange: () -> Unit) {
         val ui = GymUi(a)
@@ -220,83 +220,51 @@ object TravelUi {
         val stop = TravelStore.uiTripStop(a)
         PreviewUi.banner(a, col, onChange)
 
-        // hero: sky, sun, stop, weather, sunrise / sunset, Focus ✓, the run bar (tap: Trip; the bar: today's workout)
-        runCatching { TravelHome.hero(a, col, info, stop, previewing, onChange) }.onFailure { DebugLog.error("travel focus: hero", it) }
-
-        // only when they apply: walk from steps (Undo), Home again?, a move day today or tomorrow
-        runCatching { proxyCard(a, ui, col, onChange) }
-        runCatching { homeAgainCard(a, ui, col, onChange) }
-        runCatching { RouteUi.moveDayCard(a, col, onChange) }.onFailure { DebugLog.error("travel focus: move day", it) }
-
-        // where: mini-map of the top pick, the other two, the shade tip
-        runCatching { RouteUi.whereCard(a, col, onChange) }.onFailure { DebugLog.error("travel focus: where to run", it) }
-
-        // rings: steps vs 20k, week load vs floor, long run; SubT minutes
+        // week numbers for the mini rings and This week
         val s = Prefs.snapshot(a)
         val c = s?.let { runCatching { TravelWrites.ctx(a, it, today) }.getOrNull() }
         val lands = c?.let { runCatching { TravelPlan.weekLands(it, TravelWrites.savedPlan(a).filter { d -> !d.date.isBefore(today) }) }.getOrNull() }
+
+        // hero: sky, sun, stop, weather, mini rings, the trip drop-down, today's sessions or the move day (tap the sky: Trip)
+        runCatching { TravelHome.hero(a, col, info, stop, previewing, c, lands, onChange) }.onFailure { DebugLog.error("travel focus: hero", it) }
+
+        // only when they apply: walk from steps (Undo), Home again?, a move day tomorrow (today's is in the hero)
+        runCatching { proxyCard(a, ui, col, onChange) }
+        runCatching { homeAgainCard(a, ui, col, onChange) }
+        val moveToday = !previewing && runCatching { TravelStore.trip(a)?.isMoveDay(today) }.getOrNull() == true
+        if (!moveToday) runCatching { RouteUi.moveDayCard(a, col, onChange) }.onFailure { DebugLog.error("travel focus: move day", it) }
+
+        // where: mini-map of the top pick, the other two, the tip
+        runCatching { RouteUi.whereCard(a, col, onChange) }.onFailure { DebugLog.error("travel focus: where to run", it) }
+
+        // run windows at the stop: compact, with the travel hours (05–23), the shade row and what's dry outside the window
+        runCatching { AppScreens(a, wDp, onChange).runWindowCard(col, travel = true) }.onFailure { DebugLog.error("travel focus: run windows", it) }
+
+        // this week: steps vs 20k, week load vs floor, long run; SubT minutes
         runCatching { TravelHome.rings(a, col, c, lands, onChange) }.onFailure { DebugLog.error("travel focus: rings", it) }
 
-        // the trip: stops, dates, today
-        runCatching { TravelHome.timeline(a, col) }.onFailure { DebugLog.error("travel focus: timeline", it) }
-
-        // today: runs and gym, done or to do, Heatmap, Where
-        runCatching { todayRow(a, ui, col, onChange) }.onFailure { DebugLog.error("travel focus: today row", it) }
-
-        // today's saved plan
-        TravelWrites.savedPlan(a).firstOrNull { it.date == today }?.takeIf { it.picks.isNotEmpty() || it.walkMin > 0 }?.let { d ->
-            val pc = ui.card(col)
-            ui.label(pc, "Today's plan")
-            for (sec in TravelPlan.Sec.entries) {
-                val sl = d.slots[sec] ?: continue
-                val what = sl.pick?.title ?: if (sl.use == TravelPlan.Use.WALK) "${if (sl.hike) "Hike" else "Walk"} ${Fmt.dur(sl.walkMin)}" else continue
-                ui.row(pc, "${sec.label} ${sec.range}", what, GymColors.TEXT)
-            }
+        // the actions, one wrapping row
+        val chips = FlowRow(a, ui.dp(8))
+        fun chip(t: String, primary: Boolean, onClick: () -> Unit) = TextView(a).apply {
+            text = t; textSize = 15f; maxLines = 1
+            setTextColor(if (primary) 0xFF0B0E13.toInt() else GymColors.TEXT)
+            if (primary) typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            background = GradientDrawable().apply { cornerRadius = ui.dp(22).toFloat(); setColor(if (primary) GymColors.GOOD else 0xFF262C3A.toInt()) }
+            setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(10))
+            setOnClickListener { onClick() }
         }
+        chips.addView(chip("Plan ahead ›", true) { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_PLAN)) })
+        chips.addView(chip("📍 Where to run ›", false) { RouteUi.open(a) })
+        chips.addView(chip("Trip & changes ›", false) { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_TRIP)) })
+        col.addView(chips, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(2); bottomMargin = ui.dp(8) })
 
-        // run windows at the stop, with the travel hours (05–23) and what's dry outside the window
-        runCatching { AppScreens(a, wDp, onChange).runWindowCard(col, travel = true) }
-        ui.text(col, "🏃 outside 05–23 while travelling · 🏋 treadmill: any time", 12.5f, GymColors.DIM).apply { setPadding(ui.dp(4), 0, 0, ui.dp(10)) }
-
-        // "Add a travel widget" carousel, below Today, Where to run and the run window, until one is on the home screen (or "Not now"
-        // for today); then a "Widgets ›" link at the bottom
-        val carousel = runCatching { WidgetsUi.travelCarousel(a, col, onChange) }.onFailure { DebugLog.error("travel focus: widget carousel", it) }.getOrDefault(false)
-
-        ui.button(col, "Plan ahead ›", primary = true) { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_PLAN)) }
-        ui.button(col, "📍 Where to run ›") { RouteUi.open(a) }
-        ui.button(col, "Trip & changes") { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_TRIP)) }
-        if (!carousel) WidgetsUi.widgetsLink(a, col)
-    }
-
-    /**
-     * Focus view, top: today's planned run(s) and gym from intervals.icu (the same sessions Today shows), done or not. Tap: the workout's
-     * detail when done (gym sessions open the gym day), the session's details when planned.
-     */
-    private fun todayRow(a: Activity, ui: GymUi, col: LinearLayout, onChange: () -> Unit) {
-        val todays = Prefs.snapshot(a)?.workouts.orEmpty()
-        val shown = todays.filter { it.type.contains("Run", true) || GymPlan.isGym(it) || it.type.contains("Ride", true) }.ifEmpty { todays }
-        val c = ui.card(col)
-        val stop = runCatching { TravelStore.uiStop(a) }.getOrNull()   // display: the preview's stop while previewing
-        val home = if (stop?.located == true) null else runCatching { RwStore.load(a) }.getOrNull()
-        val la = stop?.lat ?: home?.lat; val lo = stop?.lon ?: home?.lon
-        if (la != null && lo != null && PlanHistory.isOn(a, "w_heat")) {
-            // Strava's running heatmap at the stop (opens in the browser; the stop's place is approximate)
-            ui.label(c, "Today", right = "Heatmap ›", rightColor = GymColors.LINK)
-            c.getChildAt(c.childCount - 1).setOnClickListener { runCatching { a.startActivity(WidgetRenderer.browserIntent(a, PlanCalc.heatmapUrl(la, lo))) } }
-        } else ui.label(c, "Today")
-        if (shown.isEmpty()) { ui.text(c, "Nothing planned today", 14f, GymColors.DIM, top = 4); return }
-        for (w in shown) {
-            val done = w.status == WorkoutStatus.DONE
-            val icon = if (GymPlan.isGym(w)) "🏋" else "🏃"
-            ui.row(c, "$icon ${w.name}", (if (done) "✓ done" else "to do") + (if (w.activityId != null || DayRemove.removable(w)) "  ›" else ""),
-                if (done) GymColors.GOOD else GymColors.DIM, WidgetRenderer.meta(w).takeIf { it.isNotBlank() })
-            val r = c.getChildAt(c.childCount - 1)
-            if (w.activityId != null) r.setOnClickListener { GymRoute.open(a, w) }
-            else if (DayRemove.removable(w)) r.setOnClickListener { SessionSheet.show(a, w) { onChange() } }
+        // "Add a travel widget" until one is on the home screen (or "Not now" for today: a Widgets › link); nothing once one is placed
+        // (the gallery stays in More › Widgets)
+        val placed = runCatching { WidgetCatalog.anyPlaced(a, WidgetCatalog.Group.TRAVEL) }.getOrDefault(false)
+        if (!placed) {
+            val carousel = runCatching { WidgetsUi.travelCarousel(a, col, onChange) }.onFailure { DebugLog.error("travel focus: widget carousel", it) }.getOrDefault(false)
+            if (!carousel) WidgetsUi.widgetsLink(a, col)
         }
-        // "Where:" the top route near the stay for today's run
-        if (shown.any { it.type.contains("Run", true) && it.status != WorkoutStatus.DONE })
-            runCatching { RouteUi.whereLine(a, c, onChange) }.onFailure { DebugLog.error("travel focus: where line", it) }
     }
 
     // ---------------------------------------------------------------- small views

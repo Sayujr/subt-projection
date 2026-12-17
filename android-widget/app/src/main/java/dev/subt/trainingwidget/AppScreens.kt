@@ -31,6 +31,10 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
     companion object {
         /** Which ⓘ notes you've opened (kept while the app runs). */
         val openInfo = mutableSetOf<String>()
+
+        const val TRAVEL_TREADMILL = "🏃 outside 05–23 while travelling · 🏋 treadmill: any time"
+        const val TRAVEL_NOTE = "While travelling the windows run 05:00–23:00 at the stop; outside them, or in rain, the treadmill fits any time. " +
+            "The shade row is when today's top route (your saved pick first) is at least 60% shaded, from its shade by start hour."
     }
 
     private val d = a.resources.displayMetrics.density
@@ -1386,13 +1390,14 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
     }
 
     /** "RUN WINDOW · TODAY · 2 RUNS" with a ⓘ that explains the chart. */
-    private fun rwLabel(c: LinearLayout, p: Weather.DayPlan, day: String) {
+    private fun rwLabel(c: LinearLayout, p: Weather.DayPlan, day: String, extra: String? = null) {
         val t = (if (p.windows.size > 1) "RUN WINDOWS" else "RUN WINDOW") + " · $day" + (if (p.second != null) " · 2 RUNS" else "")
         val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
         row.addView(TextView(a).apply { text = t; setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); setTextColor(DIM); letterSpacing = 0.08f }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val body = TextView(a).apply {
             text = RwUi.CHART_KEY + " Green is the time you can run, amber means tight. The pill under it has the times; under that, UV by hour" +
-                (if (p.run.type == Weather.RunType.SUBT || p.run.type == Weather.RunType.TT) ", dew point and wind. " else ". ") + "'Best' is the stretch inside the window that suits this workout: it grows while it stays cloudy and low-UV, up to 2 h longer than the run." + " Touch and drag across the chart to read each hour (every 10 minutes in the next 4 h of rain radar, then every 15 minutes today and tomorrow)."
+                (if (p.run.type == Weather.RunType.SUBT || p.run.type == Weather.RunType.TT) ", dew point and wind. " else ". ") + "'Best' is the stretch inside the window that suits this workout: it grows while it stays cloudy and low-UV, up to 2 h longer than the run." + " Touch and drag across the chart to read each hour (every 10 minutes in the next 4 h of rain radar, then every 15 minutes today and tomorrow)." +
+                (extra?.let { "\n\n$it" } ?: "")
             setTextColor(DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f); setLineSpacing(dpf(2f).toFloat(), 1f)
             setPadding(0, dp(4), 0, 0); visibility = if ("rwinfo" in openInfo) View.VISIBLE else View.GONE
         }
@@ -1414,7 +1419,8 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
     }
 
     /** The v3 window block for one day: headline, sub lines, best stretch, the chart, the bike swap, and the links. */
-    private fun windowBlock(c: LinearLayout, p: Weather.DayPlan, s: RwSettings, zone: java.time.ZoneId, today: Boolean) {
+    private fun windowBlock(c: LinearLayout, p: Weather.DayPlan, s: RwSettings, zone: java.time.ZoneId, today: Boolean,
+                            compact: Boolean = false, shade: List<Pair<Int, Int>>? = null) {
         val nowSec = if (today) System.currentTimeMillis() / 1000 else null
         val head = RwText.headline(p, zone, nowSec)
         val passed = p.windows.isNotEmpty() && head.none
@@ -1434,18 +1440,36 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         p.summary.note?.let { text(c, it, 12.5f, DIM, top = 2) }
         if (head.none && !passed && p.split == null) text(c, p.summary.pick, 13f, DIM, top = 2)
         if (today) Watch.reason(a)?.let { text(c, "Watching closely: $it", 12.5f, GOOD, top = 2) }
-        val chart = RwUi.chart(a, p, s, today)
+        // travel: the compact chart (05–23, rain and windows boxed) with the window row and the top route's shade row; links come later
+        val chart = if (compact) RwUi.compactChart(a, p, s, today, shade) else RwUi.chart(a, p, s, today)
         c.addView(chart, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         RunWindows.asOf(a)?.let { text(c, "Forecast $it", 12f, WARN, top = 4) }
         if (p.bikeSwap != null) RwUi.bikeBox(a, c, p, onChange)
-        // links: the hour list always, options when the window is tight or at risk
+        if (!compact) rwLinks(c, p)
+    }
+
+    /** Links: the hour list always, Sky now (travel: the Right-now chips as a small sheet), options when the window is tight or at risk. */
+    private fun rwLinks(c: LinearLayout, p: Weather.DayPlan, skyNow: Boolean = false) {
+        val cand = runCatching { SwapFlow.forDate(a, p.date) }.getOrNull()
+        val options = cand != null && (cand.trigger == Swaps.Trigger.TIGHT || cand.trigger == Swaps.Trigger.AT_RISK)
+        if (skyNow) {
+            val fr = FlowRow(a, dp(4))
+            fun link(t: String, onClick: () -> Unit) = TextView(a).apply {
+                text = t; setTextColor(0xFF4EA1FF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f); setPadding(0, dp(4), dp(18), dp(4))
+                setOnClickListener { onClick() }
+            }
+            fr.addView(link("Hour by hour ›") { RunWindowActivity.open(a, p.date, hours = true) })
+            fr.addView(link("Sky now ›") { skyNowSheet() })
+            if (options && cand != null) fr.addView(link("Can't make it? Options ›") { SwapActivity.open(a, p.date, cand.workout.eventId, cand.trigger, cand.why) })
+            c.addView(fr, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
+            return
+        }
         val links = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
         links.addView(TextView(a).apply {
             text = "Hour by hour ›"; setTextColor(0xFF4EA1FF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setOnClickListener { RunWindowActivity.open(a, p.date, hours = true) }
         })
-        val cand = runCatching { SwapFlow.forDate(a, p.date) }.getOrNull()
-        if (cand != null && (cand.trigger == Swaps.Trigger.TIGHT || cand.trigger == Swaps.Trigger.AT_RISK)) {
+        if (options && cand != null) {
             links.addView(TextView(a).apply { text = "  ·  "; setTextColor(FAINT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f) })
             links.addView(TextView(a).apply {
                 text = "Can't make it? Options ›"; setTextColor(0xFF4EA1FF.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
@@ -1455,15 +1479,27 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         c.addView(links)
     }
 
+    /** Travel: the "Right now" sky chips (Cloudy, Partly, Clear, Rain) as a small sheet; a tap re-plans the windows and closes it. */
+    private fun skyNowSheet() {
+        val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), dp(4)) }
+        text(box, "What's the sky like where you are? The windows re-plan from it.", 13f, DIM)
+        var dlg: AlertDialog? = null
+        box.addView(RwUi.outsideRow(a) { dlg?.dismiss(); onChange() })
+        dlg = AlertDialog.Builder(a).setTitle("Sky now").setView(box).setNegativeButton("Close", null).show()
+    }
+
     /** "Run window · today" under today's call: whole windows, the sky chart (touch to scrub), links; tap the card for the day plan. */
     fun runWindowCard(col: LinearLayout, travel: Boolean = false) {
         val zone = java.time.ZoneId.systemDefault()
         // travel (display only): the 05:00–23:00 travel hours, also while previewing; normal mode is unchanged
         val s = RwStore.load(a).let { if (travel) TravelStore.travelHours(it) else it }
         val c = card(col)
+        // travel: the treadmill and the 05–23 hours, said once in each state of the card
+        val treadmill: () -> Unit = { if (travel) text(c, TRAVEL_TREADMILL, 12.5f, DIM, top = 6) }
         if (s.lat == null || s.lon == null) {
             label(c, "Run window")
             text(c, "Set your location in Settings → Run windows", 14.5f, DIM, top = 4)
+            treadmill()
             c.setOnClickListener { a.startActivity(android.content.Intent(a, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_OPEN, "rw")) }
             return
         }
@@ -1474,16 +1510,18 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         if (p == null || p.noData) {
             label(c, "Run window")
             text(c, "Forecast not loaded yet. Tap to fetch it.", 14.5f, DIM, top = 4)
+            treadmill()
             c.setOnClickListener { RunWindows.refreshAsync(a, manual = true) { onChange() } }
             return
         }
+        val travelNote = if (travel) TRAVEL_NOTE else null
         val t = plans.getOrNull(1)
         val lead = RunWindows.leadDay(java.time.LocalTime.now().hour, p.passed, p.run.done, p.window != null, p.split != null)
         if (lead == RunWindows.Lead.TOMORROW && t != null && !t.noData) {
             // Evening, today's run done, or nothing left today: tomorrow leads, today shrinks to one line
-            rwLabel(c, t, "TOMORROW")
+            rwLabel(c, t, "TOMORROW", travelNote)
             swapBanner(c, today.plusDays(1))
-            windowBlock(c, t, s, zone, today = false)
+            windowBlock(c, t, s, zone, today = false, compact = travel)
             val pw = p.window
             val todayLine = when {
                 p.run.done -> "Today: ✓ run done"
@@ -1492,30 +1530,45 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
                 else -> "Today: " + RwText.headline(p, zone, System.currentTimeMillis() / 1000).text
             }
             text(c, todayLine, 13f, if (p.run.done) GOOD else DIM, top = 8)
+            if (travel) { treadmill(); rwLinks(c, t, skyNow = true) }
             c.setOnClickListener { RunWindowActivity.open(a, today.plusDays(1)) }
             return
         }
         if (p.run.done) {
-            rwLabel(c, p, "TODAY")
+            rwLabel(c, p, "TODAY", travelNote)
             text(c, "✓ Today's run is done", 22f, GOOD, bold = true, top = 2)
             text(c, "Tap for today's plan  ›", 12f, 0xFF4EA1FF.toInt(), top = 8)
+            treadmill()
             c.setOnClickListener { RunWindowActivity.open(a, today) }
             return
         }
-        rwLabel(c, p, "TODAY")
+        rwLabel(c, p, "TODAY", travelNote)
         swapBanner(c)
-        windowBlock(c, p, s, zone, today = true)
+        // travel: the hours today's top route (your saved pick first) is shaded 60 %+, from its shade by hour
+        val shade = if (travel) runCatching {
+            val place = RouteInputs.today(a) ?: return@runCatching null
+            val sum = RouteStore.summary(a, place.key)?.takeIf { it.date == place.date } ?: return@runCatching null
+            val top = sum.picks.firstOrNull { it.name == RouteStore.savedPick(a, place.key) } ?: sum.picks.firstOrNull() ?: return@runCatching null
+            top.byHour.takeIf { h -> h.any { it >= 0 } }?.let { FocusText.shadeSpans(it) }
+        }.getOrNull() else null
+        windowBlock(c, p, s, zone, today = true, compact = travel, shade = shade)
         if (travel) runCatching {
             // what's dry outside the drawn window (05–23 while travelling), and rain in the morning or at night
             val ref = p.best ?: RwText.remaining(p, System.currentTimeMillis() / 1000).firstOrNull() ?: p.window
             TravelDry.lines(p.hours, today, ref?.start, ref?.end, System.currentTimeMillis() / 1000, zone)
                 .forEach { text(c, it.text, 13f, if (it.warn) WARN else GOOD, top = 3) }
         }.onFailure { DebugLog.error("travel run window: dry hours", it) }
-        if (t != null && !t.noData) {
-            text(c, "Tomorrow  " + RwText.headline(t, zone).text, 13f, DIM, top = 8)
+        if (travel) {
+            // tomorrow and the treadmill in one line, then Hour by hour › and Sky now › (the Right-now chips as a sheet)
+            text(c, (if (t != null && !t.noData) "Tomorrow " + RwText.headline(t, zone).text.removePrefix("Run any time ").replaceFirstChar { it.lowercase() } + " · " else "") + "treadmill any time", 13f, DIM, top = 8)
+            rwLinks(c, p, skyNow = true)
+        } else {
+            if (t != null && !t.noData) {
+                text(c, "Tomorrow  " + RwText.headline(t, zone).text, 13f, DIM, top = 8)
+            }
+            // "Right now" taps: what it's like outside, to check the forecasts (today only)
+            c.addView(RwUi.outsideRow(a) { onChange() })
         }
-        // "Right now" taps: what it's like outside, to check the forecasts (today only)
-        c.addView(RwUi.outsideRow(a) { onChange() })
         c.setOnClickListener { RunWindowActivity.open(a, today) }
     }
 

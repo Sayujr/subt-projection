@@ -145,19 +145,17 @@ object RouteUi {
         }
     }
 
-    /** The "Where:" box at the bottom of today's run card on the Focus view. */
-    fun whereLine(a: Activity, card: LinearLayout, onChange: () -> Unit) {
-        val place = RouteInputs.today(a) ?: return
-        val ui = GymUi(a)
+    /**
+     * The travel hero's Where line, "📍 Stevens Creek · walk 8 min · 80% shaded at 16:30" (your saved pick first), with the place's key;
+     * null (and the routes worked out in the background) while there are none yet.
+     */
+    fun heroWhere(a: Activity, onChange: () -> Unit): Pair<String, String>? {
+        val place = RouteInputs.today(a) ?: return null
         val sum = RouteStore.summary(a, place.key)?.takeIf { it.date == place.date }
-        if (sum == null) { refreshAsync(a, place, onChange); return }
+        if (sum == null) { refreshAsync(a, place, onChange); return null }
         val savedName = RouteStore.savedPick(a, place.key)
-        val top = sum.picks.firstOrNull { it.name == savedName } ?: sum.picks.firstOrNull() ?: return
-        val b = box(ui, card, RouteColors.GREEN_BG)
-        ui.text(b, "Where: ${top.name}, ${top.kindWord}", 15f, GymColors.GOOD, bold = true)
-        val shade = top.shadePct?.takeIf { !sum.night }?.let { "~$it% shaded at ${RGeo.hhmm(sum.startMin)}" }
-        ui.text(b, listOfNotNull(top.access, shade, "Map ›").joinToString(" · "), 12.5f, GymColors.DIM, top = 2)
-        b.setOnClickListener { open(a, place.key) }
+        val top = sum.picks.firstOrNull { it.name == savedName } ?: sum.picks.firstOrNull() ?: return null
+        return FocusText.whereLine(top.name, top.access, top.shadePct, sum.startMin, sum.night) to place.key
     }
 
     /** "Where to run near you": three rows, See all ›. */
@@ -208,19 +206,16 @@ object RouteUi {
 
     /**
      * The travel Focus home's Where card: a mini-map of the top pick (your saved one first) with its name, access and shape, tags and the
-     * turn point; the other two picks as short rows, the shade tip as one line, See all ›. The same loading / Retry / Find routes states as
-     * "Where to run near you".
+     * turn point; the other two picks as short rows; one tip line ("☀ Shaded until 10:00 · best start 16:30 · lit after dark", the parts
+     * that are known); See all › at the top. The same loading / Retry / Find routes states as "Where to run near you".
      */
     fun whereCard(a: Activity, col: LinearLayout, onChange: () -> Unit) {
         val place = RouteInputs.today(a) ?: return
         val ui = GymUi(a)
         val c = ui.card(col)
-        ui.label(c, "Where to run near you", NEAR_NOTE)
+        ui.label(c, "Where to run near you", NEAR_NOTE, right = "See all ›", rightColor = GymColors.LINK)
+        c.getChildAt(0).setOnClickListener { open(a, place.key) }
         val sum = RouteStore.summary(a, place.key)?.takeIf { it.date == place.date }
-        fun seeAll() = c.addView(TextView(a).apply {
-            text = "See all ›"; textSize = 13.5f; setTextColor(GymColors.LINK); setPadding(0, ui.dp(10), ui.dp(8), ui.dp(2))
-            setOnClickListener { open(a, place.key) }
-        })
         if (sum == null) {
             refreshAsync(a, place, onChange)
             val err = failure(place.key)
@@ -236,7 +231,6 @@ object RouteUi {
                 }
             }
             c.setOnClickListener { open(a, place.key) }
-            seeAll()
             return
         }
         if (sum.picks.isEmpty()) {
@@ -248,7 +242,6 @@ object RouteUi {
             val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(10), 0, 0); setOnClickListener { open(a, place.key) } }
             row.addView(MiniRouteView(a, best), LinearLayout.LayoutParams(0, ui.dp(132), 0.42f))
             val r = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(12), 0, 0, 0) }
-            r.addView(TextView(a).apply { text = "WHERE"; textSize = 11f; letterSpacing = 0.08f; setTextColor(GymColors.DIM) })
             r.addView(TextView(a).apply { text = best.name; textSize = 16.5f; setTextColor(GymColors.TEXT); maxLines = 2
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL) })
             r.addView(TextView(a).apply { text = listOf(best.access.lowercase(), best.kindWord).filter { it.isNotBlank() }.joinToString(" · "); textSize = 13f; setTextColor(GymColors.DIM) })
@@ -277,12 +270,26 @@ object RouteUi {
                 c.addView(pr)
             }
         }
-        sum.tip?.let { tip ->
-            ui.text(c, "☀ Shade tip: $tip", 12.5f, RouteColors.WATER, top = 10).setOnClickListener { open(a, place.key) }
+        // one tip line: when the top route is shaded, the run window's best start, lit after dark (only the parts that are known)
+        val top = sum.picks.firstOrNull { it.name == RouteStore.savedPick(a, place.key) } ?: sum.picks.firstOrNull()
+        val tip = top?.let { FocusText.tip(it.byHour, sum.night, if (place.date == LocalDate.now()) bestStartMin(a) else null, FocusText.lit(it.tags)) }
+        if (tip != null) ui.text(c, tip, 12.5f, RouteColors.WATER, top = 10).apply {
+            background = GradientDrawable().apply { cornerRadius = ui.dp(10).toFloat(); setColor(RouteColors.BLUE_BG) }
+            setPadding(ui.dp(10), ui.dp(6), ui.dp(10), ui.dp(6))
+            (layoutParams as? LinearLayout.LayoutParams)?.topMargin = ui.dp(10)
+            setOnClickListener { open(a, place.key) }
         }
+        // the old shade tip's other pick that stays shaded longer ("Oak Park stays shaded until 12:00")
+        (FocusText.altTip(sum.tip) ?: if (tip == null) sum.tip else null)?.let { ui.text(c, it, 12f, GymColors.DIM, top = 4).setOnClickListener { open(a, place.key) } }
         sum.nightLine?.let { ui.text(c, it, 12f, RouteColors.PURPLE, top = 8) }
-        seeAll()
     }
+
+    /** Today's run window's best start (the best stretch, else the next window), in minutes of the day; null when there is none. */
+    private fun bestStartMin(a: Activity): Int? = runCatching {
+        val p = RunWindows.plans(a, LocalDate.now(), 1, travelHours = true).getOrNull(0)?.takeIf { !it.noData } ?: return@runCatching null
+        val w = p.best ?: RwText.remaining(p, System.currentTimeMillis() / 1000).firstOrNull() ?: p.window ?: return@runCatching null
+        java.time.Instant.ofEpochSecond(w.start).atZone(ZoneId.systemDefault()).toLocalTime().let { it.hour * 60 + it.minute }
+    }.getOrNull()
 
     /** Tomorrow (or today) is a move day: run before you leave at the origin, or after you arrive at the destination. */
     fun moveDayCard(a: Activity, col: LinearLayout, onChange: () -> Unit) {

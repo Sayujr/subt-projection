@@ -56,8 +56,12 @@ android {
                 it.systemProperty("robolectric.graphicsMode", "NATIVE")
                 it.systemProperty("screens.dir", rootProject.file("build/screens").absolutePath)
                 it.maxHeapSize = "2g"
-                // CI gate: every unit test except the screenshot renderer (-PskipScreens); ScreensTest runs in its own, non-blocking step
-                if (project.hasProperty("skipScreens")) it.filter.excludeTestsMatching("dev.subt.trainingwidget.ScreensTest")
+                // CI gate: every unit test except the screenshot renderers (-PskipScreens); ScreensTest and TravelScreensTest run in their own,
+                // non-blocking steps
+                if (project.hasProperty("skipScreens")) {
+                    it.filter.excludeTestsMatching("dev.subt.trainingwidget.ScreensTest")
+                    it.filter.excludeTestsMatching("dev.subt.trainingwidget.TravelScreensTest")
+                }
                 it.timeout.set(Duration.ofMinutes(10))
                 it.testLogging { events("started", "passed", "failed", "skipped"); showStandardStreams = true; exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
             }

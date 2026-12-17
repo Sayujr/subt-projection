@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
-/** The travel Focus home: the sky phase and colours, the sun's arc, the rings, the Where card's words and the trip timeline. */
+/** The travel Focus home: the sky, the sun's arc, the rings, the hero's sessions and move day, the Where card's words and tip, the shade row, the trip timeline. */
 class TravelHomeTest {
     private val rise = 1_000_000_000_000L
     private val set = rise + 10 * 3600_000L
@@ -164,5 +164,98 @@ class TravelHomeTest {
         assertEquals(40, t.size)
         assertEquals(pts.first(), t.first()); assertEquals(pts.last().first, t.last().first, 1e-9)
         assertEquals(5, RouteStore.thin(pts.take(5)).size)
+    }
+
+    // ---- the hero holds today
+
+    private fun wk(name: String, type: String, min: Int, st: WorkoutStatus = WorkoutStatus.PLANNED, act: String? = null) =
+        Workout(name, type, min * 60, 40, 0.0, st, activityId = act)
+
+    @Test fun heroSessionRows() {
+        val meta = { w: Workout -> "${w.seconds / 60}m" }
+        val ws = listOf(
+            wk("60m Easy", "Run", 60),
+            wk("40' double", "Run", 40),
+            wk("Gym", "WeightTraining", 45, WorkoutStatus.DONE, act = "i1"),
+            wk("Walk", "Walk", 30),
+        )
+        val shown = FocusToday.shown(ws) { it.type == "WeightTraining" }
+        assertEquals("runs, gym and rides only", listOf("60m Easy", "40' double", "Gym"), shown.map { it.name })
+        assertEquals("all of today's when none of those", 1, FocusToday.shown(listOf(wk("Walk", "Walk", 30))) { false }.size)
+        val rows = FocusToday.rows(shown, "16:30–18:00", "19:00–20:00", meta) { it.name != "40' double" }
+        // the first run to do: its best window (green), its time and load under the name, to do ›
+        assertEquals("16:30–18:00 best", rows[0].mid); assertEquals(FocusToday.Tone.GOOD, rows[0].tone)
+        assertEquals("60m", rows[0].sub); assertEquals("to do ›", rows[0].right); assertFalse(rows[0].done)
+        // the second run: the second window (blue); nothing to open, so no ›
+        assertEquals("19:00–20:00", rows[1].mid); assertEquals(FocusToday.Tone.BLUE, rows[1].tone); assertEquals("to do", rows[1].right)
+        // done: done ✓, its time in the middle
+        assertEquals("done ✓", rows[2].right); assertTrue(rows[2].done); assertEquals("45m", rows[2].mid); assertNull(rows[2].sub)
+        // no window known: the run shows its time
+        val plain = FocusToday.rows(listOf(wk("60m Easy", "Run", 60)), null, null, meta) { true }
+        assertEquals("60m", plain[0].mid); assertEquals(FocusToday.Tone.DIM, plain[0].tone); assertNull(plain[0].sub)
+        // a done run does not take the window
+        val doneFirst = FocusToday.rows(listOf(wk("AM", "Run", 30, WorkoutStatus.DONE), wk("PM", "Run", 40)), "17:00–18:00", null, meta) { true }
+        assertEquals("17:00–18:00 best", doneFirst[1].mid)
+        assertEquals("Nothing planned today · 16:30–18:00 best", FocusToday.nothing("16:30–18:00"))
+        assertEquals("Nothing planned today", FocusToday.nothing(null))
+    }
+
+    @Test fun moveDayHero() {
+        assertEquals("Cupertino → LA", MoveHero.title("Cupertino", "LA"))
+        assertEquals("Home → LA", MoveHero.title(null, "LA"))
+        assertEquals("🚗 drive ~6h · 10:00–16:00 · LA ☀ 66°F (19°C)", MoveHero.travelLine(false, "10:00", "16:00", "LA", "☀ 66°F (19°C)"))
+        assertEquals("✈ flight ~1h40 · 09:20–11:00", MoveHero.travelLine(true, "09:20", "11:00", "LA", null))
+        assertEquals("🚗 drive · 10:00", MoveHero.travelLine(false, "10:00", null, "LA", null))
+        // run before you leave: the first window that starts before leaving, cut at it
+        val wins = listOf(7 * 60 to 11 * 60, 17 * 60 to 20 * 60)
+        assertEquals(7 * 60 to 10 * 60, MoveHero.before(wins, 10 * 60))
+        assertNull(MoveHero.before(listOf(17 * 60 to 20 * 60), 10 * 60))
+        assertEquals("Run before you leave 07:00–10:00" to true, MoveHero.leave(false, false, "60m Easy", 7 * 60 to 10 * 60))
+        assertEquals("No window before you leave" to false, MoveHero.leave(false, false, "60m Easy", null))
+        assertEquals("✓ 60m Easy done — now the steps" to true, MoveHero.leave(true, false, "60m Easy", null))
+        assertEquals("Rest day: travel easy, keep moving" to true, MoveHero.leave(false, true, "x", null))
+        assertEquals("Easy run · 45m", MoveHero.runLabel("Easy run", 45))
+        assertEquals("60m Easy", MoveHero.runLabel("60m Easy", 60))
+        assertEquals("🏃 60m Easy · Stevens Creek · run in 8 min", MoveHero.runLine("60m Easy", "Stevens Creek", "Run in 8 min"))
+        assertEquals("🏃 60m Easy", MoveHero.runLine("60m Easy", null, null))
+        // the backup at the destination, and the treadmill
+        assertEquals("Backup: LA 17:00–20:00 San Vicente (shaded 80% at 17:00) · treadmill any time", MoveHero.backup("LA", "17:00–20:00", "San Vicente", 80))
+        assertEquals("Backup: LA 17:00–20:00 · treadmill any time", MoveHero.backup("LA", "17:00–20:00", null, null))
+        assertEquals("Backup: treadmill any time", MoveHero.backup("LA", null, null, null))
+        // move a lot: steps against 20k, per hour to 21:00, walk at each stop
+        assertEquals("Move a lot: 6.1k / 20k · ~1.6k/hour · walk at each stop", MoveHero.steps(6_100, 20_000, 12 * 60 + 30))
+        assertEquals("Move a lot: 6.1k / 20k · walk at each stop", MoveHero.steps(6_100, 20_000, 22 * 60))
+        assertEquals("Move a lot: 21.0k ✓ 20k — a real move day", MoveHero.steps(21_000, 20_000, 12 * 60))
+    }
+
+    // ---- shade line and tip
+
+    /** Shade by start hour 06–18 (%), −1 unknown. */
+    private val byHour = listOf(80, 85, 70, 60, 40, -1, 30, 20, 65, 75, 10, -1, -1)
+
+    @Test fun shadeLineHours() {
+        assertEquals("60% counts, unknown and under 60% break a span", listOf(6 to 10, 14 to 16), FocusText.shadeSpans(byHour))
+        assertEquals("06:00–10:00, 14:00–16:00", FocusText.shadeText(FocusText.shadeSpans(byHour)))
+        assertEquals(listOf(6 to 7, 8 to 9), FocusText.shadeSpans(listOf(90, 59, 90)))
+        assertTrue(FocusText.shadeSpans(List(13) { 59 }).isEmpty())
+        assertEquals(listOf(6 to 19), FocusText.shadeSpans(List(13) { 100 }))
+        assertEquals(listOf(6 to 9), FocusText.shadeSpans(listOf(70, 70, 70, 10), min = 60))
+    }
+
+    @Test fun combinedTip() {
+        assertEquals("☀ Shaded until 10:00 · best start 16:30 · lit after dark", FocusText.tip(byHour, false, 16 * 60 + 30, true))
+        assertEquals("only the parts that are known", "☀ best start 16:30", FocusText.tip(List(13) { -1 }, false, 16 * 60 + 30, false))
+        assertEquals("no shade part at night", "☀ best start 05:30 · lit after dark", FocusText.tip(byHour, true, 5 * 60 + 30, true))
+        assertEquals("☀ Shaded from 14:00", FocusText.tip(listOf(10, 10, 10, 10, 10, 10, 10, 10, 70, 70, 70, 70, 70), false, null, false))
+        assertEquals("☀ Shaded all day", FocusText.tip(List(13) { 90 }, false, null, false))
+        assertNull(FocusText.tip(emptyList(), false, null, false))
+        assertTrue(FocusText.lit("best by day · OK at night · lit"))
+        assertFalse(FocusText.lit("partly lit · creek"))
+        assertFalse(FocusText.lit("day only · unlit"))
+        assertEquals("Oak Park stays shaded until 12:00", FocusText.altTip("After 10:00 Creek Trail loses shade (85% → 30%); Oak Park stays shaded until 12:00."))
+        assertNull(FocusText.altTip("After 10:00 Creek Trail loses shade (85% → 30%)."))
+        assertNull(FocusText.altTip(null))
+        assertEquals("📍 Stevens Creek · walk 8 min · 80% shaded at 16:30", FocusText.whereLine("Stevens Creek", "Walk 8 min", 80, 16 * 60 + 30, false))
+        assertEquals("📍 Stevens Creek · walk 8 min", FocusText.whereLine("Stevens Creek", "Walk 8 min", 80, 21 * 60, true))
     }
 }

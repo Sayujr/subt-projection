@@ -17,9 +17,11 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
@@ -186,11 +188,139 @@ object FocusText {
         val done = ChronoUnit.DAYS.between(stops[i].first, today)
         return (i + done.toDouble() / span).coerceIn(i.toDouble(), (i + 1).toDouble())
     }
+
+    /** Spans [from, to) of the hours (06–18, the route's shade by start hour in %, −1 unknown) shaded at least [min] %. */
+    fun shadeSpans(byHour: List<Int>, min: Int = 60): List<Pair<Int, Int>> {
+        val out = ArrayList<Pair<Int, Int>>()
+        byHour.forEachIndexed { i, v ->
+            if (v < min) return@forEachIndexed
+            val h = 6 + i
+            if (out.isNotEmpty() && out.last().second == h) out[out.size - 1] = out.last().first to h + 1 else out += h to h + 1
+        }
+        return out
+    }
+
+    /** "06:00–10:00, 16:00–17:00". */
+    fun shadeText(spans: List<Pair<Int, Int>>): String = spans.joinToString(", ") { "${RGeo.hhmm(it.first * 60)}–${RGeo.hhmm(it.second * 60)}" }
+
+    /** Whether the route's tags say it is lit ("lit", not "partly lit" or "unlit"). */
+    fun lit(tags: String): Boolean = tags.split(" · ").any { it.trim().equals("lit", ignoreCase = true) }
+
+    /**
+     * The Where card's tip: "☀ Shaded until 10:00 · best start 16:30 · lit after dark", from the top route's shade by hour and the run
+     * window's best start; only the parts that are known (no shade part at night); null when none is.
+     */
+    fun tip(byHour: List<Int>, night: Boolean, bestStartMin: Int?, lit: Boolean): String? {
+        val known = (6..18).mapNotNull { h -> byHour.getOrNull(h - 6)?.takeIf { it >= 0 }?.let { h to it / 100.0 } }.toMap()
+        val shade = if (night || known.isEmpty()) null else RouteFinder.shadeSpan(known)?.replaceFirstChar { it.uppercase() }
+        val parts = listOfNotNull(shade, bestStartMin?.let { "best start ${RGeo.hhmm(it)}" }, if (lit) "lit after dark" else null)
+        return if (parts.isEmpty()) null else "☀ " + parts.joinToString(" · ")
+    }
+
+    /** From the old shade tip, the other pick that stays shaded ("Oak Park stays shaded until 12:00"), or null. */
+    fun altTip(tip: String?): String? = tip?.substringAfter("; ", "")?.removeSuffix(".")?.ifBlank { null }
+
+    /** The hero's Where line: "📍 Stevens Creek · walk 8 min · 80% shaded at 16:30". */
+    fun whereLine(name: String, access: String, shadePct: Int?, startMin: Int, night: Boolean): String =
+        "📍 " + listOfNotNull(name, access.lowercase().ifBlank { null }, shadePct?.takeIf { !night }?.let { "$it% shaded at ${RGeo.hhmm(startMin)}" }).joinToString(" · ")
 }
 
-/** The Focus home's views: the hero card (sky, sun, city, weather, run bar), the rings card and the trip timeline. */
+/** The hero's today rows: one per session, its best window or status, and "to do ›" / "done ✓". Pure. */
+object FocusToday {
+    enum class Tone { GOOD, BLUE, DIM }
+
+    /** [sub] goes under the name (the session's time and load when the middle shows its window). */
+    data class Row(val name: String, val sub: String?, val mid: String?, val tone: Tone, val right: String, val done: Boolean, val tappable: Boolean)
+
+    fun isRun(w: Workout) = w.type.contains("Run", true)
+
+    /** The sessions the hero lists: runs, gym and rides; all of today's when there are none of those. */
+    fun shown(todays: List<Workout>, isGym: (Workout) -> Boolean): List<Workout> =
+        todays.filter { isRun(it) || isGym(it) || it.type.contains("Ride", true) }.ifEmpty { todays }
+
+    /**
+     * The first run still to do carries "[win] best" (green), the second [second] (blue); other sessions show their time and load. Right:
+     * "done ✓", or "to do ›" ("to do" when there is nothing to open).
+     */
+    fun rows(ws: List<Workout>, win: String?, second: String?, meta: (Workout) -> String, tappable: (Workout) -> Boolean): List<Row> {
+        var pendingRuns = 0
+        return ws.map { w ->
+            val done = w.status == WorkoutStatus.DONE
+            val m = meta(w).ifBlank { null }
+            var mid: String? = null
+            var tone = Tone.DIM
+            if (!done && isRun(w)) {
+                val n = pendingRuns++
+                if (n == 0 && win != null) { mid = "$win best"; tone = Tone.GOOD }
+                if (n == 1 && second != null) { mid = second; tone = Tone.BLUE }
+            }
+            val t = tappable(w)
+            Row(w.name, if (mid != null) m else null, mid ?: m, tone, if (done) "done ✓" else if (t) "to do ›" else "to do", done, t)
+        }
+    }
+
+    /** "Nothing planned today · 16:30–18:00 best". */
+    fun nothing(win: String?) = "Nothing planned today" + (win?.let { " · $it best" } ?: "")
+}
+
+/** The hero on a move day: the same data as the move-day card and widget F, as words. Pure. */
+object MoveHero {
+    fun title(origin: String?, dest: String) = "${origin ?: "Home"} → $dest"
+
+    /** "6h", "1h40". */
+    fun hours(min: Int) = if (min >= 60 && min % 60 == 0) "${min / 60}h" else Fmt.dur(min)
+
+    /** "🚗 drive ~6h · 10:00–16:00 · LA ☀ 66°F (19°C)" (✈ flight; the parts that are known). */
+    fun travelLine(flight: Boolean, depart: String?, arrive: String?, destCity: String, wx: String?): String {
+        val dm = Travel.minuteOf(depart); val am = Travel.minuteOf(arrive)
+        val len = if (dm != null && am != null && am > dm) "~" + hours(am - dm) else null
+        val how = (if (flight) "✈ flight" else "🚗 drive") + (len?.let { " $it" } ?: "")
+        val times = listOfNotNull(depart, arrive).joinToString("–").ifBlank { null }
+        return listOfNotNull(how, times, wx?.let { "$destCity $it" }).joinToString(" · ")
+    }
+
+    /** The widgets' run label: the name, with its duration when the name has no number. */
+    fun runLabel(name: String, minutes: Int): String = if (Regex("\\d").containsMatchIn(name)) name else "$name · ${Fmt.dur(minutes)}"
+
+    /** The first window (start, end in minutes of the day) that starts before [leaveMin], cut at it. */
+    fun before(wins: List<Pair<Int, Int>>, leaveMin: Int): Pair<Int, Int>? =
+        wins.firstOrNull { it.first < leaveMin }?.let { it.first to minOf(it.second, leaveMin) }
+
+    /** The panel's first line, and whether it is green. */
+    fun leave(done: Boolean, rest: Boolean, run: String, before: Pair<Int, Int>?): Pair<String, Boolean> = when {
+        done -> "✓ $run done — now the steps" to true
+        rest -> "Rest day: travel easy, keep moving" to true
+        before != null -> "Run before you leave ${RGeo.hhmm(before.first)}–${RGeo.hhmm(before.second)}" to true
+        else -> "No window before you leave" to false
+    }
+
+    /** "🏃 60m Easy · Stevens Creek · run in 8 min". */
+    fun runLine(run: String, pick: String?, access: String?) =
+        "🏃 " + listOfNotNull(run, pick, access?.lowercase()?.ifBlank { null }).joinToString(" · ")
+
+    /** "Backup: LA 17:00–20:00 San Vicente (shaded 80% at 17:00) · treadmill any time", or just the treadmill. */
+    fun backup(destCity: String, range: String?, pick: String?, shade17: Int?): String {
+        val at = listOfNotNull(range, pick?.let { p -> p + (shade17?.let { " (shaded $it% at 17:00)" } ?: "") })
+        return if (at.isEmpty()) "Backup: treadmill any time" else "Backup: $destCity ${at.joinToString(" ")} · treadmill any time"
+    }
+
+    /** "Move a lot: 6.1k / 20k · ~1.6k/hour · walk at each stop", or "… ✓ 20k — a real move day". */
+    fun steps(st: Int, target: Int, nowMin: Int): String =
+        if (st >= target) "Move a lot: ${PlanCalc.kSteps(st)} ✓ ${PlanCalc.kTarget(target)} — a real move day"
+        else listOfNotNull("Move a lot: ${PlanCalc.kSteps(st)} / ${PlanCalc.kTarget(target)}",
+            PlanCalc.stepsPerHour(st, target, nowMin)?.let { "~${PlanCalc.kSteps(it)}/hour" }, "walk at each stop").joinToString(" · ")
+}
+
+/** The Focus home's views: the hero (sky, the stop, today's sessions or the move day, mini rings, the trip drop-down) and the rings card. */
 object TravelHome {
     private const val BLUE = 0xFF4EA1FF.toInt()
+    private const val PANEL_TEXT = 0xFFE9EDF3.toInt()
+
+    /** The This week card, so the hero's mini rings can scroll to it. */
+    const val WEEK_TAG = "focus_week"
+
+    /** Whether the trip timeline under the pill is open (kept while the app runs). */
+    @Volatile var tripOpen = false
 
     fun toneColor(t: FocusRings.Tone) = when (t) { FocusRings.Tone.GOOD -> GymColors.GOOD; FocusRings.Tone.WARN -> GymColors.WARN; FocusRings.Tone.BLUE -> RouteColors.WATER }
 
@@ -200,59 +330,109 @@ object TravelHome {
 
     // ---------------------------------------------------------------- hero
 
-    fun hero(a: Activity, col: LinearLayout, info: TravelPhases.Info, stop: Travel.Stop?, previewing: Boolean, onChange: () -> Unit) {
+    /**
+     * The hero: the pill (✈ Day N of M · kind ▾, opens the trip timeline inside the hero), the city (A → B on a move day), its weather (the
+     * drive and the destination's weather on a move day), sunrise / sunset, mini rings (tap: This week) and Focus ✓; at the bottom a dark
+     * panel with today's sessions, Where, Today's plan › and Heatmap ›, or the move day. Tap the sky: Trip & changes.
+     */
+    fun hero(a: Activity, col: LinearLayout, info: TravelPhases.Info, stop: Travel.Stop?, previewing: Boolean,
+             c: TravelPlan.Ctx?, lands: Double?, onChange: () -> Unit) {
         val ui = GymUi(a)
         val now = System.currentTimeMillis()
+        val today = LocalDate.now()
+        val trip = runCatching { TravelStore.trip(a) }.getOrNull()
+        // a move day of the real trip (as widget F): A → B, the drive, the destination's weather; never in the preview of another stop
+        val move = if (!previewing && trip != null && trip.isMoveDay(today)) trip.stopOn(today) else null
+        val origin = if (move != null) trip?.originOn(today) else null
         val zone = runCatching { ZoneId.of(stop?.zone ?: ZoneId.systemDefault().id) }.getOrDefault(ZoneId.systemDefault())
         val la = stop?.lat; val lo = stop?.lon
-        val rs = if (la != null && lo != null) runCatching { SolarPos.riseSet(LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli(), la, lo) }.getOrNull() else null
+        val rs = if (la != null && lo != null) runCatching { SolarPos.riseSet(today.atStartOfDay(zone).toInstant().toEpochMilli(), la, lo) }.getOrNull() else null
         // the stop's weather, compact, as a map app shows it next to a place (also in the preview)
-        val wx = runCatching {
-            if (la != null && lo != null) StopWeather.cached(a, la, lo).also { if (it == null) StopWeather.fetchAsync(a, la, lo, onChange) } else null
+        fun weatherAt(s: Travel.Stop?): StopWeather.Now? = runCatching {
+            val sl = s?.lat; val so = s?.lon
+            if (sl != null && so != null) StopWeather.cached(a, sl, so).also { if (it == null) StopWeather.fetchAsync(a, sl, so, onChange) } else null
         }.onFailure { DebugLog.error("travel focus: stop weather", it) }.getOrNull()
+        val wx = weatherAt(stop)
         val phase = TravelSky.phase(now, rs?.first, rs?.second, Instant.ofEpochMilli(now).atZone(zone).hour)
         val h = HeroView(a, phase, TravelSky.grey(wx?.icon), TravelSky.arcFrac(now, rs?.first, rs?.second))
         h.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14))
 
-        // pill · Focus ✓
-        val top = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val pill = listOfNotNull(
-            "✈ " + if (previewing) "PREVIEW" else "TRAVEL",
+        val top = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+        val left = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+
+        // the pill: ✈ Day N of M · kind ▾ (opens the trip timeline below it)
+        val tripBox = trip?.let { t -> runCatching { tripBox(a, t) }.onFailure { DebugLog.error("travel focus: trip timeline", it) }.getOrNull() }
+        val pillBase = "✈ " + listOfNotNull(
+            if (previewing) "PREVIEW" else null,
             info.takeIf { it.day > 0 && it.length > 0 }?.let { "Day ${it.day} of ${it.length}" },
-            stop?.kind?.let { "${it.icon} ${it.label}" },
-        ).joinToString(" · ")
-        top.addView(TextView(a).apply {
-            text = pill; setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f); setTextColor(0xFFFFB06A.toInt()); maxLines = 1
+            if (move != null) "move day" else stop?.kind?.let { "${it.icon} ${it.label}" },
+        ).joinToString(" · ").ifEmpty { "Travel" }
+        fun pillText() = pillBase + if (tripBox == null) "" else if (tripOpen) " ▴" else " ▾"
+        val pill = TextView(a).apply {
+            text = pillText(); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f); setTextColor(0xFFFFB06A.toInt()); maxLines = 1
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             background = GradientDrawable().apply { cornerRadius = ui.dp(14).toFloat(); setColor(0xD90B0E13.toInt()) }
             setPadding(ui.dp(11), ui.dp(5), ui.dp(11), ui.dp(5))
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        top.addView(View(a), LinearLayout.LayoutParams(0, 1, 1f))
-        if (!previewing) top.addView(ui.chip("Focus ✓", true) { TravelStore.setFocus(a, false); ui.toast("Focus off until 06:00 tomorrow"); onChange() })
-        h.addView(top)
+            contentDescription = "Trip timeline"
+        }
+        pill.setOnClickListener {
+            if (tripBox == null) a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_TRIP))
+            else { tripOpen = !tripOpen; tripBox.visibility = if (tripOpen) View.VISIBLE else View.GONE; pill.text = pillText() }
+        }
+        left.addView(pill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val (city, region) = stop?.let { Travel.splitCity(it.city) } ?: ("On the road" to null)
-        heroText(a, h, if (stop == null) "📍 $city" else city, 30f, 0xFFFFFFFF.toInt(), bold = true, top = ui.dp(10)).maxLines = 2
-        if (wx != null) heroText(a, h, StopWeather.line(wx), 14.5f, 0xFFFFFFFF.toInt(), bold = true, top = ui.dp(2))
+        val title = if (move != null) MoveHero.title(origin?.let { Travel.splitCity(it.city).first }, Travel.splitCity(move.city).first)
+            else if (stop == null) "📍 $city" else city
+        heroText(a, left, title, 30f, 0xFFFFFFFF.toInt(), bold = true, top = ui.dp(8)).apply {
+            maxLines = 2
+            setAutoSizeTextTypeUniformWithConfiguration(18, 30, 1, TypedValue.COMPLEX_UNIT_SP)
+        }
+        if (move != null) {
+            val dwx = if (move === stop) wx else weatherAt(move)
+            val short = dwx?.let { n -> n.icon + (n.tempC?.let { " " + PlanCalc.temp(it) } ?: "") }
+            heroText(a, left, MoveHero.travelLine(move.kind == Travel.Kind.FLIGHT, move.depart, move.arrive, Travel.splitCity(move.city).first, short),
+                14.5f, 0xFFFFFFFF.toInt(), bold = true, top = ui.dp(2))
+        } else if (wx != null) heroText(a, left, StopWeather.line(wx), 14.5f, 0xFFFFFFFF.toInt(), bold = true, top = ui.dp(2))
         val fmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
         val sun = listOfNotNull(
             rs?.let { "sunrise " + Instant.ofEpochMilli(it.first).atZone(zone).format(fmt) + " · sunset " + Instant.ofEpochMilli(it.second).atZone(zone).format(fmt) },
             TravelStore.zoneLabel(stop), region,
             stop?.let { s -> "until ${s.to.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)} ${s.to.dayOfMonth}" },
         )
-        heroText(a, h, sun.joinToString(" · "), 12.5f, 0xE6FFFFFF.toInt(), top = ui.dp(3))
-        if (stop != null && !stop.located) heroText(a, h, "place not found: run windows stay at home", 12.5f, GymColors.WARN, top = ui.dp(2))
+        heroText(a, left, sun.joinToString(" · "), 12.5f, 0xE6FFFFFF.toInt(), top = ui.dp(3))
+        if (stop != null && !stop.located) heroText(a, left, "place not found: run windows stay at home", 12.5f, GymColors.WARN, top = ui.dp(2))
+        top.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        // top right: mini rings (tap: This week) and Focus ✓
+        val right = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END; setPadding(ui.dp(6), 0, 0, 0) }
+        runCatching { miniRings(a, right, c, lands, today) }.onFailure { DebugLog.error("travel focus: mini rings", it) }
+        if (!previewing) right.addView(TextView(a).apply {
+            text = "Focus ✓"; setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f); setTextColor(GymColors.TEXT)
+            background = GradientDrawable().apply { cornerRadius = ui.dp(12).toFloat(); setColor(0xB30B0E13.toInt()) }
+            setPadding(ui.dp(9), ui.dp(4), ui.dp(9), ui.dp(4))
+            setOnClickListener { TravelStore.setFocus(a, false); ui.toast("Focus off until 06:00 tomorrow"); onChange() }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(8); gravity = Gravity.END })
+        if (right.childCount > 0) top.addView(right, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        h.addView(top)
+
+        // the trip timeline, dropped down from the pill
+        if (tripBox != null) {
+            tripBox.visibility = if (tripOpen) View.VISIBLE else View.GONE
+            h.addView(tripBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(10) })
+        }
         h.addView(View(a), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(HeroView.SPACER_DP)))
 
-        // the run bar
-        val bar = TextView(a).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); maxLines = 2
+        // the dark panel: today, or the move day
+        val panel = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL; isClickable = true
             background = GradientDrawable().apply { cornerRadius = ui.dp(14).toFloat(); setColor(0xF0121620.toInt()) }
             setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
         }
-        runCatching { runBar(a, bar, onChange) }.onFailure { DebugLog.error("travel focus: run bar", it); bar.visibility = View.GONE }
-        h.bar = bar
-        h.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        runCatching { if (move != null) movePanel(a, panel, move, origin, onChange) else todayPanel(a, panel, onChange) }
+            .onFailure { DebugLog.error("travel focus: hero panel", it); panel.visibility = View.GONE }
+        h.bar = panel
+        h.addView(panel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         h.setOnClickListener { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_TRIP)) }
         col.addView(h, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = ui.dp(10) })
     }
@@ -265,27 +445,241 @@ object TravelHome {
         parent.addView(this)
     }
 
-    /** "Run <workout> · 16:30–18:00 best" (green), "✓ <workout> done", or the day's window when no run is planned. Tap: today's workout. */
-    private fun runBar(a: Activity, bar: TextView, onChange: () -> Unit) {
+    private fun panelText(a: Activity, panel: LinearLayout, t: CharSequence, sp: Float, color: Int, bold: Boolean = false, topDp: Int = 0): TextView = TextView(a).apply {
+        text = t; setTextSize(TypedValue.COMPLEX_UNIT_SP, sp); setTextColor(color)
+        if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        setPadding(0, (topDp * resources.displayMetrics.density).roundToInt(), 0, 0)
+        panel.addView(this)
+    }
+
+    /** Steps, week load and the long run as small rings with tiny labels; tap: scroll to This week. False when none is known. */
+    private fun miniRings(a: Activity, parent: LinearLayout, c: TravelPlan.Ctx?, lands: Double?, today: LocalDate): Boolean {
+        val ui = GymUi(a)
+        val items = ArrayList<Pair<FocusRings.Ring, String>>()
+        StepsStore.view(a)?.let { v -> items += FocusRings.steps(v.steps[today] ?: 0, v.pace.avg.toInt()) to "steps" }
+        if (c != null && lands != null) {
+            items += FocusRings.load(c.weekDone, lands, c.floor) to "load"
+            val nx = FocusRings.nextLong(c.planned, today)
+            items += FocusRings.long(c.daysSinceLong, nx?.first, nx?.second, today) to "long"
+        }
+        if (items.isEmpty()) return false
+        val row = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            contentDescription = "This week: " + items.joinToString(", ") { "${it.second} ${it.first.big}" }
+            setOnClickListener { scrollToWeek(this) }
+        }
+        for ((r, label) in items) {
+            val cl = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(ui.dp(3), 0, ui.dp(3), 0) }
+            cl.addView(RingView(a, r.frac, toneColor(r.tone), r.big, "", mini = true), LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)))
+            cl.addView(TextView(a).apply {
+                text = label; setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f); setTextColor(0xE6FFFFFF.toInt()); gravity = Gravity.CENTER
+                setShadowLayer(4f, 0f, 1f, 0x99000000.toInt())
+            })
+            row.addView(cl)
+        }
+        parent.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.END })
+        return true
+    }
+
+    /** Scrolls the page holding [from] to the This week card. */
+    private fun scrollToWeek(from: View) {
+        var p: android.view.ViewParent? = from.parent
+        while (p != null && p !is ScrollView) p = p.parent
+        val sv = p as? ScrollView ?: return
+        val target = sv.findViewWithTag<View>(WEEK_TAG) ?: return
+        var y = 0
+        var v: View = target
+        while (v !== sv) { y += v.top; v = v.parent as? View ?: return }
+        sv.smoothScrollTo(0, (y - (8 * from.resources.displayMetrics.density).roundToInt()).coerceAtLeast(0))
+    }
+
+    /** The trip inside the hero: "TRIP · tap a stop for its routes", Plan ahead ›, the stops on a line with today marked. */
+    private fun tripBox(a: Activity, trip: Travel.Trip): LinearLayout? {
+        val stops = trip.stops.sortedBy { it.from }
+        if (stops.isEmpty()) return null
+        val ui = GymUi(a)
+        val box = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL; isClickable = true
+            background = GradientDrawable().apply { cornerRadius = ui.dp(14).toFloat(); setColor(0xE61E1A16.toInt()) }
+            setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
+        }
+        val head = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(TextView(a).apply { text = "TRIP · tap a stop for its routes"; setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); letterSpacing = 0.04f; setTextColor(GymColors.DIM) },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(TextView(a).apply {
+            text = "Plan ahead ›"; setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f); setTextColor(GymColors.LINK); setPadding(ui.dp(8), ui.dp(2), 0, ui.dp(2))
+            setOnClickListener { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_PLAN)) }
+        })
+        box.addView(head)
         val today = LocalDate.now()
-        val runs = Prefs.snapshot(a)?.workouts.orEmpty().filter { it.type.contains("Run", true) }
-        val pending = runs.firstOrNull { it.status != WorkoutStatus.DONE }
-        val done = runs.firstOrNull { it.status == WorkoutStatus.DONE }
-        val zone = ZoneId.systemDefault()
-        val win = runCatching { RunWindows.plans(a, today, 1, travelHours = true).getOrNull(0)?.window }.getOrNull()?.let { Weather.range(it, zone) }
+        val prevStop = if (PreviewStore.active(a)) runCatching { PreviewStore.stop(a) }.getOrNull() else null
+        val pi = prevStop?.let { p -> stops.indexOfFirst { it.from == p.from && it.city == p.city } }?.takeIf { it >= 0 }
+        val prog = pi?.toDouble() ?: FocusText.progress(stops.map { it.from to it.to }, today)
+        val labels = stops.mapIndexed { i, s -> Travel.splitCity(s.city).first to FocusText.dates(s.from, s.to, stops.getOrNull(i - 1)?.to) }
+        ui.addView(box, TimelineView(a, labels, prog) { i ->
+            val s = stops[i]
+            RouteUi.open(a, if (s.located) RouteStore.stopKey(s) else null)
+        }, ui.dp(64), 12)
+        return box
+    }
+
+    // ---------------------------------------------------------------- the panel
+
+    /** Opens a session: its detail when done, its details sheet when planned, else (a run) today's run window. */
+    private fun openSession(a: Activity, w: Workout, onChange: () -> Unit) {
         when {
-            pending != null -> { bar.text = "Run ${pending.name}" + (win?.let { " · $it best" } ?: ""); bar.setTextColor(GymColors.GOOD) }
-            done != null -> { bar.text = "✓ ${done.name} done"; bar.setTextColor(GymColors.GOOD) }
-            else -> { bar.text = "No run planned today" + (win?.let { " · $it best" } ?: ""); bar.setTextColor(GymColors.DIM) }
+            w.activityId != null -> GymRoute.open(a, w)
+            DayRemove.removable(w) -> SessionSheet.show(a, w) { onChange() }
+            FocusToday.isRun(w) -> RunWindowActivity.open(a, LocalDate.now())
         }
-        val w = pending ?: done
-        bar.setOnClickListener {
-            when {
-                w != null && w.activityId != null -> GymRoute.open(a, w)
-                w != null && DayRemove.removable(w) -> SessionSheet.show(a, w) { onChange() }
-                else -> RunWindowActivity.open(a, today)
+    }
+
+    private fun sessionRow(a: Activity, panel: LinearLayout, r: FocusToday.Row, icon: String, topDp: Int, tap: () -> Unit) {
+        val ui = GymUi(a)
+        val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, ui.dp(topDp), 0, 0); setOnClickListener { tap() } }
+        val l = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        l.addView(TextView(a).apply {
+            text = icon + r.name; setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f); setTextColor(PANEL_TEXT); maxLines = 2
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        })
+        r.sub?.let { s -> l.addView(TextView(a).apply { text = s; setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f); setTextColor(GymColors.DIM) }) }
+        row.addView(l, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        r.mid?.let { m ->
+            row.addView(TextView(a).apply {
+                text = m; setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f); gravity = Gravity.END; setPadding(ui.dp(8), 0, 0, 0)
+                setTextColor(when (r.tone) { FocusToday.Tone.GOOD -> GymColors.GOOD; FocusToday.Tone.BLUE -> RouteColors.WATER; FocusToday.Tone.DIM -> GymColors.DIM })
+                if (r.tone == FocusToday.Tone.GOOD) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            })
+        }
+        if (r.right.isNotEmpty()) row.addView(TextView(a).apply {
+            text = r.right; setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); setPadding(ui.dp(12), 0, 0, 0)
+            setTextColor(if (r.done) GymColors.GOOD else GymColors.DIM)
+        })
+        panel.addView(row)
+    }
+
+    /** Today: one row per session (its best window or status, to do › / done ✓), the Where line, Today's plan › and Heatmap ›. */
+    private fun todayPanel(a: Activity, panel: LinearLayout, onChange: () -> Unit) {
+        val today = LocalDate.now()
+        val zone = ZoneId.systemDefault()
+        val todays = Prefs.snapshot(a)?.workouts.orEmpty()
+        val shown = FocusToday.shown(todays) { GymPlan.isGym(it) }
+        val plan = runCatching { RunWindows.plans(a, today, 1, travelHours = true).getOrNull(0) }.getOrNull()
+        val win = plan?.window?.let { Weather.range(it, zone) }
+        val second = plan?.takeIf { it.second != null }?.secondWindow?.let { Weather.range(it, zone) }
+        val rows = FocusToday.rows(shown, win, second, { WidgetRenderer.meta(it) }) { it.activityId != null || DayRemove.removable(it) }
+        if (rows.isEmpty()) panelText(a, panel, FocusToday.nothing(win), 15.5f, GymColors.DIM, bold = true).setOnClickListener { RunWindowActivity.open(a, today) }
+        rows.forEachIndexed { i, r ->
+            val w = shown[i]
+            sessionRow(a, panel, r, if (GymPlan.isGym(w)) "🏋 " else "", if (i == 0) 0 else 8) { openSession(a, w, onChange) }
+        }
+        // "📍 Stevens Creek · walk 8 min · 80% shaded at 16:30": the top route near the stay for today's run
+        if (shown.any { FocusToday.isRun(it) && it.status != WorkoutStatus.DONE })
+            runCatching { RouteUi.heroWhere(a, onChange) }.onFailure { DebugLog.error("travel focus: where line", it) }.getOrNull()?.let { (t, key) ->
+                panelText(a, panel, t, 13f, 0xFFC9D0DC.toInt(), topDp = 10).setOnClickListener { RouteUi.open(a, key) }
             }
+        links(a, panel, null)
+    }
+
+    /**
+     * A move day: run before you leave (green), the run with its route at the origin, the backup at the destination and the treadmill
+     * (amber), move a lot with a steps bar; other sessions; links. The same data as the move-day card and widget F.
+     */
+    private fun movePanel(a: Activity, panel: LinearLayout, dest: Travel.Stop, origin: Travel.Stop?, onChange: () -> Unit) {
+        val today = LocalDate.now()
+        val zone = ZoneId.systemDefault()
+        val nowSec = System.currentTimeMillis() / 1000
+        val nowMin = LocalTime.now().let { it.hour * 60 + it.minute }
+        fun dm(sec: Long) = Instant.ofEpochSecond(sec).atZone(zone).toLocalTime().let { it.hour * 60 + it.minute }
+        val week = runCatching { RunWindows.weekRuns(a) }.getOrDefault(emptyList())
+        val run = Weather.runOf(week, today.toString())
+        val mode = PlanCalc.mode(run.planned, run.done, nowMin)
+        val p0 = if (RunWindows.hasLocation(a)) runCatching { RunWindows.plans(a, today, 1).getOrNull(0)?.takeIf { !it.noData } }.getOrNull() else null
+        val ahead = p0?.let { RwText.remaining(it, nowSec) }.orEmpty().map { dm(it.start) to dm(it.end) }
+        val leaveMin = Travel.minuteOf(dest.depart) ?: Travel.minuteOf(dest.arrive) ?: 12 * 60
+        val runText = MoveHero.runLabel(run.name, run.minutes)
+        val (head, ok) = MoveHero.leave(mode == PlanCalc.Mode.DONE, mode == PlanCalc.Mode.REST, runText, MoveHero.before(ahead, leaveMin))
+        panelText(a, panel, head, 16.5f, if (ok) GymColors.GOOD else GymColors.WARN, bold = true)
+
+        // the run, with the top route at the origin
+        val todays = Prefs.snapshot(a)?.workouts.orEmpty()
+        val runW = todays.filter { FocusToday.isRun(it) }.let { rs -> rs.firstOrNull { it.status != WorkoutStatus.DONE } ?: rs.firstOrNull() }
+        val oKey = origin?.takeIf { it.located }?.let { RouteStore.stopKey(it) }
+        if (run.planned || runW != null) {
+            val oSum = oKey?.let { RouteStore.summary(a, it) }
+            if (origin != null && oKey != null && oSum == null) RouteUi.refreshAsync(a, RouteInputs.forStop(origin, today), onChange)
+            val oPick = oSum?.let { s -> s.picks.firstOrNull { it.name == RouteStore.savedPick(a, s.key) } ?: s.picks.firstOrNull() }
+            val done = runW?.status == WorkoutStatus.DONE || run.done
+            val tappable = runW != null && (runW.activityId != null || DayRemove.removable(runW))
+            val r = FocusToday.Row(MoveHero.runLine(runW?.name ?: run.name, oPick?.name, oPick?.access), runW?.let { WidgetRenderer.meta(it).ifBlank { null } }, null,
+                FocusToday.Tone.DIM, if (done) "done ✓" else if (tappable) "to do ›" else "to do", done, tappable)
+            sessionRow(a, panel, r, "", 6) { if (runW != null && tappable) openSession(a, runW, onChange) else RouteUi.open(a, oKey) }
         }
+
+        // the backup at the destination after you arrive (its cached forecast and top route), and the treadmill
+        val destCity = Travel.splitCity(dest.city).first
+        val dKey = if (dest.located) RouteStore.stopKey(dest) else null
+        if (mode != PlanCalc.Mode.DONE) {
+            val dl = dest.lat; val dn = dest.lon
+            val range = if (dl != null && dn != null) runCatching {
+                val arr = (Travel.minuteOf(dest.arrive) ?: leaveMin).coerceAtLeast(nowMin)
+                val fromSec = Weather.atMinutes(today, arr, zone)
+                RunWindows.planAt(a, today, dl, dn, fromSec)?.let { p -> (Weather.ahead(p.windows, fromSec, p.needSec) + Weather.ahead(p.night, fromSec, p.needSec)).minByOrNull { it.start } }
+            }.getOrNull()?.let { Weather.range(it, zone) } else null
+            val dSum = dKey?.let { RouteStore.summary(a, it) }
+            if (dKey != null && dSum == null) RouteUi.refreshAsync(a, RouteInputs.forStop(dest, today), onChange)
+            val dPick = dSum?.let { s -> s.picks.firstOrNull { it.name == RouteStore.savedPick(a, s.key) } ?: s.picks.firstOrNull() }
+            val shade17 = dPick?.byHour?.getOrNull(17 - 6)?.takeIf { it >= 0 }
+            panelText(a, panel, MoveHero.backup(destCity, range, dPick?.name, shade17), 13.5f, GymColors.WARN, topDp = 6).setOnClickListener { RouteUi.open(a, dKey) }
+        }
+
+        // move a lot: steps against 20k, per hour to 21:00, a bar
+        StepsStore.view(a)?.let { v ->
+            val st = v.steps[today] ?: 0
+            val met = st >= Steps.TRAVEL_LINE
+            panelText(a, panel, MoveHero.steps(st, Steps.TRAVEL_LINE, nowMin), 13.5f, if (met) GymColors.GOOD else RouteColors.WATER, topDp = 10)
+            GymUi(a).addView(panel, TravelUi.ProgressView(a, st / Steps.TRAVEL_LINE.toDouble(), if (met) GymColors.GOOD else RouteColors.WATER), GymUi(a).dp(7), 6)
+        }
+
+        // other sessions today (gym, a second run): the same rows as a normal day
+        val others = FocusToday.shown(todays) { GymPlan.isGym(it) }.filter { it !== runW && (FocusToday.isRun(it) || GymPlan.isGym(it) || it.type.contains("Ride", true)) }
+        FocusToday.rows(others, null, null, { WidgetRenderer.meta(it) }) { it.activityId != null || DayRemove.removable(it) }.forEachIndexed { i, r ->
+            val w = others[i]
+            sessionRow(a, panel, r, if (GymPlan.isGym(w)) "🏋 " else "", 8) { openSession(a, w, onChange) }
+        }
+        links(a, panel) { RouteUi.open(a, dKey) }
+    }
+
+    /** "Today's plan ›" (opens today's saved plan here, or Plan ahead), "Pick route ›" on a move day, and "Heatmap ›" at the stop. */
+    private fun links(a: Activity, panel: LinearLayout, pickRoute: (() -> Unit)?) {
+        val ui = GymUi(a)
+        val today = LocalDate.now()
+        val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, ui.dp(10), 0, 0) }
+        fun link(t: String, onClick: () -> Unit) = TextView(a).apply {
+            text = t; setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f); setTextColor(GymColors.LINK); setPadding(0, ui.dp(4), ui.dp(16), ui.dp(4))
+            setOnClickListener { onClick() }
+        }
+        val saved = TravelWrites.savedPlan(a).firstOrNull { it.date == today }?.takeIf { it.picks.isNotEmpty() || it.walkMin > 0 }
+        val planBox = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        if (saved != null) for (sec in TravelPlan.Sec.entries) {
+            val sl = saved.slots[sec] ?: continue
+            val what = sl.pick?.title ?: if (sl.use == TravelPlan.Use.WALK) "${if (sl.hike) "Hike" else "Walk"} ${Fmt.dur(sl.walkMin)}" else continue
+            ui.row(planBox, "${sec.label} ${sec.range}", what, PANEL_TEXT)
+        }
+        row.addView(link("Today's plan ›") {
+            if (saved == null) a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_PLAN))
+            else planBox.visibility = if (planBox.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        })
+        if (pickRoute != null) row.addView(link("Pick route ›") { pickRoute() })
+        row.addView(View(a), LinearLayout.LayoutParams(0, 1, 1f))
+        // Strava's running heatmap at the stop (opens in the browser; the stop's place is approximate)
+        val stop = runCatching { TravelStore.uiStop(a) }.getOrNull()   // display: the preview's stop while previewing
+        val home = if (stop?.located == true) null else runCatching { RwStore.load(a) }.getOrNull()
+        val la = stop?.lat ?: home?.lat; val lo = stop?.lon ?: home?.lon
+        if (la != null && lo != null && PlanHistory.isOn(a, "w_heat"))
+            row.addView(link("Heatmap ›") { runCatching { a.startActivity(WidgetRenderer.browserIntent(a, PlanCalc.heatmapUrl(la, lo))) } }.apply { setPadding(0, ui.dp(4), 0, ui.dp(4)) })
+        panel.addView(row)
+        if (saved != null) panel.addView(planBox)
     }
 
     // ---------------------------------------------------------------- rings
@@ -296,6 +690,7 @@ object TravelHome {
         val v = StepsStore.view(a)
         if (c == null && v == null) return
         val card = ui.card(col)
+        card.tag = WEEK_TAG
         ui.label(card, "This week", "Week load — $LOAD_NOTE\n\nLong run — $LONG_NOTE\n\nSteps — travel target 20,000 a day; the week average is over the days with a count.\n\nTap a ring for more.")
         val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(10), 0, 0) }
         fun column(r: FocusRings.Ring, label: String, onTap: () -> Unit) {
@@ -345,32 +740,11 @@ object TravelHome {
         ui.text(box, LOAD_NOTE, 12.5f, GymColors.DIM, top = 10)
         AlertDialog.Builder(a).setTitle("This week's load").setView(box).setPositiveButton("OK", null).show()
     }
-
-    // ---------------------------------------------------------------- trip timeline
-
-    fun timeline(a: Activity, col: LinearLayout) {
-        val trip = runCatching { TravelStore.trip(a) }.getOrNull() ?: return
-        val stops = trip.stops.sortedBy { it.from }
-        if (stops.isEmpty()) return
-        val ui = GymUi(a)
-        val c = ui.card(col)
-        ui.label(c, "Trip", right = "Plan ahead ›", rightColor = GymColors.LINK)
-        c.getChildAt(c.childCount - 1).setOnClickListener { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_PLAN)) }
-        val today = LocalDate.now()
-        val prevStop = if (PreviewStore.active(a)) runCatching { PreviewStore.stop(a) }.getOrNull() else null
-        val pi = prevStop?.let { p -> stops.indexOfFirst { it.from == p.from && it.city == p.city } }?.takeIf { it >= 0 }
-        val prog = pi?.toDouble() ?: FocusText.progress(stops.map { it.from to it.to }, today)
-        val labels = stops.mapIndexed { i, s -> Travel.splitCity(s.city).first to FocusText.dates(s.from, s.to, stops.getOrNull(i - 1)?.to) }
-        ui.addView(c, TimelineView(a, labels, prog) { i ->
-            val s = stops[i]
-            RouteUi.open(a, if (s.located) RouteStore.stopKey(s) else null)
-        }, ui.dp(64), 10)
-    }
 }
 
 /** The hero card: a gradient sky by time of day and weather, layered hills, the sun on its arc (a moon at night). Drawn on Canvas. */
 class HeroView(ctx: Context, phase: TravelSky.Phase, grey: Double, private val sunFrac: Double?) : LinearLayout(ctx) {
-    companion object { const val SPACER_DP = 96 }
+    companion object { const val SPACER_DP = 88 }
 
     private val d = resources.displayMetrics.density
     private val sky = TravelSky.colors(phase, grey)
@@ -434,10 +808,12 @@ class HeroView(ctx: Context, phase: TravelSky.Phase, grey: Double, private val s
 }
 
 /** One ring: a track, the filled part in [color], a big value and a small line in the middle. */
-class RingView(ctx: Context, private val frac: Double, private val color: Int, private val big: String, private val small: String) : View(ctx) {
+class RingView(ctx: Context, private val frac: Double, private val color: Int, private val big: String, private val small: String,
+               private val mini: Boolean = false) : View(ctx) {
     private val d = resources.displayMetrics.density
-    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 8 * d; color = GymColors.TRACK }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 8 * d; strokeCap = Paint.Cap.ROUND; this.color = color }
+    private val sw = if (mini) 4 * d else 8 * d
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = sw; color = if (mini) 0xCC1A1F2A.toInt() else GymColors.TRACK }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = sw; strokeCap = Paint.Cap.ROUND; this.color = color }
     private val bigP = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = GymColors.TEXT; textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD) }
     private val smallP = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = GymColors.DIM; textAlign = Paint.Align.CENTER }
     private val oval = RectF()
@@ -447,14 +823,15 @@ class RingView(ctx: Context, private val frac: Double, private val color: Int, p
     override fun onDraw(c: Canvas) {
         val size = min(width, height).toFloat()
         val cx = width / 2f; val cy = height / 2f
-        val rad = size / 2 - 6 * d
+        val rad = size / 2 - (if (mini) 3 * d else 6 * d)
         oval.set(cx - rad, cy - rad, cx + rad, cy + rad)
+        if (mini) c.drawCircle(cx, cy, rad, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0x990B0E13.toInt() })
         c.drawOval(oval, track)
         val sweep = (frac.coerceIn(0.0, 1.0) * 360).toFloat()
         if (sweep > 0) c.drawArc(oval, -90f, sweep, false, fill)
-        val inner = rad * 2 - 20 * d
-        bigP.textSize = 19 * d
-        while (bigP.measureText(big) > inner && bigP.textSize > 11 * d) bigP.textSize -= 1 * d
+        val inner = rad * 2 - (if (mini) 8 * d else 20 * d)
+        bigP.textSize = if (mini) 11 * d else 19 * d
+        while (bigP.measureText(big) > inner && bigP.textSize > (if (mini) 7 * d else 11 * d)) bigP.textSize -= 0.5f * d
         smallP.textSize = 10.5f * d
         while (smallP.measureText(small) > inner && smallP.textSize > 8 * d) smallP.textSize -= 0.5f * d
         c.drawText(big, cx, cy + (if (small.isEmpty()) bigP.textSize / 3 else 0f), bigP)
