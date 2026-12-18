@@ -112,9 +112,9 @@ object StepsCheckUi {
         val c = ui.card(col)
         ui.label(c, "Check steps · Garmin only", "Only Garmin Connect's steps (via Health Connect) are compared; other apps' counts are never used or added. " +
             "A day doesn't match when the counts differ by 1,000 steps or more and by 5% or more. Today is checked from 21:00. " +
-            "Health Connect's own day total is shown too (it can count the same steps twice). Tap any number to use it, or intervals.icu's to type your own: " +
-            "higher or lower, your call. The number you confirm goes to intervals.icu and, when allowed, to Health Connect as this app's count for the day " +
-            "(put Training Today first in Health Connect › Steps › App priority so its total follows).")
+            "Health Connect's own day total is shown too (it can count the same steps twice: then it's red). Tap the right number: intervals.icu's keeps it, " +
+            "Garmin's or Health Connect's replaces it; the pop-up also lets you type another. Green box = Garmin's number, the one to use when intervals.icu is off. " +
+            "✓ = what intervals.icu has now, after your tap. The number you confirm goes to " + dest(a) + ".")
         if (!garmin) {
             ui.text(c, "No Garmin in Health Connect", 20f, GymColors.WARN, bold = true, top = 6)
             ui.text(c, "Garmin Connect → Settings → Connected Apps → Health Connect → Steps on. Until then you can type your own count on any day.", 13f, GymColors.DIM, top = 2)
@@ -123,7 +123,9 @@ object StepsCheckUi {
                 if (mism.isEmpty()) GymColors.GOOD else GymColors.WARN, bold = true, top = 6)
             ui.text(c, "Last $span days · $matches match" + if (noG > 0) " · $noG without Garmin" else "", 13.5f, GymColors.DIM, top = 2)
         }
-        ui.text(c, "Tap a number to use it, or intervals.icu's to type your own. Undo any time.", 12.5f, GymColors.FAINT, top = 4)
+        ui.text(c, "Tap the right number. Red = counted twice. ✓ = set by you. Undo any time.", 12.5f, GymColors.FAINT, top = 4)
+        ui.text(c, if (StepsHcWrite.granted(a)) "Writes go to intervals.icu and Health Connect ✓" else "Writes go to intervals.icu only: Health Connect writing is off",
+            12.5f, if (StepsHcWrite.granted(a)) GymColors.GOOD else GymColors.WARN, top = 2)
         if (!StepsHcWrite.granted(a)) ui.button(c, "Also fix Health Connect (allow writing steps)") { if (!StepsHcWrite.request(a)) ui.toast(HcAsk.failText()) }
         if (mism.any { it.hc.doubled }) ui.text(c, StepsCheck.DOUBLE_HINT, 12.5f, GymColors.WARN, top = 6)
 
@@ -142,55 +144,66 @@ object StepsCheckUi {
 
         if (fixable.size > 1) ui.button(c, "Use Garmin for all ${fixable.size}", primary = true) { confirmAll(a, ui, fixable, "Garmin", onChange) }
         if (fixes.isNotEmpty()) ui.button(c, "Undo all (${fixes.size})") { undoAll(a, ui, fixes.values.toList(), onChange) }
-        ui.text(c, "Writes only that day's steps (intervals.icu, and Health Connect when allowed). Old numbers kept: Undo each day or all, any time. Nothing is written until you tap.",
+        ui.text(c, "Writes only that day's steps (" + dest(a) + "). Old numbers kept: Undo each day or all, any time. Nothing is written until you tap.",
             12.5f, GymColors.DIM, top = 12)
     }
 
     /** Health Connect's own total for the day (all sources, its priority), else the merged count when Garmin is missing. */
     private fun hcTotal(d: StepsCheck.Day): Int? = d.aggregate ?: d.deduped.takeIf { !d.garmin && it > 0 }
 
+    /** Where a tap's number goes, said plainly (no "when allowed"). */
+    private fun dest(a: Activity) = if (StepsHcWrite.granted(a)) "intervals.icu and Health Connect" else "intervals.icu only (Health Connect writing is off)"
+
     private fun row(a: Activity, ui: GymUi, table: LinearLayout, r: StepsCheck.Row, fix: FixLog.Rec?, onChange: () -> Unit) {
         val pending = r.state == StepsCheck.State.TODAY_PENDING
         val mis = r.state == StepsCheck.State.MISMATCH
-        val type = { typeDialog(a, ui, r, onChange) }
-        val use = { n: Int -> confirmOne(a, ui, r.date, r.icu, n, onChange) }
+        val use = { n: Int, src: String -> confirmOne(a, ui, r, n, src, onChange) }
         val hcN = hcTotal(r.hc)
-        val doubled = hcN != null && r.hc.garmin && hcN >= StepsCheck.DOUBLED_RATIO * r.hc.count
+        // counted twice: Health Connect ≈ 2× Garmin, or (no Garmin) its total is ≈ 2× the merged count of its sources
+        val doubled = hcN != null && (if (r.hc.garmin) hcN >= StepsCheck.DOUBLED_RATIO * r.hc.count else r.hc.doubled)
         val day = cell(ui, if (pending) "today" else dayText(r.date), GymColors.TEXT)
         fun box(v: View) = LinearLayout(a).apply { gravity = Gravity.END; addView(v) }
+        // Health Connect's number is never the green box (it can be a double count); red when counted twice
         val hcCell: View = when {
             hcN == null -> right(cell(ui, "—", GymColors.FAINT))
-            fix == null && !pending && !r.hc.garmin && hcN != r.icu -> box(pill(ui, Steps.fmt(hcN)) { use(hcN) })
-            fix == null && !pending && hcN != r.icu -> typeCell(ui, Steps.fmt(hcN), if (doubled) GymColors.BAD else GymColors.TEXT) { use(hcN) }
+            fix == null && !pending && hcN != r.icu -> typeCell(ui, Steps.fmt(hcN), if (doubled) GymColors.BAD else GymColors.TEXT) { use(hcN, "Health Connect") }
             else -> right(cell(ui, Steps.fmt(hcN), if (doubled) GymColors.BAD else GymColors.DIM, true))
         }
+        val gText = if (r.noGarmin) "none" else Steps.fmt(r.hc.count)
         if (fix != null) {
+            // the ✓ sits on intervals.icu's number (what it has now); Garmin's column keeps Garmin's own count
             val was = fix.before?.optInt("steps")?.takeIf { it > 0 }
-            val icu = right(cell(ui, Steps.fmt(was ?: r.icu), GymColors.FAINT, true)).apply { paintFlags = paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG }
-            val now = right(cell(ui, "${Steps.fmt(r.icu)} ✓", GymColors.GOOD, true))
-            line(table, ui, day to 1f, icu to 1.05f, hcCell to 1f, now to 1.05f)
-            val from = when { r.hc.garmin && r.hc.count == r.icu -> "Set from Garmin"; hcN == r.icu -> "Set from Health Connect"; else -> "Typed by you" }
-            sub(ui, table, "$from · ", "Undo") { confirmUndo(a, ui, fix, onChange) }
+            val icu = right(cell(ui, "${Steps.fmt(r.icu)} ✓", GymColors.GOOD, true))
+            val g = right(cell(ui, gText, if (r.noGarmin) GymColors.WARN else GymColors.DIM, true, if (r.noGarmin) 13f else 14.5f))
+            line(table, ui, day to 1f, icu to 1.05f, hcCell to 1f, g to 1.05f)
+            val from = when {
+                was == r.icu -> "Kept"
+                r.hc.garmin && r.hc.count == r.icu -> "Set from Garmin"
+                hcN == r.icu -> "Set from Health Connect"
+                else -> "Typed by you"
+            }
+            sub(ui, table, (if (was != null && was != r.icu) "was ${Steps.fmt(was)} · " else "") + "$from · ", "Undo") { confirmUndo(a, ui, fix, onChange) }
             // the app's day record only wins when Training Today is first in Health Connect's Steps priority; otherwise it adds on top
-            // with Garmin first in Health Connect, its total showing Garmin's count is expected; anything else means steps are being added on top
             if (StepsHcWrite.granted(a) && hcN != null && hcN != r.icu && !(r.hc.garmin && hcN == r.hc.count))
                 ui.text(table, "Health Connect shows ${Steps.fmt(hcN)}: something is adding on top. Check Health Connect › Steps › App priority (Garmin first) · Open ›", 12f, GymColors.WARN)
                     .setOnClickListener { openHc(a, ui) }
             return
         }
         val icuCell: TextView = if (pending) right(cell(ui, Steps.fmt(r.icu), GymColors.DIM, true))
-            else typeCell(ui, Steps.fmt(r.icu), if (mis || r.noGarmin) GymColors.TEXT else GymColors.DIM, type)
+            else typeCell(ui, Steps.fmt(r.icu), if (mis || r.noGarmin) GymColors.TEXT else GymColors.DIM) { use(r.icu, "intervals.icu") }
         val gCell: View = when {
             pending -> right(cell(ui, "at 21:00", GymColors.FAINT, sp = 12.5f))
             r.noGarmin -> right(cell(ui, "none", GymColors.WARN, sp = 13f))
-            r.fixable -> box(pill(ui, Steps.fmt(r.hc.count)) { use(r.hc.count) })
-            else -> right(cell(ui, Steps.fmt(r.hc.count), GymColors.DIM, true))
+            r.fixable -> box(pill(ui, Steps.fmt(r.hc.count)) { use(r.hc.count, "Garmin") })
+            else -> right(cell(ui, Steps.fmt(r.hc.count), GymColors.DIM, true).apply { setOnClickListener { use(r.hc.count, "Garmin") } })
         }
         line(table, ui, day to 1f, icuCell to 1.05f, hcCell to 1f, gCell to 1.05f)
+        val srcs = r.hc.origins.keys.joinToString(", ") { StepsCheckRun.originLabel(it) }
         when {
+            doubled && r.noGarmin -> ui.text(table, "No Garmin · Health Connect counts twice ($srcs) · Open ›", 12f, GymColors.BAD).setOnClickListener { openHc(a, ui) }
             doubled && (mis || r.fixable) -> ui.text(table, "Health Connect ≈ 2× Garmin: counted twice · Open ›", 12f, GymColors.BAD).setOnClickListener { openHc(a, ui) }
-            r.fixable -> ui.text(table, "${if (r.hc.count < r.icu) "−" else "+"}${Steps.fmt(kotlin.math.abs(r.icu - r.hc.count))} · tap a number to use it, or intervals.icu to type", 12f, GymColors.FAINT)
-            r.noGarmin -> ui.text(table, "No Garmin · " + (r.hc.origins.keys.joinToString(", ") { StepsCheckRun.originLabel(it) }.ifEmpty { "tap intervals.icu to type your own" }), 12f, GymColors.FAINT)
+            r.fixable -> ui.text(table, "${if (r.hc.count < r.icu) "−" else "+"}${Steps.fmt(kotlin.math.abs(r.icu - r.hc.count))} · tap the right number", 12f, GymColors.FAINT)
+            r.noGarmin -> ui.text(table, "No Garmin · " + srcs.ifEmpty { "tap intervals.icu's number to keep it" }, 12f, GymColors.FAINT)
         }
     }
 
@@ -218,7 +231,7 @@ object StepsCheckUi {
         }
         val box = LinearLayout(a).apply { setPadding(ui.dp(20), ui.dp(8), ui.dp(20), 0); addView(et, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
         AlertDialog.Builder(a).setTitle("Steps for ${dayText(r.date)}")
-            .setMessage("intervals.icu has ${Steps.fmt(r.icu)}. Type the right count for that day; it goes to intervals.icu (and Health Connect when allowed). Undo puts the old one back.")
+            .setMessage("intervals.icu has ${Steps.fmt(r.icu)}. Type the right count for that day; it goes to ${dest(a)}. Undo puts the old one back.")
             .setView(box)
             .setPositiveButton("Save") { _, _ ->
                 val n = et.text.toString().trim().replace(",", "").toIntOrNull()
@@ -235,11 +248,19 @@ object StepsCheckUi {
         ui.toast(PreviewStore.NOTHING_SAVED); return true
     }
 
-    private fun confirmOne(a: Activity, ui: GymUi, date: LocalDate, icu: Int, n: Int, onChange: () -> Unit) {
+    /** One tap on a number: use it (or keep intervals.icu's), or type another. */
+    private fun confirmOne(a: Activity, ui: GymUi, r: StepsCheck.Row, n: Int, src: String, onChange: () -> Unit) {
         if (blockedByPreview(a, ui)) return
-        AlertDialog.Builder(a).setTitle("Use ${Steps.fmt(n)} for ${dayText(date)}?")
-            .setMessage("Writes only that day's steps in intervals.icu (now ${Steps.fmt(icu)})" + (if (StepsHcWrite.granted(a)) " and Health Connect" else "") + ". The old number is kept: Undo puts it back.")
-            .setPositiveButton("Write") { _, _ -> runWrites(a, ui, onChange) { listOf(runCatching { StepsCheckRun.fix(a, date, n) }) } }
+        val keep = n == r.icu
+        val hc = StepsHcWrite.granted(a)
+        AlertDialog.Builder(a).setTitle(if (keep) "Keep ${Steps.fmt(n)} for ${dayText(r.date)}?" else "Use ${src}'s ${Steps.fmt(n)} for ${dayText(r.date)}?")
+            .setMessage(
+                (if (keep) "intervals.icu already has this, so it stays. The day is marked as checked ✓" + (if (hc) " and Health Connect gets the same count." else ".")
+                else "intervals.icu now has ${Steps.fmt(r.icu)}. Writes ${Steps.fmt(n)} to ${dest(a)}.") +
+                (if (!hc) "\n\nHealth Connect writing is off: tap \"Also fix Health Connect\" on the card to turn it on." else "") +
+                "\n\nThe old number is kept: Undo puts it back.")
+            .setPositiveButton(if (keep) "Keep" else "Use") { _, _ -> runWrites(a, ui, onChange) { listOf(runCatching { StepsCheckRun.fix(a, r.date, n) }) } }
+            .setNeutralButton("Type another") { _, _ -> typeDialog(a, ui, r, onChange) }
             .setNegativeButton("Cancel", null).show()
     }
 
@@ -247,7 +268,7 @@ object StepsCheckUi {
         if (blockedByPreview(a, ui)) return
         AlertDialog.Builder(a).setTitle("Fix ${rows.size} day${if (rows.size == 1) "" else "s"} with $src's numbers?")
             .setMessage(rows.joinToString("\n") { "${dayText(it.date)}: ${Steps.fmt(it.icu)} → ${Steps.fmt(it.hc.count)}" } +
-                "\n\nWrites only those days' steps (intervals.icu, and Health Connect when allowed). Undo each day or all, any time.")
+                "\n\nWrites only those days' steps (" + dest(a) + "). Undo each day or all, any time.")
             .setPositiveButton("Fix all") { _, _ -> runWrites(a, ui, onChange) { rows.map { r -> runCatching { StepsCheckRun.fix(a, r.date, r.hc.count) } } } }
             .setNegativeButton("Cancel", null).show()
     }
@@ -267,12 +288,20 @@ object StepsCheckUi {
 
     private fun runWrites(a: Activity, ui: GymUi, onChange: () -> Unit, undo: Boolean = false, work: () -> List<Result<FixLog.Rec>>) {
         Thread {
+            StepsCheckRun.resetHc()
             val res = work()
+            val hcPart = when {
+                undo -> ""
+                StepsCheckRun.hcFailed > 0 -> " · Health Connect failed: ${StepsCheckRun.hcErr}"
+                StepsCheckRun.hcWritten > 0 -> " · Health Connect ✓"
+                StepsCheckRun.hcOff > 0 -> " · Health Connect: writing off"
+                else -> ""
+            }
             val ok = res.count { it.isSuccess }
             val err = res.firstNotNullOfOrNull { it.exceptionOrNull() }
             a.runOnUiThread {
                 ui.toast(when {
-                    err == null -> if (undo) "Old step count${if (ok == 1) "" else "s"} put back in intervals.icu" else "Steps fixed in intervals.icu ($ok day${if (ok == 1) "" else "s"}) · Undo any time"
+                    err == null -> if (undo) "Old step count${if (ok == 1) "" else "s"} put back in intervals.icu" else "intervals.icu ✓ ($ok day${if (ok == 1) "" else "s"})$hcPart · Undo any time"
                     ok > 0 -> "$ok done; one failed: ${err?.message ?: err?.javaClass?.simpleName}"
                     else -> "Not written: ${err?.message ?: err?.javaClass?.simpleName}"
                 })

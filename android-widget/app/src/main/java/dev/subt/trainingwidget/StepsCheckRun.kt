@@ -202,6 +202,13 @@ object StepsCheckRun {
     fun fixes(ctx: Context): Map<String, FixLog.Rec> =
         FixLog.all(ctx).filter { it.why == FixLog.Why.STEPS_FIX && it.kind == FixLog.Kind.WELLNESS && !it.undone && !it.pending }.associateBy { it.date }
 
+    /** What the last taps did in Health Connect (reset before each batch of taps), so the toast can say it plainly. */
+    @Volatile var hcWritten = 0
+    @Volatile var hcOff = 0
+    @Volatile var hcFailed = 0
+    @Volatile var hcErr: String? = null
+    fun resetHc() { hcWritten = 0; hcOff = 0; hcFailed = 0; hcErr = null }
+
     /** Writes [steps] as [date]'s steps in intervals.icu (only the steps field), the old count kept for Undo. Blocking; on a tap only. */
     fun fix(ctx: Context, date: LocalDate, steps: Int): FixLog.Rec {
         if (PreviewStore.active(ctx)) throw IllegalStateException(PreviewStore.NOTHING_SAVED)
@@ -215,7 +222,9 @@ object StepsCheckRun {
             FixWrite.recorded(ctx, rec) { api.updateWellness(date.toString(), StepsCheck.fixBody(steps)) }
             StepsStore.merge(ctx, mapOf(date.toString() to steps))
             DebugLog.decision(ctx, "steps check: $date steps ${cur} → $steps (tap)")
-            runCatching { StepsHcWrite.write(ctx, date, steps, rec.id) }.onFailure { DebugLog.error("steps check: Health Connect write $date", it) }
+            runCatching { StepsHcWrite.write(ctx, date, steps, rec.id) }
+                .onSuccess { if (it) hcWritten++ else hcOff++ }
+                .onFailure { hcFailed++; hcErr = it.message ?: it.javaClass.simpleName; DebugLog.error("steps check: Health Connect write $date", it) }
             rec
         }
     }
