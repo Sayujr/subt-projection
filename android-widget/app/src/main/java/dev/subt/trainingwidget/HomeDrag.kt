@@ -54,3 +54,30 @@ object HomeDrag {
         return out
     }
 }
+
+/** More › Reorder Today: the Today cards in a list with ▲ / ▼ (the same order the long-press drag and Settings › Home screen change). */
+object HomeReorder {
+    fun open(a: Activity, onChange: () -> Unit) {
+        val ui = GymUi(a)
+        var order = HomeOrder.load(a)
+        val list = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(ui.dp(16), ui.dp(8), ui.dp(16), 0) }
+        fun fill() {
+            list.removeAllViews()
+            for ((i, key) in order.withIndex()) {
+                val r = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(0, ui.dp(4), 0, ui.dp(4)) }
+                r.addView(android.widget.TextView(a).apply { text = HomeOrder.CARDS[key] ?: key; setTextColor(GymColors.TEXT); textSize = 15f },
+                    android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                for ((t, by) in listOf("▲" to -1, "▼" to 1)) r.addView(android.widget.TextView(a).apply {
+                    text = t; textSize = 18f; setPadding(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(4))
+                    val ok = (by < 0 && i > 0) || (by > 0 && i < order.size - 1)
+                    setTextColor(if (ok) GymColors.LINK else GymColors.FAINT)
+                    if (ok) setOnClickListener { order = HomeOrder.move(order, key, by); HomeOrder.save(a, order); fill() }
+                })
+                list.addView(r)
+            }
+        }
+        fill()
+        android.app.AlertDialog.Builder(a).setTitle("Reorder Today").setView(android.widget.ScrollView(a).apply { addView(list) })
+            .setPositiveButton("Done") { _, _ -> onChange() }.setOnDismissListener { onChange() }.show()
+    }
+}

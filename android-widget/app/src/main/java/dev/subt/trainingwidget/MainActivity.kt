@@ -291,6 +291,8 @@ class MainActivity : Activity() {
                 pm.menu.add(0, 94, 94, "🍽   Food")
                 pm.menu.add(0, 93, 93, "📈   Trends")
                 pm.menu.add(0, 92, 92, "⚠   Needs a look")
+                pm.menu.add(0, 91, 91, "📅   Calendar")
+                pm.menu.add(0, 90, 90, "↕   Reorder Today")
                 pm.menu.add(0, 96, 96, "▤   Years")
                 pm.menu.add(0, 95, 95, "▦   Widgets")
                 pm.menu.add(0, 98, 98, "↗   Open intervals.icu")
@@ -304,6 +306,8 @@ class MainActivity : Activity() {
                     else if (item.itemId == 94) FoodActivity.open(this@MainActivity)
                     else if (item.itemId == 93) TrendsActivity.open(this@MainActivity)
                     else if (item.itemId == 92) Issues.openNow(this@MainActivity)
+                    else if (item.itemId == 91) CalendarActivity.open(this@MainActivity)
+                    else if (item.itemId == 90) HomeReorder.open(this@MainActivity) { if (tab == Tab.HOME) drawContent() }
                     else if (item.itemId == 99) startActivity(Intent(this@MainActivity, SetupActivity::class.java))
                     else { tab = Tab.entries[item.itemId]; show() }
                     true

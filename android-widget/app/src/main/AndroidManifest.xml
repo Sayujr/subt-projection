@@ -91,6 +91,9 @@
         <activity
             android:name=".TrendsActivity"
             android:exported="false" />
+        <activity
+            android:name=".CalendarActivity"
+            android:exported="false" />
 
         <!-- Food from Cadence: a closed day shared here is written to Health Connect; also the Food screen (More › Food) -->
         <activity

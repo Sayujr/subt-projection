@@ -915,6 +915,23 @@ class IcuApi(private val creds: Credentials) {
         return HrPower(a.optNum("icu_ftp")?.takeIf { it > 0 }, a.optNum("lthr")?.takeIf { it > 100 }, one("watts"), one("heartrate"))
     }
 
+    /** Every calendar event (workouts, notes, races) for [start]..[end], raw (read only; the calendar). */
+    fun fetchEventsRaw(start: LocalDate, end: LocalDate): List<JSONObject> {
+        val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        return getArray("/athlete/$ath/events", mapOf("oldest" to start.toString(), "newest" to end.plusDays(1).toString())).objects()
+            .filter { it.optString("start_date_local").take(10) in start.toString()..end.toString() && it.optLong("id") !in BuildPending.hidden }
+    }
+
+    /** Completed activities for [start]..[end], raw (read only; the calendar). */
+    fun fetchActivitiesRaw(start: LocalDate, end: LocalDate): List<JSONObject> {
+        val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        return getArray("/athlete/$ath/activities", mapOf("oldest" to start.toString(), "newest" to end.plusDays(1).toString())).objects()
+            .filter { it.optString("start_date_local").take(10) in start.toString()..end.toString() }
+    }
+
+    /** intervals.icu's own week rows (athlete-summary) for [start]..[end] (read only; the calendar's week cards). */
+    fun fetchSummaryWeeks(start: LocalDate, end: LocalDate): List<JSONObject> = summaryRows(start, end)
+
     /** Wellness records for [oldest]..[newest] (read only; the food check). */
     fun fetchWellnessRange(oldest: LocalDate, newest: LocalDate): List<JSONObject> {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
