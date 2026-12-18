@@ -118,10 +118,11 @@ class StepsCheckTest {
         assertEquals("other apps' counts are never used", StepsCheck.State.NO_GARMIN, row.state)
         assertTrue(row.noGarmin); assertTrue(row.typeable)
         assertFalse("no one-tap fix without Garmin", row.fixable)
-        assertTrue(StepsCheck.typedOk(12000, 30000))
-        assertFalse("never raised", StepsCheck.typedOk(31000, 30000))
-        assertFalse(StepsCheck.typedOk(null, 30000))
-        assertFalse(StepsCheck.typedOk(0, 30000))
+        assertTrue(StepsCheck.typedOk(12000))
+        assertTrue("you may raise it too", StepsCheck.typedOk(31000))
+        assertFalse(StepsCheck.typedOk(null))
+        assertFalse(StepsCheck.typedOk(0))
+        assertFalse(StepsCheck.typedOk(StepsCheck.MAX_STEPS + 1))
     }
 
     @Test fun dayRoundTripsThroughJson() {
@@ -150,10 +151,10 @@ class StepsCheckTest {
         assertTrue(before[1].fixable)
         assertEquals(StepsCheck.State.MATCH, before[2].state)
         assertEquals(StepsCheck.State.MISMATCH, StepsCheck.rows(icu, h, today, 21).first().state)
-        // Garmin higher: a mismatch, but never a fix (the app doesn't raise a count)
+        // Garmin higher: a mismatch you can fix either way, but not one to nag about
         val up = StepsCheck.rows(mapOf(day to 10000), mapOf(day to hc(day, 14000)), today, 12).single()
         assertEquals(StepsCheck.State.MISMATCH, up.state)
-        assertFalse(up.fixable)
+        assertTrue(up.fixable); assertFalse(up.icuHigh)
         // only the last 90 days
         val old = today.minusDays(120)
         assertTrue(StepsCheck.rows(mapOf(old to 30000), mapOf(old to hc(old, 10000)), today, 12).isEmpty())

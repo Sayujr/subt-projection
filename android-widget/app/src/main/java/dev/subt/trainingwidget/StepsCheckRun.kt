@@ -15,7 +15,7 @@ import java.time.LocalTime
 import java.time.Period
 import java.time.ZoneId
 
-/** The real Health Connect behind [HcStepsSource]: read only (READ_STEPS), never writes. */
+/** The real Health Connect behind [HcStepsSource] (READ_STEPS). This app's own day records ([StepsHcWrite]) are left out of the raw records; Health Connect's total includes them. */
 class HealthConnectSteps(private val ctx: Context, private val zone: ZoneId = ZoneId.systemDefault()) : HcStepsSource {
     override fun status(): HcStepsSource.Status {
         if (!StepsCheckRun.available(ctx)) return HcStepsSource.Status.UNAVAILABLE
@@ -32,7 +32,7 @@ class HealthConnectSteps(private val ctx: Context, private val zone: ZoneId = Zo
         val end = to.plusDays(1).atStartOfDay(zone).toInstant()
         do {
             val r = client.readRecords(ReadRecordsRequest(StepsRecord::class, TimeRangeFilter.between(start, end), pageSize = 5000, pageToken = token))
-            for (rec in r.records) out += RawSteps(rec.metadata.dataOrigin.packageName, rec.startTime.epochSecond, rec.endTime.epochSecond, rec.count)
+            for (rec in r.records) if (rec.metadata.dataOrigin.packageName != ctx.packageName) out += RawSteps(rec.metadata.dataOrigin.packageName, rec.startTime.epochSecond, rec.endTime.epochSecond, rec.count)
             token = r.pageToken
             pages++
         } while (!token.isNullOrEmpty() && pages < 40)
@@ -64,7 +64,7 @@ object StepsCheckRun {
     /** True when a recent day (last 14) has intervals.icu steps too high against Garmin (a fix to look at): the amber dot on the steps pill. */
     fun needsAttention(ctx: Context, today: LocalDate = LocalDate.now()): Boolean = runCatching {
         StepsCheck.rows(StepsStore.all(ctx), days(ctx), today, java.time.LocalTime.now().hour)
-            .any { it.fixable || (it.unsure && it.hc.count < it.icu) }
+            .any { it.icuHigh }
     }.getOrDefault(false)
 
     fun useLower(ctx: Context): Boolean = sp(ctx).getBoolean("use_lower", true)
@@ -209,12 +209,13 @@ object StepsCheckRun {
         return IcuWriteLock.hold {
             val api = IcuApi(creds)
             val cur = api.fetchSteps(date, date)[date.toString()] ?: throw IllegalStateException("intervals.icu has no steps for ${Gym.dayLabel(date)}")
-            if (!StepsCheck.typedOk(steps, cur)) throw IllegalStateException("intervals.icu has ${Steps.fmt(cur)} for ${Gym.dayLabel(date)}: not changed (the app only lowers a count)")
+            if (!StepsCheck.typedOk(steps)) throw IllegalStateException("${Steps.fmt(steps)} isn't a step count")
             val rec = FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), date.toString(), FixLog.Why.STEPS_FIX, FixLog.Kind.WELLNESS, date.toString(),
                 "Steps · ${Gym.dayLabel(date)}", StepsCheck.undoBody(cur), StepsCheck.fixBody(steps))
             FixWrite.recorded(ctx, rec) { api.updateWellness(date.toString(), StepsCheck.fixBody(steps)) }
             StepsStore.merge(ctx, mapOf(date.toString() to steps))
             DebugLog.decision(ctx, "steps check: $date steps ${cur} → $steps (tap)")
+            runCatching { StepsHcWrite.write(ctx, date, steps, rec.id) }.onFailure { DebugLog.error("steps check: Health Connect write $date", it) }
             rec
         }
     }
@@ -223,6 +224,7 @@ object StepsCheckRun {
     fun undo(ctx: Context, rec: FixLog.Rec) {
         if (PreviewStore.active(ctx)) throw IllegalStateException(PreviewStore.NOTHING_SAVED)
         IcuWriteLock.hold { FixLog.undo(ctx, rec) }
+        runCatching { StepsHcWrite.undo(ctx, LocalDate.parse(rec.date), rec.id) }.onFailure { DebugLog.error("steps check: Health Connect undo ${rec.date}", it) }
     }
 
     // ---------------------------------------------------------------- 21:00 notice
@@ -270,5 +272,60 @@ object StepsCheckRun {
         if (d.duplicates > 0) parts += "${d.duplicates} duplicate${if (d.duplicates == 1) "" else "s"} dropped"
         d.aggregate?.let { parts += "Health Connect total ${Steps.fmt(it)}" }
         return parts.joinToString(" · ")
+    }
+}
+
+/**
+ * The count you confirmed for a day, into Health Connect: one StepsRecord of this app over the whole local day (`clientRecordId = tt-steps-<date>`).
+ * Health Connect can't change other apps' records; with Training Today first in Health Connect's Steps priority, its day total becomes this count.
+ * Only this app's records are ever deleted. The count it replaced (or none) is kept per fix for Undo. Needs WRITE_STEPS; skipped without it.
+ */
+object StepsHcWrite {
+    const val REQ = 4713
+    val WRITE: String get() = HealthPermission.getWritePermission(StepsRecord::class)
+    private fun sp(ctx: Context) = ctx.getSharedPreferences("steps_hc_write", Context.MODE_PRIVATE)
+    fun cid(date: LocalDate) = "tt-steps-$date"
+
+    fun granted(ctx: Context): Boolean = runCatching {
+        runBlocking { HealthConnectClient.getOrCreate(ctx).permissionController.getGrantedPermissions() }.contains(WRITE)
+    }.getOrDefault(false)
+
+    fun request(a: Activity): Boolean = HcAsk.request(a, setOf(WRITE), REQ, "steps (write)")
+
+    /** This app's count for [date] in Health Connect, or null. */
+    private suspend fun own(ctx: Context, client: HealthConnectClient, date: LocalDate, zone: ZoneId): StepsRecord? {
+        val r = client.readRecords(ReadRecordsRequest(StepsRecord::class,
+            TimeRangeFilter.between(date.atStartOfDay(zone).toInstant(), date.plusDays(1).atStartOfDay(zone).toInstant()),
+            dataOriginFilter = setOf(androidx.health.connect.client.records.metadata.DataOrigin(ctx.packageName)), pageSize = 100))
+        return r.records.firstOrNull { it.metadata.clientRecordId == cid(date) }
+    }
+
+    private suspend fun put(ctx: Context, client: HealthConnectClient, date: LocalDate, n: Int?, zone: ZoneId) {
+        client.deleteRecords(StepsRecord::class, recordIdsList = emptyList(), clientRecordIdsList = listOf(cid(date)))
+        if (n == null || n <= 0) return
+        val start = date.atStartOfDay(zone); val end = date.plusDays(1).atStartOfDay(zone).minusSeconds(1)
+        client.insertRecords(listOf(StepsRecord(startTime = start.toInstant(), startZoneOffset = start.offset, endTime = end.toInstant(), endZoneOffset = end.offset,
+            count = n.toLong(), metadata = androidx.health.connect.client.records.metadata.Metadata(clientRecordId = cid(date),
+                clientRecordVersion = System.currentTimeMillis(), recordingMethod = androidx.health.connect.client.records.metadata.Metadata.RECORDING_METHOD_MANUAL_ENTRY))))
+    }
+
+    /** Writes [n] for [date]; false when not allowed. The count it replaced is kept under [fixId]. */
+    fun write(ctx: Context, date: LocalDate, n: Int, fixId: String, zone: ZoneId = ZoneId.systemDefault()): Boolean {
+        if (!granted(ctx)) return false
+        runBlocking {
+            val client = HealthConnectClient.getOrCreate(ctx)
+            val prev = own(ctx, client, date, zone)?.count?.toInt() ?: 0
+            sp(ctx).edit().putInt(fixId, prev).apply()
+            put(ctx, client, date, n, zone)
+        }
+        return true
+    }
+
+    /** Puts back what was there before fix [fixId] (nothing, or this app's earlier count). */
+    fun undo(ctx: Context, date: LocalDate, fixId: String, zone: ZoneId = ZoneId.systemDefault()) {
+        if (!sp(ctx).contains(fixId) || !granted(ctx)) return
+        val prev = sp(ctx).getInt(fixId, 0)
+        runBlocking { put(ctx, HealthConnectClient.getOrCreate(ctx), date, prev, zone) }
+        sp(ctx).edit().remove(fixId).apply()
     }
 }

@@ -172,8 +172,10 @@ object StepsCheck {
     enum class State { MATCH, MISMATCH, TODAY_PENDING, NO_GARMIN }
 
     data class Row(val date: LocalDate, val hc: Day, val icu: Int, val state: State) {
-        /** Garmin is lower: the only direction the app fixes (it never raises a count). */
-        val fixable: Boolean get() = state == State.MISMATCH && hc.count < icu && !hc.unsure
+        /** Garmin differs: you can use its number either way (your tap decides). */
+        val fixable: Boolean get() = state == State.MISMATCH && !hc.unsure
+        /** intervals.icu is above Garmin: what the dot, the pop-up and the 21:00 notice look for. */
+        val icuHigh: Boolean get() = fixable && hc.count < icu
         val unsure: Boolean get() = state == State.MISMATCH && hc.unsure
         val noGarmin: Boolean get() = state == State.NO_GARMIN
         /** You may type your own count for this day (any day already checked; it must be below intervals.icu's). */
@@ -203,8 +205,9 @@ object StepsCheck {
     /** The body that puts the old count back. */
     fun undoBody(old: Int): JSONObject = JSONObject().put("steps", old)
 
-    /** A typed number is accepted only when it's a real count below intervals.icu's (the app never raises a count). */
-    fun typedOk(typed: Int?, icu: Int): Boolean = typed != null && typed in 1 until icu
+    const val MAX_STEPS = 200_000
+    /** A number you pick or type: any real count, higher or lower (you confirm it's right for that day). */
+    fun typedOk(typed: Int?): Boolean = typed != null && typed in 1..MAX_STEPS
 
     // ---------------------------------------------------------------- walk from steps
 
@@ -238,7 +241,7 @@ object StepsCheck {
     fun notice(rows: List<Row>, today: LocalDate, notified: Set<String>, profile: PhaseNotify.Profile): Notice? {
         if (profile == PhaseNotify.Profile.PRE_RACE || profile == PhaseNotify.Profile.RACE_DAY) return null
         val first = today.minusDays(NOTICE_DAYS.toLong() - 1)
-        val r = rows.filter { (it.fixable || (it.unsure && it.hc.count < it.icu)) && !it.date.isBefore(first) && it.date.toString() !in notified }.maxByOrNull { it.date } ?: return null
+        val r = rows.filter { it.icuHigh && !it.date.isBefore(first) && it.date.toString() !in notified }.maxByOrNull { it.date } ?: return null
         return Notice(r.date, r.icu, r.hc.count, r.hc.garmin)
     }
 }

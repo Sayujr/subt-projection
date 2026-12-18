@@ -17,6 +17,7 @@
     <!-- Check Steps: daily steps from Health Connect (Garmin Connect writes them there), read-only, asked from Streaks › Steps or Settings › Steps.
          Reading in the background is only for the 21:00 check (Android 15+ asks for it separately). -->
     <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <uses-permission android:name="android.permission.health.WRITE_STEPS" />
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
     <!-- Food: each day you close in Cadence and share here is written to Health Connect (one nutrition record per food); reading is only
          for this app's own records, to replace or remove a corrected day. Never weight. -->
