@@ -149,18 +149,20 @@ class CalLibraryPanel(
     private fun row(it: Library.Item, trash: Boolean): View {
         val lv = level[it.id] ?: 0
         val r = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; background = box(); setPadding(ui.dp(8), ui.dp(6), ui.dp(8), ui.dp(6)); tag = "w${it.id}" }
+        // short row: the full name (2 lines), then time · load with the step shape small on the right
         r.addView(TextView(a).apply {
             text = it.name; setTextColor(if (trash) GymColors.DIM else GymColors.TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); maxLines = if (lv > 0) 3 else 1; ellipsize = android.text.TextUtils.TruncateAt.END
-        })
-        r.addView(TextView(a).apply {
-            text = listOfNotNull(it.seconds.takeIf { s -> s > 0 }?.let { s -> Fmt.durSec(s) }, it.load?.let { l -> "Load $l" }, it.type.takeIf { t -> t.isNotBlank() && t != "Run" })
-                .joinToString(" · ")
-            setTextColor(GymColors.DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); maxLines = if (lv > 0) 4 else 2; ellipsize = android.text.TextUtils.TruncateAt.END
         })
         val ftp = ftpOf()
         val plan = runCatching { WorkoutDetail.flattenPlan(it.doc, ftp) }.getOrDefault(emptyList())
-        if (plan.isNotEmpty()) r.addView(PlanShapeView(a, plan, ftp, scrub = false), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(4) })
+        val line = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
+        line.addView(TextView(a).apply {
+            text = listOfNotNull(it.seconds.takeIf { s -> s > 0 }?.let { s -> Fmt.durSec(s) }, it.load?.let { l -> "$l" }).joinToString(" · ")
+            setTextColor(GymColors.DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (plan.isNotEmpty()) line.addView(PlanShapeView(a, plan, ftp, scrub = false), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f))
+        r.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(2) })
         if (lv >= 1) {
             if (plan.isEmpty()) r.addView(TextView(a).apply { text = "No steps intervals.icu can read"; setTextColor(GymColors.FAINT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f) })
             for (p in plan) {

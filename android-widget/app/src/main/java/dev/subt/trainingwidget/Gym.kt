@@ -19,6 +19,8 @@ import kotlin.math.roundToInt
 object Gym {
     const val KG_TO_LB = 2.20462
     const val ISO_NAME = "Gym · Isometric"
+    /** A travel day's gym: no isometric or compound plan, just "Gym" at the normal load; do whatever you can. */
+    const val TRAVEL_NAME = "Gym"
     const val MIN_GAP = 7
     const val IDEAL_GAP = 9
     const val MAX_LINE = 59
@@ -52,7 +54,7 @@ object Gym {
 
     fun liftOfEventName(name: String): Lift? = Lift.entries.firstOrNull { name.trim() == it.eventName }
     fun isIsoEventName(name: String) = name.trim() == ISO_NAME
-    fun isGymEventName(name: String) = isIsoEventName(name) || liftOfEventName(name) != null
+    fun isGymEventName(name: String) = isIsoEventName(name) || liftOfEventName(name) != null || name.trim() == TRAVEL_NAME
 
     /** Which compound lift a Hevy exercise title is (barbell lifts only), or null. */
     fun liftOfExercise(title: String): Lift? {
@@ -90,8 +92,10 @@ object Gym {
         val avoid: Set<Body> = emptySet(),
         /** Lighter gym week (applied by the user): compounds 2×3 at about 80% of the training max, no top set; isos one work set. */
         val light: Boolean = false,
+        /** A travel day: plain "Gym" at the normal load, no plan. */
+        val travel: Boolean = false,
     ) {
-        val eventName: String get() = when (kind) {
+        val eventName: String get() = if (travel) TRAVEL_NAME else when (kind) {
             Kind.COMPOUND -> lift!!.eventName
             Kind.ISO -> ISO_NAME
             Kind.NONE -> ""
@@ -207,6 +211,7 @@ object Gym {
     fun compoundLoad(isoLoad: Int) = isoLoad * 2
 
     fun loadFor(s: Session, isoLoad: Int): Int {
+        if (s.travel) return isoLoad
         val base = if (s.kind == Kind.COMPOUND) compoundLoad(isoLoad) else isoLoad
         return if (s.light) max(1, Math.round(base * 0.6).toInt()) else base
     }

@@ -349,7 +349,8 @@ object GymCards {
         // only compound-related changes: a day that becomes or stops being a compound
         val dates = changes.mapNotNull { c ->
             when (c) {
-                is GymFlow.Change.Rename -> c.date.takeIf { Gym.liftOfEventName(c.oldName) != null || Gym.liftOfEventName(c.newName) != null }
+                is GymFlow.Change.Rename -> c.date.takeIf { Gym.liftOfEventName(c.oldName) != null || Gym.liftOfEventName(c.newName) != null ||
+                    c.oldName.trim() == Gym.TRAVEL_NAME || c.newName.trim() == Gym.TRAVEL_NAME }
                 is GymFlow.Change.Create -> null
             }
         }.distinct().sorted()
@@ -357,11 +358,13 @@ object GymCards {
         val edits = dates.mapNotNull { d -> want[d]?.let { Gym.Edit(d, it) } }
         val first = edits.first()
         val last = b.hevy.mapNotNull { w -> w.lift?.let { l -> w.date(java.time.ZoneId.systemDefault())?.let { it to l } } }.maxByOrNull { it.first }
-        val why = if (last == null) "No compound logged in Hevy yet." else
+        val why = if (edits.any { it.session.travel }) "Travel days have no gym plan: just \"Gym\" at the normal load, do whatever you can. " +
+            (if (last == null) "" else "Last compound: ${last.second.label.lowercase()} ${ChronoUnit.DAYS.between(last.first, b.today)} days ago.") else if (last == null) "No compound logged in Hevy yet." else
             "Last compound: ${last.second.label.lowercase()} ${ChronoUnit.DAYS.between(last.first, b.today)} days ago. Compounds are re-planned daily from the last one you did; the compound follows its hard run."
-        val title = if (first.session.kind == Gym.Kind.COMPOUND) "${Gym.dayLabel(first.date)} becomes ${first.session.lift!!.label.lowercase()}?" else "Gym plan changed: ${Gym.dayLabel(first.date)} back to isometric?"
+        val travel = edits.filter { it.session.travel }
+        val title = if (travel.isNotEmpty()) "Travel days: ${travel.size} gym day${if (travel.size == 1) "" else "s"} become plain Gym?" else if (first.session.kind == Gym.Kind.COMPOUND) "${Gym.dayLabel(first.date)} becomes ${first.session.lift!!.label.lowercase()}?" else "Gym plan changed: ${Gym.dayLabel(first.date)} back to isometric?"
         return Gym.Suggestion("replan|${first.date}|${edits.size}", title, why,
-            listOf(Gym.Option(edits.joinToString("; ") { "${Gym.dayLabel(it.date)} ${if (it.session.kind == Gym.Kind.COMPOUND) "→ ${it.session.lift!!.label}" else "→ Isometric"}" }, edits)))
+            listOf(Gym.Option(edits.joinToString("; ") { "${Gym.dayLabel(it.date)} ${if (it.session.travel) "→ Gym (travel)" else if (it.session.kind == Gym.Kind.COMPOUND) "→ ${it.session.lift!!.label}" else "→ Isometric"}" }, edits)))
     }
 
     private fun md(d: LocalDate) = "${d.month.name.take(3).lowercase().replaceFirstChar { it.uppercase() }} ${d.dayOfMonth}"
@@ -410,12 +413,18 @@ object GymCards {
     private val selected = HashMap<String, Int>()
 
     /** One suggestion as a card: the options, Apply (with a confirm dialog listing every change) and Keep plan. */
-    fun suggestionCard(ui: GymUi, parent: LinearLayout, b: GymPlan.Built, s: Gym.Suggestion, onChange: () -> Unit) {
+    fun suggestionCard(ui: GymUi, parent: LinearLayout, b: GymPlan.Built, s: Gym.Suggestion, onChange: () -> Unit, strip: Boolean = false) {
         val a = ui.a
-        val c = ui.card(parent)
-        ui.label(c, "Gym · suggested change", "A change is only written to intervals.icu when you tap Apply and confirm. Events are renamed or added, never deleted; Undo puts them back.")
-        ui.text(c, s.title, 20f, GymColors.WARN, bold = true, top = 4)
-        ui.text(c, s.why, 13f, GymColors.DIM, top = 2)
+        val c = if (strip) LinearLayout(a).apply {
+            // inside the Gym · Today card: an amber strip; the why is in that card's ⓘ
+            orientation = LinearLayout.VERTICAL; setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
+            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = ui.dp(12).toFloat(); setColor(0xFF342C16.toInt()) }
+            parent.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(10) })
+            isClickable = true
+        } else ui.card(parent)
+        if (!strip) ui.label(c, "Gym · suggested change", "A change is only written to intervals.icu when you tap Apply and confirm. Events are renamed or added, never deleted; Undo puts them back.")
+        ui.text(c, s.title, if (strip) 16f else 20f, GymColors.WARN, bold = true, top = if (strip) 0 else 4)
+        if (!strip) ui.text(c, s.why, 13f, GymColors.DIM, top = 2)
         if (s.evidence.isNotBlank()) {
             // The numbers behind the reason: tap ⓘ
             val ev = ui.text(c, s.evidence, 12f, GymColors.FAINT, top = 2)
@@ -442,7 +451,7 @@ object GymCards {
         applyBtn.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f).apply { topMargin = ui.dp(8); marginEnd = ui.dp(6) }
         keep.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { topMargin = ui.dp(8) }
         c.addView(btnRow)
-        ui.text(c, "Applied changes can be undone from the Gym tab.", 11.5f, GymColors.FAINT, top = 6)
+        ui.text(c, if (strip) "Undo from the Gym tab · why: ⓘ above" else "Applied changes can be undone from the Gym tab.", 11.5f, GymColors.FAINT, top = 6)
     }
 
     fun confirmApply(ui: GymUi, b: GymPlan.Built, s: Gym.Suggestion, o: Gym.Option, onChange: () -> Unit) {
@@ -450,6 +459,7 @@ object GymCards {
         for (e in o.edits) desired[e.date] = e.session
         val changes = GymFlow.diff(b, desired, o.edits.map { it.date }.toSet())
         runApply(ui, "${s.title}: ${o.title}".take(80), changes) { applied ->
+            if (applied) ui.a.getSharedPreferences("training_widget", Context.MODE_PRIVATE).edit().putBoolean("gym_dismiss_${s.kind}_${b.today}", true).apply()
             if (applied) for (e in o.edits) if (e.session.avoid.isNotEmpty()) GymStore.setAvoid(ui.a, e.date, e.session.avoid)
             if (applied && s.kind.startsWith("light|")) s.kind.split("|").let { p -> GymStore.setLightWeek(ui.a, LocalDate.parse(p[1]), LocalDate.parse(p[2])) }
             onChange()
@@ -534,16 +544,26 @@ object GymCards {
         head.addView(TextView(a).apply { text = "GYM · TODAY"; letterSpacing = 0.08f; setTextColor(GymColors.DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         for (g in listOf("Potrock", "Fox")) head.addView(ui.chip(g, GymStore.defaultGym(a) == g) { GymStore.setDefaultGym(a, g); onChange() }.apply { setPadding(ui.dp(10), ui.dp(5), ui.dp(10), ui.dp(5)); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(6) })
+        // ⓘ: how to do it, gym hours, and why a plan change is offered (kept off the front so the card stays short)
+        val info = ArrayList<String>()
+        val sug = suggestions(a, b)
+        head.addView(TextView(a).apply {
+            text = "ⓘ"; setTextColor(GymColors.DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f); setPadding(ui.dp(10), 0, ui.dp(2), 0)
+            setOnClickListener { AlertDialog.Builder(a).setTitle("Gym today").setMessage(info.joinToString("\n\n")).setPositiveButton("OK", null).show() }
+        })
         c.addView(head)
-        runCatching {
+        val hours = runCatching {
             val cfg = GymHours.Store.config(a)
             val gym = GymHours.effectiveGym(cfg, GymStore.defaultGym(a), b.today)
             val h = GymHours.hoursFor(cfg, gym, b.today)
             val now = java.time.LocalTime.now()
             val opens = SessionRules.opensText(now.hour * 60 + now.minute, h.open, h.isClosed)
-            ui.text(c, GymHours.title(gym) + " " + h.text() + (opens?.let { " · $it" } ?: ""), 12.5f, GymColors.FAINT, top = 4)
-        }
+            GymHours.title(gym) + " " + h.text() + (opens?.let { " · $it" } ?: "")
+        }.getOrNull()
+        hours?.let { info += "Hours: $it" }
+        sug.firstOrNull()?.let { info += "Why the plan change: ${it.why}" }
         if (s == null || s.kind == Gym.Kind.NONE) {
+            hours?.let { ui.text(c, it, 12.5f, GymColors.FAINT, top = 4) }
             ui.text(c, "No gym today", 22f, GymColors.TEXT, bold = true, top = 4)
             if (SessionRules.offerAddGym(s?.kind, b.gymItems(b.today).isNotEmpty() || b.logged.contains(b.today)))
                 ui.button(c, "+ Add gym today") { AddToday.addGym(a, onChange) }
@@ -553,28 +573,31 @@ object GymCards {
                 ui.text(c, SessionRules.compoundPreview(n.lift!!.main, p.text, n.technique, n.capRpe8), 12.5f, GymColors.FAINT, top = 2)
             }
             ui.text(c, Gym.streakText(thisWeekCount(b), Gym.streakWeeks(GymPlan.doneDates(b), b.today)), 12f, GymColors.FAINT, top = 4)
+            if (sug.isNotEmpty()) suggestionCard(ui, c, b, sug.first(), onChange, strip = true)
             return
         }
         val done = GymStore.isDone(a, b.today) || b.logged.contains(b.today)
-        ui.text(c, (if (s.kind == Gym.Kind.COMPOUND) "Compound · ${s.lift!!.label}" else "Isometric") + if (done) "  ✓" else "", 17f, GymColors.TEXT, bold = true, top = 4)
-        val summary = if (s.kind == Gym.Kind.COMPOUND) {
+        if (s.kind == Gym.Kind.COMPOUND) {
+            ui.text(c, "Compound · ${s.lift!!.label}" + if (done) "  ✓" else "", 17f, GymColors.TEXT, bold = true, top = 4)
             val p = GymPlan.workPlanFor(b, s).let { if (s.technique) Gym.techniquePlan(it) else it }
-            "${s.lift!!.main} ${p.text}" + (if (s.technique) " · technique" else "") + (if (s.capRpe8) " · cap RPE 8" else "") + " · 25 min"
-        } else "Machines in priority order, 2×12 then holds · ${GymStore.defaultGym(a)} · 25 min"
-        ui.text(c, summary, 13.5f, GymColors.DIM, top = 2)
+            ui.text(c, "${s.lift!!.main} ${p.text}" + (if (s.technique) " · technique" else "") + (if (s.capRpe8) " · cap RPE 8" else "") + " · 25 min", 13.5f, GymColors.DIM, top = 2)
+        } else {
+            ui.text(c, (if (s.travel) "Gym · travel day" else "Isometric · 25 min") + if (done) "  ✓" else "", 17f, GymColors.TEXT, bold = true, top = 4)
+            info.add(0, if (s.travel) "Travel day: no plan, whatever gym you can find, about 25 min." else "How: machines in priority order, 2×12 then holds · ${GymStore.defaultGym(a)} · 25 min")
+        }
         val run = b.byDate[b.today]?.run
         val after = GymPlan.afterRunMin(b, b.today)
-        ui.text(c, "🏃 ${run?.label ?: "Rest"}  ·  " + (if (after != null) "after your run, from about ${GymPlan.hhmm(after)}" else "after your run"), 12.5f, GymColors.FAINT, top = 3)
-        GymPlan.lastTime(b, s)?.let { ui.text(c, it, 12.5f, GymColors.GOOD, top = 3) }
-        if (s.kind == Gym.Kind.ISO) GymPlan.nextCompound(b)?.let { ui.text(c, it, 12.5f, GymColors.DIM, top = 2) }
+        ui.text(c, "🏃 ${run?.label ?: "Rest"}  ·  " + (if (after != null) "after your run, from about ${GymPlan.hhmm(after)}" else "after your run") + (hours?.let { " · $it" } ?: ""),
+            12.5f, GymColors.FAINT, top = 3)
+        val lastNext = listOfNotNull(GymPlan.lastTime(b, s), if (s.kind == Gym.Kind.ISO) GymPlan.nextCompound(b) else null)
+        if (lastNext.isNotEmpty()) ui.text(c, lastNext.joinToString(" · "), 12.5f, GymColors.GOOD, top = 3)
         if (!done) {
             val start: () -> Unit = { GymDetailActivity.startInHevy(ui, b, s) }
             val swap: () -> Unit = { GymDetailActivity.swapToIso(ui, b, s) { onChange() } }
             ui.smallButtons(c, listOfNotNull(Triple("▶ Start in Hevy", true, start), if (s.kind == Gym.Kind.COMPOUND) Triple("Swap to isometric", false, swap) else null))
         }
         ui.text(c, Gym.streakText(thisWeekCount(b), Gym.streakWeeks(GymPlan.doneDates(b), b.today)), 12f, GymColors.FAINT, top = 6)
-        val sug = suggestions(a, b)
-        if (sug.isNotEmpty()) suggestionCard(ui, col, b, sug.first(), onChange)
+        if (sug.isNotEmpty()) suggestionCard(ui, c, b, sug.first(), onChange, strip = true)
     }
 
     fun thisWeekCount(b: GymPlan.Built): Int = Gym.weeklyCounts(GymPlan.doneDates(b))[Gym.weekStart(b.today)] ?: 0

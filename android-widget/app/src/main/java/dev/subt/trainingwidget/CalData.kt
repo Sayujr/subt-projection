@@ -53,6 +53,8 @@ object CalData {
 
     fun activity(o: JSONObject): Item? {
         val d = date(o) ?: return null
+        // Strava copies come back from intervals.icu with no type, name or time (Strava's API terms): nothing to show
+        if (o.str("type") == null) return null
         return Item(d, o.str("name") ?: o.optString("type"), o.optString("type"), true, (o.num("moving_time") ?: 0.0).toInt(), o.num("icu_training_load")?.toInt(),
             o.num("distance"), o.num("paired_event_id")?.toLong()?.takeIf { it > 0 }, o.str("id"), o.num("compliance"), null, o.str("description"),
             o.str("start_date_local"), o.num("average_heartrate"), o.num("icu_average_watts"), o.num("average_speed"), o.num("icu_rpe")?.toInt())
@@ -66,6 +68,24 @@ object CalData {
         it.type.contains("Weight", true) || it.type.contains("Strength", true) || it.type.contains("Gym", true) -> 2
         else -> 3
     }
+    /** Walks and gym never take the main spot on a day; they fold into "+N more". */
+    fun foldAlways(it: Item): Boolean = it.type.contains("Walk", true) || it.type.contains("Hike", true) || rank(it) == 2
+
+    /** The day's tiles: a done main run alone (full width); planned, the main run and the next planned item; the rest fold. */
+    fun shown(items: List<Item>): List<Item> {
+        val main = items.firstOrNull { it.isRun } ?: items.firstOrNull { !foldAlways(it) } ?: return emptyList()
+        if (main.done) return listOf(main)
+        val second = items.firstOrNull { it !== main && !it.done }
+        return listOfNotNull(main, second)
+    }
+
+    /** "Gym 13m, Walk 9m" for the folded line. */
+    fun kindWord(it: Item): String = when {
+        it.isRun -> "Run"; rank(it) == 1 -> "Bike"; rank(it) == 2 -> "Gym"
+        it.type.contains("Walk", true) -> "Walk"; it.type.contains("Hike", true) -> "Hike"
+        else -> it.type.ifBlank { it.name }
+    }
+
     fun order(items: List<Item>): List<Item> = items.sortedWith(compareBy<Item> { rank(it) }.thenByDescending { it.load ?: 0 }.thenByDescending { it.seconds })
 
     fun well(o: JSONObject): Well? {

@@ -472,6 +472,8 @@ object GymPlan {
                 var r = s
                 for (part in av) r = Gym.afterFeel(r, part)
                 if (lightWk != null && r.kind != Gym.Kind.NONE && !day.isBefore(lightWk.first) && !day.isAfter(lightWk.second)) r = r.copy(light = true)
+                // travel days: any gym there is plain "Gym" at the normal load (no isometric or compound plan)
+                if (r.kind != Gym.Kind.NONE && runCatching { TravelStore.isTravelDay(ctx, day) }.getOrDefault(false)) r = Gym.Session(day, Gym.Kind.ISO, travel = true)
                 r
             } else pastSession(items, hevy, day)
         }
@@ -499,7 +501,7 @@ object GymPlan {
         return Gym.workPlan(st.tm, st.times + ordinal(b, s))
     }
 
-    fun describe(b: Built, s: Gym.Session): String = when (s.kind) {
+    fun describe(b: Built, s: Gym.Session): String = if (s.travel) "Travel day · whatever gym you can find · about 25 min" else when (s.kind) {
         Gym.Kind.COMPOUND -> {
             val idx = b.sessions.values.count { it.kind == Gym.Kind.COMPOUND && !it.date.isBefore(b.today) && it.date.isBefore(s.date) } + b.targets.tm.values.sumOf { it.times }
             Gym.compoundDescription(s, workPlanFor(b, s), idx)
@@ -591,13 +593,24 @@ object GymSync {
         System.currentTimeMillis() - GymStore.itemsAt(ctx) > maxAgeMin * 60_000 || (SecureKey.hasHevy(ctx) && System.currentTimeMillis() - GymStore.hevyAt(ctx) > maxAgeMin * 60_000)
 
     /** Runs on a background thread; [onDone] gets an error text (or null) on the main thread's behalf of the caller (call runOnUiThread). */
+    private val again = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val waiting = java.util.concurrent.ConcurrentLinkedQueue<(String?) -> Unit>()
+
     fun refreshAsync(ctx: Context, onDone: (String?) -> Unit = {}) {
-        // atomic claim: two callers can't both start
-        if (!running.compareAndSet(false, true)) return
+        // atomic claim: two callers can't both start. A call while one runs (e.g. right after Apply, while an older read is in flight)
+        // runs once more afterwards, so the calendar read is never older than the write; its caller is told when that read is done.
+        if (!running.compareAndSet(false, true)) { again.set(true); waiting.add(onDone); return }
         val app = ctx.applicationContext
         Thread {
-            val err = try { refresh(app); null } catch (e: Exception) { e.message ?: e.javaClass.simpleName } finally { running.set(false) }
+            var err: String?
+            do {
+                again.set(false)
+                err = try { refresh(app); null } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
+            } while (again.get())
+            running.set(false)
             onDone(err)
+            while (true) { val w = waiting.poll() ?: break; runCatching { w(err) } }
+            if (again.get()) refreshAsync(app)
         }.start()
     }
 

@@ -78,7 +78,12 @@ class DoneGraphView(ctx: Context, private val det: WorkoutDetail.Detail, private
     private val work = det.steps.filter { it.isWork || it.isTest }
     private val fitH get() = if (fit) 14 * d else 0f
 
-    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), ((if (dots) 64 else 78) * d + fitH).toInt())
+    // a wide tile (the day's only one) gets a taller graph, so the steps and both curves read better
+    override fun onMeasure(w: Int, h: Int) {
+        val wd = MeasureSpec.getSize(w)
+        val base = (if (dots) 64 else 78) * d
+        setMeasuredDimension(wd, (maxOf(base, minOf(wd * 0.36f, 150 * d)) + fitH).toInt())
+    }
 
     // what the last draw used, so the scrub reads the same lines
     private var gYP: ((Double) -> Float)? = null

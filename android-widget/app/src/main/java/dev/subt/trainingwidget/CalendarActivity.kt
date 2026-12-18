@@ -235,35 +235,95 @@ class CalendarActivity : Activity() {
         return l
     }
 
+    /** "+2 more · Gym 13m, Walk 9m ▾" (or just "Gym 20m · Walk 40m ▾" when nothing else shows that day). */
+    private fun foldText(rest: List<CalData.Item>, any: Boolean): String {
+        val what = rest.joinToString(if (any) ", " else " · ") { x -> CalData.kindWord(x) + (if (x.seconds > 0) " " + Fmt.durSec(x.seconds) else "") }
+        return (if (any) "+${rest.size} more · " else "") + what + " ▾"
+    }
+
+    private fun foldLink(d: CalData.Day, text: String, sp: Float = 12.5f) = tv(text, sp, GymColors.LINK, bold = true).apply {
+        setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(4))
+        setOnClickListener { if (d.date in openDays) openDays -= d.date else openDays += d.date; render() }
+    }
+
+    private fun mp(top: Int = 0) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = top }
+
+    /** Tiles in rows of two; a lone tile fills the row (no blank space). */
+    private fun tileRows(parent: LinearLayout, items: List<CalData.Item>, ids: MutableList<String>) {
+        for (pairItems in items.chunked(2)) {
+            if (pairItems.size == 1) { parent.addView(tile(pairItems[0], ids), mp(if (parent.childCount > 0) ui.dp(6) else 0)); continue }
+            val pair = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for ((i, it) in pairItems.withIndex())
+                pair.addView(tile(it, ids), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (i == 0) marginEnd = ui.dp(6) })
+            parent.addView(pair, mp(if (parent.childCount > 0) ui.dp(6) else 0))
+        }
+    }
+
     private fun dayCards(d: CalData.Day, ids: MutableList<String>) {
+        if (panelOpen) { compactDay(d); return }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(4), 0, ui.dp(4)) }
         row.addView(leftColumn(d), LinearLayout.LayoutParams(ui.dp(52), ViewGroup.LayoutParams.WRAP_CONTENT))
         val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        // two tiles a day; "+N more" opens the rest as full tiles (draggable too) and pushes the days below down
+        // only the main run shows (a done one fills the row; planned, it sits beside the next planned item); walks, gym and the rest
+        // fold into one line that opens them below as full tiles, draggable too
         val open = d.date in openDays
-        val shown = if (open) d.items else d.items.take(2)
-        for (pairItems in shown.chunked(if (panelOpen) 1 else 2)) {
-            if (panelOpen) {
-                // narrower calendar while the library is open: tiles one under the other
-                right.addView(tile(pairItems[0], ids), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { if (right.childCount > 0) topMargin = ui.dp(6) })
-            } else {
-                val pair = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                for ((i, it) in pairItems.withIndex()) {
-                    pair.addView(tile(it, ids), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (i == 0 && pairItems.size > 1) marginEnd = ui.dp(6) })
-                }
-                if (pairItems.size == 1) pair.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-                right.addView(pair, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { if (right.childCount > 0) topMargin = ui.dp(6) })
-            }
+        val main = CalData.shown(d.items)
+        val rest = d.items.filter { x -> main.none { it === x } }
+        tileRows(right, main, ids)
+        if (rest.isNotEmpty()) {
+            if (open) {
+                val more = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                tileRows(more, rest, ids)
+                right.addView(more, mp(if (right.childCount > 0) ui.dp(6) else 0))
+                right.addView(foldLink(d, "Show less ▴"))
+            } else right.addView(foldLink(d, foldText(rest, main.isNotEmpty())))
         }
-        if (d.items.size > 2) right.addView(tv(if (open) "Show less ▴" else "+${d.items.size - 2} more ▾", 12.5f, GymColors.LINK, bold = true).apply {
-            setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(4))
-            setOnClickListener { if (open) openDays -= d.date else openDays += d.date; render() }
-        })
         if (d.items.isEmpty()) right.addView(View(this), LinearLayout.LayoutParams(1, ui.dp(24)))
         row.addView(right, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         dayDrop(row, d.date)
         col.addView(row)
         col.addView(View(this).apply { setBackgroundColor(0xFF232833.toInt()) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
+    }
+
+    /** With the library open: the day name on top, then short tiles (name, time · load, the step shape small on the right). */
+    private fun compactDay(d: CalData.Day) {
+        val today = d.date == LocalDate.now()
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, ui.dp(8), 0, ui.dp(4)) }
+        val h = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        h.addView(tv("${dayName(d.date)} ${d.date.dayOfMonth}" + (if (d.load > 0) " · L ${d.load}" else ""), 12.5f, if (today) GymColors.LINK else GymColors.DIM, bold = true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (d.notes.isNotEmpty()) h.addView(tv("📄", 13f, GymColors.WARN).apply { setPadding(ui.dp(4), 0, ui.dp(4), 0); setOnClickListener { showNotes(d) } })
+        val open = d.date in openDays
+        val main = CalData.shown(d.items)
+        val rest = d.items.filter { x -> main.none { it === x } }
+        if (rest.isNotEmpty()) h.addView(tv(if (open) "less ▴" else "+${rest.size} · " + rest.joinToString(", ") { CalData.kindWord(it) }, 11.5f, GymColors.LINK).apply {
+            setPadding(ui.dp(4), ui.dp(2), 0, ui.dp(2))
+            setOnClickListener { if (open) openDays -= d.date else openDays += d.date; render() }
+        })
+        h.setOnClickListener { showWellness(d) }
+        box.addView(h)
+        for (it in if (open) main + rest else main) box.addView(compactTile(it), mp(ui.dp(5)))
+        dayDrop(box, d.date)
+        col.addView(box)
+    }
+
+    private fun compactTile(it: CalData.Item): View {
+        val t = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(ui.dp(8), ui.dp(6), ui.dp(8), ui.dp(6))
+            background = GradientDrawable().apply { cornerRadius = ui.dp(10).toFloat(); setColor(0xFF1E2330.toInt()); setStroke(ui.dp(1), if (it.done) GymColors.GOOD else 0xFF3A4150.toInt()) }
+        }
+        t.addView(tv((if (it.done) "✓ " else "") + it.name, 13f, GymColors.TEXT, bold = true, lines = 2))
+        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
+        val sub = listOfNotNull(Fmt.durSec(it.seconds).takeIf { _ -> it.seconds > 0 }, it.distanceM?.takeIf { m -> m > 0 && it.done }?.let { m -> "${miles(m)} mi" }, it.load?.let { l -> "$l" })
+        r.addView(tv(sub.joinToString(" · "), 11.5f, GymColors.DIM), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (!it.done) {
+            val plan = runCatching { WorkoutDetail.flattenPlan(it.doc, ftp) }.getOrDefault(emptyList())
+            if (plan.isNotEmpty()) r.addView(PlanShapeView(this, plan, ftp, scrub = false), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f))
+        }
+        t.addView(r, mp(ui.dp(2)))
+        t.setOnClickListener { _ -> if (it.done) it.activityId?.let { a -> WorkoutActivity.open(this, a, it.name) } else plannedSheet(it) }
+        t.setOnLongClickListener { v -> startDrag(v, CalDrag.FromCal(it)); true }
+        return t
     }
 
     private fun box(planned: Boolean) = GradientDrawable().apply {
