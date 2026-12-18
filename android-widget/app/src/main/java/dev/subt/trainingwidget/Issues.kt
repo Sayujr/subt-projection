@@ -112,8 +112,8 @@ object Issues {
         sp(ctx).edit().putString("ignored", JSONArray(ignored(ctx).toList() - key).toString()).apply()
     }
 
-    /** Blocking (network): food clean-up first, then the checks. Returns the issues not shown before. */
-    fun find(ctx: Context): List<Issue> {
+    /** Blocking (network): food clean-up first, then the checks. Returns the issues not shown before ([everything]: every open one, for More › Needs a look). */
+    fun find(ctx: Context, everything: Boolean = false): List<Issue> {
         val today = LocalDate.now()
         val all = mutableListOf<Issue>()
         runCatching { food(FoodImport.autoCleanup(ctx), today) }.onFailure { DebugLog.error("issues: food", it) }.getOrNull()?.let { all += it }
@@ -126,6 +126,7 @@ object Issues {
         runCatching {
             Prefs.credentials(ctx)?.let { workouts(IcuApi(it).fetchActivityRows(today.minusDays(14), today)) }
         }.onFailure { DebugLog.error("issues: workouts", it) }.getOrNull()?.let { all += it }
+        if (everything) return all.filter { !it.done }
         return fresh(all, shown(ctx), ignored(ctx), sp(ctx).getLong("last", 0L), System.currentTimeMillis())
     }
 
@@ -136,6 +137,19 @@ object Issues {
             val list = runCatching { find(app) }.onFailure { DebugLog.error("issues", it) }.getOrDefault(emptyList())
             if (list.isEmpty()) return@Thread
             a.runOnUiThread { if (!a.isFinishing && !a.isDestroyed) show(a, list) }
+        }.start()
+    }
+
+    /** More › Needs a look: every open issue now, ignored ones included (dismissing it there changes nothing). */
+    fun openNow(a: Activity) {
+        val app = a.applicationContext
+        android.widget.Toast.makeText(a, "Checking…", android.widget.Toast.LENGTH_SHORT).show()
+        Thread {
+            val list = runCatching { find(app, everything = true) }.onFailure { DebugLog.error("issues", it) }.getOrDefault(emptyList())
+            a.runOnUiThread {
+                if (a.isFinishing || a.isDestroyed) return@runOnUiThread
+                if (list.isEmpty()) android.widget.Toast.makeText(a, "Nothing needs a look ✓", android.widget.Toast.LENGTH_LONG).show() else show(a, list)
+            }
         }.start()
     }
 
