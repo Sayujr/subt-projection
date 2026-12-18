@@ -16,6 +16,40 @@ object StepCurve {
     const val HR_LO = 155.0
     const val HR_HI = 172.0
 
+    /**
+     * Heart-rate colours by what the step is. Only the two or three lines of each scheme are drawn; the colour of the line does the rest.
+     *  SubT work: under 155 grey · 155–164 yellow · 165–172 green · over 172–174 orange · over 174–176 dark orange · over 176 red (lines 155, 165, 172).
+     *  Easy runs, warm-ups, cool-downs, recoveries: under 125 green · 125–134 light green · 135–144 orange · 145+ red (lines 125, 135).
+     *  Long runs: under 125 grey · 125–134 yellow · 135–144 dark green · 145 to LT1 lime · over LT1 red (lines 135, LT1).
+     */
+    enum class HrScheme { SUBT, EASY, LONG }
+
+    const val C_GREY = 0xFF7D828E.toInt(); const val C_YELLOW = 0xFFFABE32.toInt(); const val C_GREEN = 0xFF34C77B.toInt()
+    const val C_LIGHT_GREEN = 0xFF8CE1AA.toInt(); const val C_DARK_GREEN = 0xFF1E965A.toInt(); const val C_LIME = 0xFFB4C83C.toInt()
+    const val C_ORANGE = 0xFFF5A04A.toInt(); const val C_DARK_ORANGE = 0xFFE2693C.toInt(); const val C_RED = 0xFFE05050.toInt()
+
+    fun hrLines(s: HrScheme, lt1: Double): List<Double> = when (s) {
+        HrScheme.SUBT -> listOf(155.0, 165.0, 172.0)
+        HrScheme.EASY -> listOf(125.0, 135.0)
+        HrScheme.LONG -> listOf(135.0, lt1)
+    }
+
+    fun hrColor(h: Double, s: HrScheme, lt1: Double): Int = when (s) {
+        HrScheme.SUBT -> when { h < 155 -> C_GREY; h < 165 -> C_YELLOW; h <= 172 -> C_GREEN; h <= 174 -> C_ORANGE; h <= 176 -> C_DARK_ORANGE; else -> C_RED }
+        HrScheme.EASY -> when { h < 125 -> C_GREEN; h < 135 -> C_LIGHT_GREEN; h < 145 -> C_ORANGE; else -> C_RED }
+        HrScheme.LONG -> when { h < 125 -> C_GREY; h < 135 -> C_YELLOW; h < 145 -> C_DARK_GREEN; h <= lt1 -> C_LIME; else -> C_RED }
+    }
+
+    /** Warm-ups, cool-downs and recoveries are easy; a long run is long; work in a SubT workout, or at 85%+ of CP, is SubT; the rest is easy. */
+    fun scheme(det: WorkoutDetail.Detail, st: WorkoutDetail.Step): HrScheme {
+        if (st.kind == WorkoutDetail.Kind.WARMUP || st.kind == WorkoutDetail.Kind.COOLDOWN || st.kind == WorkoutDetail.Kind.RECOVERY) return HrScheme.EASY
+        if (Zones.isLong(det.name, det.date, det.seconds)) return HrScheme.LONG
+        if (SubtWorkouts.isSubtWorkout(det.name) && (st.isWork || st.isTest)) return HrScheme.SUBT
+        val ftp = det.ftp; val lo = st.loW; val hi = st.hiW
+        if (ftp != null && ftp > 0 && lo != null && hi != null && !st.hrTarget && (lo + hi) / 2 >= 0.85 * ftp) return HrScheme.SUBT
+        return HrScheme.EASY
+    }
+
     private const val PREFS = "step_curves"
     private const val KEY_ALL = "all"
 
@@ -91,7 +125,7 @@ object StepCurve {
      * The curve for one step, [wPx] wide: a power strip (with the band when the step has a power target),
      * a heart-rate strip when there is HR, and a minute axis. Null when the step has no power samples.
      */
-    fun draw(det: WorkoutDetail.Detail, st: WorkoutDetail.Step, wPx: Int, d: Float): android.graphics.Bitmap? {
+    fun draw(det: WorkoutDetail.Detail, st: WorkoutDetail.Step, wPx: Int, d: Float, lt1: Double = 153.0): android.graphics.Bitmap? {
         val (pw0, hr) = slice(det, st) ?: return null
         if (pw0.none { it != null }) return null
         // about 10 s of smoothing whatever the stride
@@ -133,22 +167,30 @@ object StepCurve {
             c.drawLine(x(i - 1), yP(a), x(i), yP(b), line)
         }
 
-        // heart-rate strip against 155–172
+        // heart-rate strip: coloured by band, with only the scheme's lines
         var top = pH + gap
         if (hasHr) {
             val hv = hr.filterNotNull()
-            val hMin = minOf(hv.minOrNull()!!, HR_LO - 10); val hMax = maxOf(hv.maxOrNull()!!, HR_HI + 5)
+            val sch = scheme(det, st)
+            val marks = hrLines(sch, lt1)
+            val hMin = minOf(hv.minOrNull()!!, marks.first() - 10); val hMax = maxOf(hv.maxOrNull()!!, marks.last() + 5)
             fun yH(v: Double) = top + hH * (1 - ((v - hMin) / (hMax - hMin))).toFloat()
-            c.drawRect(0f, yH(HR_HI), wPx.toFloat(), yH(HR_LO), Paint().apply { color = 0x26FF7A90 })
-            val dash = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66FF7A90; strokeWidth = 1 * d; pathEffect = DashPathEffect(floatArrayOf(4 * d, 3 * d), 0f) }
-            c.drawLine(0f, yH(HR_HI), wPx.toFloat(), yH(HR_HI), dash); c.drawLine(0f, yH(HR_LO), wPx.toFloat(), yH(HR_LO), dash)
+            val dash = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x669AA3B2; strokeWidth = 1 * d; pathEffect = DashPathEffect(floatArrayOf(4 * d, 3 * d), 0f) }
+            for (m in marks) c.drawLine(0f, yH(m), wPx.toFloat(), yH(m), dash)
             txt.textAlign = Paint.Align.LEFT
-            c.drawText("Heart rate", 2 * d, top + 10 * d, txt)
-            txt.textAlign = Paint.Align.RIGHT
-            c.drawText("${HR_HI.toInt()}", wPx - 2 * d, yH(HR_HI) - 2 * d, txt)
-            c.drawText("${HR_LO.toInt()}", wPx - 2 * d, yH(HR_LO) + 10 * d, txt)
-            val hp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = HEART; strokeWidth = 1.6f * d }
-            for (i in 1 until n) { val a = hr[i - 1] ?: continue; val b = hr[i] ?: continue; c.drawLine(x(i - 1), yH(a), x(i), yH(b), hp) }
+            c.drawText("Heart rate", 2 * d, top + hH - 2 * d, txt)
+            // labels: the top one above its line, the bottom one below, a middle one on the line (cut out of the dashes)
+            val lab = Paint(txt).apply { textSize = 9 * d; textAlign = Paint.Align.RIGHT }
+            marks.forEachIndexed { i, m ->
+                val y = when (i) { marks.lastIndex -> yH(m) - 2 * d; 0 -> yH(m) + 9 * d; else -> yH(m) + 3 * d }
+                c.drawText(m.roundToInt().toString(), wPx - 2 * d, y, lab)
+            }
+            val hp = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1.8f * d; strokeCap = Paint.Cap.ROUND }
+            for (i in 1 until n) {
+                val a = hr[i - 1] ?: continue; val b = hr[i] ?: continue
+                hp.color = hrColor((a + b) / 2, sch, lt1)
+                c.drawLine(x(i - 1), yH(a), x(i), yH(b), hp)
+            }
             top += hH + gap
         }
 

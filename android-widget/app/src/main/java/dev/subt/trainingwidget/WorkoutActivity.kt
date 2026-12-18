@@ -928,7 +928,7 @@ class WorkoutActivity : Activity() {
             val t = taps[st.index] ?: StepCurve.Tap.NONE
             val curveOn = StepCurve.isOpen(t, allCurves, st.isWork)
             if (curve != null) {
-                if (curveOn && curve.drawable == null) StepCurve.draw(det, st, contentW(), d)?.let { curve.setImageBitmap(it) }
+                if (curveOn && curve.drawable == null) StepCurve.draw(det, st, contentW(), d, Prefs.lt1(this).toDouble())?.let { curve.setImageBitmap(it) }
                 curve.visibility = if (curveOn && curve.drawable != null) View.VISIBLE else View.GONE
             }
             detail?.visibility = if (t == StepCurve.Tap.OPEN) View.VISIBLE else View.GONE
