@@ -13,12 +13,12 @@ import java.time.LocalDate
  * listed, and put back with Undo (not for deletions). Stored as JSON in the app's files, newest last.
  */
 object FixLog {
-    enum class Kind { ACTIVITY, EVENT, EVENT_CREATED, ACTIVITY_DELETED, ACTIVITY_CREATED, NOTE, EVENT_DELETED, WELLNESS }
+    enum class Kind { ACTIVITY, EVENT, EVENT_CREATED, ACTIVITY_DELETED, ACTIVITY_CREATED, NOTE, EVENT_DELETED, WELLNESS, LIBRARY, LIBRARY_CREATED }
 
     enum class Why(val label: String) {
         GYM_FIX("Gym fix"), PAIRING("Paired with plan"), LOAD_FILL("Load fill"), RUN_RATING("Run rating"), DUPLICATE("Duplicate removed"),
         PLANNED_LOAD("Planned load copied"), TM_UPDATE("Training max"), PLAN_CHANGE("Plan change"), HEVY("Hevy"), MANUAL_GYM("Gym from Strava"), GYM_ROLL("Gym moved"), RUN_TARGETS("Run targets"),
-        TRAVEL_PLAN("Travel plan"), PROXY_WALK("Walk from steps"), STEPS_FIX("Steps fix"), FOOD("Food from Cadence"), BUILD_IN("Build-in"), BUILD_OUT("Build-out"), TAPER("Taper"), MOVED("Moved by you"), OTHER("Change")
+        TRAVEL_PLAN("Travel plan"), PROXY_WALK("Walk from steps"), STEPS_FIX("Steps fix"), FOOD("Food from Cadence"), BUILD_IN("Build-in"), BUILD_OUT("Build-out"), TAPER("Taper"), MOVED("Moved by you"), CALENDAR("Calendar"), LIBRARY("Library"), OTHER("Change")
     }
 
     /**
@@ -34,7 +34,7 @@ object FixLog {
     ) {
         /** A deleted activity whose full fields were saved first can be re-created ([GymIcu.recreateActivity]); older records only kept a few fields. */
         val recreatable get() = (kind == Kind.ACTIVITY_DELETED || kind == Kind.EVENT_DELETED) && before?.let { it.has("start_date_local") && !it.isNull("start_date_local") } == true
-        val undoable get() = !undone && (kind == Kind.ACTIVITY || kind == Kind.EVENT || kind == Kind.EVENT_CREATED || kind == Kind.ACTIVITY_CREATED || kind == Kind.WELLNESS || recreatable)
+        val undoable get() = !undone && (kind == Kind.ACTIVITY || kind == Kind.EVENT || kind == Kind.EVENT_CREATED || kind == Kind.ACTIVITY_CREATED || kind == Kind.WELLNESS || kind == Kind.LIBRARY || kind == Kind.LIBRARY_CREATED || recreatable)
         val cannotUndo get() = kind == Kind.ACTIVITY_DELETED && !recreatable && !undone
 
         fun toJson(): JSONObject = JSONObject().put("id", id).put("at", at).put("d", date).put("w", why.name).put("k", kind.name).put("t", target).put("ti", title)
@@ -215,6 +215,9 @@ object FixLog {
             }
             Kind.EVENT_CREATED -> IcuApi(creds).deleteEvent(r.target.toLongOrNull() ?: throw IllegalStateException("The event's id isn't known (the write's answer never came): check intervals.icu"))
             Kind.ACTIVITY_CREATED -> api.deleteActivity(r.target)
+            // the workout library: an edit puts the old fields back; a workout the app added is removed again
+            Kind.LIBRARY -> Library.put(creds, r.target.toLong(), undoBody(r))
+            Kind.LIBRARY_CREATED -> Library.delete(creds, r.target.toLong())
             Kind.ACTIVITY_DELETED -> api.recreateActivity(r.before ?: throw IllegalStateException("Nothing saved to put back"))
             Kind.EVENT_DELETED -> {
                 val nid = IcuApi(creds).restoreEvent(r.before ?: throw IllegalStateException("Nothing saved to put back"))
@@ -296,11 +299,12 @@ object FixWrite {
         recorded(ctx, rec) { api.deleteActivity(id) }
     }
 
-    fun event(ctx: Context, api: GymIcu, id: Long, date: String, why: FixLog.Why, title: String, body: JSONObject) {
+    /** [byYou]: an edit you typed in the editor, so the app's own rule (never change a run's step lengths) doesn't apply. */
+    fun event(ctx: Context, api: GymIcu, id: Long, date: String, why: FixLog.Why, title: String, body: JSONObject, byYou: Boolean = false) {
         val keys = body.keys().asSequence().toList()
         val cur = api.getEvent(id)
         // standing rule: a rewritten description never changes the length of a scheduled run or its steps
-        if (body.has("description") && cur.optString("type").contains("Run", ignoreCase = true) &&
+        if (!byYou && body.has("description") && cur.optString("type").contains("Run", ignoreCase = true) &&
             !PowerBars.sameStepLengths(if (cur.isNull("description")) null else cur.optString("description"), body.optString("description")))
             throw IllegalStateException("Refused: this would change the length of the scheduled workout or its steps")
         val before = previous(cur, keys)
