@@ -59,7 +59,14 @@ object CalData {
     }
 
     /** Main run first (the longest run), then the other runs, then everything else by length. */
-    fun order(items: List<Item>): List<Item> = items.sortedWith(compareByDescending<Item> { it.isRun }.thenByDescending { it.seconds })
+    /** A day's order: the main run (the run with the most load, then time), then any double run, then bike, then gym, then the rest. */
+    fun rank(it: Item): Int = when {
+        it.isRun -> 0
+        it.type.contains("Ride", true) || it.type.contains("Bike", true) || it.type.contains("Cycl", true) -> 1
+        it.type.contains("Weight", true) || it.type.contains("Strength", true) || it.type.contains("Gym", true) -> 2
+        else -> 3
+    }
+    fun order(items: List<Item>): List<Item> = items.sortedWith(compareBy<Item> { rank(it) }.thenByDescending { it.load ?: 0 }.thenByDescending { it.seconds })
 
     fun well(o: JSONObject): Well? {
         val d = runCatching { LocalDate.parse(o.optString("id")) }.getOrNull() ?: return null

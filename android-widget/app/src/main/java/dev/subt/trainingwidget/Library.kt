@@ -75,7 +75,46 @@ object Library {
     // ---------------------------------------------------------------- writes (your tap only)
 
     internal fun put(c: Credentials, id: Long, body: JSONObject) { IcuHttp.request(c, "PUT", "/athlete/${ath(c)}/workouts/$id", body) }
-    internal fun delete(c: Credentials, id: Long) { IcuHttp.request(c, "DELETE", "/athlete/${ath(c)}/workouts/$id", okOn404 = true) }
+    // Nothing is ever deleted from your library by this app: "delete" moves a workout into the Trash folder (made when missing),
+    // where you can restore it in intervals.icu.
+    const val TRASH = "Trash"
+
+    /** The id of the library's Trash folder, made in intervals.icu the first time it's needed. */
+    fun trashFolderId(ctx: Context, c: Credentials): Long {
+        cached(ctx)?.first?.firstOrNull { it.name.equals(TRASH, true) }?.let { return it.id }
+        fetch(ctx, c).first.firstOrNull { it.name.equals(TRASH, true) }?.let { return it.id }
+        val o = JSONObject(IcuHttp.request(c, "POST", "/athlete/${ath(c)}/folders", JSONObject().put("name", TRASH).put("type", "FOLDER")))
+        runCatching { fetch(ctx, c) }
+        return o.getLong("id")
+    }
+
+    /** Moves a library workout into Trash (Undo puts it back in its folder). */
+    fun toTrash(ctx: Context, it: Item): FixLog.Rec {
+        val c = guard(ctx)
+        val tid = trashFolderId(ctx, c)
+        return moveTo(ctx, c, it, tid, "Library: ${it.name} → $TRASH")
+    }
+
+    /** Moves a library workout to another folder (Undo moves it back). */
+    fun toFolder(ctx: Context, it: Item, folder: Folder): FixLog.Rec = moveTo(ctx, guard(ctx), it, folder.id, "Library: ${it.name} → ${folder.name}")
+
+    private fun moveTo(ctx: Context, c: Credentials, it: Item, folderId: Long, title: String): FixLog.Rec = IcuWriteLock.hold {
+        val before = JSONObject().put("folder_id", it.folderId ?: JSONObject.NULL)
+        val after = JSONObject().put("folder_id", folderId)
+        val rec = FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), LocalDate.now().toString(), FixLog.Why.LIBRARY, FixLog.Kind.LIBRARY,
+            it.id.toString(), title, before, after)
+        FixWrite.recorded(ctx, rec) { put(c, it.id, after) }
+        rec
+    }
+
+    /** A copy of a calendar workout saved into Trash (before it comes off the calendar). */
+    fun trashCopy(ctx: Context, name: String, type: String, text: String): FixLog.Rec {
+        val tid = trashFolderId(ctx, guard(ctx))
+        return create(ctx, tid, name, type, text)
+    }
+
+    /** Undo of a workout the app added: it goes to Trash, never deleted. */
+    internal fun undoCreated(ctx: Context, c: Credentials, id: Long) { put(c, id, JSONObject().put("folder_id", trashFolderId(ctx, c))) }
 
     private fun guard(ctx: Context): Credentials {
         if (PreviewStore.active(ctx)) throw IllegalStateException(PreviewStore.NOTHING_SAVED)

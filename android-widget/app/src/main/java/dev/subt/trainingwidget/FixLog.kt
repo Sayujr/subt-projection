@@ -215,9 +215,9 @@ object FixLog {
             }
             Kind.EVENT_CREATED -> IcuApi(creds).deleteEvent(r.target.toLongOrNull() ?: throw IllegalStateException("The event's id isn't known (the write's answer never came): check intervals.icu"))
             Kind.ACTIVITY_CREATED -> api.deleteActivity(r.target)
-            // the workout library: an edit puts the old fields back; a workout the app added is removed again
+            // the workout library: an edit or a folder move puts the old fields back; a workout the app added goes to Trash (never deleted)
             Kind.LIBRARY -> Library.put(creds, r.target.toLong(), undoBody(r))
-            Kind.LIBRARY_CREATED -> Library.delete(creds, r.target.toLong())
+            Kind.LIBRARY_CREATED -> Library.undoCreated(ctx, creds, r.target.toLong())
             Kind.ACTIVITY_DELETED -> api.recreateActivity(r.before ?: throw IllegalStateException("Nothing saved to put back"))
             Kind.EVENT_DELETED -> {
                 val nid = IcuApi(creds).restoreEvent(r.before ?: throw IllegalStateException("Nothing saved to put back"))

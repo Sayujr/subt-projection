@@ -9,13 +9,13 @@ import android.view.View
 import kotlin.math.roundToInt
 
 /** The planned step shape on a calendar tile: one outlined bar per step, its height the target as a share of CP, work steps green. */
-class PlanShapeView(ctx: Context, private val plan: List<WorkoutDetail.Plan>, private val ftp: Double?) : View(ctx) {
+class PlanShapeView(ctx: Context, private val plan: List<WorkoutDetail.Plan>, private val ftp: Double?, scrub: Boolean = true) : View(ctx) {
     private val d = resources.displayMetrics.density
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f * d }
 
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (30 * d).toInt())
 
-    init { Scrubber.attach(this, hold = true) { x, _ -> scrub(x) } }
+    init { if (scrub) Scrubber.attach(this, hold = true) { x, _ -> scrub(x) } }
 
     /** Hold and slide: the step under your finger, its length and target. */
     private fun scrub(x: Float): Scrubber.Info? {
