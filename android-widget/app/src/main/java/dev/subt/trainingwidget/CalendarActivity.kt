@@ -600,7 +600,7 @@ class CalendarActivity : Activity() {
                 val ctx = applicationContext
                 Thread {
                     val m = runCatching { undo() }.fold({ it }, { e -> "Undo failed: ${e.message}" })
-                    runOnUiThread { Toast.makeText(this, m, Toast.LENGTH_LONG).show(); Refresh.now(ctx, replace = false); reload(); panel.reload() }
+                    runOnUiThread { Toast.makeText(this@CalendarActivity, m.toString(), Toast.LENGTH_LONG).show(); Refresh.now(ctx, replace = false); reload(); panel.reload() }
                 }.start()
             }
         })
