@@ -106,7 +106,7 @@ class CalendarActivity : Activity() {
 
     /** Fetches done runs' streams one at a time (cached on the phone), then redraws once. */
     private fun fetchDetails(ids: List<String>) {
-        val want = ids.filter { it !in details && it !in failed }
+        val want = ids.filter { !details.containsKey(it) && it !in failed }
         if (want.isEmpty() || queued) return
         queued = true
         val creds = Prefs.credentials(this) ?: return
@@ -188,7 +188,7 @@ class CalendarActivity : Activity() {
             bar.setOnClickListener {
                 val names = listOf("Z1", "Z2", "Z3", "Z4", "Z5", "Z6", "Z7", "SS")
                 AlertDialog.Builder(this).setTitle("Time in zones").setMessage(z.withIndex().filter { it.value > 0 }
-                    .joinToString("\n") { "${names.getOrElse(it.index) { "Z${it.index + 1}" }}  ${Fmt.durSec(it.value)}" }).setPositiveButton("OK", null).show()
+                    .joinToString("\n") { iv -> "${names.getOrElse(iv.index) { n -> "Z${n + 1}" }}  ${Fmt.durSec(iv.value)}" }).setPositiveButton("OK", null).show()
             }
         }
         val l3 = listOfNotNull(s?.calories?.takeIf { it > 0 }?.let { "${it.roundToInt()} kcal" }, s?.elevation?.takeIf { it > 0 }?.let { "↑ ${(it * 3.28084).roundToInt()} ft (${it.roundToInt()} m)" })
