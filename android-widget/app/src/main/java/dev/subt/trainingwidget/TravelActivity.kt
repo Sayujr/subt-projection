@@ -52,6 +52,10 @@ class TravelActivity : Activity() {
         sv.addView(col)
         setContentView(sv)
         mode = intent?.getStringExtra(EXTRA_MODE) ?: MODE_TRIP
+        // A Cadence food file shared to the trip screen by mistake goes to the Food screen instead
+        if (intent?.action == Intent.ACTION_SEND && FoodData.looks(intent.getStringExtra(Intent.EXTRA_TEXT))) {
+            FoodActivity.openWith(this, intent.getStringExtra(Intent.EXTRA_TEXT)!!); finish(); return
+        }
         if (intent?.action == Intent.ACTION_SEND) {
             mode = MODE_TRIP
             pasted = intent.getStringExtra(Intent.EXTRA_TEXT)?.take(20_000)

@@ -282,6 +282,7 @@ class MainActivity : Activity() {
                 val pm = android.widget.PopupMenu(this@MainActivity, v)
                 Tab.entries.filter { !it.inBar }.forEachIndexed { i, t -> pm.menu.add(0, t.ordinal, i, "${t.icon}   ${t.label}") }
                 pm.menu.add(0, 97, 97, "🏋   Gym")
+                pm.menu.add(0, 94, 94, "🍽   Food")
                 pm.menu.add(0, 96, 96, "▤   Years")
                 pm.menu.add(0, 95, 95, "▦   Widgets")
                 pm.menu.add(0, 98, 98, "↗   Open intervals.icu")
@@ -292,6 +293,7 @@ class MainActivity : Activity() {
                     else if (item.itemId == 96) YearsActivity.open(this@MainActivity)
                     else if (item.itemId == 95) WidgetsActivity.open(this@MainActivity)
                     else if (item.itemId == 97) startActivity(Intent(this@MainActivity, GymActivity::class.java))
+                    else if (item.itemId == 94) FoodActivity.open(this@MainActivity)
                     else if (item.itemId == 99) startActivity(Intent(this@MainActivity, SetupActivity::class.java))
                     else { tab = Tab.entries[item.itemId]; show() }
                     true
@@ -1241,6 +1243,8 @@ class MainActivity : Activity() {
                         "checklist" -> screens.weekChecklist(col)
                         "streak" -> screens.streakLine(col)
                     }
+                    // Food from Cadence: one line at the very bottom (only once a day has come in)
+                    runCatching { FoodUi.todayLine(this, col) }.onFailure { DebugLog.error("food today line", it) }
                 }, full)
                 Tab.PLAN -> content.addView(scrollPage("plan") { col ->
                     PlanUi(this, { content.post { drawContent() } }, { openBuildPage() }, { page -> openWhatIfPage(page) }).draw(col)

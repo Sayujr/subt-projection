@@ -68,6 +68,7 @@ object Notifier {
         channels(ctx)
         val target = when {
             tab == "GYM" -> Intent(ctx, GymActivity::class.java)
+            tab == "FOOD" -> Intent(ctx, FoodActivity::class.java)
             tab == "SETTINGS" -> Intent(ctx, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_OPEN, "update")
             tab.startsWith("SWAP:") -> tab.removePrefix("SWAP:").split(":").let { parts ->
                 SwapActivity.intent(ctx, runCatching { LocalDate.parse(parts[0]) }.getOrNull(), parts.getOrNull(1)?.toLongOrNull(),
