@@ -137,6 +137,7 @@ class CalendarActivity : Activity() {
             chips += ui.chip(if (dots) "Dots" else "Curves", true) { dots = !dots; render() }
             if (!dots) chips += ui.chip("Fit bars", fit) { fit = !fit; render() }
         }
+        chips += ui.chip("Library ◧", false) { LibraryPane.open(this, ftp) { reload() } }
         chips += ui.chip("↗", false) { openIcu(null) }
         ui.chipRow(col, chips)
         error?.let { ui.text(col, "Couldn't load: $it", 13f, GymColors.WARN, top = 6) }
@@ -343,6 +344,7 @@ class CalendarActivity : Activity() {
         val acts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, ui.dp(10), 0, 0) }
         fun act(t: String, f: () -> Unit) = acts.addView(tv(t, 15f, GymColors.LINK, bold = true).apply { setPadding(0, ui.dp(8), 0, ui.dp(8)); setOnClickListener { dlg.dismiss(); f() } })
         act("Move to another day ›") { MoveDay.open(this, it.toWorkout()) { reload() } }
+        if (it.eventId != null) act("Edit ›") { WorkoutEditor.open(this, WorkoutEditor.Target.Planned(it), ftp, it.date.plusDays(1)) { reload() } }
         act("Copy to a day ›") { copyTo(it) }
         act("Save to library ›") { toLibrary(it) }
         act("Remove ›") { DayRemove.ask(this, it.toWorkout()) { reload() } }
