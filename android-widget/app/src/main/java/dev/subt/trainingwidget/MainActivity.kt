@@ -1202,7 +1202,8 @@ class MainActivity : Activity() {
                         runCatching { TravelUi.homeTop(this, col) { content.post { drawContent() } } }
                     }
                     // Cards in the order set in Settings → Home screen
-                    if (!focus) for (key in HomeOrder.load(this)) when (key) {
+                    val groups = LinkedHashMap<String, IntRange>()
+                    if (!focus) for (key in HomeOrder.load(this)) { val from = col.childCount; when (key) {
                         "verdict" -> screens.verdictCard(col)
                         "window" -> runCatching { screens.runWindowCard(col) }
                         "busy" -> runCatching { BusyUi.todayCard(this, col) }.onFailure { DebugLog.error("busy today card", it) }
@@ -1247,7 +1248,9 @@ class MainActivity : Activity() {
                         "recent" -> screens.recentWorkoutsCard(col)
                         "checklist" -> screens.weekChecklist(col)
                         "streak" -> screens.streakLine(col)
-                    }
+                    }; if (col.childCount > from) groups[key] = from until col.childCount }
+                    // Long-press a card (where the card has no long-press of its own) and drag it up or down: the new order is saved
+                    if (!focus) runCatching { HomeDrag.attach(this, col, groups) { content.post { drawContent() } } }.onFailure { DebugLog.error("home drag", it) }
                     // Food from Cadence: one line at the very bottom (only once a day has come in)
                     runCatching { FoodUi.todayLine(this, col) }.onFailure { DebugLog.error("food today line", it) }
                 }, full)
