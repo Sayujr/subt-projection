@@ -1772,11 +1772,24 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         }
         val cp = PowerModel.now(a)?.cp
         for (w in todo) {
-            text(c, spans(WidgetRenderer.sportIcon(w.type) + "  " to TEXT, w.name to TEXT, "   " + WidgetRenderer.meta(w) to FAINT), 15f, top = 8)
+            // a planned row has a ribbed grip on its right edge; long-press the row or tap the grip to move it to another day
+            val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+            text(body, spans(WidgetRenderer.sportIcon(w.type) + "  " to TEXT, w.name to TEXT, "   " + WidgetRenderer.meta(w) to FAINT), 15f, top = 8)
             val steps = w.steps
-            if (steps != null) text(c, steps, 13.5f, Charts.SUBT, top = 2)
+            if (steps != null) text(body, steps, 13.5f, Charts.SUBT, top = 2)
             else if (cp != null && Regex("sub.?t|threshold", RegexOption.IGNORE_CASE).containsMatchIn(w.name))
-                text(c, "SubT reps ≈ ${(cp * 0.88).roundToInt()}–${(cp * 0.92).roundToInt()} W (88–92% of CP ${cp.roundToInt()} W), HR under 172", 13.5f, Charts.SUBT, top = 2)
+                text(body, "SubT reps ≈ ${(cp * 0.88).roundToInt()}–${(cp * 0.92).roundToInt()} W (88–92% of CP ${cp.roundToInt()} W), HR under 172", 13.5f, Charts.SUBT, top = 2)
+            row.addView(body, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (w.eventId != null && canAdd) {
+                row.addView(TextView(a).apply {
+                    text = "⋮⋮"; setTextColor(FAINT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f); setPadding(dp(12), dp(8), dp(2), 0)
+                    contentDescription = "Move ${w.name} to another day"
+                    setOnClickListener { MoveDay.open(a, w, onChange) }
+                })
+                row.setOnLongClickListener { MoveDay.open(a, w, onChange); true }
+            }
+            c.addView(row)
         }
     }
 
