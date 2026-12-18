@@ -172,8 +172,9 @@ object StepsCheckUi {
             val from = when { r.hc.garmin && r.hc.count == r.icu -> "Set from Garmin"; hcN == r.icu -> "Set from Health Connect"; else -> "Typed by you" }
             sub(ui, table, "$from · ", "Undo") { confirmUndo(a, ui, fix, onChange) }
             // the app's day record only wins when Training Today is first in Health Connect's Steps priority; otherwise it adds on top
-            if (StepsHcWrite.granted(a) && hcN != null && hcN != r.icu)
-                ui.text(table, "Health Connect still shows ${Steps.fmt(hcN)}: put Training Today first in Health Connect › Steps › App priority · Open ›", 12f, GymColors.WARN)
+            // with Garmin first in Health Connect, its total showing Garmin's count is expected; anything else means steps are being added on top
+            if (StepsHcWrite.granted(a) && hcN != null && hcN != r.icu && !(r.hc.garmin && hcN == r.hc.count))
+                ui.text(table, "Health Connect shows ${Steps.fmt(hcN)}: something is adding on top. Check Health Connect › Steps › App priority (Garmin first) · Open ›", 12f, GymColors.WARN)
                     .setOnClickListener { openHc(a, ui) }
             return
         }
