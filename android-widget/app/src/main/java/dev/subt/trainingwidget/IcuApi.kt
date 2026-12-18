@@ -903,6 +903,13 @@ class IcuApi(private val creds: Credentials) {
 
     private fun sendJson(method: String, path: String, body: JSONObject): String = IcuHttp.request(creds, method, path, body)
 
+    /** One day's wellness record (an empty object when intervals.icu has none). */
+    fun fetchWellnessDay(date: String): JSONObject {
+        val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        val s = IcuHttp.request(creds, "GET", "$BASE/athlete/$ath/wellness/${URLEncoder.encode(date, "UTF-8")}", okOn404 = true)
+        return if (s.isBlank()) JSONObject() else JSONObject(s)
+    }
+
     fun updateWellness(date: String, fields: JSONObject) {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
         sendJson("PUT", "/athlete/$ath/wellness/${URLEncoder.encode(date, "UTF-8")}", fields)

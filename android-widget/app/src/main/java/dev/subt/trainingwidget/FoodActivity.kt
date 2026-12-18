@@ -41,6 +41,8 @@ class FoodActivity : Activity() {
     private var busy = false
     private var metric = FoodUi.Metric.KCAL
     private var others: Set<String> = emptySet()
+    /** The last "Write all received days" run (batch id → each day's outcome), shown with Undo all until closed. */
+    private var allRun: Pair<String, List<FoodIcu.Outcome>>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -101,6 +103,7 @@ class FoodActivity : Activity() {
     /** The page, top to bottom. Reorder or drop sections here. */
     private val sections: List<(FoodUi.Data) -> Unit> get() = listOf(
         { d -> sharedCard() },
+        { d -> allRunCard() },
         { d -> waitingCard(d) },
         { d -> FoodUi.goal(ui, col, d) },
         { d -> FoodUi.yesterday(ui, col, d) { showDay(it) } },
@@ -114,7 +117,7 @@ class FoodActivity : Activity() {
     private fun render() {
         col.removeAllViews()
         ui.header(col, "Food", "From Cadence · shown as Cadence sends it")
-        if (busy) ui.text(col, "Writing to Health Connect…", 14f, GymColors.DIM, top = 4)
+        if (busy) ui.text(col, "Writing…", 14f, GymColors.DIM, top = 4)
         val d = FoodUi.load(this)
         for (s in sections) runCatching { s(d) }.onFailure { DebugLog.error("food section", it) }
     }
@@ -131,12 +134,13 @@ class FoodActivity : Activity() {
                 r.error != null -> ui.text(c, "$when_: couldn't write (${r.error})", 14f, GymColors.BAD, top = 6)
                 r.waiting -> ui.text(c, "$when_: waiting for Health Connect (tap Allow below)", 14f, GymColors.WARN, top = 6)
                 r.action == FoodData.Action.NOTHING -> ui.text(c, "$when_: already written (v${r.day?.dayVersion})", 14f, GymColors.DIM, top = 6)
-                r.action == FoodData.Action.FIGURES_ONLY -> ui.text(c, "$when_: Cadence's figures updated, food unchanged", 14f, GymColors.DIM, top = 6)
+                r.action == FoodData.Action.FIGURES_ONLY -> { ui.text(c, "$when_: Cadence's figures updated, food unchanged", 14f, GymColors.DIM, top = 6); r.icu?.let { icuLines(c, it) } }
                 else -> {
                     val day = r.day!!
                     val kcal = FoodData.total(day.raw, "kcal")
                     ui.text(c, "✓ Food for $when_ in Health Connect", 15f, GymColors.GOOD, bold = true, top = 6)
                     ui.text(c, "${r.written} foods" + (kcal?.let { " · ${FoodUi.n(it)} kcal" } ?: "") + (if (r.deleted > 0) " · ${r.deleted} removed" else "") + " · v${day.dayVersion}", 13f, GymColors.DIM)
+                    r.icu?.let { icuLines(c, it) }
                     ui.smallButtons(c, listOf(
                         Triple("Undo", false) { undo(day.date) },
                         Triple("Copy receipt", false) { copy(FoodData.receipt(day, r.written, r.deleted, java.time.Instant.now()), "Receipt copied: paste it in Cadence") },
@@ -144,6 +148,63 @@ class FoodActivity : Activity() {
                 }
             }
         }
+    }
+
+    /** What went to intervals.icu for one day, and what was kept because another source wrote it. */
+    private fun icuLines(c: LinearLayout, o: FoodIcu.Outcome) {
+        when {
+            o.off -> {}
+            o.error != null -> ui.text(c, "intervals.icu: not written (${o.error})", 13f, GymColors.WARN, top = 2)
+            o.rec != null -> ui.text(c, "✓ intervals.icu wellness: ${FoodIcu.describe(o.rec)}", 13f, GymColors.GOOD, top = 2)
+            o.kept.isEmpty() -> ui.text(c, "intervals.icu: already up to date", 13f, GymColors.DIM, top = 2)
+        }
+        if (o.kept.isNotEmpty()) ui.text(c, "⚑ Kept in intervals.icu (another source wrote it): ${FoodIcu.describeKept(o.kept)}", 13f, GymColors.WARN, top = 2)
+    }
+
+    private fun allRunCard() {
+        val (batch, outs) = allRun ?: return
+        val c = ui.card(col)
+        ui.label(c, "Written to intervals.icu", right = "Close ✕")
+        (c.getChildAt(0) as? LinearLayout)?.getChildAt(1)?.setOnClickListener { allRun = null; render() }
+        val wrote = outs.count { it.rec != null }; val kept = outs.filter { it.kept.isNotEmpty() }; val errs = outs.filter { it.error != null }
+        ui.text(c, "$wrote of ${outs.size} days written" + (if (outs.size - wrote - errs.size > 0) " · ${outs.size - wrote - errs.size} already up to date" else ""), 15f, GymColors.GOOD, bold = true, top = 4)
+        for (o in kept) ui.text(c, "⚑ ${FoodUi.dayName(o.date.toString())}: kept ${FoodIcu.describeKept(o.kept)} (another source)", 13f, GymColors.WARN, top = 2)
+        for (o in errs) ui.text(c, "${FoodUi.dayName(o.date.toString())}: not written (${o.error})", 13f, GymColors.WARN, top = 2)
+        if (wrote > 0) ui.smallButtons(c, listOf(Triple("Undo all", false) {
+            android.app.AlertDialog.Builder(this).setTitle("Undo all $wrote days?")
+                .setMessage("intervals.icu gets back the values it had before this run. Health Connect is not changed.")
+                .setPositiveButton("Undo all") { _, _ ->
+                    val app = applicationContext
+                    Thread {
+                        val n = runCatching { FoodIcu.undoBatch(app, batch) }.getOrElse { DebugLog.error("food icu undo all", it); -1 }
+                        runOnUiThread { ui.toast(if (n < 0) "Couldn't undo" else "$n days put back"); if (n >= 0) allRun = null; render() }
+                    }.start()
+                }.setNegativeButton("Cancel", null).show()
+            Unit
+        }))
+    }
+
+    private fun writeAll() {
+        val n = FoodStore.dates(this).size
+        if (n == 0) { ui.toast("No Cadence days yet"); return }
+        android.app.AlertDialog.Builder(this).setTitle("Write all $n received days to intervals.icu?")
+            .setMessage("kcal, carbs, protein and fat" + (if (FoodIcu.weightOn(this)) ", and weight on weigh-in days" else "") +
+                ". A value another source wrote stays as it is and is flagged. One Undo all takes it back.")
+            .setPositiveButton("Write") { _, _ ->
+                busy = true; render()
+                val app = applicationContext
+                Thread { val r = FoodIcu.syncAll(app); runOnUiThread { allRun = r; busy = false; if (!isFinishing) render() } }.start()
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun switchRow(c: LinearLayout, title: String, sub: String, on: Boolean, set: (Boolean) -> Unit) {
+        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(0, ui.dp(6), 0, 0) }
+        val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        ui.text(t, title, 15f)
+        ui.text(t, sub, 12.5f, GymColors.DIM)
+        r.addView(t, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        r.addView(Switch(this).apply { isChecked = on; setOnCheckedChangeListener { _, v -> set(v) } })
+        c.addView(r)
     }
 
     private fun waitingCard(d: FoodUi.Data) {
@@ -158,18 +219,15 @@ class FoodActivity : Activity() {
     private fun settingsCard() {
         val c = ui.card(col)
         ui.label(c, "Settings")
-        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(0, ui.dp(6), 0, 0) }
-        val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        ui.text(t, "Reminder at 11:00", 15f)
-        ui.text(t, "once, when yesterday's food isn't in yet", 12.5f, GymColors.DIM)
-        r.addView(t, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        r.addView(Switch(this).apply { isChecked = FoodStore.reminder(this@FoodActivity); setOnCheckedChangeListener { _, v -> FoodStore.setReminder(this@FoodActivity, v) } })
-        c.addView(r)
+        switchRow(c, "Reminder at 11:00", "once, when yesterday's food isn't in yet", FoodStore.reminder(this)) { FoodStore.setReminder(this, it) }
+        switchRow(c, "Food into intervals.icu", "kcal, carbs, protein, fat; \"${FoodIcu.NOTE}\" on guess days", FoodIcu.foodOn(this)) { FoodIcu.setFoodOn(this, it) }
+        switchRow(c, "Weigh-ins into intervals.icu", "only on days you weighed in; never over another source's weight", FoodIcu.weightOn(this)) { FoodIcu.setWeightOn(this, it) }
         val hc = when { !FoodHc.available(this) -> "Health Connect: not on this phone" ; FoodHc.granted(this) -> "Health Connect: nutrition write ✓"; else -> "Health Connect: not allowed yet" }
         ui.text(c, hc, 13f, if (hc.endsWith("✓")) GymColors.GOOD else GymColors.WARN, top = 8)
         if (others.isNotEmpty()) ui.text(c, "Also writing food: ${others.joinToString { StepsCheckRun.originLabel(it) }}. The same day could count twice; turn it off there.", 13f, GymColors.WARN, top = 4)
         ui.text(c, "Times when a food has none: 08:00 · 13:00 · 16:00 · 20:00, in the day's own time zone.", 12.5f, GymColors.FAINT, top = 6)
         ui.smallButtons(c, listOf(
+            Triple("Write all received days", false) { writeAll() },
             Triple("Paste from Cadence", false) {
                 val clip = (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()
                 if (clip.isNullOrBlank() || !FoodData.looks(clip)) ui.toast("Copy the day in Cadence first") else take(clip)
@@ -184,7 +242,7 @@ class FoodActivity : Activity() {
 
     private fun undo(date: LocalDate) {
         android.app.AlertDialog.Builder(this).setTitle("Undo ${FoodUi.dayName(date.toString())}?")
-            .setMessage("Health Connect goes back to the version before this one (or this day's food is removed if there was none).")
+            .setMessage("Health Connect goes back to the version before this one (or this day's food is removed if there was none). intervals.icu gets back the values it had before the last food write.")
             .setPositiveButton("Undo") { _, _ ->
                 val app = applicationContext
                 Thread { val ok = FoodImport.undo(app, date); runOnUiThread { ui.toast(if (ok) "Undone" else "Couldn't undo"); results = results.filter { it.day?.date != date }; render() } }.start()
@@ -199,9 +257,27 @@ class FoodActivity : Activity() {
         val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(20), ui.dp(8), ui.dp(20), ui.dp(8)) }
         sv.addView(c)
         FoodUi.dayDetail(ui, c, day, FoodStore.figures(this, date))
+        val last = FoodIcu.last(this, date)
+        ui.text(c, if (last != null) "intervals.icu: ${FoodIcu.describe(last)}" else "intervals.icu: not written by Training Today", 13f, if (last != null) GymColors.GOOD else GymColors.DIM, top = 8)
         val b = android.app.AlertDialog.Builder(this).setTitle(FoodUi.dayName(date.toString()) + " · v${day.dayVersion}").setView(sv)
             .setPositiveButton("Close", null)
         if (k.prev != null || !k.waiting) b.setNeutralButton("Undo this day") { _, _ -> undo(date) }
+        b.setNegativeButton("Write to intervals.icu") { _, _ ->
+            val app = applicationContext
+            Thread {
+                val o = FoodIcu.sync(app, date)
+                runOnUiThread {
+                    ui.toast(when {
+                        o.off -> "Turned off in Settings"
+                        o.error != null -> "Not written: ${o.error}"
+                        o.kept.isNotEmpty() -> "Kept another source's ${FoodIcu.describeKept(o.kept)}" + (if (o.rec != null) "; the rest written" else "")
+                        o.rec != null -> "Written to intervals.icu"
+                        else -> "Already up to date"
+                    })
+                    if (!isFinishing) render()
+                }
+            }.start()
+        }
         b.show()
     }
 }

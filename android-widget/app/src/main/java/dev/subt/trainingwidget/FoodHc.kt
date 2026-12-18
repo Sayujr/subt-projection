@@ -119,7 +119,9 @@ object FoodHc {
 /** Taking shared Cadence days in: checks, writes to Health Connect (or keeps them waiting for permission), keeps the figures. */
 object FoodImport {
     data class Result(val day: FoodData.Day?, val dateText: String?, val action: FoodData.Action?, val written: Int = 0, val deleted: Int = 0,
-                      val waiting: Boolean = false, val rejected: String? = null, val error: String? = null)
+                      val waiting: Boolean = false, val rejected: String? = null, val error: String? = null,
+                      /** The intervals.icu wellness write for the day (null when nothing was tried). */
+                      val icu: FoodIcu.Outcome? = null)
 
     /** Runs off the main thread (Health Connect calls block). */
     fun take(ctx: Context, text: String): List<Result> {
@@ -127,7 +129,7 @@ object FoodImport {
         return FoodData.parse(text).map { p ->
             when (p) {
                 is FoodData.Parsed.Rejected -> Result(null, p.date, null, rejected = p.why)
-                is FoodData.Parsed.Ok -> runCatching { one(ctx, p.day, hcOk) }.getOrElse { e ->
+                is FoodData.Parsed.Ok -> runCatching { one(ctx, p.day, hcOk).let { r -> if (r.action == null || r.action == FoodData.Action.NOTHING) r else r.copy(icu = FoodIcu.sync(ctx, p.day.date)) } }.getOrElse { e ->
                     DebugLog.error("food import ${p.day.date}", e)
                     Result(p.day, p.day.date.toString(), null, error = e.message ?: e.javaClass.simpleName)
                 }
@@ -177,6 +179,8 @@ object FoodImport {
         val k = FoodStore.get(ctx, date) ?: return false
         val prev = k.prev?.let { (FoodData.one(it) as? FoodData.Parsed.Ok)?.day }
         if (!k.waiting) FoodHc.restore(ctx, date, prev)
+        // intervals.icu goes back too (the values before the last food write); a failure there is logged and the food undo still stands
+        runCatching { FoodIcu.undo(ctx, date) }.onFailure { DebugLog.error("food icu undo $date", it) }
         if (prev == null) FoodStore.remove(ctx, date)
         else FoodStore.put(ctx, date, FoodStore.Kept(prev.raw, null, prev.raw, prev.entries.map { prev.recordId(it) }, System.currentTimeMillis(), waiting = k.waiting))
         DebugLog.decision("food $date: undo to ${prev?.dayVersion?.let { "v$it" } ?: "nothing"}")
