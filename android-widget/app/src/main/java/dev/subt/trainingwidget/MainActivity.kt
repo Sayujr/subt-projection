@@ -201,7 +201,6 @@ class MainActivity : Activity() {
         getSharedPreferences("training_widget", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(prefsListener)
         DailyRefresh.ensure(this)
         runCatching { LtWatch.toastIfNew(this) }
-        applicationContext.let { app -> Thread { runCatching { FoodImport.autoCleanup(app) }.onFailure { DebugLog.error("food cleanup", it) } }.start() }
         val snap = Prefs.snapshot(this)
         val stale = snap == null || System.currentTimeMillis() - snap.fetchedAt > 15 * 60_000 ||
             snap.today != LocalDate.now().toString()
@@ -222,6 +221,8 @@ class MainActivity : Activity() {
         show()
         // Run windows: offer to check whether you've moved (not on top of the "What's new" dialog)
         if (!dialogShown) runCatching { LocPrompt.onOpen(this) { content.post { if (tab == Tab.HOME) drawContent() } } }
+        // Food twice, Health Connect steps that look wrong, a workout in twice: one pop-up, each line opens its screen (food is cleaned up first)
+        if (!dialogShown) runCatching { Issues.checkOnOpen(this) }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
