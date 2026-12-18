@@ -413,7 +413,7 @@ object GymCards {
     private val selected = HashMap<String, Int>()
 
     /** One suggestion as a card: the options, Apply (with a confirm dialog listing every change) and Keep plan. */
-    fun suggestionCard(ui: GymUi, parent: LinearLayout, b: GymPlan.Built, s: Gym.Suggestion, onChange: () -> Unit, strip: Boolean = false) {
+    fun suggestionCard(ui: GymUi, parent: LinearLayout, b: GymPlan.Built, s: Gym.Suggestion, strip: Boolean = false, onChange: () -> Unit) {
         val a = ui.a
         val c = if (strip) LinearLayout(a).apply {
             // inside the Gym · Today card: an amber strip; the why is in that card's ⓘ
@@ -573,7 +573,7 @@ object GymCards {
                 ui.text(c, SessionRules.compoundPreview(n.lift!!.main, p.text, n.technique, n.capRpe8), 12.5f, GymColors.FAINT, top = 2)
             }
             ui.text(c, Gym.streakText(thisWeekCount(b), Gym.streakWeeks(GymPlan.doneDates(b), b.today)), 12f, GymColors.FAINT, top = 4)
-            if (sug.isNotEmpty()) suggestionCard(ui, c, b, sug.first(), onChange, strip = true)
+            if (sug.isNotEmpty()) suggestionCard(ui, c, b, sug.first(), strip = true, onChange = onChange)
             return
         }
         val done = GymStore.isDone(a, b.today) || b.logged.contains(b.today)
@@ -597,7 +597,7 @@ object GymCards {
             ui.smallButtons(c, listOfNotNull(Triple("▶ Start in Hevy", true, start), if (s.kind == Gym.Kind.COMPOUND) Triple("Swap to isometric", false, swap) else null))
         }
         ui.text(c, Gym.streakText(thisWeekCount(b), Gym.streakWeeks(GymPlan.doneDates(b), b.today)), 12f, GymColors.FAINT, top = 6)
-        if (sug.isNotEmpty()) suggestionCard(ui, c, b, sug.first(), onChange, strip = true)
+        if (sug.isNotEmpty()) suggestionCard(ui, c, b, sug.first(), strip = true, onChange = onChange)
     }
 
     fun thisWeekCount(b: GymPlan.Built): Int = Gym.weeklyCounts(GymPlan.doneDates(b))[Gym.weekStart(b.today)] ?: 0
