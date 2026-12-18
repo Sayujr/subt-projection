@@ -170,9 +170,9 @@ object StepsCheckRun {
 
     // ---------------------------------------------------------------- walk from steps
 
-    /** Health Connect's count for [date] when it may be used now ([StepsCheck.hcUsable]). */
+    /** Garmin's count for [date] (via Health Connect) when it may be used now ([StepsCheck.hcUsable]); null on a day without Garmin. */
     fun hcFor(ctx: Context, date: LocalDate): Int? {
-        val d = days(ctx)[date] ?: return null
+        val d = days(ctx)[date]?.takeIf { it.garmin } ?: return null
         return d.count.takeIf { StepsCheck.hcUsable(date, LocalDate.now(), readAt(ctx), StepsStore.syncedAt(ctx)) }
     }
 

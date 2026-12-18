@@ -18,8 +18,8 @@ import java.time.LocalTime
 import java.util.Locale
 
 /**
- * Streaks › Steps, at the top: Check Steps (Garmin in Health Connect against intervals.icu, last 90 days) with "Use Garmin" per day,
- * "Fix all", Undo per day and Undo all, and the two switches. Nothing is written until you tap; Health Connect is only read.
+ * Streaks › Steps, at the top: Check Steps (Garmin only, via Health Connect, against intervals.icu, last 90 days). Columns Day | intervals.icu | Garmin:
+ * tap Garmin's number to use it, or intervals.icu's to type your own (only lower). "Use Garmin for all", Undo per day and Undo all, and the two switches. Nothing is written until you tap; Health Connect is only read.
  */
 object StepsCheckUi {
     @Volatile var showAll = false
@@ -81,82 +81,128 @@ object StepsCheckUi {
     private fun dayText(d: LocalDate) = d.dayOfWeek.name.take(3).lowercase(Locale.US).replaceFirstChar { it.uppercase() } + " ${d.dayOfMonth} " +
         d.month.name.take(3).lowercase(Locale.US).replaceFirstChar { it.uppercase() }
 
+    /** Garmin's number to use: a filled green pill. */
+    private fun pill(ui: GymUi, t: String, onClick: () -> Unit) = TextView(ui.a).apply {
+        text = t; setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f); setTextColor(GymColors.GOOD); gravity = Gravity.CENTER; maxLines = 1
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        background = GradientDrawable().apply { cornerRadius = ui.dp(16).toFloat(); setColor(0xFF163C2A.toInt()); setStroke(ui.dp(1), GymColors.GOOD) }
+        setPadding(ui.dp(10), ui.dp(5), ui.dp(10), ui.dp(5)); contentDescription = "Use Garmin's $t"
+        setOnClickListener { onClick() }
+    }
+
+    /** intervals.icu's number, underlined: tap to type your own. */
+    private fun typeCell(ui: GymUi, t: String, color: Int, onClick: () -> Unit) = cell(ui, t, color, true).apply {
+        paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG; gravity = Gravity.END
+        contentDescription = "Type your own count instead of $t"; setOnClickListener { onClick() }
+    }
+
+    private fun right(v: TextView) = v.apply { gravity = Gravity.END }
+
     private fun checkCard(a: Activity, ui: GymUi, col: LinearLayout, days: Map<LocalDate, StepsCheck.Day>, onChange: () -> Unit) {
         val today = LocalDate.now()
         val rows = StepsCheck.rows(StepsStore.all(a), days, today, LocalTime.now().hour)
         val fixes = StepsCheckRun.fixes(a)
         val garmin = days.values.any { it.garmin }
-        val src = StepsCheck.sourceName(garmin)
         val mism = rows.filter { it.state == StepsCheck.State.MISMATCH }
         val fixable = mism.filter { it.fixable && it.date.toString() !in fixes }
+        val noG = rows.count { it.noGarmin }
         val matches = rows.count { it.state == StepsCheck.State.MATCH }
         val span = days.keys.minOrNull()?.let { (java.time.temporal.ChronoUnit.DAYS.between(it, today) + 1).toInt().coerceAtMost(StepsCheck.DAYS) } ?: StepsCheck.DAYS
 
         val c = ui.card(col)
-        ui.label(c, "Check steps · $src vs intervals.icu", "A day doesn't match when the counts differ by 1,000 steps or more and by 5% or more. " +
-            "Health Connect's number is worked out from its raw records: exact duplicates dropped, overlapping records merged (the highest rate counts, " +
-            "never the sum), Garmin Connect's records first, and then the lower of that and Health Connect's own total. Today is checked from 21:00. " +
-            "The app only lowers a count in intervals.icu, never raises one.")
-        ui.text(c, when (mism.size) { 0 -> "All match ✓"; 1 -> "1 day doesn't match"; else -> "${mism.size} days don't match" }, 22f,
-            if (mism.isEmpty()) GymColors.GOOD else GymColors.WARN, bold = true, top = 6)
-        ui.text(c, "$src (via Health Connect) · last $span days · $matches match", 13.5f, GymColors.DIM, top = 2)
+        ui.label(c, "Check steps · Garmin only", "Only Garmin Connect's steps (via Health Connect) are compared; other apps' counts are never used or added. " +
+            "A day doesn't match when the counts differ by 1,000 steps or more and by 5% or more. Today is checked from 21:00. " +
+            "Tap Garmin's number to use it, or tap intervals.icu's number to type your own. The app only lowers a count, never raises one.")
+        if (!garmin) {
+            ui.text(c, "No Garmin in Health Connect", 20f, GymColors.WARN, bold = true, top = 6)
+            ui.text(c, "Garmin Connect → Settings → Connected Apps → Health Connect → Steps on. Until then you can type your own count on any day.", 13f, GymColors.DIM, top = 2)
+        } else {
+            ui.text(c, when (mism.size) { 0 -> "All match ✓"; 1 -> "1 day doesn't match"; else -> "${mism.size} days don't match" }, 22f,
+                if (mism.isEmpty()) GymColors.GOOD else GymColors.WARN, bold = true, top = 6)
+            ui.text(c, "Last $span days · $matches match" + if (noG > 0) " · $noG without Garmin" else "", 13.5f, GymColors.DIM, top = 2)
+        }
+        ui.text(c, "Tap a number to use it. Only lowers; Undo any time.", 12.5f, GymColors.FAINT, top = 4)
         if (mism.any { it.hc.doubled }) ui.text(c, StepsCheck.DOUBLE_HINT, 12.5f, GymColors.WARN, top = 6)
 
         val table = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, ui.dp(8), 0, 0) }
         c.addView(table)
-        line(table, ui, cell(ui, "Day", GymColors.FAINT, true, 12f) to 1.3f, cell(ui, src, GymColors.FAINT, true, 12f) to 1f,
-            cell(ui, "intervals.icu", GymColors.FAINT, true, 12f) to 1f, View(a) to 1.1f)
+        line(table, ui, cell(ui, "Day", GymColors.FAINT, true, 12f) to 1.2f, right(cell(ui, "intervals.icu", GymColors.FAINT, true, 12f)) to 1f,
+            right(cell(ui, "Garmin", GymColors.FAINT, true, 12f)) to 1.1f)
         val shown = if (showAll) rows else {
             var m = 0
             rows.filter { r -> r.state != StepsCheck.State.MATCH || r.date.toString() in fixes || (m++ < COLLAPSED_MATCHES) }
         }
-        for (r in shown) { divider(table, ui); row(a, ui, table, r, fixes[r.date.toString()], garmin, onChange) }
+        for (r in shown) { divider(table, ui); row(a, ui, table, r, fixes[r.date.toString()], onChange) }
         val hidden = rows.size - shown.size
         if (hidden > 0 || showAll) ui.text(c, if (showAll) "Show fewer ‹" else "… $hidden more day${if (hidden == 1) "" else "s"} that match · Show all ›", 13f, GymColors.DIM, top = 10)
             .setOnClickListener { showAll = !showAll; onChange() }
 
-        if (fixable.isNotEmpty()) ui.button(c, "Fix all ${fixable.size} with $src's numbers", primary = true) { confirmAll(a, ui, fixable, src, onChange) }
+        if (fixable.size > 1) ui.button(c, "Use Garmin for all ${fixable.size}", primary = true) { confirmAll(a, ui, fixable, "Garmin", onChange) }
         if (fixes.isNotEmpty()) ui.button(c, "Undo all (${fixes.size})") { undoAll(a, ui, fixes.values.toList(), onChange) }
-        ui.text(c, "Writes only the steps of those days in intervals.icu. Old numbers kept: Undo each day or all, any time. Nothing is written until you tap.",
-            13f, GymColors.DIM, top = 12)
+        ui.text(c, "Writes only that day's steps in intervals.icu. Old numbers kept: Undo each day or all, any time. Nothing is written until you tap.",
+            12.5f, GymColors.DIM, top = 12)
     }
 
-    private fun row(a: Activity, ui: GymUi, table: LinearLayout, r: StepsCheck.Row, fix: FixLog.Rec?, garmin: Boolean, onChange: () -> Unit) {
+    private fun row(a: Activity, ui: GymUi, table: LinearLayout, r: StepsCheck.Row, fix: FixLog.Rec?, onChange: () -> Unit) {
         val pending = r.state == StepsCheck.State.TODAY_PENDING
         val mis = r.state == StepsCheck.State.MISMATCH
-        val action: View = when {
-            fix != null -> outlined(ui, "Undo", GymColors.DIM) { confirmUndo(a, ui, fix, onChange) }
-            pending -> cell(ui, "checks at 21:00", GymColors.FAINT, sp = 12.5f).apply { gravity = Gravity.CENTER }
-            r.fixable -> outlined(ui, "Use ${StepsCheck.sourceName(garmin)}", GymColors.LINK) { confirmOne(a, ui, r.date, r.icu, r.hc.count, onChange) }
-            r.unsure -> cell(ui, "unsure", GymColors.WARN, true, 13f).apply { gravity = Gravity.CENTER }
-            mis -> cell(ui, "higher · kept", GymColors.FAINT, sp = 12.5f).apply { gravity = Gravity.CENTER }
-            else -> cell(ui, "✓", GymColors.GOOD).apply { gravity = Gravity.CENTER }
+        val type = { typeDialog(a, ui, r, onChange) }
+        val day = cell(ui, if (pending) "today" else dayText(r.date), GymColors.TEXT)
+        if (fix != null) {
+            val was = fix.before?.optInt("steps")?.takeIf { it > 0 }
+            val icu = right(cell(ui, Steps.fmt(was ?: r.icu), GymColors.FAINT, true)).apply { paintFlags = paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG }
+            val now = right(cell(ui, "${Steps.fmt(r.icu)} ✓", GymColors.GOOD, true))
+            line(table, ui, day to 1.2f, icu to 1f, now to 1.1f)
+            val from = if (r.hc.garmin && r.hc.count == r.icu) "Set from Garmin" else "Typed by you"
+            sub(ui, table, "$from · ", "Undo") { confirmUndo(a, ui, fix, onChange) }
+            return
         }
-        line(table, ui, cell(ui, if (pending) "today" else dayText(r.date), GymColors.TEXT) to 1.3f,
-            cell(ui, Steps.fmt(r.hc.count), GymColors.TEXT, true) to 1f,
-            cell(ui, Steps.fmt(r.icu), if (mis && fix == null) GymColors.BAD else GymColors.DIM, true) to 1f, action to 1.1f)
-        if (fix != null) fix.before?.optInt("steps")?.takeIf { it > 0 }?.let { ui.text(table, "fixed · was ${Steps.fmt(it)} in intervals.icu", 12f, GymColors.FAINT) }
-        if (mis && fix == null) {
-            ui.text(table, StepsCheckRun.sourcesLine(r.hc), 12f, GymColors.FAINT)
-            if (r.unsure) typedRow(a, ui, table, r, onChange)
+        val icuCell: TextView = when {
+            pending -> right(cell(ui, Steps.fmt(r.icu), GymColors.DIM, true))
+            mis -> typeCell(ui, Steps.fmt(r.icu), GymColors.TEXT, type)
+            r.noGarmin -> typeCell(ui, Steps.fmt(r.icu), GymColors.TEXT, type)
+            else -> typeCell(ui, Steps.fmt(r.icu), GymColors.DIM, type)
+        }
+        val gCell: View = when {
+            pending -> right(cell(ui, "at 21:00", GymColors.FAINT, sp = 12.5f))
+            r.noGarmin -> right(cell(ui, "no Garmin", GymColors.WARN, sp = 13f))
+            r.fixable -> LinearLayout(a).apply { gravity = Gravity.END; addView(pill(ui, Steps.fmt(r.hc.count)) { confirmOne(a, ui, r.date, r.icu, r.hc.count, onChange) }) }
+            else -> right(cell(ui, Steps.fmt(r.hc.count), if (mis) GymColors.TEXT else GymColors.DIM, true))
+        }
+        line(table, ui, day to 1.2f, icuCell to 1f, gCell to 1.1f)
+        when {
+            r.fixable -> ui.text(table, "−${Steps.fmt(r.icu - r.hc.count)} · tap Garmin to use it, or tap intervals.icu to type", 12f, GymColors.FAINT)
+            mis -> ui.text(table, "Garmin is higher · kept (the app never raises a count)", 12f, GymColors.FAINT)
+            r.noGarmin -> ui.text(table, "Tap intervals.icu to type your own", 12f, GymColors.FAINT)
         }
     }
 
-    /** An unsure day: type the count (prefilled with the lowest number seen), then Use. Only a count below intervals.icu's is accepted. */
-    private fun typedRow(a: Activity, ui: GymUi, table: LinearLayout, r: StepsCheck.Row, onChange: () -> Unit) {
-        val box = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, ui.dp(4), 0, ui.dp(6)) }
+    /** "Set from Garmin · Undo" with Undo tappable. */
+    private fun sub(ui: GymUi, parent: LinearLayout, lead: String, link: String, onClick: () -> Unit) {
+        val r = LinearLayout(ui.a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, ui.dp(6)) }
+        r.addView(cell(ui, lead, GymColors.FAINT, sp = 12f))
+        r.addView(cell(ui, link, GymColors.LINK, true, 12.5f).apply { setOnClickListener { onClick() } })
+        parent.addView(r)
+    }
+
+    /** Type your own count for a day: only a count below intervals.icu's is accepted. Prefilled with Garmin's when it's lower. */
+    private fun typeDialog(a: Activity, ui: GymUi, r: StepsCheck.Row, onChange: () -> Unit) {
+        if (blockedByPreview(a, ui)) return
         val et = EditText(a).apply {
-            setText((if (r.hc.garmin) r.hc.count else r.hc.lowest).toString()); inputType = InputType.TYPE_CLASS_NUMBER; setTextColor(GymColors.TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setBackgroundResource(R.drawable.input_bg); setPadding(ui.dp(10), ui.dp(6), ui.dp(10), ui.dp(6)); contentDescription = "Steps for ${dayText(r.date)}"
+            inputType = InputType.TYPE_CLASS_NUMBER; setTextColor(GymColors.TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            if (r.hc.garmin && r.hc.count in 1 until r.icu) setText(r.hc.count.toString())
+            hint = "below ${Steps.fmt(r.icu)}"; setSelection(text.length)
         }
-        box.addView(TextView(a).apply { text = "Steps:"; setTextColor(GymColors.DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); setPadding(0, 0, ui.dp(8), 0) })
-        box.addView(et, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        box.addView(outlined(ui, "Use", GymColors.LINK) {
-            val n = et.text.toString().trim().replace(",", "").toIntOrNull()
-            if (!StepsCheck.typedOk(n, r.icu)) ui.toast("Type a count below intervals.icu's ${Steps.fmt(r.icu)}")
-            else confirmOne(a, ui, r.date, r.icu, n!!, onChange)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(8) })
-        table.addView(box)
+        val box = LinearLayout(a).apply { setPadding(ui.dp(20), ui.dp(8), ui.dp(20), 0); addView(et, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
+        AlertDialog.Builder(a).setTitle("Steps for ${dayText(r.date)}")
+            .setMessage("intervals.icu has ${Steps.fmt(r.icu)}. Type a lower count; Undo puts the old one back.")
+            .setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                val n = et.text.toString().trim().replace(",", "").toIntOrNull()
+                if (!StepsCheck.typedOk(n, r.icu)) ui.toast("Type a count below intervals.icu's ${Steps.fmt(r.icu)}")
+                else runWrites(a, ui, onChange) { listOf(runCatching { StepsCheckRun.fix(a, r.date, n!!) }) }
+            }
+            .setNegativeButton("Cancel", null).show()
     }
 
     // ---------------------------------------------------------------- taps

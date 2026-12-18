@@ -168,12 +168,16 @@ object StepsCheck {
     /** Today before 21:00 local: not compared yet. */
     fun todayPending(date: LocalDate, today: LocalDate, nowHour: Int): Boolean = date == today && nowHour < TODAY_FROM_HOUR
 
-    enum class State { MATCH, MISMATCH, TODAY_PENDING }
+    /** NO_GARMIN: Garmin has no steps that day; other apps' counts are never used, only a number you type. */
+    enum class State { MATCH, MISMATCH, TODAY_PENDING, NO_GARMIN }
 
     data class Row(val date: LocalDate, val hc: Day, val icu: Int, val state: State) {
         /** Garmin is lower: the only direction the app fixes (it never raises a count). */
         val fixable: Boolean get() = state == State.MISMATCH && hc.count < icu && !hc.unsure
         val unsure: Boolean get() = state == State.MISMATCH && hc.unsure
+        val noGarmin: Boolean get() = state == State.NO_GARMIN
+        /** You may type your own count for this day (any day already checked; it must be below intervals.icu's). */
+        val typeable: Boolean get() = state != State.TODAY_PENDING
     }
 
     /** The days both sides have, newest first, over the last [days] days (as far back as Health Connect has data). */
@@ -183,6 +187,7 @@ object StepsCheck {
             val i = icu[h.date] ?: return@mapNotNull null
             val st = when {
                 todayPending(h.date, today, nowHour) -> State.TODAY_PENDING
+                !h.garmin -> State.NO_GARMIN
                 differs(i, h.count) -> State.MISMATCH
                 else -> State.MATCH
             }
