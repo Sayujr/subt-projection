@@ -13,7 +13,9 @@ import java.util.WeakHashMap
 object ChartHits {
     data class Hit(val x: Float, val y: Float, val label: String, val color: Int,
                    /** Optional richer scrub: a dot per line and coloured label lines (else one dot and [label]). */
-                   val dots: List<Scrubber.Dot>? = null, val lines: List<Scrubber.Line>? = null)
+                   val dots: List<Scrubber.Dot>? = null, val lines: List<Scrubber.Line>? = null,
+                   /** The workout this point is (intervals.icu activity id): tapping the label that stays opens it. */
+                   val activityId: String? = null, val name: String? = null)
     private val byBitmap = WeakHashMap<Bitmap, List<Hit>>()
     private val byName = mutableMapOf<String, List<Hit>>()
 
@@ -34,10 +36,11 @@ object Scrub {
         if (hits.isEmpty()) return
         Scrubber.attachImage(iv, hold) { bx, _ ->
             val h = hits.minByOrNull { kotlin.math.abs(it.x - bx) } ?: return@attachImage null
-            if (h.dots != null && h.lines != null) return@attachImage Scrubber.Info(h.x, h.dots, h.lines)
+            val open: (() -> Unit)? = h.activityId?.let { id -> { (iv.context as? android.app.Activity)?.let { a -> WorkoutActivity.open(a, id, h.name ?: "Workout") } } }
+            if (h.dots != null && h.lines != null) return@attachImage Scrubber.Info(h.x, h.dots, h.lines, open)
             val parts = h.label.split(" · ", limit = 2)
             Scrubber.Info(h.x, listOf(Scrubber.Dot(h.y, h.color)),
-                if (parts.size == 2) listOf(Scrubber.Line(parts[0]), Scrubber.Line(parts[1], h.color)) else listOf(Scrubber.Line(h.label, h.color)))
+                if (parts.size == 2) listOf(Scrubber.Line(parts[0]), Scrubber.Line(parts[1], h.color)) else listOf(Scrubber.Line(h.label, h.color)), open)
         }
     }
 }

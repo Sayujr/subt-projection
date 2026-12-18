@@ -21,7 +21,8 @@ import kotlin.math.abs
 /**
  * Scrubbing for every graph in the app, one look everywhere: a white line where your finger is, a ringed dot on each line
  * in that line's colour, and a label above the graph (first line white, then one line per value in its band colour).
- * Lift your finger and it's gone; nothing in the graph itself changes.
+ * Lift your finger and the line and label stay where you left them (every graph, one rule): tap the label to open what it
+ * points at (a workout, when [Info.open] is set), touch any graph or scroll and it goes. Nothing in the graph itself changes.
  *
  * [hold]: on graphs you can also tap or scroll past (calendar tiles, cards), a short hold starts it, so a tap still taps
  * and a swipe still scrolls. Full-page graphs start on touch.
@@ -30,7 +31,42 @@ object Scrubber {
     data class Dot(val y: Float, val color: Int)
     data class Line(val text: String, val color: Int = WHITE)
     /** Where to draw, in the graph view's own pixels. */
-    data class Info(val x: Float, val dots: List<Dot>, val lines: List<Line>)
+    data class Info(val x: Float, val dots: List<Dot>, val lines: List<Line>, val open: (() -> Unit)? = null)
+
+    /** The one label left on screen after you lift your finger (only ever one, app-wide). */
+    private class Stuck(val layer: Layer, val owner: View, val scroll: android.view.ViewTreeObserver.OnScrollChangedListener) { var tap: View? = null }
+    private var stuck: Stuck? = null
+
+    /** Takes the label that stayed after a scrub off the screen (also when the page scrolls or another graph is touched). */
+    fun clearSticky() {
+        val st = stuck ?: return
+        stuck = null
+        st.layer.remove()
+        st.tap?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        runCatching { st.owner.viewTreeObserver.takeIf { it.isAlive }?.removeOnScrollChangedListener(st.scroll) }
+    }
+
+    /** Leaves [layer] on screen; its label becomes a button that opens [Info.open] (or just closes when there is nothing to open). */
+    private fun stick(v: View, layer: Layer) {
+        clearSticky()
+        val scroll = android.view.ViewTreeObserver.OnScrollChangedListener { clearSticky() }
+        val st = Stuck(layer, v, scroll)
+        stuck = st
+        runCatching { v.viewTreeObserver.addOnScrollChangedListener(scroll) }
+        layer.sticky = true; layer.invalidateSelf(); (v.rootView as? ViewGroup)?.invalidate()
+        val root = v.rootView as? android.widget.FrameLayout ?: return
+        root.post {
+            if (stuck !== st) return@post
+            val r = layer.labelRect ?: return@post
+            val tap = View(v.context).apply {
+                isClickable = true
+                contentDescription = layer.text()
+                setOnClickListener { val o = layer.current?.open; clearSticky(); o?.invoke() }
+            }
+            root.addView(tap, android.widget.FrameLayout.LayoutParams(r.width().toInt(), r.height().toInt()).apply { leftMargin = r.left.toInt(); topMargin = r.top.toInt() })
+            st.tap = tap
+        }
+    }
 
     const val WHITE = 0xFFF2F4F8.toInt()
     private const val BG = 0xF20E1118.toInt()
@@ -73,6 +109,7 @@ object Scrubber {
             try {
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
+                        clearSticky()
                         downX = e.x; downY = e.y; lastX = e.x; lastY = e.y; moved = false
                         if (hold) h.postDelayed(start, HOLD_MS) else { on = true; v.parent?.requestDisallowInterceptTouchEvent(true); show() }
                         true
@@ -84,7 +121,10 @@ object Scrubber {
                         true
                     }
                     MotionEvent.ACTION_UP -> {
-                        val wasOn = on; stop()
+                        val wasOn = on
+                        // the line and label stay where you lifted your finger; tap the label to open it
+                        val keep = if (wasOn) layer else null
+                        if (keep != null) { on = false; h.removeCallbacksAndMessages(null); layer = null; stick(v, keep) } else stop()
                         // a quick tap on a hold graph still taps whatever it sits in (opens the workout, etc.)
                         if (hold && !wasOn && !moved) { if (onTap != null) onTap(downX, downY) else clickUp(v) }
                         true
@@ -105,7 +145,7 @@ object Scrubber {
         pts[0] = r.x; pts[1] = 0f
         r.dots.forEachIndexed { k, dt -> pts[2 + 2 * k] = r.x; pts[3 + 2 * k] = dt.y }
         iv.imageMatrix.mapPoints(pts)
-        Info(pts[0] + iv.paddingLeft, r.dots.mapIndexed { k, dt -> Dot(pts[3 + 2 * k] + iv.paddingTop, dt.color) }, r.lines)
+        Info(pts[0] + iv.paddingLeft, r.dots.mapIndexed { k, dt -> Dot(pts[3 + 2 * k] + iv.paddingTop, dt.color) }, r.lines, r.open)
     }
 
     private fun clickUp(v: View) {
@@ -120,6 +160,12 @@ object Scrubber {
     private class Layer(val v: View) : Drawable() {
         private val root = v.rootView as? ViewGroup
         private var info: Info? = null
+        val current: Info? get() = info
+        var sticky = false
+        /** Where the label was last drawn, in the root view's pixels (the tap target once it stays). */
+        var labelRect: RectF? = null
+        fun text(): String = info?.lines?.joinToString(", ") { it.text } ?: ""
+        private val linkColor = 0xFF4EA1FF.toInt()
         private val d = v.resources.displayMetrics.density
         private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE6FFFFFF.toInt(); strokeWidth = 1.5f * d }
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -142,17 +188,21 @@ object Scrubber {
                 fill.color = RING; c.drawCircle(x, oy + dt.y, 6f * d, fill)
                 fill.color = dt.color; c.drawCircle(x, oy + dt.y, 4.2f * d, fill)
             }
-            if (i.lines.isEmpty()) return
+            // once it stays, a label that opens something says so
+            val lines = if (sticky && i.open != null) i.lines + Line("Open ›", linkColor) else i.lines
+            if (lines.isEmpty()) return
             val pad = 9f * d; val lh = 17f * d
-            val w = i.lines.maxOf { txt.measureText(it.text) } + 2 * pad
-            val hgt = i.lines.size * lh + 2 * pad - 3f * d
+            val w = lines.maxOf { txt.measureText(it.text) } + 2 * pad
+            val hgt = lines.size * lh + 2 * pad - 3f * d
             val W = (root?.width ?: v.width).toFloat()
             val left = (x - w / 2).coerceIn(6f * d, maxOf(6f * d, W - w - 6f * d))
             // above the graph when there is room, else just under its top edge
             val top = if (oy - hgt - 6f * d > 24f * d) oy - hgt - 6f * d else oy + 4f * d
             val r = RectF(left, top, left + w, top + hgt)
+            labelRect = RectF(r)
+            edge.color = if (sticky && i.open != null) linkColor else EDGE
             fill.color = BG; c.drawRoundRect(r, 10f * d, 10f * d, fill); c.drawRoundRect(r, 10f * d, 10f * d, edge)
-            i.lines.forEachIndexed { k, l -> txt.color = l.color; c.drawText(l.text, left + pad, top + pad + 12.5f * d + k * lh, txt) }
+            lines.forEachIndexed { k, l -> txt.color = l.color; c.drawText(l.text, left + pad, top + pad + 12.5f * d + k * lh, txt) }
         }
         override fun setAlpha(alpha: Int) {}
         override fun setColorFilter(cf: ColorFilter?) {}
