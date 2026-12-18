@@ -816,7 +816,7 @@ class SetupActivity : Activity() {
                 { Prefs.fmPct(c) }, { Prefs.setFmPct(c, it) }, 84, 90, 2, "%"),
             stepper("LT1 heart rate", "Top of the long-run aerobic band. Default 153 = 89% of threshold HR 172 (a rule of thumb, not a lab value).",
                 { Prefs.lt1(c) }, { if (it != Prefs.lt1(c)) { Prefs.setLt1(c, it); Prefs.saveZones(c, emptyList()) } }, 135, 170, 1, " bpm"),
-        )
+        ) + runCatching { LtWatch.noteViews(this) { recreate() } }.getOrDefault(emptyList())
     }
 
 

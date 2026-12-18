@@ -200,6 +200,7 @@ class MainActivity : Activity() {
         super.onResume()
         getSharedPreferences("training_widget", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(prefsListener)
         DailyRefresh.ensure(this)
+        runCatching { LtWatch.toastIfNew(this) }
         val snap = Prefs.snapshot(this)
         val stale = snap == null || System.currentTimeMillis() - snap.fetchedAt > 15 * 60_000 ||
             snap.today != LocalDate.now().toString()

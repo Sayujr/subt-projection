@@ -903,6 +903,18 @@ class IcuApi(private val creds: Credentials) {
 
     private fun sendJson(method: String, path: String, body: JSONObject): String = IcuHttp.request(creds, method, path, body)
 
+    data class HrPower(val cp: Double?, val lthr: Double?, val watts: List<Double?>, val hr: List<Double?>)
+
+    /** One run's CP (icu_ftp), LTHR and its 1-s power and heart-rate streams (read only; the LT watch). */
+    fun fetchHrPower(activityId: String): HrPower {
+        val id = URLEncoder.encode(activityId, "UTF-8")
+        val a = getObject("/activity/$id")
+        val st = getArray("/activity/$id/streams", mapOf("types" to "watts,heartrate")).objects()
+        fun one(t: String): List<Double?> = st.firstOrNull { it.optString("type") == t }?.optJSONArray("data")?.let { arr ->
+            (0 until arr.length()).map { if (arr.isNull(it)) null else arr.optDouble(it).takeUnless { v -> v.isNaN() } } } ?: emptyList()
+        return HrPower(a.optNum("icu_ftp")?.takeIf { it > 0 }, a.optNum("lthr")?.takeIf { it > 100 }, one("watts"), one("heartrate"))
+    }
+
     /** One day's wellness record (an empty object when intervals.icu has none). */
     fun fetchWellnessDay(date: String): JSONObject {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
