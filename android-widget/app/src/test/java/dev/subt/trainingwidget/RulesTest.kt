@@ -2090,6 +2090,8 @@ class RulesTest {
 
     @Test fun rwWindowEdgesFallOnQuarterHours() {
         val d = RW_DATE
+        // a 30 min buffer keeps the one-hour dry gap at 13:00 too short for a 40 min run (with the 20 min default it fits)
+        val rwS = rwS.copy(bufferMin = 30)
         val (hourly, fine) = fineDay(d)
         val run = rwRun(Weather.RunType.EASY, 40)
         val plain = Weather.plan(d, hourly, emptyList(), listOf(rwSun(d)), run, rwS, null, UTC)
