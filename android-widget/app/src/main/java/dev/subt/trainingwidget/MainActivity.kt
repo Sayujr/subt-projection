@@ -670,14 +670,31 @@ class MainActivity : Activity() {
                 sb.append("  ·  tap a day")
                 text = sb; setTextColor(0xFF9AA3B2.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); setPadding(dp(8), dp(2), dp(4), dp(2))
             })
-            col.findViewById<android.widget.ImageView>(R.id.week_chart)?.setOnTouchListener { v, e ->
-                if (e.actionMasked == android.view.MotionEvent.ACTION_UP && v.width > 0) {
-                    val day = start.plusDays(Charts.dayAt(e.x, v.width.toFloat(), nDays).toLong()).toString()
-                    selectedDay = if (selectedDay == day && selectedSrc == "load") null else day
-                    selectedSrc = "load"
-                    drawContent()
+            col.findViewById<android.widget.ImageView>(R.id.week_chart)?.let { wc ->
+                // a quick tap picks the day (as before); hold and slide reads each day
+                Scrubber.attach(wc, hold = true, onTap = { x, _ ->
+                    if (wc.width > 0) {
+                        val day = start.plusDays(Charts.dayAt(x, wc.width.toFloat(), nDays).toLong()).toString()
+                        selectedDay = if (selectedDay == day && selectedSrc == "load") null else day
+                        selectedSrc = "load"
+                        drawContent()
+                    }
+                }) { x, _ ->
+                    if (wc.width <= 0) return@attach null
+                    val i = Charts.dayAt(x, wc.width.toFloat(), nDays)
+                    val date = start.plusDays(i.toLong())
+                    val ds = date.toString()
+                    val its = items.orEmpty().filter { it.date == ds }
+                    val done = its.filter { it.status == WorkoutStatus.DONE }.sumOf { it.load }
+                    val plan = its.filter { it.status != WorkoutStatus.DONE }.sumOf { it.plannedLoad.takeIf { p -> p > 0 } ?: it.load }
+                    val lines = mutableListOf(Scrubber.Line(date.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.US)) + if (its.isEmpty()) " · rest" else ""))
+                    if (done > 0) lines += Scrubber.Line("Load $done", Charts.SPLIT_COLORS[0])
+                    split?.get(ds)?.let { sp ->
+                        listOf("Easy", "Steady", "SubT", "Other").forEachIndexed { k, n -> if (k < sp.size && sp[k] > 0) lines += Scrubber.Line("● $n ${sp[k]}", Charts.SPLIT_COLORS[k]) }
+                    }
+                    if (plan > 0) lines += Scrubber.Line("Still to do · $plan", 0xFFFFC53D.toInt())
+                    Scrubber.Info(wc.width * (i + 0.5f) / nDays, emptyList(), lines)
                 }
-                true
             }
         }
 
@@ -790,14 +807,28 @@ class MainActivity : Activity() {
             setImageBitmap(bmp); scaleType = android.widget.ImageView.ScaleType.FIT_XY
             contentDescription = if (metric == WeekMetrics.Metric.TIME) "Time per day" else "Distance per day"
         }
-        if (agg.daily) iv.setOnTouchListener { v, e ->
-            if (e.actionMasked == android.view.MotionEvent.ACTION_UP && v.width > 0) {
-                val day = start.plusDays(Charts.dayAt(e.x, v.width.toFloat(), nDays).toLong()).toString()
+        // a quick tap picks the day (daily view, as before); hold and slide reads each bar
+        fun mv(v: Double) = if (metric == WeekMetrics.Metric.TIME) WeekMetrics.timeText(v) else Fmt.dist(v)
+        Scrubber.attach(iv, hold = true, onTap = if (!agg.daily) null else { x: Float, _: Float ->
+            if (iv.width > 0) {
+                val day = start.plusDays(Charts.dayAt(x, iv.width.toFloat(), nDays).toLong()).toString()
                 selectedDay = if (selectedDay == day && selectedSrc == src) null else day
                 selectedSrc = src
                 drawContent()
             }
-            true
+        }) { x, _ ->
+            val n = agg.starts.size
+            if (iv.width <= 0 || n == 0) return@attach null
+            val i = Charts.dayAt(x, iv.width.toFloat(), n)
+            val s0 = agg.starts[i]
+            val lines = mutableListOf(Scrubber.Line(if (agg.daily) s0.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.US)) else "Week of " + s0.format(DateTimeFormatter.ofPattern("d MMM", Locale.US))))
+            val dn = agg.doneAt(i)
+            if (dn > 0) lines += Scrubber.Line("Done ${mv(dn)}", 0xFF3DD68C.toInt())
+            if (agg.planKnown[i] && agg.planned[i] > 0) lines += Scrubber.Line("Planned ${mv(agg.planned[i])}", 0xFF9AA3B2.toInt())
+            if (agg.todo[i] > 0) lines += Scrubber.Line("Still to do ${mv(agg.todo[i])}", 0xFFFFC53D.toInt())
+            if (agg.missed[i] > 0) lines += Scrubber.Line("Missed ${mv(agg.missed[i])}", 0xFF9AA3B2.toInt())
+            if (lines.size == 1) lines += Scrubber.Line("Nothing", 0xFF6B7386.toInt())
+            Scrubber.Info(iv.width * (i + 0.5f) / n, emptyList(), lines)
         }
         list.addView(iv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(170)).apply { topMargin = dp(6) })
         if (agg.anyZoned) list.addView(splitLegend(agg.daily))
@@ -967,12 +998,24 @@ class MainActivity : Activity() {
             if (total > 0) for (k in 4 downTo 0) details.addView(
                 BandViews.statRow(this, MIX_NAMES[k], t.mixSec[k], t.mixSec[k] / total * 100, t.mixM[k], decimals = 1, pctColor = MIX_COLORS[k]))
         }
-        iv.setOnTouchListener { v, e ->
-            if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN || e.actionMasked == android.view.MotionEvent.ACTION_UP) {
-                val i = (e.x / v.width.coerceAtLeast(1) * weeks.size).toInt().coerceIn(0, weeks.size - 1)
-                if (i != sel) { sel = i; fill() }
+        // a quick tap picks the week (as before); hold and slide reads each week
+        Scrubber.attach(iv, hold = true, onTap = { x, _ ->
+            val i = (x / iv.width.coerceAtLeast(1) * weeks.size).toInt().coerceIn(0, weeks.size - 1)
+            if (i != sel) { sel = i; fill() }
+        }) { x, y ->
+            if (iv.width <= 0) return@attach null
+            val i = (x / iv.width * weeks.size).toInt().coerceIn(0, weeks.size - 1)
+            val (monday, t) = weeks[i]
+            val total = t.mixSec.sum()
+            val lines = mutableListOf(Scrubber.Line("Week of ${monday.format(DateTimeFormatter.ofPattern("d MMM", Locale.US))} · ${if (total > 0) SubtModel.time(total) else "no runs"}"))
+            val dots = ArrayList<Scrubber.Dot>()
+            if (total > 0) {
+                for (k in 0..4) if (t.mixSec[k] > 0) lines += Scrubber.Line(
+                    if (k == Zones.MIX_EASY) "Easy ${(t.mixSec[k] / total * 100).roundToInt()}% (${SubtModel.time(t.mixSec[k])})" else "${MIX_NAMES[k]} ${(t.mixSec[k] / 60).roundToInt()}′", MIX_COLORS[k])
+                val d = resources.displayMetrics.density; val top = 14f * d; val bottom = iv.height - 14f * d
+                dots += Scrubber.Dot(bottom - (t.mixSec[Zones.MIX_EASY] / total * (bottom - top)).toFloat(), 0xFFFFFFFF.toInt())
             }
-            true
+            Scrubber.Info(iv.width * (i + 0.5f) / weeks.size, dots, lines)
         }
         fill()
         card.addView(iv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h).apply { topMargin = dp(6) })
