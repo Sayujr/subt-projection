@@ -49,15 +49,16 @@ object LtWatch {
         val sum = DoubleArray(n + 1); val cnt = IntArray(n + 1)
         for (i in 0 until n) { val w = watts[i]; sum[i + 1] = sum[i] + (w ?: 0.0); cnt[i + 1] = cnt[i] + (if (w != null) 1 else 0) }
         fun mean(a: Int, b: Int): Double? { val c = cnt[b] - cnt[a]; return if (c < (b - a) * 0.9) null else (sum[b] - sum[a]) / c }
-        for (i in 180 until n) {
+        // the window ends at (and includes) second i, the second whose heart rate is taken
+        for (i in 179 until n) {
             val h = hr[i] ?: continue
-            val m60 = mean(i - 60, i) ?: continue
+            val m60 = mean(i - 59, i + 1) ?: continue
             var lo = Double.MAX_VALUE; var hi = 0.0
-            for (j in i - 60 until i) { val w = watts[j] ?: continue; if (w < lo) lo = w; if (w > hi) hi = w }
+            for (j in i - 59..i) { val w = watts[j] ?: continue; if (w < lo) lo = w; if (w > hi) hi = w }
             if (hi - lo > 60) continue
             val pct = m60 / cp
             if (i >= 900 && pct in 0.75..0.80) lt1 += h
-            else if (pct in 0.97..1.03 && (mean(i - 180, i)?.let { it / cp in 0.95..1.05 } == true)) lt2 += h
+            else if (pct in 0.97..1.03 && (mean(i - 179, i + 1)?.let { it / cp in 0.95..1.05 } == true)) lt2 += h
         }
         return lt1 to lt2
     }
