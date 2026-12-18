@@ -133,6 +133,10 @@ class FoodActivity : Activity() {
                 r.rejected != null -> ui.text(c, "$when_: not taken, ${r.rejected}", 14f, GymColors.WARN, top = 6)
                 r.error != null -> ui.text(c, "$when_: couldn't write (${r.error})", 14f, GymColors.BAD, top = 6)
                 r.waiting -> ui.text(c, "$when_: waiting for Health Connect (tap Allow below)", 14f, GymColors.WARN, top = 6)
+                r.skippedFor != null -> {
+                    ui.text(c, "$when_: ${r.skippedFor} already has this day, so Health Connect keeps theirs" + (if (r.deleted > 0) " (${r.deleted} of ours removed)" else ""), 14f, GymColors.DIM, top = 6)
+                    r.icu?.let { icuLines(c, it) }
+                }
                 r.action == FoodData.Action.NOTHING -> ui.text(c, "$when_: already written (v${r.day?.dayVersion})", 14f, GymColors.DIM, top = 6)
                 r.action == FoodData.Action.FIGURES_ONLY -> { ui.text(c, "$when_: Cadence's figures updated, food unchanged", 14f, GymColors.DIM, top = 6); r.icu?.let { icuLines(c, it) } }
                 else -> {
@@ -225,6 +229,7 @@ class FoodActivity : Activity() {
         val hc = when { !FoodHc.available(this) -> "Health Connect: not on this phone" ; FoodHc.granted(this) -> "Health Connect: nutrition write ✓"; else -> "Health Connect: not allowed yet" }
         ui.text(c, hc, 13f, if (hc.endsWith("✓")) GymColors.GOOD else GymColors.WARN, top = 8)
         if (others.isNotEmpty()) ui.text(c, "Also writing food: ${others.joinToString { StepsCheckRun.originLabel(it) }}. The same day could count twice; turn it off there.", 13f, GymColors.WARN, top = 4)
+        dupLine(c)
         ui.text(c, "Times when a food has none: 08:00 · 13:00 · 16:00 · 20:00, in the day's own time zone.", 12.5f, GymColors.FAINT, top = 6)
         ui.smallButtons(c, listOf(
             Triple("Write all received days", false) { writeAll() },
@@ -233,6 +238,30 @@ class FoodActivity : Activity() {
                 if (clip.isNullOrBlank() || !FoodData.looks(clip)) ui.toast("Copy the day in Cadence first") else take(clip)
             },
         ).let { if (!FoodHc.granted(this) && FoodHc.available(this)) it + Triple("Allow Health Connect", false) { askHc() } else it })
+    }
+
+    /** Days where our food sits next to another app's: found off the main thread, cleared on a tap (with Undo). */
+    private var dups: List<Pair<LocalDate, String>>? = null
+    private var dupsLooked = false
+
+    private fun dupLine(c: LinearLayout) {
+        val app = applicationContext
+        if (!dupsLooked && FoodHc.available(this) && FoodHc.granted(this)) {
+            dupsLooked = true
+            Thread { val d = runCatching { FoodImport.duplicates(app) }.getOrDefault(emptyList()); runOnUiThread { dups = d; if (!isFinishing) render() } }.start()
+        }
+        val d = dups.orEmpty()
+        if (d.isNotEmpty()) {
+            val who = d.map { it.second }.distinct().joinToString()
+            ui.text(c, "⚑ ${d.size} day${if (d.size == 1) "" else "s"} have food twice in Health Connect: $who and Training Today", 13f, GymColors.WARN, top = 6)
+            ui.smallButtons(c, listOf(Triple("Keep $who's, remove ours", true) {
+                Thread { val n = FoodImport.removeDuplicates(app, d); runOnUiThread { ui.toast("Removed Training Today's food on $n days · Undo below"); dups = emptyList(); render() } }.start()
+            }))
+        }
+        val last = FoodStore.lastCleanup(this)
+        if (last.isNotEmpty()) ui.smallButtons(c, listOf(Triple("Undo: put ours back on ${last.size} days", false) {
+            Thread { val n = FoodImport.undoCleanup(app); runOnUiThread { ui.toast("Put back on $n days"); dupsLooked = false; render() } }.start()
+        }))
     }
 
     private fun copy(t: String, say: String) {

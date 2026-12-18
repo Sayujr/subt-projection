@@ -131,6 +131,8 @@ object FoodStore {
         val food: JSONObject?, val prev: JSONObject?, val figures: JSONObject?,
         /** Health Connect record ids written for [food]; empty while waiting for permission. */
         val ids: List<String>, val writtenAt: Long, val waiting: Boolean,
+        /** Other apps that already had food that day, so Training Today left Health Connect alone (null: it wrote). */
+        val skippedFor: String? = null,
     ) {
         val version: Long? get() = food?.optLong("dayVersion")
         val sentAt: Instant? get() = figures?.optString("sentAt")?.let { runCatching { Instant.parse(it) }.getOrNull() }
@@ -141,13 +143,13 @@ object FoodStore {
             val o = JSONObject(s)
             Kept(o.optJSONObject("food"), o.optJSONObject("prev"), o.optJSONObject("figures"),
                 o.optJSONArray("ids")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
-                o.optLong("writtenAt"), o.optBoolean("waiting"))
+                o.optLong("writtenAt"), o.optBoolean("waiting"), o.optString("skippedFor").ifBlank { null })
         }.getOrNull()
     }
 
     fun put(ctx: Context, date: LocalDate, k: Kept) {
         val o = JSONObject().put("food", k.food).put("prev", k.prev).put("figures", k.figures)
-            .put("ids", JSONArray(k.ids)).put("writtenAt", k.writtenAt).put("waiting", k.waiting)
+            .put("ids", JSONArray(k.ids)).put("writtenAt", k.writtenAt).put("waiting", k.waiting).putOpt("skippedFor", k.skippedFor)
         sp(ctx).edit().putString("d_$date", o.toString()).putBoolean("ever", true).apply()
     }
 
@@ -158,6 +160,9 @@ object FoodStore {
 
     /** Any Cadence day ever received (the Today line and the reminder stay off until then). */
     fun ever(ctx: Context) = sp(ctx).getBoolean("ever", false)
+
+    fun lastCleanup(ctx: Context): List<LocalDate> = sp(ctx).getString("cleanup", "").orEmpty().split(',').mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
+    fun setLastCleanup(ctx: Context, d: List<LocalDate>) = sp(ctx).edit().putString("cleanup", d.joinToString(",")).apply()
 
     fun reminder(ctx: Context) = sp(ctx).getBoolean("remind", true)
     fun setReminder(ctx: Context, on: Boolean) = sp(ctx).edit().putBoolean("remind", on).apply()

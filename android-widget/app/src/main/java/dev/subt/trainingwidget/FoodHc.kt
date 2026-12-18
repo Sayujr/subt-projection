@@ -105,6 +105,14 @@ object FoodHc {
         Written(recs.size, mine.size)
     }
 
+    /** Other apps with food on [date] (its own day in [zone]), by package name. */
+    fun othersOn(ctx: Context, date: LocalDate, zone: java.time.ZoneId): Set<String> = runBlocking {
+        val client = HealthConnectClient.getOrCreate(ctx)
+        val start = date.atStartOfDay(zone).toInstant(); val end = date.plusDays(1).atStartOfDay(zone).toInstant()
+        val r = client.readRecords(ReadRecordsRequest(NutritionRecord::class, TimeRangeFilter.between(start, end), pageSize = 1000))
+        r.records.map { it.metadata.dataOrigin.packageName }.filter { it != ctx.packageName }.toSet()
+    }
+
     /** Other apps writing food into Health Connect in the last 14 days (their package names), so the screen can warn about counting twice. */
     fun otherWriters(ctx: Context): Set<String> = runCatching {
         runBlocking {
@@ -121,7 +129,9 @@ object FoodImport {
     data class Result(val day: FoodData.Day?, val dateText: String?, val action: FoodData.Action?, val written: Int = 0, val deleted: Int = 0,
                       val waiting: Boolean = false, val rejected: String? = null, val error: String? = null,
                       /** The intervals.icu wellness write for the day (null when nothing was tried). */
-                      val icu: FoodIcu.Outcome? = null)
+                      val icu: FoodIcu.Outcome? = null,
+                      /** Another app (e.g. MacroFactor) already had food that day: Health Connect was left alone. */
+                      val skippedFor: String? = null)
 
     /** Runs off the main thread (Health Connect calls block). */
     fun take(ctx: Context, text: String): List<Result> {
@@ -154,12 +164,61 @@ object FoodImport {
                     FoodStore.put(ctx, day.date, FoodStore.Kept(day.raw, prev, day.raw, emptyList(), 0L, waiting = true))
                     Result(day, day.date.toString(), act, waiting = true)
                 } else {
-                    val w = FoodHc.write(ctx, day)
-                    FoodStore.put(ctx, day.date, FoodStore.Kept(day.raw, prev, day.raw, day.entries.map { day.recordId(it) }, System.currentTimeMillis(), waiting = false))
-                    Result(day, day.date.toString(), act, written = w.written, deleted = w.deleted)
+                    val others = othersLabel(ctx, day)
+                    if (others != null) {
+                        // another app already logged this day: Health Connect keeps theirs (and none of ours)
+                        val gone = FoodHc.restore(ctx, day.date, null).deleted
+                        FoodStore.put(ctx, day.date, FoodStore.Kept(day.raw, prev, day.raw, emptyList(), System.currentTimeMillis(), waiting = false, skippedFor = others))
+                        DebugLog.decision("food ${day.date}: Health Connect skipped, $others already has the day")
+                        Result(day, day.date.toString(), act, deleted = gone, skippedFor = others)
+                    } else {
+                        val w = FoodHc.write(ctx, day)
+                        FoodStore.put(ctx, day.date, FoodStore.Kept(day.raw, prev, day.raw, day.entries.map { day.recordId(it) }, System.currentTimeMillis(), waiting = false))
+                        Result(day, day.date.toString(), act, written = w.written, deleted = w.deleted)
+                    }
                 }
             }
         }
+    }
+
+    /** "MacroFactor" (or the apps' labels) when another app already has food on the day; null when none. */
+    private fun othersLabel(ctx: Context, day: FoodData.Day): String? =
+        FoodHc.othersOn(ctx, day.date, day.tz).takeIf { it.isNotEmpty() }?.joinToString { StepsCheckRun.originLabel(it) }
+
+    /** Days where Training Today's food sits next to another app's: (date, that app). Blocking. */
+    fun duplicates(ctx: Context): List<Pair<LocalDate, String>> = FoodStore.dates(ctx).mapNotNull { d ->
+        val k = FoodStore.get(ctx, d) ?: return@mapNotNull null
+        if (k.waiting || k.skippedFor != null || k.ids.isEmpty() || k.food == null) return@mapNotNull null
+        val day = (FoodData.one(k.food) as? FoodData.Parsed.Ok)?.day ?: return@mapNotNull null
+        othersLabel(ctx, day)?.let { d to it }
+    }
+
+    /** Removes Training Today's food on those days (the other app's stays); the dates are kept for Undo. */
+    fun removeDuplicates(ctx: Context, days: List<Pair<LocalDate, String>>): Int {
+        var n = 0
+        for ((d, who) in days) runCatching {
+            val k = FoodStore.get(ctx, d) ?: return@runCatching
+            FoodHc.restore(ctx, d, null)
+            FoodStore.put(ctx, d, k.copy(ids = emptyList(), skippedFor = who))
+            n++
+        }.onFailure { DebugLog.error("food duplicate $d", it) }
+        FoodStore.setLastCleanup(ctx, days.map { it.first })
+        DebugLog.decision("food duplicates: removed Training Today's food on $n days")
+        return n
+    }
+
+    /** Puts Training Today's food back on the days the last clean-up cleared. */
+    fun undoCleanup(ctx: Context): Int {
+        var n = 0
+        for (d in FoodStore.lastCleanup(ctx)) runCatching {
+            val k = FoodStore.get(ctx, d) ?: return@runCatching
+            val day = (FoodData.one(k.food ?: return@runCatching) as? FoodData.Parsed.Ok)?.day ?: return@runCatching
+            FoodHc.write(ctx, day)
+            FoodStore.put(ctx, d, k.copy(ids = day.entries.map { day.recordId(it) }, skippedFor = null))
+            n++
+        }.onFailure { DebugLog.error("food duplicate undo $d", it) }
+        FoodStore.setLastCleanup(ctx, emptyList())
+        return n
     }
 
     /** Days kept while Health Connect wasn't allowed: written now. */
@@ -168,6 +227,10 @@ object FoodImport {
         if (!k.waiting || k.food == null) return@mapNotNull null
         val day = (FoodData.one(k.food) as? FoodData.Parsed.Ok)?.day ?: return@mapNotNull null
         runCatching {
+            othersLabel(ctx, day)?.let { who ->
+                FoodStore.put(ctx, d, k.copy(writtenAt = System.currentTimeMillis(), waiting = false, skippedFor = who))
+                return@runCatching Result(day, d.toString(), FoodData.Action.WRITE_FOOD, skippedFor = who)
+            }
             val w = FoodHc.write(ctx, day)
             FoodStore.put(ctx, d, k.copy(ids = day.entries.map { day.recordId(it) }, writtenAt = System.currentTimeMillis(), waiting = false))
             Result(day, d.toString(), FoodData.Action.WRITE_FOOD, w.written, w.deleted)
@@ -178,11 +241,13 @@ object FoodImport {
     fun undo(ctx: Context, date: LocalDate): Boolean = runCatching {
         val k = FoodStore.get(ctx, date) ?: return false
         val prev = k.prev?.let { (FoodData.one(it) as? FoodData.Parsed.Ok)?.day }
-        if (!k.waiting) FoodHc.restore(ctx, date, prev)
+        // a day left to another app keeps Health Connect clear of ours
+        if (!k.waiting) FoodHc.restore(ctx, date, if (k.skippedFor != null) null else prev)
         // intervals.icu goes back too (the values before the last food write); a failure there is logged and the food undo still stands
         runCatching { FoodIcu.undo(ctx, date) }.onFailure { DebugLog.error("food icu undo $date", it) }
         if (prev == null) FoodStore.remove(ctx, date)
-        else FoodStore.put(ctx, date, FoodStore.Kept(prev.raw, null, prev.raw, prev.entries.map { prev.recordId(it) }, System.currentTimeMillis(), waiting = k.waiting))
+        else FoodStore.put(ctx, date, FoodStore.Kept(prev.raw, null, prev.raw, if (k.skippedFor != null) emptyList() else prev.entries.map { prev.recordId(it) },
+            System.currentTimeMillis(), waiting = k.waiting, skippedFor = k.skippedFor))
         DebugLog.decision("food $date: undo to ${prev?.dayVersion?.let { "v$it" } ?: "nothing"}")
         true
     }.getOrElse { DebugLog.error("food undo $date", it); false }
