@@ -229,13 +229,18 @@ object FoodUi {
 
     private fun latest(d: Data): Pair<LocalDate, JSONObject>? = d.figures.entries.filter { it.key <= d.today }.maxByOrNull { it.key }?.let { it.key to it.value }
 
+    /** Cadence's current goal: the goal block of the file with the newest sentAt across all dates (the goal can change between sends). */
+    fun currentGoal(d: Data): JSONObject? = d.figures.values.filter { FoodData.obj(it, "goal") != null }
+        .maxByOrNull { runCatching { java.time.Instant.parse(it.optString("sentAt")) }.getOrDefault(java.time.Instant.EPOCH) }
+        ?.let { FoodData.obj(it, "goal") }
+
     fun goal(ui: GymUi, col: LinearLayout, d: Data) {
         val (_, f) = latest(d) ?: return
-        val g = FoodData.obj(f, "goal") ?: return
+        val g = currentGoal(d) ?: return
         val body = FoodData.obj(f, "body")
         val c = ui.card(col)
         val status = FoodData.str(g, "status")
-        ui.label(c, "Goal · from Cadence", right = status, rightColor = if (status == "On track") GymColors.GOOD else GymColors.WARN)
+        ui.label(c, "Goal · from Cadence", right = status, rightColor = if (status?.startsWith("On track") == true) GymColors.GOOD else GymColors.WARN)
         val trend = FoodData.num(body, "trend_kg")
         val target = FoodData.num(g, "weight_kg"); val by = FoodData.str(g, "by")
         ui.text(c, listOfNotNull(trend?.let { String.format(Locale.US, "%.1f kg trend", it) },
@@ -249,8 +254,7 @@ object FoodUi {
 
     /** Cadence's trend weight per day (white), weigh-ins (dots) and the straight line from start to goal (green). */
     private fun trendChart(ui: GymUi, c: LinearLayout, d: Data) {
-        val (_, f) = latest(d) ?: return
-        val g = FoodData.obj(f, "goal") ?: return
+        val g = currentGoal(d) ?: return
         val start = runCatching { LocalDate.parse(FoodData.str(g, "start")) }.getOrNull()
         val by = runCatching { LocalDate.parse(FoodData.str(g, "by")) }.getOrNull()
         val sw = FoodData.num(g, "start_weight_kg"); val gw = FoodData.num(g, "weight_kg")
@@ -460,7 +464,7 @@ object FoodUi {
                 parts += "Food yesterday " + (FoodData.total(f, "kcal")?.let { n(it) } ?: "—") + (FoodData.num(e, "target_kcal")?.let { " / ${n(it)}" } ?: "")
                 FoodData.num(e, "balance_kcal")?.let { parts += signed(it) }
                 FoodData.total(f, "protein_g")?.let { p -> parts += "protein ${p.roundToInt()}" + when (FoodData.met(f, "protein_g")) { true -> " ✓"; false -> " ✗"; null -> "" } }
-                FoodData.str(FoodData.obj(f, "goal"), "status")?.let { parts += "goal: $it" }
+                FoodUi.currentGoal(FoodUi.load(a))?.let { FoodData.str(it, "status") }?.let { parts += "goal: $it" }
                 text = parts.joinToString(" · ") + (if (f.optString("estimate") == "guess") " · Est" else "") + " ›"
                 setTextColor(GymColors.DIM)
             }
