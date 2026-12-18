@@ -61,7 +61,13 @@ class WorkoutActivity : Activity() {
 
     private lateinit var col: LinearLayout
     private var id = ""
-    private val opened = mutableSetOf<Int>()
+    /** Steps whose curve (and, for work steps, numbers) the user opened or closed by tap; saved per run on this phone. */
+    private var taps = mutableMapOf<Int, StepCurve.Tap>()
+    private var tapsFor = ""
+    /** "All curves": every work step's curve open unless tapped closed. */
+    private var allCurves = false
+    /** Re-applies each step's open / closed state after the switch flips. */
+    private val curveRefresh = mutableListOf<() -> Unit>()
     private var loading = false
     /** The workout on screen, kept for redrawing after a step is marked by hand. */
     private var shown: JSONObject? = null
@@ -523,6 +529,10 @@ class WorkoutActivity : Activity() {
             col.removeAllViews(); header("Workout", ""); text(col, "Couldn't read this workout: ${e.message}", 14f, WARN); return
         }
         col.removeAllViews()
+        val curveAct = raw.optJSONObject("a")?.optString("id").orEmpty().ifEmpty { id }
+        if (curveAct != tapsFor) { taps = StepCurve.taps(this, curveAct); tapsFor = curveAct }
+        allCurves = StepCurve.allCurves(this)
+        curveRefresh.clear(); curveApply.clear()
         RunRating.rateAsync(this, raw, detPlain ?: det)
         val ride = det.isRide
         val dateTxt = runCatching { LocalDate.parse(det.date).format(DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.getDefault())) }.getOrDefault(det.date)
@@ -677,6 +687,21 @@ class WorkoutActivity : Activity() {
             label(c, "Steps" + if (det.hasTargets) " · against your targets" else "")
             if (!det.hasTargets) text(c, "No planned power targets found for this workout, so steps show what you did.", 12.5f, DIM, top = 2)
             text(c, "Hold a step to relabel", Ui.SMALL, FAINT, top = 2)
+            if (det.watts.any { it != null }) {
+                // An extra to the rows below, never a change to them: opens every work step's power curve at once
+                val sw = android.widget.Switch(this).apply {
+                    text = "All curves"; textSize = 13f; setTextColor(DIM); isChecked = allCurves
+                    setOnCheckedChangeListener { _, on ->
+                        allCurves = on
+                        StepCurve.setAllCurves(this@WorkoutActivity, on)
+                        // on: taps that closed a step are forgotten; off: every curve and tapped-open step closes
+                        if (on) taps.entries.removeAll { it.value == StepCurve.Tap.CLOSED } else taps.clear()
+                        StepCurve.saveTaps(this@WorkoutActivity, tapsFor, taps)
+                        curveRefresh.forEach { it() }
+                    }
+                }
+                c.addView(sw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.END; topMargin = dp(2) })
+            }
             if (det.hasTargets && det.steps.count { it.isWork || it.isTest } >= 2) {
                 val strip = if (det.steps.count { it.isWork || it.isTest } <= 4) stepStripSpread(det, contentW()) else stepStrip(det)
                 val hs = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
@@ -752,11 +777,20 @@ class WorkoutActivity : Activity() {
     private fun stepRow(parent: LinearLayout, det: WorkoutDetail.Detail, st: WorkoutDetail.Step, no: Int) {
         // Recoveries between work steps are not judged: one dim line, no band, no colours
         if (st.kind == WorkoutDetail.Kind.RECOVERY) {
-            parent.addView(TextView(this).apply {
+            val line = TextView(this).apply {
                 text = "${dur(st.seconds)} recovery" + (st.power.avg?.let { "  ·  ${w(it)}" } ?: "") + (if (st.marked) "  ✎" else "")
                 textSize = 12f; setTextColor(FAINT); setPadding(dp(24), dp(3), 0, dp(3))
                 setOnLongClickListener { chooseKind(st); true }
-            })
+            }
+            // Its curve opens only by tap (never by the switch); without power the line is as it always was
+            val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            wrap.addView(line)
+            val cv = addCurve(wrap, det, st)
+            if (cv != null) {
+                line.setOnClickListener { tapCurve(st) }
+                wireCurve(st, det, cv, null, null)
+            }
+            parent.addView(wrap)
             return
         }
         val ride = det.isRide
@@ -832,7 +866,7 @@ class WorkoutActivity : Activity() {
             setPadding(0, 0, dp(if (judged) 0 else 6), 0)
         }
         r.addView(right)
-        if (judged) r.addView(TextView(this).apply { text = if (st.index in opened) "⌃" else "›"; textSize = 18f; setTextColor(FAINT); setPadding(dp(10), 0, 0, 0) })
+        val arrow = if (judged) TextView(this).apply { text = "›"; textSize = 18f; setTextColor(FAINT); setPadding(dp(10), 0, 0, 0) }.also { r.addView(it) } else null
         box.addView(r)
         if (showPlan && !planOk) progressBar(box, st.seconds.toDouble() / st.plannedSec, WARN, hDp = 3, topDp = 4)
         if (st.loW != null) {
@@ -841,9 +875,11 @@ class WorkoutActivity : Activity() {
             box.addView(iv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)).apply { topMargin = dp(2) })
             if (judged && st.derivedPower) hrLine(box, st)
         }
+        // The power curve: an extra under the row (the row above never changes)
+        val curve = addCurve(box, det, st)
         // Work and test steps open up for the full numbers; other steps only show % against target
         if (judged) {
-            val detail = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), dp(2), 0, dp(6)); visibility = if (st.index in opened) View.VISIBLE else View.GONE }
+            val detail = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), dp(2), 0, dp(6)); visibility = View.GONE }
             if (st.loW != null && st.hiW != null) {
                 val u = if (st.hrTarget) "bpm" else "W"
                 val (vt, vc) = vsText(st.targetAvg, st.loW, st.hiW, u)
@@ -862,15 +898,55 @@ class WorkoutActivity : Activity() {
             st.hrB?.let { detail.addView(BandViews.statRow(this, "HR 155–172", it.sec, it.frac * 100, null)) }
             st.cadence?.let { metric(detail, "Cadence", 0xFFC17BFF.toInt(), "${(if (ride) it else it * 2).roundToInt()} ${if (ride) "rpm" else "spm"}", null) }
             box.addView(detail)
-            box.setOnClickListener {
-                val o = detail.visibility != View.VISIBLE
-                detail.visibility = if (o) View.VISIBLE else View.GONE
-                if (o) opened += st.index else opened -= st.index
-            }
+            // A tap opens the curve and the numbers together and they stay open until the next tap;
+            // with "All curves" on, a work step's curve is open until tapped closed
+            box.setOnClickListener { tapCurve(st) }
+            wireCurve(st, det, curve, detail, arrow)
+        } else if (curve != null) {
+            // Warm-up, cool-down and other steps: the curve opens only by tap
+            box.setOnClickListener { tapCurve(st) }
+            wireCurve(st, det, curve, null, null)
         }
         box.setOnLongClickListener { chooseKind(st); true }
         parent.addView(box)
         parent.addView(View(this).apply { setBackgroundColor(0xFF2C3240.toInt()) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
+    }
+
+    /** An empty, hidden holder for the step's curve under [box]; null when the step has no power to draw. */
+    private fun addCurve(box: LinearLayout, det: WorkoutDetail.Detail, st: WorkoutDetail.Step): ImageView? {
+        if (StepCurve.slice(det, st)?.first?.any { it != null } != true) return null
+        val iv = ImageView(this).apply { visibility = View.GONE; adjustViewBounds = true }
+        box.addView(iv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6); bottomMargin = dp(2) })
+        return iv
+    }
+
+    private val curveApply = mutableMapOf<Int, () -> Unit>()
+
+    /** Shows the step's curve (drawn on first open) and, for work steps, its numbers, from the tap state and the switch. */
+    private fun wireCurve(st: WorkoutDetail.Step, det: WorkoutDetail.Detail, curve: ImageView?, detail: View?, arrow: TextView?) {
+        val apply: () -> Unit = {
+            val t = taps[st.index] ?: StepCurve.Tap.NONE
+            val curveOn = StepCurve.isOpen(t, allCurves, st.isWork)
+            if (curve != null) {
+                if (curveOn && curve.drawable == null) StepCurve.draw(det, st, contentW(), d)?.let { curve.setImageBitmap(it) }
+                curve.visibility = if (curveOn && curve.drawable != null) View.VISIBLE else View.GONE
+            }
+            detail?.visibility = if (t == StepCurve.Tap.OPEN) View.VISIBLE else View.GONE
+            arrow?.text = if (curveOn || t == StepCurve.Tap.OPEN) "⌃" else "›"
+            Unit
+        }
+        curveApply[st.index] = apply
+        curveRefresh += apply
+        apply()
+    }
+
+    /** A tap on a step: whatever of it is open closes, else it opens; kept for this run. */
+    private fun tapCurve(st: WorkoutDetail.Step) {
+        val t = taps[st.index] ?: StepCurve.Tap.NONE
+        val shownNow = t == StepCurve.Tap.OPEN || StepCurve.isOpen(t, allCurves, st.isWork)
+        taps[st.index] = StepCurve.afterTap(shownNow)
+        StepCurve.saveTaps(this, tapsFor, taps)
+        curveApply[st.index]?.invoke()
     }
 
     /** Long-press on a step: mark it as warm-up, work, test, recovery or cool-down, or go back to the automatic kind (plan). Kept on this phone only. */
