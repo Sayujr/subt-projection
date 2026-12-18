@@ -364,7 +364,79 @@ object PlanWidgets {
                 PlanMore.AutoMode.MOVE -> moveDay(ctx, v, wDp, hDp, d)
             }
         }
+        runCatching { wireTaps(ctx, v, kind, d) }.onFailure { DebugLog.error("plan widget taps ${kind.name}", it) }
         return v
+    }
+
+    // ---------------------------------------------------------------- taps: each part opens its own screen (empty space: Today)
+
+    private fun runWinTap(ctx: Context, date: LocalDate, req: Int): PendingIntent = PendingIntent.getActivity(
+        ctx, req, Intent(ctx, RunWindowActivity::class.java).putExtra(RunWindowActivity.EXTRA_DATE, date.toString())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    private fun todayWinTap(ctx: Context, d: Data) = runWinTap(ctx, d.today, 0x5060)
+    private fun tomorrowWinTap(ctx: Context, d: Data) = runWinTap(ctx, d.today.plusDays(1), 0x5061)
+
+    /** Today's finished run in intervals.icu (its activity id), when the snapshot has it. */
+    private fun doneRunId(d: Data): String? = d.snap?.week?.lastOrNull {
+        it.date == d.today.toString() && it.status == WorkoutStatus.DONE && it.activityId != null && it.type.contains("Run", ignoreCase = true)
+    }?.activityId
+
+    private fun workoutTap(ctx: Context, id: String): PendingIntent = PendingIntent.getActivity(
+        ctx, 0x5062, Intent(ctx, WorkoutActivity::class.java).putExtra(WorkoutActivity.EXTRA_ID, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    private fun stepsTap(ctx: Context): PendingIntent = PendingIntent.getActivity(
+        ctx, 0x5063, Intent(ctx, MainActivity::class.java).setData(android.net.Uri.parse("trainingtoday://screen/STREAKS/steps"))
+            .putExtra(MainActivity.EXTRA_TAB, "STREAKS").putExtra(MainActivity.EXTRA_SCROLL, MainActivity.SCROLL_STEPS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    /**
+     * Title / "Done ✓" → the workout (done) or today's run window; the day bar, times and risk → that day's run window ("tomorrow …"
+     * → tomorrow's); the streak and the done ring → Streaks; steps → Streaks › Steps; week load → Week; long run → Plan ahead.
+     * Buttons keep their own targets, and the background still opens Today.
+     */
+    private fun wireTaps(ctx: Context, v: RemoteViews, kind: Kind, d: Data) {
+        if (kind.strip) return
+        val doneOrRest = d.mode == PlanCalc.Mode.DONE || d.mode == PlanCalc.Mode.REST
+        val runId = if (d.mode == PlanCalc.Mode.DONE) doneRunId(d) else null
+        val today = runId?.let { workoutTap(ctx, it) } ?: todayWinTap(ctx, d)
+        if (kind.small) {
+            when (kind) {
+                Kind.RING, Kind.RISK -> v.setOnClickPendingIntent(R.id.ps_root, if (doneOrRest) (runId?.let { workoutTap(ctx, it) } ?: tomorrowWinTap(ctx, d)) else todayWinTap(ctx, d))
+                Kind.STEPS_FLOOR -> v.setOnClickPendingIntent(R.id.ps_root, stepsTap(ctx))
+                else -> {}
+            }
+            return
+        }
+        val travel = kind.travel || kind == Kind.MOVE_NORMAL ||
+            (kind == Kind.AUTO && PlanMore.autoMode(d.travelling, d.trip?.isMoveDay(d.today) == true && !d.preview, d.t.auto) != PlanMore.AutoMode.NORMAL)
+        // the parts every wide widget shares
+        v.setOnClickPendingIntent(R.id.pw_steps_bar, stepsTap(ctx))
+        v.setOnClickPendingIntent(R.id.pw_steps_text, stepsTap(ctx))
+        v.setOnClickPendingIntent(R.id.pw_stat0, R0.appIntent(ctx, "WEEK"))
+        v.setOnClickPendingIntent(R.id.pw_stat1, stepsTap(ctx))
+        v.setOnClickPendingIntent(R.id.pw_stat2, planTap(ctx))
+        v.setOnClickPendingIntent(R.id.pw_risk, todayWinTap(ctx, d))
+        if (travel) { v.setOnClickPendingIntent(R.id.pw_bar, todayWinTap(ctx, d)); return }
+        if (doneOrRest) {
+            val tmr = tomorrowWinTap(ctx, d)
+            v.setOnClickPendingIntent(R.id.pw_title, today)
+            // Smart shows "Done ✓ 1h10" big; A / B show tomorrow's window there
+            v.setOnClickPendingIntent(R.id.pw_big, if (kind == Kind.SMART || kind == Kind.AUTO) today else tmr)
+            v.setOnClickPendingIntent(R.id.pw_sub, tmr)
+            v.setOnClickPendingIntent(R.id.pw_bar, tmr)
+            v.setOnClickPendingIntent(R.id.pw_status, R0.appIntent(ctx, "STREAKS"))
+            v.setOnClickPendingIntent(R.id.pw_side, R0.appIntent(ctx, "STREAKS"))
+        } else {
+            val win = todayWinTap(ctx, d)
+            for (id in listOf(R.id.pw_title, R.id.pw_big, R.id.pw_sub, R.id.pw_bar, R.id.pw_side)) v.setOnClickPendingIntent(id, win)
+        }
     }
 
     private fun message(v: RemoteViews, kind: Kind, t: String) {
