@@ -241,27 +241,26 @@ class FoodActivity : Activity() {
     }
 
     /** Days where our food sits next to another app's: found off the main thread, cleared on a tap (with Undo). */
-    private var dups: List<Pair<LocalDate, String>>? = null
     private var dupsLooked = false
 
     private fun dupLine(c: LinearLayout) {
         val app = applicationContext
         if (!dupsLooked && FoodHc.available(this) && FoodHc.granted(this)) {
             dupsLooked = true
-            Thread { val d = runCatching { FoodImport.duplicates(app) }.getOrDefault(emptyList()); runOnUiThread { dups = d; if (!isFinishing) render() } }.start()
-        }
-        val d = dups.orEmpty()
-        if (d.isNotEmpty()) {
-            val who = d.map { it.second }.distinct().joinToString()
-            ui.text(c, "⚑ ${d.size} day${if (d.size == 1) "" else "s"} have food twice in Health Connect: $who and Training Today", 13f, GymColors.WARN, top = 6)
-            ui.smallButtons(c, listOf(Triple("Keep $who's, remove ours", true) {
-                Thread { val n = FoodImport.removeDuplicates(app, d); runOnUiThread { ui.toast("Removed Training Today's food on $n days · Undo below"); dups = emptyList(); render() } }.start()
-            }))
+            // found and cleared on its own (the other app's food stays); Undo puts ours back
+            Thread {
+                val n = runCatching { FoodImport.removeDuplicates(app, FoodImport.duplicates(app).also { if (it.isEmpty()) return@Thread }) }.getOrDefault(0)
+                runOnUiThread { if (n > 0) ui.toast("Removed Training Today's copy on $n days that already had food"); if (!isFinishing) render() }
+            }.start()
         }
         val last = FoodStore.lastCleanup(this)
-        if (last.isNotEmpty()) ui.smallButtons(c, listOf(Triple("Undo: put ours back on ${last.size} days", false) {
-            Thread { val n = FoodImport.undoCleanup(app); runOnUiThread { ui.toast("Put back on $n days"); dupsLooked = false; render() } }.start()
-        }))
+        if (last.isNotEmpty()) {
+            val who = last.mapNotNull { FoodStore.get(this, it)?.skippedFor }.distinct().joinToString().ifBlank { "another app" }
+            ui.text(c, "✓ ${last.size} day${if (last.size == 1) "" else "s"} had food twice: kept $who's, removed ours", 13f, GymColors.DIM, top = 6)
+            ui.smallButtons(c, listOf(Triple("Undo", false) {
+                Thread { val n = FoodImport.undoCleanup(app); runOnUiThread { ui.toast("Put back on $n days"); render() } }.start()
+            }))
+        }
     }
 
     private fun copy(t: String, say: String) {

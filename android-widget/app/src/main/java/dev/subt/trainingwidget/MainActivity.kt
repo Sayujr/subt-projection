@@ -201,6 +201,7 @@ class MainActivity : Activity() {
         getSharedPreferences("training_widget", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(prefsListener)
         DailyRefresh.ensure(this)
         runCatching { LtWatch.toastIfNew(this) }
+        applicationContext.let { app -> Thread { runCatching { FoodImport.autoCleanup(app) }.onFailure { DebugLog.error("food cleanup", it) } }.start() }
         val snap = Prefs.snapshot(this)
         val stale = snap == null || System.currentTimeMillis() - snap.fetchedAt > 15 * 60_000 ||
             snap.today != LocalDate.now().toString()

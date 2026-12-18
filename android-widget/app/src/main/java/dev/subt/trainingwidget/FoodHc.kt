@@ -207,6 +207,17 @@ object FoodImport {
         return n
     }
 
+    /** On its own, at most once a day (app open): removes Training Today's copy wherever another app already has the day. */
+    fun autoCleanup(ctx: Context): Int {
+        if (!FoodStore.ever(ctx) || !FoodHc.available(ctx) || !FoodHc.granted(ctx)) return 0
+        val today = LocalDate.now().toString()
+        val sp = ctx.getSharedPreferences("food", Context.MODE_PRIVATE)
+        if (sp.getString("cleanup_on", "") == today) return 0
+        sp.edit().putString("cleanup_on", today).apply()
+        val d = duplicates(ctx)
+        return if (d.isEmpty()) 0 else removeDuplicates(ctx, d)
+    }
+
     /** Puts Training Today's food back on the days the last clean-up cleared. */
     fun undoCleanup(ctx: Context): Int {
         var n = 0
