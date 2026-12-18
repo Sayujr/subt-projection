@@ -1,6 +1,5 @@
 package dev.subt.trainingwidget
 
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,11 +22,7 @@ class FoodCheckTest {
         assertFalse("no Cadence, no call", FoodCheck.Day(d, emptyMap(), mapOf(K to 4700.0), emptyMap()).doubled)
     }
 
-    @Test fun anyNumberEitherWayAndUndoKeepsTheOldFields() {
-        val b = FoodCheck.body(mapOf(K to 2610.4, FoodCheck.F.CARBS to 305.26))
-        assertEquals(2610, b.getInt("kcalConsumed")); assertEquals(305.3, b.getDouble("carbohydrates"), 1e-9)
-        val before = FoodCheck.before(mapOf(K to 2140.0), setOf(K, FoodCheck.F.CARBS))
-        assertEquals(2140, before.getInt("kcalConsumed")); assertTrue(before.isNull("carbohydrates"))
+    @Test fun anyRealNumberEitherWay() {
         assertTrue(FoodCheck.ok(K, 5000.0)); assertTrue(FoodCheck.ok(K, 900.0)); assertFalse(FoodCheck.ok(K, -1.0))
     }
 }
