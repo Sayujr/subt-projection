@@ -20,6 +20,7 @@ object WorkoutText {
 
     private val REPEAT = Regex("""(?i)(?:^|\s)(\d+)\s*x\b""")
     private val HMS = Regex("""(?i)(?<![\d.])(?:(\d+)h)?(?:(\d+)m(?![a-z]))?(?:(\d+)s)?(?![a-z\d])""")
+    private val HM = Regex("""(?i)(?<![\d.])(\d+)h(\d{1,2})(?![\d%a-z])""")
     private val PRIME = Regex("""(\d+)'(?:(\d+)")?|(\d+)"""")
     private val DIST = Regex("""(?i)(\d+(?:\.\d+)?)\s?(km|mi|mtr)\b""")
     private val PCT = Regex("""(?i)(\d+(?:\.\d+)?)(?:\s*-\s*(\d+(?:\.\d+)?))?\s*%\s*(lthr|hr|pace)?""")
@@ -27,6 +28,7 @@ object WorkoutText {
     private val WATT = Regex("""(?i)(\d+)(?:\s*-\s*(\d+))?\s*w\b""")
 
     private fun time(s: String): Int? {
+        HM.find(s)?.let { m -> return m.groupValues[1].toInt() * 3600 + m.groupValues[2].toInt() * 60 }
         PRIME.find(s)?.let { m ->
             return if (m.groupValues[1].isNotEmpty()) m.groupValues[1].toInt() * 60 + (m.groupValues[2].toIntOrNull() ?: 0) else m.groupValues[3].toInt()
         }
