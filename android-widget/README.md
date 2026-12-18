@@ -22,6 +22,7 @@ Tapping a widget on your home screen opens the app on that widget's screen. Insi
 - **Gym at risk:** on a gym day, a small orange line under the run window shows the latest start that still fits the gym mid-run. The run window itself never shrinks.
 - **Step curves:** on the workout page, tap a step to open its power curve against the target band (with heart rate under it); "All curves" opens every work step at once. The step rows are unchanged.
 - **Food from Cadence:** closed days shared from Cadence go into Health Connect (one record per food) and show on More › Food with Cadence's own figures. Each day also goes into intervals.icu wellness (kcal, carbs, protein, fat; weight on weigh-in days; a note on guess days), never over another source's value, with Undo.
+- **Needs a look:** on opening the app, one pop-up lists food in twice (cleaned up), Health Connect steps that look wrong, and workouts in twice. Each line opens its screen; Dismiss brings it back later until fixed, Ignore stops it popping up.
 - **Race:** a 3-month Fitness build-up chart. Peak, 12-week, 3-week, 1-week and race-day checkpoints show Fitness, Fatigue, Form and % of peak.
   Race day means the morning, which is the end of the day before. It also shows the taper target (drop from peak, set with chips), Form and Fatigue targets, and coach notes.
 - **Recovery:** a readiness summary, then resting HR, HRV and sleep against your normal range, HR drift, Power:HR or efficiency, and SubT heart rate.
