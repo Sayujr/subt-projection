@@ -17,6 +17,25 @@ class WalkGraphView(ctx: Context, private val quarters: IntArray, private val wa
     private val base = Paint().apply { color = 0xFF3A4152.toInt(); strokeWidth = 1f * d }
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GymColors.FAINT; textSize = 9.5f * d; textAlign = Paint.Align.CENTER }
 
+    init { Scrubber.attach(this, hold = true) { x, _ -> scrub(x) } }
+
+    /** Hold and slide: the quarter hour under your finger, its steps, and whether it's a walk or a logged activity. */
+    private fun scrub(x: Float): Scrubber.Info? {
+        val n = quarters.size
+        if (n == 0 || width <= 0) return null
+        val bw = width.toFloat() / n
+        val q = (x / bw).toInt().coerceIn(0, n - 1)
+        val start = fromMin + q * 15; val mid = start + 7
+        fun hm(m: Int) = String.format(java.util.Locale.US, "%02d:%02d", (m / 60) % 24, m % 60)
+        val (col, what) = when {
+            walks.any { (a, b) -> mid in a until b } -> 0xFF4EA1FF.toInt() to " · walk"
+            acts.any { (a, b) -> mid in a until b } -> 0xFF9A6FE0.toInt() to " · activity"
+            else -> 0xFF6E7482.toInt() to ""
+        }
+        return Scrubber.Info(q * bw + bw / 2, emptyList(),
+            listOf(Scrubber.Line("${hm(start)}–${hm(start + 15)}$what"), Scrubber.Line("${Steps.fmt(quarters[q])} steps", col)))
+    }
+
     override fun onDraw(c: Canvas) {
         super.onDraw(c)
         val n = quarters.size

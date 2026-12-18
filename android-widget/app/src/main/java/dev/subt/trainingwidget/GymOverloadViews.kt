@@ -87,13 +87,32 @@ class SessionChartView(ctx: Context, private val stats: List<GymOverload.Session
         return "${GymOverload.dateLabel(s.first().date)} – ${GymOverload.dateLabel(s.last().date)} · ${s.size} sessions"
     }
 
+    // Hold and slide reads a session (see [scrub]); a sideways drag that moves before the hold pages as before ([onTouchEvent]).
+    private val scrubber = Scrubber.listener(this, hold = true) { x, _ -> scrub(x) }
+    init { setOnTouchListener { v, e -> scrubber.onTouch(v, e); onTouchEvent(e); true } }
+
+    /** The session under your finger: its date, volume and work sets, on the two lines as drawn. */
+    private fun scrub(x: Float): Scrubber.Info? {
+        val part = shown(); val n = part.size
+        if (n == 0 || width <= 0) return null
+        val top = 34 * d; val bot = 92 * d
+        val i = if (n == 1) 0 else Scrubber.nearest(x, n, x0, x1)
+        fun yOf(v: List<Double>, q: Double): Float { val lo = v.min(); val hi = max(v.max(), lo + 1e-6); return bot - (0.06f + 0.88f * ((q - lo) / (hi - lo)).toFloat()) * (bot - top) }
+        val work = part.map { it.work.toDouble() }; val vol = part.map { it.volume }
+        val s = part[i]
+        return Scrubber.Info(if (n == 1) x1 else x0 + (x1 - x0) * i / (n - 1),
+            listOf(Scrubber.Dot(yOf(vol, vol[i]), OverloadColors.VOLUME), Scrubber.Dot(yOf(work, work[i]), GymColors.GOOD)),
+            listOf(Scrubber.Line(GymOverload.dateLabel(s.date)), Scrubber.Line(String.format(Locale.US, "volume %,d lb", Math.rint(s.volume).toLong()), OverloadColors.VOLUME),
+                Scrubber.Line("${s.work} work set${if (s.work == 1) "" else "s"}", GymColors.GOOD)))
+    }
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (range == GymOverload.Range.ALL || stats.size < 3) return super.onTouchEvent(e)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> { downX = e.x; dragging = false; return true }
             MotionEvent.ACTION_MOVE -> {
                 val dx = e.x - downX
-                if (!dragging && Math.abs(dx) > slop) { dragging = true; parent?.requestDisallowInterceptTouchEvent(true) }
+                if (!dragging && Math.abs(dx) > slop && e.eventTime - e.downTime < Scrubber.HOLD_MS) { dragging = true; parent?.requestDisallowInterceptTouchEvent(true) }
                 if (dragging) {
                     val n = shown().size
                     val step = max(8 * d, (x1 - x0) / max(1, n - 1))
@@ -145,6 +164,31 @@ class SessionChartView(ctx: Context, private val stats: List<GymOverload.Session
 class ExLineView(ctx: Context, private val points: List<Double>, private val today: Double, private val lo: Double?, private val hi: Double?, private val color: Int, private val valueLabel: String? = null) : View(ctx) {
     private val d = resources.displayMetrics.density
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(getDefaultSize(0, w), (74 * d).roundToInt())
+
+    init { Scrubber.attach(this, hold = true) { x, _ -> scrub(x) } }
+
+    private fun fmt(v: Double) = if (valueLabel != null) String.format(Locale.US, "%,d lb", Math.rint(v).toLong()) else "${Gym.n1(Math.rint(v))} lb"
+
+    /** Hold and slide: each earlier session's value, then today's with its expected range. */
+    private fun scrub(x: Float): Scrubber.Info? {
+        if (width <= 0) return null
+        val w = width.toFloat(); val x0 = 8 * d; val xw = w - 52 * d; val top = 14 * d; val bot = 62 * d
+        val all = points + listOfNotNull(today, lo, hi)
+        val vlo = all.min(); val vhi = max(all.max(), vlo + 1.0)
+        fun y(v: Double) = bot - ((v - vlo) / (vhi - vlo)).toFloat() * (bot - top)
+        val n = points.size
+        fun px(i: Int) = if (n == 0) xw else x0 + (xw - x0 - 36 * d) * i / max(1, n - 1).toFloat()
+        val k = (0..n).minByOrNull { i -> Math.abs((if (i == n) xw else px(i)) - x) } ?: n
+        if (k == n) {
+            val lines = mutableListOf(Scrubber.Line("Today"), Scrubber.Line(fmt(today), color))
+            if (lo != null && hi != null) lines += Scrubber.Line(if (hi - lo > 0.5) "range ${Gym.n1(Math.rint(lo))}–${Gym.n1(Math.rint(hi))} lb" else "target ${Gym.n1(Math.rint(hi))} lb", OverloadColors.WHISKER)
+            return Scrubber.Info(xw, listOf(Scrubber.Dot(y(today), color)), lines)
+        }
+        val ago = n - k
+        val v = points[k]
+        return Scrubber.Info(px(k), listOf(Scrubber.Dot(y(v), OverloadColors.LINE)),
+            listOf(Scrubber.Line(if (ago == 1) "Last session" else "$ago sessions ago"), Scrubber.Line(fmt(v), GymColors.DIM)))
+    }
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val x0 = 8 * d; val xw = w - 52 * d; val top = 14 * d; val bot = 62 * d
@@ -231,9 +275,33 @@ class BarsView(ctx: Context, private var labels: List<String>, private var value
     private val d = resources.displayMetrics.density
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
     var onPage: ((Int) -> Unit)? = null
+    /** The scrub label's value text (the measure shown) and the names of the bars (else their labels). */
+    var valueText: (Double) -> String = { Math.rint(it).toLong().toString() }
+    var names: List<String> = emptyList()
     private var downX = 0f
     private var dragging = false
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(getDefaultSize(0, w), (100 * d).roundToInt())
+
+    // Hold and slide reads a bar (see [scrub]); a sideways drag that moves before the hold pages as before ([onTouchEvent]).
+    private val scrubber = Scrubber.listener(this, hold = true) { x, _ -> scrub(x) }
+    init { setOnTouchListener { v, e -> scrubber.onTouch(v, e); onTouchEvent(e); true } }
+
+    /** The bar under your finger: its value, the rolling average and the overall average there (dots on those two lines). */
+    private fun scrub(x: Float): Scrubber.Info? {
+        val n = values.size
+        if (n == 0 || width <= 0) return null
+        val slot = width.toFloat() / n
+        val i = (x / slot).toInt().coerceIn(0, n - 1)
+        val mx = max(max(values.max(), trend.filterNotNull().maxOrNull() ?: 0.0), max(avg ?: 0.0, 1e-6)); val top = 8 * d; val bot = 78 * d
+        fun y(v: Double) = bot - (v / mx).toFloat() * (bot - top)
+        val barCol = if (highlightLast && i == n - 1) bright else dim
+        val dots = ArrayList<Scrubber.Dot>()
+        val lines = mutableListOf(Scrubber.Line((names.getOrNull(i) ?: labels.getOrNull(i) ?: "") + if (highlightLast && i == n - 1) " (so far)" else ""),
+            Scrubber.Line(valueText(values[i]), barCol))
+        trend.getOrNull(i)?.let { t -> dots += Scrubber.Dot(y(t), OverloadColors.TREND); lines += Scrubber.Line("rolling avg ${valueText(t)}", OverloadColors.TREND) }
+        avg?.let { a -> dots += Scrubber.Dot(y(a), 0xFFFFFFFF.toInt()); lines += Scrubber.Line("average ${valueText(a)}", Scrubber.WHITE) }
+        return Scrubber.Info(slot * (i + 0.5f), dots, lines)
+    }
 
     fun set(labels: List<String>, values: List<Double>, trend: List<Double?>, avg: Double?, highlightLast: Boolean) {
         this.labels = labels; this.values = values; this.trend = trend; this.avg = avg; this.highlightLast = highlightLast; invalidate()
@@ -245,7 +313,7 @@ class BarsView(ctx: Context, private var labels: List<String>, private var value
             MotionEvent.ACTION_DOWN -> { downX = e.x; dragging = false; return true }
             MotionEvent.ACTION_MOVE -> {
                 val dx = e.x - downX
-                if (!dragging && Math.abs(dx) > slop) { dragging = true; parent?.requestDisallowInterceptTouchEvent(true) }
+                if (!dragging && Math.abs(dx) > slop && e.eventTime - e.downTime < Scrubber.HOLD_MS) { dragging = true; parent?.requestDisallowInterceptTouchEvent(true) }
                 if (dragging) {
                     val slot = max(12 * d, width.toFloat() / max(1, values.size))
                     val moved = (dx / slot).toInt()
@@ -490,9 +558,20 @@ class GymOverloadUi(private val ui: GymUi, private val a: Activity, private val 
             chips.removeAllViews()
             for (m in GymOverload.Metric.entries) chips.addView(ui.chip(m.label, m == metric) { metric = m; fill() },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = ui.dp(6) })
+            val m0 = metric
+            val vt: (Double) -> String = { v ->
+                when (m0) {
+                    GymOverload.Metric.VOLUME -> String.format(Locale.US, "%,d lb", Math.rint(v).toLong())
+                    GymOverload.Metric.WORK -> "${Gym.n1(Math.rint(v * 10) / 10)} work sets"
+                    GymOverload.Metric.HOLDS -> "${Gym.n1(Math.rint(v * 10) / 10)} iso holds"
+                }
+            }
+            wkView.valueText = vt; moView.valueText = vt
             val ws = GymOverload.weeklySeries(stats, today, metric, OverloadState.weekN, wkBack)
+            wkView.names = ws.buckets.map { "Week of ${GymOverload.dateLabel(it.start)}" }
             wkView.set(ws.buckets.map { it.label }, ws.buckets.map { it.value }, ws.trend, ws.average, wkBack == 0)
             val ms = GymOverload.monthlySeries(stats, today, metric, OverloadState.monthN, moBack)
+            moView.names = ms.buckets.map { "${it.start.month.getDisplayName(java.time.format.TextStyle.SHORT, Locale.US)} ${it.start.year}" }
             moView.set(ms.buckets.map { it.label }, ms.buckets.map { it.value }, ms.trend, ms.average, moBack == 0)
         }
         body.removeAllViews()

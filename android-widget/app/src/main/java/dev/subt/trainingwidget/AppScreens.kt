@@ -88,10 +88,10 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
     private fun label(parent: LinearLayout, t: String, color: Int = DIM) =
         text(parent, t.uppercase(loc), 11f, color).apply { letterSpacing = 0.08f }
 
-    private fun image(parent: LinearLayout, bmp: Bitmap, hDp: Int) {
+    private fun image(parent: LinearLayout, bmp: Bitmap, hDp: Int, hold: Boolean = false) {
         val iv = ImageView(a).apply { setImageBitmap(bmp); scaleType = ImageView.ScaleType.FIT_XY }
         parent.addView(iv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(hDp)).apply { topMargin = dp(8) })
-        ChartHits.get(bmp)?.let { Scrub.attach(iv, bmp, it) }   // touch and drag to read values
+        ChartHits.get(bmp)?.let { Scrub.attach(iv, bmp, it, hold) }   // touch and drag to read values (hold first in lists)
     }
 
     private fun spans(vararg parts: Pair<String, Int>): CharSequence {
@@ -1669,7 +1669,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             if (!p.noData) {
                 text(row, (if (p.run.planned) p.run.name + " · " else "") + p.summary.short, 12.5f, DIM)
                 val bmp = RwViews.strip(a, p, s, wPx, true, if (i == 0) nowSec else null)
-                image(row, bmp, (bmp.height / d).roundToInt())
+                image(row, bmp, (bmp.height / d).roundToInt(), hold = true)
             }
             val pw = Weather.plannedWorkout(weekRuns, p.date.toString())
             val pwId = pw?.eventId
@@ -2215,6 +2215,21 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             else -> byDate[d]?.let { statusColor(it.status) } ?: 0xFF262B36.toInt()
         }
         val years = if (multiYear) (today.year downTo firstYear).toList() else listOf(year)
+        val sdf = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.getDefault())
+        // hold and slide on a year: the day under your finger and its streak status
+        fun scrubGrid(iv: ImageView, y: Int, w: Int, labels: Boolean) = Scrubber.attachImage(iv, hold = true) { bx, by ->
+            val (day, cx) = Charts.yearGridDay(y, w, d, labels, bx, by) ?: return@attachImage null
+            val r = byDate[day]
+            val stt = r?.status
+            val word = if (day.isAfter(today)) "Not yet" else when (stt) {
+                Streaks.Status.GREEN -> "All rules"; Streaks.Status.AMBER -> "Day streak OK"; Streaks.Status.RED -> "Broken"
+                Streaks.Status.TAPER_OK -> "Taper OK"; Streaks.Status.TAPER_MISS -> "Taper missed"; Streaks.Status.MINI -> "TT mini-taper"
+                Streaks.Status.EXEMPT -> "Race / taper"; Streaks.Status.NONE, null -> "No data"
+            }
+            val lines = mutableListOf(Scrubber.Line(day.format(sdf)), Scrubber.Line(word, if (stt == null || stt == Streaks.Status.NONE || day.isAfter(today)) FAINT else statusColor(stt)))
+            r?.notes?.firstOrNull()?.let { lines += Scrubber.Line(it, DIM) }
+            Scrubber.Info(cx, emptyList(), lines)
+        }
         fun summary(c: LinearLayout, ys: Set<Int>, label: String) {
             val yd = st.days.filter { it.date.year in ys && it.status != Streaks.Status.NONE }
             val green = yd.count { it.status == Streaks.Status.GREEN }
@@ -2244,8 +2259,9 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
                     }
                     val gridH = bmp.height - (if (i == 0) (14f * d).toInt() else 0)
                     row.addView(lab, LinearLayout.LayoutParams(labelW, gridH))
-                    row.addView(ImageView(a).apply { setImageBitmap(bmp); adjustViewBounds = true },
-                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    val giv = ImageView(a).apply { setImageBitmap(bmp); adjustViewBounds = true }
+                    scrubGrid(giv, y, chartW() - labelW, i == 0)
+                    row.addView(giv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                     c.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(if (i == 0) 6 else 4) })
                 }
                 summary(c, grp.toSet(), if (lo == hi) "$hi" else "$lo–$hi")
@@ -2255,6 +2271,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             text(c, "$y", if (multiYear) 18f else 22f, TEXT, bold = true)
             val bmp = Charts.yearGrid(y, ::colorOf, chartW(), d)
             val iv = ImageView(a).apply { setImageBitmap(bmp); adjustViewBounds = true }
+            scrubGrid(iv, y, chartW(), true)
             c.addView(iv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
             summary(c, setOf(y), "$y")
         }

@@ -29,10 +29,10 @@ object ChartHits {
  * chart so the original is untouched. Lift your finger and the plain chart comes back.
  */
 object Scrub {
-    /** Same look as every other graph (see [Scrubber]); the nearest drawn point's label shows above the graph. */
-    fun attach(iv: ImageView, original: Bitmap, hits: List<ChartHits.Hit>) {
+    /** Same look as every other graph (see [Scrubber]); the nearest drawn point's label shows above the graph. [hold]: see [Scrubber.attach]. */
+    fun attach(iv: ImageView, original: Bitmap, hits: List<ChartHits.Hit>, hold: Boolean = false) {
         if (hits.isEmpty()) return
-        Scrubber.attachImage(iv) { bx, _ ->
+        Scrubber.attachImage(iv, hold) { bx, _ ->
             val h = hits.minByOrNull { kotlin.math.abs(it.x - bx) } ?: return@attachImage null
             if (h.dots != null && h.lines != null) return@attachImage Scrubber.Info(h.x, h.dots, h.lines)
             val parts = h.label.split(" · ", limit = 2)

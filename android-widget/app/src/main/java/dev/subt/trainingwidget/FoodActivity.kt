@@ -377,7 +377,25 @@ object FoodUi {
         for (i in 1 until pts.size) cv.drawLine(x(pts[i - 1].first), y(pts[i - 1].second), x(pts[i].first), y(pts[i].second), p)
         val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GymColors.LINK; style = Paint.Style.STROKE; strokeWidth = ui.dpf(1.5f) }
         d.figures.forEach { (t, o) -> FoodData.num(FoodData.obj(o, "body"), "weight_kg")?.let { cv.drawCircle(x(t), y(it), ui.dpf(3f), dot) } }
-        ui.addView(c, ImageView(ui.a).apply { setImageBitmap(bmp) }, top = 8)
+        val iv = ImageView(ui.a).apply { setImageBitmap(bmp) }
+        // hold and slide: the day's trend weight, weigh-in and where the straight line to the goal is
+        Scrubber.attachImage(iv, hold = true) { bx, _ ->
+            val day = start.plusDays((bx / w * span).roundToInt().coerceIn(0, span.toInt()).toLong())
+            val dots = ArrayList<Scrubber.Dot>(); val lines = mutableListOf(Scrubber.Line(dayName(day.toString())))
+            val k = pts.indexOfFirst { !it.first.isBefore(day) }
+            val tr = when {
+                k < 0 -> null
+                pts[k].first == day -> pts[k].second
+                k == 0 -> null
+                else -> { val (d0, v0) = pts[k - 1]; val (d1, v1) = pts[k]; v0 + (v1 - v0) * (day.toEpochDay() - d0.toEpochDay()) / (d1.toEpochDay() - d0.toEpochDay()).toDouble() }
+            }
+            tr?.let { dots += Scrubber.Dot(y(it), GymColors.TEXT); lines += Scrubber.Line(String.format(Locale.US, "Trend %.1f kg", it), GymColors.TEXT) }
+            FoodData.num(FoodData.obj(d.figures[day], "body"), "weight_kg")?.let { dots += Scrubber.Dot(y(it), GymColors.LINK); lines += Scrubber.Line(String.format(Locale.US, "Weigh-in %.1f kg", it), GymColors.LINK) }
+            val gl = sw + (gw - sw) * (day.toEpochDay() - start.toEpochDay()) / span.toDouble()
+            dots += Scrubber.Dot(y(gl), GymColors.GOOD); lines += Scrubber.Line(String.format(Locale.US, "Goal line %.1f kg", gl), GymColors.GOOD)
+            Scrubber.Info(x(day), dots, lines)
+        }
+        ui.addView(c, iv, top = 8)
     }
 
     fun yesterday(ui: GymUi, col: LinearLayout, d: Data, open: (LocalDate) -> Unit) {
@@ -495,7 +513,26 @@ object FoodUi {
                 fun yl(v: Double) = (h * (1 - 0.85 * v / lmax)).toFloat()
                 for (i in 1 until 30) { val a = loads[i - 1] ?: continue; val b = loads[i] ?: continue; cv.drawLine((i - 0.5f) * bw, yl(a), (i + 0.5f) * bw, yl(b), pp) }
             }
-            ui.addView(c, ImageView(ui.a).apply { setImageBitmap(bmp) }, top = 8)
+            val iv = ImageView(ui.a).apply { setImageBitmap(bmp) }
+            // hold and slide: the day's figure (bar), its line (maintenance / minimum / limit), the guide and the load
+            Scrubber.attachImage(iv, hold = true) { bx, _ ->
+                val i = (bx / bw).toInt().coerceIn(0, 29)
+                val f = d.figures[days[i]]
+                val dots = ArrayList<Scrubber.Dot>(); val out = mutableListOf(Scrubber.Line(dayName(days[i].toString())))
+                val metKey = when (m) { Metric.KCAL, Metric.BALANCE -> "kcal"; else -> m.key }
+                val barCol = when (FoodData.met(f, metKey)) { true -> 0xFF6A9BD0.toInt(); false -> 0xFFC07A7A.toInt(); null -> GymColors.DIM }
+                val v = vals[i]
+                out += Scrubber.Line(if (v == null) "no figure" else (if (m == Metric.BALANCE) signed(v) else n(v)) + " ${m.unit}" +
+                    (if (f?.optString("estimate") == "guess") " (Est)" else ""), if (v == null) GymColors.FAINT else barCol)
+                lines[i]?.let { lv ->
+                    if (m != Metric.BALANCE) { dots += Scrubber.Dot(y(lv), GymColors.TEXT); out += Scrubber.Line(when (m) { Metric.KCAL -> "maintenance"; Metric.PROTEIN, Metric.FIBRE -> "minimum"; else -> "limit" } + " ${n(lv)} ${m.unit}", GymColors.TEXT) }
+                }
+                guides[i]?.let { gv -> out += Scrubber.Line("guide ${n(gv)} ${m.unit}", GymColors.GOOD) }
+                val lmx = loads.filterNotNull().maxOrNull()
+                loads[i]?.let { lv -> if (lmx != null && lmx > 0) { dots += Scrubber.Dot((h * (1 - 0.85 * lv / lmx)).toFloat(), 0xFFAA8CFF.toInt()); out += Scrubber.Line("load ${lv.roundToInt()}", 0xFFAA8CFF.toInt()) } }
+                Scrubber.Info((i + 0.5f) * bw, dots, out)
+            }
+            ui.addView(c, iv, top = 8)
             val key = when (m) { Metric.KCAL -> "white: maintenance · green: daily guide · purple: load"; Metric.BALANCE -> "vs Cadence's maintenance · purple: load"
                 Metric.PROTEIN, Metric.FIBRE -> "white: Cadence's minimum · purple: load"; else -> "white: Cadence's limit · purple: load" }
             ui.text(c, key, 11.5f, GymColors.FAINT, top = 4)

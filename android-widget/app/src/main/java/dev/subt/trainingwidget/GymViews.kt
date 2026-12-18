@@ -232,6 +232,26 @@ class HrView(ctx: Context, private val hr: List<Int>, private val blocks: List<H
     private val d = resources.displayMetrics.density
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(getDefaultSize(0, w), (116 * d).roundToInt())
 
+    init { Scrubber.attach(this, hold = true) { x, _ -> scrub(x) } }
+
+    /** Hold and slide: time into the session, the block it falls in and the heart rate there (the same points the line uses). */
+    private fun scrub(x: Float): Scrubber.Info? {
+        val w = width.toFloat(); val x0 = 30 * d; val top = 10 * d; val bot = 92 * d
+        if (hr.size < 2 || w <= x0) return null
+        val step = max(1, hr.size / 240)
+        val pts = hr.withIndex().filter { (i, v) -> i % step == 0 && v > 0 }
+        if (pts.size < 2) return null
+        val lo = pts.minOf { it.value }; val hi = max(pts.maxOf { it.value }, lo + 5)
+        val j = Scrubber.nearest(x, pts.size, x0, w)
+        val (idx, v) = pts[j]
+        val xx = x0 + (w - x0) * j / (pts.size - 1)
+        val frac = (xx - x0) / (w - x0)
+        val blk = blocks.firstOrNull { frac >= it.from && frac <= it.to }
+        val lines = mutableListOf(Scrubber.Line(SubtModel.time(idx * GymHr.STEP.toDouble()) + (blk?.let { " · ${it.label}" } ?: "")))
+        lines += Scrubber.Line("♥ $v bpm", GymColors.HEART)
+        return Scrubber.Info(xx, listOf(Scrubber.Dot(bot - (v - lo).toFloat() / (hi - lo) * (bot - top), GymColors.HEART)), lines)
+    }
+
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val x0 = 30 * d; val top = 10 * d; val bot = 92 * d
         for (b in blocks) {
@@ -260,6 +280,22 @@ class PathSeries(val label: String, val color: Int, val values: List<Double>)
 class PathChartView(ctx: Context, private val months: List<String>, private val series: List<PathSeries>) : View(ctx) {
     private val d = resources.displayMetrics.density
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(getDefaultSize(0, w), (120 * d).roundToInt())
+
+    init { Scrubber.attach(this, hold = true) { x, _ -> scrub(x) } }
+
+    /** Hold and slide: the month under your finger and each path's working weight. */
+    private fun scrub(x: Float): Scrubber.Info? {
+        val w = width.toFloat(); val x0 = 34 * d; val top = 10 * d; val bot = 98 * d
+        val all = series.flatMap { it.values }
+        val n = months.size
+        if (all.isEmpty() || n == 0 || w <= x0) return null
+        val lo = Math.floor(all.min() / 5) * 5; val hi = max(Math.ceil(all.max() / 5) * 5, lo + 10)
+        fun y(v: Double) = bot - ((v - lo) / (hi - lo)).toFloat() * (bot - top)
+        val i = Scrubber.nearest(x, n, x0, w)
+        val dots = ArrayList<Scrubber.Dot>(); val lines = mutableListOf(Scrubber.Line(months[i]))
+        for (sr in series) sr.values.getOrNull(i)?.let { v -> dots += Scrubber.Dot(y(v), sr.color); lines += Scrubber.Line("${sr.label} ${Gym.n1(v)} lb", sr.color) }
+        return Scrubber.Info(x0 + (w - x0) * i / max(1, n - 1), dots, lines)
+    }
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val x0 = 34 * d; val top = 10 * d; val bot = 98 * d

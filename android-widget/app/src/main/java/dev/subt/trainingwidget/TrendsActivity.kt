@@ -125,9 +125,33 @@ class TrendsActivity : Activity() {
             p.style = Paint.Style.STROKE; p.color = color; p.strokeWidth = w * dp; p.pathEffect = DashPathEffect(floatArrayOf(6 * dp, 4 * dp), 0f)
             c.drawLine(x0, y0, x1, y1, p); p.pathEffect = null
         }
+        /** "Mon 3 Nov" for a scrub label. */
+        fun day(d: LocalDate) = "${d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.US)} ${d.dayOfMonth} ${d.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.US)}"
     }
 
     private class WeekChart(ctx: Context, val w: Trends.Week) : Chart(ctx) {
+        init { Scrubber.attach(this, hold = true) { x, _ -> scrub(x) } }
+
+        /** Hold and slide: the day, load done by then (or where each pace line gets to), and the plan. */
+        private fun scrub(xf: Float): Scrubber.Info? {
+            if (width <= 0) return null
+            val left = 34 * dp; val right = width - 8 * dp; val top = 14 * dp; val bottom = height - 20 * dp
+            val max = (listOfNotNull(w.plan, w.done) + w.paces.map { it.endsAt }).maxOrNull()?.coerceAtLeast(10.0) ?: 10.0
+            fun x(i: Int) = left + (right - left) * i / 6f
+            fun y(v: Double) = (bottom - (bottom - top) * v / (max * 1.08)).toFloat()
+            val i = Scrubber.nearest(xf, 7, left, right)
+            val n = w.cumulative.size - 1
+            val dots = ArrayList<Scrubber.Dot>(); val lines = mutableListOf(Scrubber.Line(day(w.monday.plusDays(i.toLong()))))
+            if (i <= n) w.cumulative.getOrNull(i)?.let { v -> dots += Scrubber.Dot(y(v), GymColors.TEXT); lines += Scrubber.Line("Load done ${v.toInt()}", GymColors.TEXT) }
+            if (i >= n && n < 6) for (pc in w.paces) {
+                val v = w.done + (pc.endsAt - w.done) * (i - n) / (6 - n).toDouble()
+                val col = PACE_COLORS[pc.label] ?: GymColors.GREY
+                dots += Scrubber.Dot(y(v), col); lines += Scrubber.Line("${pc.label} pace ${v.toInt()}", col)
+            }
+            w.plan?.let { dots += Scrubber.Dot(y(it), GymColors.GOOD); lines += Scrubber.Line("Plan ${it.toInt()}", GymColors.GOOD) }
+            return Scrubber.Info(x(i), dots, lines)
+        }
+
         override fun onDraw(c: Canvas) {
             val left = 34 * dp; val right = width - 8 * dp; val top = 14 * dp; val bottom = height - 20 * dp
             val max = (listOfNotNull(w.plan, w.done) + w.paces.map { it.endsAt }).maxOrNull()?.coerceAtLeast(10.0) ?: 10.0
@@ -150,6 +174,20 @@ class TrendsActivity : Activity() {
     }
 
     private class StepsChart(ctx: Context, val pts: List<Pair<LocalDate, Int>>, val target: Int) : Chart(ctx) {
+        init { Scrubber.attach(this, hold = true) { x, _ -> scrub(x) } }
+
+        /** Hold and slide: the day and its 7-day average. */
+        private fun scrub(xf: Float): Scrubber.Info? {
+            if (pts.isEmpty() || width <= 0) return null
+            val left = 8 * dp; val right = width - 8 * dp; val top = 12 * dp; val bottom = height - 8 * dp
+            val max = maxOf(target, pts.maxOf { it.second }) * 1.08
+            fun y(v: Int) = (bottom - (bottom - top) * v / max).toFloat()
+            val i = Scrubber.nearest(xf, pts.size, left, right)
+            val (d, v) = pts[i]
+            return Scrubber.Info(left + (right - left) * i / (pts.size - 1).coerceAtLeast(1), listOf(Scrubber.Dot(y(v), GymColors.LINK)),
+                listOf(Scrubber.Line(day(d)), Scrubber.Line("${Steps.fmt(v)} steps a day (7-day average)", GymColors.LINK)))
+        }
+
         override fun onDraw(c: Canvas) {
             val left = 8 * dp; val right = width - 8 * dp; val top = 12 * dp; val bottom = height - 8 * dp
             val max = maxOf(target, pts.maxOf { it.second }) * 1.08
@@ -163,6 +201,21 @@ class TrendsActivity : Activity() {
     }
 
     private class MonthsChart(ctx: Context, val months: List<Trends.Month>, val pace: Double?) : Chart(ctx) {
+        init { Scrubber.attach(this, hold = true) { x, _ -> scrub(x) } }
+
+        /** Hold and slide: the month and its run distance (this month: so far, and at its pace). */
+        private fun scrub(xf: Float): Scrubber.Info? {
+            if (months.isEmpty() || width <= 0) return null
+            val slot = width / months.size.toFloat()
+            val i = (xf / slot).toInt().coerceIn(0, months.lastIndex)
+            val m = months[i]
+            val best = months.filter { !it.partial }.maxByOrNull { it.meters }
+            val name = "${m.ym.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.US)} ${m.ym.year}" + if (m == best && m.meters > 0) " ★" else ""
+            val lines = mutableListOf(Scrubber.Line(name), Scrubber.Line(Trends.miKm(m.meters) + if (m.partial) " so far" else "", if (m.partial) 0xFF52709E.toInt() else GymColors.LINK))
+            if (m.partial && pace != null) lines += Scrubber.Line("At this pace ${Trends.miKm(pace)}", GymColors.GOOD)
+            return Scrubber.Info(i * slot + slot / 2, emptyList(), lines)
+        }
+
         override fun onDraw(c: Canvas) {
             val bottom = height - 18 * dp; val top = 18 * dp
             val max = (months.map { it.meters } + listOfNotNull(pace)).maxOrNull()?.takeIf { it > 0 }?.times(1.1) ?: return

@@ -1157,8 +1157,23 @@ object Charts {
         dot(c, f.x(ei), f.y(atl[ei]), FormColors.FATIGUE, density, bg)
         dot(c, f.x(ei), f.y(ctl[ei]), FormColors.FITNESS, density, bg)
         // Form panel
-        drawForm(c, botR, days.map { it.form }, density, bg)
+        val ff = drawForm(c, botR, days.map { it.form }, density, bg)
         c.drawText("Form", 0f, botR.centerY() + 3.5f * density, text)
+        // Scrub: each day's Fitness, Fatigue and Form
+        val df = DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())
+        ChartHits.put(bmp, days.indices.map { i ->
+            val dd = days[i]; val zc = FormZone.of(dd.form).color
+            val planned = i > todayIndex && todayIndex >= 0
+            val lines = listOf(
+                Scrubber.Line((runCatching { LocalDate.parse(dd.date).format(df) }.getOrDefault(dd.date)) + (if (planned) " · planned" else "") +
+                    (marks.firstOrNull { it.first == i }?.let { " · ${it.second}" } ?: "")),
+                Scrubber.Line("Fitness ${ctl[i].roundToInt()}", FormColors.FITNESS),
+                Scrubber.Line("Fatigue ${atl[i].roundToInt()}", FormColors.FATIGUE),
+                Scrubber.Line("Form ${FormCalc.fmt(dd.form)}", zc),
+            )
+            val dots = listOf(Scrubber.Dot(f.y(ctl[i]), FormColors.FITNESS), Scrubber.Dot(f.y(atl[i]), FormColors.FATIGUE), Scrubber.Dot(ff.y(dd.form), zc))
+            ChartHits.Hit(f.x(i), f.y(ctl[i]), "", FormColors.FITNESS, dots, lines)
+        })
         return bmp
     }
 
@@ -1218,6 +1233,23 @@ object Charts {
         real.forEachIndexed { k, p -> if (k == 0) pp.moveTo(x(off + k), y(p)) else pp.lineTo(x(off + k), y(p)) }
         c.drawPath(pp, stroke(SUBT, density, 2f).apply { pathEffect = DashPathEffect(floatArrayOf(5f * density, 4f * density), 0f) })
         dot(c, x(off), y(hist.last().pace), SUBT, density, bg)
+        // Scrub: the month's SubT pace (history) or the projection with its fast–slow range
+        run {
+            val st = runCatching { LocalDate.parse(hist.first().month + "-01") }.getOrNull()
+            val mf = DateTimeFormatter.ofPattern("MMM yy", Locale.getDefault())
+            val fanC = withAlpha(SUBT, 0xAA)
+            ChartHits.put(bmp, (0 until n).mapNotNull { k ->
+                val name = st?.plusMonths(k.toLong())?.format(mf) ?: hist.getOrNull(k)?.month ?: "+${k - off} months"
+                val dots = ArrayList<Scrubber.Dot>(); val lines = mutableListOf(Scrubber.Line(name + if (k == off) " · now" else if (k > off) " · projected" else ""))
+                if (k <= off) hist.getOrNull(k)?.let { mo -> dots += Scrubber.Dot(y(mo.pace), SUBT); lines += Scrubber.Line("SubT ${paceText(mo.pace)}/km" + (if (mo.outlier) " (outlier)" else ""), SUBT) }
+                if (k > off) real.getOrNull(k - off)?.let { p -> dots += Scrubber.Dot(y(p), SUBT); lines += Scrubber.Line("Realistic ${paceText(p)}/km", SUBT) }
+                if (k > off) {
+                    val fp = fast.getOrNull(k - off); val sp = slow.getOrNull(k - off)
+                    if (fp != null && sp != null) lines += Scrubber.Line("Range ${paceText(fp)}–${paceText(sp)}/km", fanC)
+                }
+                if (dots.isEmpty()) null else ChartHits.Hit(x(k), dots.first().y, "", SUBT, dots, lines)
+            })
+        }
         // Now marker and month labels
         val nowP = Paint().apply { color = 0x55FFFFFF; strokeWidth = 1.5f * density }
         c.drawLine(x(off), r.top, x(off), r.bottom, nowP)
@@ -1273,7 +1305,40 @@ object Charts {
             m = m.plusMonths(1)
         }
         c.drawText(unit, 0f, 11f * density, text)
+        // Scrub: each day with the streak it sits in, or how its period went
+        val df = DateTimeFormatter.ofPattern("EEE d MMM yy", Locale.getDefault())
+        val sf = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
+        val days = java.time.temporal.ChronoUnit.DAYS.between(start, end).toInt()
+        if (days in 0..4000) ChartHits.put(bmp, (0..days).map { k ->
+            val dd = start.plusDays(k.toLong())
+            val lines = mutableListOf(Scrubber.Line(dd.format(df)))
+            val r = runs.firstOrNull { !dd.isBefore(it.start) && !dd.isAfter(it.end) }
+            if (r != null) lines += Scrubber.Line("Streak ${r.length} · ${r.start.format(sf)} → ${if (r.brokenOn == null) "now" else r.end.format(sf)}", 0xFF3DD68C.toInt())
+            runs.firstOrNull { it.brokenOn == dd }?.let { b -> lines += Scrubber.Line("Ended" + (b.brokenBy?.let { ": $it" } ?: ""), 0xFFFF7A7A.toInt()) }
+            if (r == null) periods.firstOrNull { (ps, pe, _) -> !dd.isBefore(ps) && !dd.isAfter(pe) }?.let { (_, _, ok) ->
+                lines += when (ok) { true -> Scrubber.Line("Passed", 0xFF3DD68C.toInt()); false -> Scrubber.Line("Failed", 0xFFFF7A7A.toInt()); null -> Scrubber.Line("Race / taper", 0xFF5EC8FF.toInt()) }
+            }
+            if (lines.size == 1) lines += Scrubber.Line("No streak", LABEL)
+            ChartHits.Hit((x(dd) + x(dd.plusDays(1))) / 2, (laneTop + laneBottom) / 2, "", 0xFF3DD68C.toInt(), emptyList(), lines)
+        })
         return bmp
+    }
+
+    /** The day of [yearGrid]'s square at bitmap point ([bx], [by]) and that square's centre x, clamped to the year (same layout as the drawing). */
+    fun yearGridDay(year: Int, w: Int, density: Float, labels: Boolean, bx: Float, by: Float): Pair<LocalDate, Float>? {
+        val first = LocalDate.of(year, 1, 1)
+        val start = first.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+        val last = LocalDate.of(year, 12, 31)
+        val weeks = (java.time.temporal.ChronoUnit.DAYS.between(start, last) / 7 + 1).toInt()
+        val gap = maxOf(1f, w / weeks * 0.14f)
+        val cell = (w - gap * (weeks - 1)) / weeks
+        val top = if (labels) 14f * density else 0f
+        val col = (bx / (cell + gap)).toInt().coerceIn(0, weeks - 1)
+        val row = ((by - top) / (cell + gap)).toInt().coerceIn(0, 6)
+        val d = start.plusDays(col * 7L + row)
+        val day = if (d.isBefore(first)) first else if (d.isAfter(last)) last else d
+        val c2 = (java.time.temporal.ChronoUnit.DAYS.between(start, day) / 7).toInt()
+        return day to c2 * (cell + gap) + cell / 2
     }
 
     /**

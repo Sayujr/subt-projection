@@ -344,6 +344,30 @@ class WorkoutActivity : Activity() {
         return bmp
     }
 
+    /** The step under [bx] on [stepStrip] / [stepStripSpread] (same layout as the drawing) and what it shows. */
+    private fun stripScrub(det: WorkoutDetail.Detail, spread: Boolean, wPx: Int, lt1: Double, bx: Float): Scrubber.Info? {
+        val cols = ArrayList<Pair<Float, WorkoutDetail.Step>>()
+        if (spread) {
+            val works = det.steps.filter { it.isWork || it.isTest }
+            val cell = wPx.toFloat() / works.size.coerceAtLeast(1)
+            works.forEachIndexed { k, st -> cols += cell * (k + 0.5f) to st }
+        } else {
+            val colW = 34f * d; val dotW = 8f * d
+            var x = 0f
+            for (st in det.steps) { val cw = if (st.isWork || st.isTest) colW else dotW; cols += (x + cw / 2) to st; x += cw }
+        }
+        val (cx, st) = cols.minByOrNull { Math.abs(it.first - bx) } ?: return null
+        val lines = mutableListOf(Scrubber.Line("${StepCurve.stepName(det, st)} · ${dur(st.seconds)}" + if (st.plannedSec > 0) " / ${dur(st.plannedSec)}" else ""))
+        if (st.hrTarget) st.hr.avg?.let { lines += Scrubber.Line("♥ ${it.roundToInt()} bpm" + (if (st.hrLoT != null && st.hrHiT != null) "  target ${st.hrLoT.roundToInt()}–${st.hrHiT.roundToInt()}" else ""), rangeColor(st)) }
+        else {
+            st.power.avg?.let { lines += StepCurve.powerLine(it, st.loW, st.hiW) }
+            st.hr.avg?.let { lines += StepCurve.hrLine(it, StepCurve.scheme(det, st), lt1) }
+        }
+        val share = if (st.hrTarget) (if (st.inT != null && st.under != null) st.inT + st.under else null) else st.inOrOver
+        share?.let { lines += Scrubber.Line("${(it * 100).roundToInt()}% on " + (if (st.hrTarget) "target" else "or over target"), onColor(it)) }
+        return Scrubber.Info(cx, emptyList(), lines)
+    }
+
     /** Few work steps (4 or fewer): the strip spreads over the full card width with bigger bars, dots and text, and shows done / planned time under each. */
     private fun stepStripSpread(det: WorkoutDetail.Detail, wPx: Int): Bitmap {
         val works = det.steps.filter { it.isWork || it.isTest }
@@ -703,9 +727,14 @@ class WorkoutActivity : Activity() {
                 c.addView(sw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.END; topMargin = dp(2) })
             }
             if (det.hasTargets && det.steps.count { it.isWork || it.isTest } >= 2) {
-                val strip = if (det.steps.count { it.isWork || it.isTest } <= 4) stepStripSpread(det, contentW()) else stepStrip(det)
+                val spread = det.steps.count { it.isWork || it.isTest } <= 4
+                val strip = if (spread) stepStripSpread(det, contentW()) else stepStrip(det)
                 val hs = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-                hs.addView(ImageView(this).apply { setImageBitmap(strip) }, ViewGroup.LayoutParams(strip.width, strip.height))
+                val siv = ImageView(this).apply { setImageBitmap(strip) }
+                // hold and slide: the step under your finger, its average against the target and its time on target
+                val swPx = contentW(); val slt = Prefs.lt1(this).toDouble()
+                Scrubber.attachImage(siv, hold = true) { bx, _ -> stripScrub(det, spread, swPx, slt, bx) }
+                hs.addView(siv, ViewGroup.LayoutParams(strip.width, strip.height))
                 c.addView(hs, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, strip.height).apply { topMargin = dp(8); bottomMargin = dp(4) })
             }
             var workNo = 0; var testNo = 0

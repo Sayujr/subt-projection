@@ -625,7 +625,8 @@ object StepsUi {
         ui.label(wc, "Weekly average · 12 weeks")
         val last12 = v.weeks.takeLast(12)
         ui.addView(wc, BarsView(a, last12.map { it.avg }, last12.map { "${it.monday.dayOfMonth}/${it.monday.monthValue}" },
-            last12.map { w -> colorFor(w.avg, !w.complete) }, Steps.LINES.map { it.toDouble() }), ui.dp(150), 6)
+            last12.map { w -> colorFor(w.avg, !w.complete) }, Steps.LINES.map { it.toDouble() },
+            last12.map { w -> "Week of ${w.monday.dayOfMonth} ${w.monday.month.getDisplayName(TextStyle.SHORT, Locale.US)}" + (if (w.complete) "" else " (so far)") }, " a day"), ui.dp(150), 6)
 
         // day streaks
         val dc = ui.card(col)
@@ -640,7 +641,8 @@ object StepsUi {
         ui.label(fc, "Last 14 days")
         val days = (13 downTo 0).map { today.minusDays(it.toLong()) }
         ui.addView(fc, BarsView(a, days.map { (v.steps[it] ?: 0).toDouble() }, days.map { it.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.US) },
-            days.map { colorFor((v.steps[it] ?: 0).toDouble(), it == today) }, Steps.LINES.map { it.toDouble() }), ui.dp(130), 6)
+            days.map { colorFor((v.steps[it] ?: 0).toDouble(), it == today) }, Steps.LINES.map { it.toDouble() },
+            days.map { dayText(it) + if (it == today) " (so far)" else "" }), ui.dp(130), 6)
 
         // monthly daily averages
         val months = v.steps.entries.groupBy { it.key.toString().take(7) }.map { (k, l) -> k to l.sumOf { it.value }.toDouble() / l.size }.sortedBy { it.first }.takeLast(12)
@@ -648,7 +650,9 @@ object StepsUi {
             val mc = ui.card(col)
             ui.label(mc, "Monthly · average a day")
             ui.addView(mc, BarsView(a, months.map { it.second }, months.map { m -> runCatching { java.time.Month.of(m.first.takeLast(2).toInt()).getDisplayName(TextStyle.NARROW, Locale.US) }.getOrDefault("") },
-                months.map { colorFor(it.second, it.first == today.toString().take(7)) }, Steps.LINES.map { it.toDouble() }), ui.dp(120), 6)
+                months.map { colorFor(it.second, it.first == today.toString().take(7)) }, Steps.LINES.map { it.toDouble() },
+                months.map { m -> runCatching { java.time.YearMonth.parse(m.first).let { ym -> "${ym.month.getDisplayName(TextStyle.SHORT, Locale.US)} ${ym.year}" } }.getOrDefault(m.first) +
+                    if (m.first == today.toString().take(7)) " (so far)" else "" }, " a day"), ui.dp(120), 6)
         }
 
         // 10-week heat grid
@@ -656,6 +660,8 @@ object StepsUi {
         ui.label(hc, "10 weeks", "Each square is a day: grey under 5k, dim blue 5k+, blue 10k+, green 20k+.")
         ui.addView(hc, HeatGrid(a, v.steps, today, 10), ui.dp(7 * 18 + 4), 6)
     }
+
+    private fun dayText(d: LocalDate) = "${d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)} ${d.dayOfMonth} ${d.month.getDisplayName(TextStyle.SHORT, Locale.US)}"
 
     private fun colorFor(n: Double, current: Boolean): Int {
         val c = when {
@@ -667,9 +673,22 @@ object StepsUi {
         return if (current) (c and 0x00FFFFFF) or 0xB0000000.toInt() else c
     }
 
-    /** Bars with dashed reference lines (5k / 10k / 20k), a label under each bar. */
-    class BarsView(ctx: Context, private val values: List<Double>, private val labels: List<String>, private val colors: List<Int>, private val lines: List<Double>) : View(ctx) {
+    /** Bars with dashed reference lines (5k / 10k / 20k), a label under each bar. [names]: each bar's scrub title; [per]: after the steps value. */
+    class BarsView(ctx: Context, private val values: List<Double>, private val labels: List<String>, private val colors: List<Int>, private val lines: List<Double>,
+                   private val names: List<String> = emptyList(), private val per: String = "") : View(ctx) {
         private val d = resources.displayMetrics.density
+
+        init { Scrubber.attach(this, hold = true) { x, _ -> scrub(x) } }
+
+        /** Hold and slide: the bar under your finger and its steps. */
+        private fun scrub(x: Float): Scrubber.Info? {
+            if (values.isEmpty() || width <= 0) return null
+            val left = 26 * d; val slot = (width - left) / values.size
+            val i = ((x - left) / slot).toInt().coerceIn(0, values.lastIndex)
+            val col = colors.getOrElse(i) { GymColors.DIM } or 0xFF000000.toInt()
+            return Scrubber.Info(left + i * slot + slot / 2, emptyList(),
+                listOf(Scrubber.Line(names.getOrElse(i) { labels.getOrElse(i) { "" } }), Scrubber.Line("${Steps.fmt(values[i].roundToInt())} steps$per", col)))
+        }
         override fun onDraw(c: Canvas) {
             if (values.isEmpty()) return
             val w = width.toFloat(); val h = height.toFloat()
@@ -697,6 +716,24 @@ object StepsUi {
     /** Monday-first columns of days for the last [weeks] weeks, coloured by the line each day passed. */
     class HeatGrid(ctx: Context, private val steps: Map<LocalDate, Int>, private val today: LocalDate, private val weeks: Int) : View(ctx) {
         private val d = resources.displayMetrics.density
+
+        init { Scrubber.attach(this, hold = true) { x, y -> scrub(x, y) } }
+
+        /** Hold and slide: the day square under your finger (column by x, row by y) and its steps. */
+        private fun scrub(x: Float, y: Float): Scrubber.Info? {
+            if (width <= 0 || weeks <= 0) return null
+            val start = Steps.monday(today).minusWeeks((weeks - 1).toLong())
+            val left = 18 * d
+            val cell = minOf((width - left) / weeks, 18 * d); val gap = 3 * d
+            val wk = ((x - left) / cell).toInt().coerceIn(0, weeks - 1)
+            val r = (y / cell).toInt().coerceIn(0, 6)
+            val day = start.plusDays((wk * 7 + r).toLong()).let { if (it.isAfter(today)) today else it }
+            val wkShown = ((day.toEpochDay() - start.toEpochDay()) / 7).toInt()
+            val n = steps[day]
+            val color = when (Steps.level(n)) { 20000 -> GymColors.GOOD; 10000 -> BLUE; 5000 -> 0xFF35557A.toInt(); else -> GymColors.DIM }
+            return Scrubber.Info(left + wkShown * cell + (cell - gap) / 2, emptyList(),
+                listOf(Scrubber.Line(dayText(day)), Scrubber.Line(if (n == null) "no count" else "${Steps.fmt(n)} steps", color)))
+        }
         override fun onDraw(c: Canvas) {
             val start = Steps.monday(today).minusWeeks((weeks - 1).toLong())
             val left = 18 * d

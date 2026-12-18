@@ -337,12 +337,22 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
 
     // ---------------------------------------------------------------- chart and step list
 
-    private class Bar(val v: Double, val color: Int, val text: String?, val hi: Boolean, val alpha: Int = 255)
+    /** [what]: the scrub label's first line (the week, and plan or history). */
+    private class Bar(val v: Double, val color: Int, val text: String?, val hi: Boolean, val alpha: Int = 255, val what: String = "")
     private class HLine(val v: Double, val text: String)
 
     private inner class WeeksChart(ctx: Context, val bars: List<Bar>, val lines: List<HLine>) : View(ctx) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
         private fun sp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, resources.displayMetrics)
+        init { Scrubber.attach(this, hold = true) { x, _ -> scrub(x) } }
+        /** Hold and slide: the week under your finger and its miles. */
+        private fun scrub(x: Float): Scrubber.Info? {
+            if (bars.isEmpty() || width <= 0) return null
+            val left = dp(26).toFloat(); val bw = (width - left) / bars.size
+            val i = ((x - left) / bw).toInt().coerceIn(0, bars.lastIndex)
+            val b = bars[i]
+            return Scrubber.Info(left + i * bw + bw / 2, emptyList(), listOf(Scrubber.Line(b.what), Scrubber.Line(MileageBuild.miKm(b.v), b.color)))
+        }
         override fun onDraw(c: Canvas) {
             val w = width.toFloat(); val h = height.toFloat()
             val left = dp(26).toFloat(); val bottom = h - dp(16); val top = dp(10).toFloat()
@@ -379,12 +389,14 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
         tv(c, if (ys != null) "Dashed: this year's average and peak week" else "Weekly run miles from your history, then the plan", 12f, DIM, top = 2)
         val bars = ArrayList<Bar>()
         val hist = dt.weeks.takeLast(10)
-        hist.forEachIndexed { i, w -> bars += Bar(w.second, PAST, if (i % 4 == 0) MileageBuild.dateText(w.first) else null, false) }
+        hist.forEachIndexed { i, w -> bars += Bar(w.second, PAST, if (i % 4 == 0) MileageBuild.dateText(w.first) else null, false, what = "Week of ${MileageBuild.dateText(w.first)}") }
         val levels = MileageBuild.timeline(st, s)
         levels.forEachIndexed { i, l ->
             val hi = selStep >= 0 && l.kind == MileageBuild.WeekKind.STEP && l.step == selStep
             val color = when (l.kind) { MileageBuild.WeekKind.LIGHTER -> LIGHT; else -> GOOD }
-            bars += Bar(l.miles, color, if ((hist.size + i) % 4 == 0) MileageBuild.dateText(l.monday) else null, hi || selStep < 0, 130)
+            val kindText = when (l.kind) { MileageBuild.WeekKind.NOW -> "now"; MileageBuild.WeekKind.LIGHTER -> "lighter week"; MileageBuild.WeekKind.STEP -> "step ${l.step}" }
+            bars += Bar(l.miles, color, if ((hist.size + i) % 4 == 0) MileageBuild.dateText(l.monday) else null, hi || selStep < 0, 130,
+                what = "Week of ${MileageBuild.dateText(l.monday)} · $kindText")
         }
         val lines = ys?.let { listOf(HLine(it.first, "avg ${MileageBuild.mi(it.first)}"), HLine(it.second, "peak ${MileageBuild.mi(it.second)}")) } ?: emptyList()
         c.addView(WeeksChart(a, bars, lines), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(170)).apply { topMargin = dp(6) })
@@ -448,6 +460,31 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
             return mag * (if (n < 1.5) 1.0 else if (n < 3) 2.0 else if (n < 7) 5.0 else 10.0)
         }
 
+        // what the last draw used, so the scrub reads the same lines
+        private var gYT: ((Double) -> Float)? = null
+        private var gYF: ((Double) -> Float)? = null
+        init { Scrubber.attach(this, hold = true) { x, _ -> scrub(x) } }
+
+        /** Hold and slide: the day under your finger, its Fitness, Fitness on the plan, Fatigue and Form. */
+        private fun scrub(x: Float): Scrubber.Info? {
+            val sr = r.sim; val n = sr.size
+            val yT = gYT ?: return null; val yF = gYF ?: return null
+            if (n < 2 || width <= 0) return null
+            val left = 26f * d; val right = width - 2f * d
+            val i = Scrubber.nearest(x, n, left, right)
+            val fit = sr.ctl[i]; val fat = sr.atl[i]; val form = MileageBuild.formShown(fit, fat)
+            val dots = ArrayList<Scrubber.Dot>(); val lines = ArrayList<Scrubber.Line>()
+            lines += Scrubber.Line(MileageBuild.dateDow(sr.dates[i]))
+            dots += Scrubber.Dot(yT(fit), FormColors.FITNESS); lines += Scrubber.Line("Fitness ${fit.roundToInt()}", FormColors.FITNESS)
+            r.plan.ctl.getOrNull(i)?.let { pv ->
+                dots += Scrubber.Dot(yT(pv), withA(FormColors.FITNESS, 0x99)); lines += Scrubber.Line("Fitness on the plan as it is ${pv.roundToInt()}", withA(FormColors.FITNESS, 0x99))
+            }
+            dots += Scrubber.Dot(yT(fat), FormColors.FATIGUE); lines += Scrubber.Line("Fatigue ${fat.roundToInt()}", FormColors.FATIGUE)
+            val zc = FormZone.of(form).color
+            dots += Scrubber.Dot(yF(form), zc); lines += Scrubber.Line("Form ${FormCalc.fmt(form)}", zc)
+            return Scrubber.Info(left + i * (right - left) / (n - 1), dots, lines)
+        }
+
         override fun onDraw(c: Canvas) {
             val sr = r.sim; val n = sr.size
             if (n < 2) return
@@ -463,6 +500,7 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
             if (hi - lo < 4.0) { val mid = (hi + lo) / 2; lo = mid - 2.0; hi = mid + 2.0 }
             val mg = (hi - lo) * 0.08; lo -= mg; hi += mg
             fun yT(v: Double) = (top.bottom - (v - lo) / (hi - lo) * top.height()).toFloat()
+            run { val l0 = lo; val h0 = hi; val tb = top.bottom; val th = top.height(); gYT = { v -> (tb - (v - l0) / (h0 - l0) * th).toFloat() } }
             val step = nice(hi - lo)
             var g = Math.ceil(lo / step) * step
             while (g <= hi) {
@@ -487,6 +525,7 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
             if (fhi - flo < 4.0) { val mid = (fhi + flo) / 2; flo = mid - 2.0; fhi = mid + 2.0 }
             val fm = (fhi - flo) * 0.08; flo -= fm; fhi += fm
             fun yF(v: Double) = (frm.bottom - (v - flo) / (fhi - flo) * frm.height()).toFloat()
+            run { val l0 = flo; val h0 = fhi; val fb = frm.bottom; val fh = frm.height(); gYF = { v -> (fb - (v - l0) / (h0 - l0) * fh).toFloat() } }
             for (z in FormZone.entries) {
                 val zt = yF(minOf(z.upper, fhi)).coerceIn(frm.top, frm.bottom); val zb = yF(maxOf(z.lower, flo)).coerceIn(frm.top, frm.bottom)
                 if (zb - zt < 0.5f) continue
@@ -651,11 +690,29 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
                 p.color = DIM; c.drawText(MileageBuild.dayName(i).take(1), (x0 + x1) / 2, bottom + sp(12f), p)
             }
         }
-        override fun onTouchEvent(e: MotionEvent): Boolean {
-            if (e.actionMasked == MotionEvent.ACTION_UP && width > 0) { tap((e.x / width * bars.size).toInt().coerceIn(0, bars.size - 1)); performClick() }
-            return true
+        // A quick tap still picks the day (the scrubber hands a tap to this view's click listener); hold and slide reads the days.
+        private var downX = 0f
+        override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) downX = e.x
+            return super.dispatchTouchEvent(e)
         }
-        override fun performClick(): Boolean = super.performClick()
+        init {
+            setOnClickListener { if (width > 0 && bars.isNotEmpty()) tap((downX / width * bars.size).toInt().coerceIn(0, bars.size - 1)) }
+            Scrubber.attach(this, hold = true) { x, _ -> scrub(x) }
+        }
+        /** Hold and slide: the day under your finger, its run and what the step adds. */
+        private fun scrub(x: Float): Scrubber.Info? {
+            if (bars.isEmpty() || width <= 0) return null
+            val bw = width.toFloat() / bars.size
+            val i = (x / bw).toInt().coerceIn(0, bars.lastIndex)
+            val b = bars[i]
+            val tot = b.baseMin + b.addMin + b.extraMin
+            val lines = mutableListOf(Scrubber.Line("${MileageBuild.dayName(i)} · ${if (tot > 0) MileageBuild.timeText(tot) else "rest"}"))
+            if (b.baseMin > 0) lines += Scrubber.Line("Run ${MileageBuild.timeText(b.baseMin)}", b.color)
+            if (b.addMin > 0) lines += Scrubber.Line("+${b.addMin}m added easy", b.color)
+            if (b.extraMin > 0) lines += Scrubber.Line("2nd run ${MileageBuild.timeText(b.extraMin)}", GOOD)
+            return Scrubber.Info(i * bw + bw / 2, emptyList(), lines)
+        }
     }
 
     private fun tile(parent: LinearLayout, title: String, value: String, sub: String, subColor: Int = DIM): View {

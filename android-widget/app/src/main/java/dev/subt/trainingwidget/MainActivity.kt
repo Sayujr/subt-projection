@@ -916,9 +916,20 @@ class MainActivity : Activity() {
             val mins = weeks.map { pick(it.second) / 60.0 }
             card.addView(label("$name · this week ${mins.last().roundToInt()}′", 12f, 0xFF9AA3B2.toInt(), 8))
             val bmp = trendBitmap(widthPx, dp(46), mins, weeks.map { it.first }, color)
-            card.addView(android.widget.ImageView(this).apply {
+            val tiv = android.widget.ImageView(this).apply {
                 setImageBitmap(bmp); scaleType = android.widget.ImageView.ScaleType.FIT_XY
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)))
+            }
+            // hold and slide: the week and its minutes
+            val wf = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
+            Scrubber.attachImage(tiv, hold = true) { bx, _ ->
+                if (mins.isEmpty()) return@attachImage null
+                val slot = widthPx.toFloat() / mins.size
+                val i = (bx / slot).toInt().coerceIn(0, mins.lastIndex)
+                Scrubber.Info((i + 0.5f) * slot, emptyList(), listOf(
+                    Scrubber.Line("Week of ${weeks[i].first.format(wf)}" + if (i == mins.lastIndex) " (so far)" else ""),
+                    Scrubber.Line("$name ${mins[i].roundToInt()}′", color)))
+            }
+            card.addView(tiv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)))
         }
         addMixChart(card, weeks, widthPx)
         CoachSheet.attach(this, card) { Coach.week(this, start, end) }

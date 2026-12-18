@@ -207,6 +207,19 @@ private class MiniBar(ctx: Context, private val v: Double, private val max: Doub
 private class YearBars(ctx: Context, private val bars: List<Pair<String, Double>>) : View(ctx) {
     private val d = ctx.resources.displayMetrics.density
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    init { Scrubber.attach(this, hold = true) { x, _ -> scrub(x) } }
+
+    /** Hold and slide: the year and its average fitness. */
+    private fun scrub(x: Float): Scrubber.Info? {
+        if (bars.isEmpty() || width <= 0) return null
+        val slot = width.toFloat() / bars.size
+        val i = (x / slot).toInt().coerceIn(0, bars.lastIndex)
+        val b = bars[i]
+        val best = b.second == bars.maxOf { it.second }
+        return Scrubber.Info(i * slot + slot / 2, emptyList(),
+            listOf(Scrubber.Line(b.first + if (best) " · best" else ""), Scrubber.Line("Average fitness ${b.second.roundToInt()}", if (best) GymColors.GOOD else GymColors.LINK)))
+    }
     override fun onDraw(c: Canvas) {
         if (bars.isEmpty()) return
         val maxV = (bars.maxOf { it.second }).coerceAtLeast(1.0)

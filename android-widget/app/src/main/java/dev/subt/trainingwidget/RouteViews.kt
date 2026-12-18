@@ -60,6 +60,24 @@ class FlowRow(ctx: Context, private val gapPx: Int) : ViewGroup(ctx) {
 class ShadeBarsView(ctx: Context, private val byHour: Map<Int, Double>, private val dark: Map<Int, Double>, private val selFrom: Int?, private val selTo: Int?) : View(ctx) {
     private val d = resources.displayMetrics.density
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(getDefaultSize(0, w), (96 * d).roundToInt())
+
+    init { Scrubber.attach(this, hold = true) { x, _ -> scrub(x) } }
+
+    /** Hold and slide: the start hour under your finger and how shaded the run would be. */
+    private fun scrub(x: Float): Scrubber.Info? {
+        val hours = (6..18).toList()
+        if (width <= 0) return null
+        val gap = 4 * d; val bw = (width - gap * (hours.size - 1)) / hours.size
+        val i = (x / (bw + gap)).toInt().coerceIn(0, hours.lastIndex)
+        val h = hours[i]
+        val v = byHour[h] ?: return Scrubber.Info(i * (bw + gap) + bw / 2, emptyList(), listOf(Scrubber.Line(String.format(java.util.Locale.US, "Start %02d:00", h)), Scrubber.Line("no data", GymColors.DIM)))
+        val dk = (dark[h] ?: 0.0) > 0.5
+        val col = if (dk) 0xFF3A4150.toInt() else RouteEngine.tone(v)
+        val lines = mutableListOf(Scrubber.Line(String.format(java.util.Locale.US, "Start %02d:00", h)), Scrubber.Line("${(v * 100).roundToInt()}% shaded", if (dk) GymColors.DIM else col))
+        if (dk) lines += Scrubber.Line("mostly in the dark", GymColors.DIM)
+        return Scrubber.Info(i * (bw + gap) + bw / 2, emptyList(), lines)
+    }
+
     override fun onDraw(c: Canvas) {
         val hours = (6..18).toList()
         val w = width.toFloat(); val gap = 4 * d

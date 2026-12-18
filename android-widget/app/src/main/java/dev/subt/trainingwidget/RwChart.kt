@@ -544,6 +544,46 @@ object RwChart {
         }
     }
 
+    /** Hold and slide on the compact chart: the time, sky, temperature, rain, window and (when known) shade there. [xPx] in bitmap pixels. */
+    fun compactScrub(spec: Spec, widthPx: Int, d: Float, shade: List<Pair<Int, Int>>?, xPx: Float): Scrubber.Info? {
+        val w = widthPx / d
+        val full = Geo(w, compactHeight(shade != null), spec.start.toFloat(), spec.end.toFloat(), 0f, 0f)
+        val lo = max(spec.start, TravelDry.FROM_H); val hi = min(spec.end, TravelDry.TO_H)
+        val g = if (hi - lo >= 6) Geo(w, full.h, lo.toFloat(), hi.toFloat(), 0f, 0f) else full
+        val p = probe(spec, g, xPx / d) ?: return null
+        val h = p.hour
+        val dots = ArrayList<Scrubber.Dot>()
+        val lines = ArrayList<Scrubber.Line>()
+        lines += Scrubber.Line("${p.time(spec.zone)} · ${RwText.skyEmoji(h?.cloud, p.rain, p.night)} ${RwText.skyLabel(h?.cloud, p.rain, p.night)}")
+        // the temperature on the drawn line (hour points at the middle of each hour), squeezed into the sky box as drawn
+        val tr = tempRange(spec)
+        if (tr != null) {
+            val f = g.hourAt(p.x) - spec.start - 0.5f
+            val k = floor(f).toInt()
+            val a = spec.hours.getOrNull(k)?.temp; val b = spec.hours.getOrNull(k + 1)?.temp
+            val t = when {
+                a != null && b != null -> a + (b - a) * (f - k)
+                else -> a ?: b ?: h?.temp
+            }
+            if (t != null) {
+                val sy = C_SKY / (BASE - TOP)
+                dots += Scrubber.Dot((g.ty(t, tr.first, tr.second) - TOP) * sy * d, WHITE)
+                lines += Scrubber.Line("🌡 ${PlanCalc.temp(h?.temp ?: t)}")
+            }
+        }
+        lines += if (p.rain > 0.25) Scrubber.Line("🌧 ${RwText.num1(p.rain)} mm/h" + (h?.rainPct?.let { " (${it.roundToInt()}%)" } ?: ""), 0xFF8FB8FF.toInt())
+            else Scrubber.Line("dry" + (h?.rainPct?.let { " (${it.roundToInt()}%)" } ?: ""), DIM)
+        val a = spec.fh(p.timeSec)
+        val win = spec.wins.firstOrNull { a >= it.usableFrom && a < it.b }
+        lines += if (p.inWindow) Scrubber.Line("✓ inside your window" + (if (p.inBest) " · best for ${spec.typeLabel}" else ""), if (p.inBest) WHITE else if (win?.tight == true) AMBER else GOOD)
+            else Scrubber.Line("✗ outside window: ${p.why ?: "no run window"}", 0xFFFF9A9A.toInt())
+        if (shade != null) {
+            val sh = shade.any { (sa, sb) -> a >= sa && a < sb }
+            lines += Scrubber.Line(if (sh) "top route 60%+ shaded" else "under 60% shade", if (sh) 0xFF2E8B57.toInt() else DIM)
+        }
+        return Scrubber.Info(p.x * d, dots, lines)
+    }
+
     // ================================================================ scrubbing
 
     /** What a touch at some x shows: the snapped time, that hour's weather, rain (nowcast within 4 h), and whether it is inside a window. */
@@ -727,11 +767,13 @@ class RwChartView(ctx: Context) : View(ctx) {
     }
 }
 
-/** The compact sky chart on the travel Focus home: no scrubbing, so a tap opens the day plan like the rest of the card. */
+/** The compact sky chart on the travel Focus home: a tap opens the day plan like the rest of the card; hold and slide to read the hours. */
 class RwCompactChartView(ctx: Context, private val spec: RwChart.Spec, private val shade: List<Pair<Int, Int>>?) : View(ctx) {
     private val dens = resources.displayMetrics.density
     private var bmp: Bitmap? = null
     private var bmpW = 0
+
+    init { Scrubber.attach(this, hold = true) { x, _ -> if (width > 0) RwChart.compactScrub(spec, width, dens, shade, x) else null } }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         var w = MeasureSpec.getSize(widthMeasureSpec)

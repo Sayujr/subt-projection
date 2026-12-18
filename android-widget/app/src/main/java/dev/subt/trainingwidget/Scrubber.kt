@@ -36,7 +36,8 @@ object Scrubber {
     private const val BG = 0xF20E1118.toInt()
     private const val EDGE = 0xFF464E60.toInt()
     private const val RING = 0xFF0E1118.toInt()
-    private const val HOLD_MS = 280L
+    /** How long a finger rests before a hold graph starts scrubbing. */
+    const val HOLD_MS = 280L
 
     /** Index of the sample nearest [x] when [n] samples span [left]..[right]. */
     fun nearest(x: Float, n: Int, left: Float, right: Float): Int =
@@ -45,6 +46,14 @@ object Scrubber {
         }
 
     fun attach(v: View, hold: Boolean = false, info: (x: Float, y: Float) -> Info?) {
+        v.setOnTouchListener(listener(v, hold, info))
+    }
+
+    /**
+     * The same touch handling as [attach] without setting it, for a view that also handles touch itself (say, a sideways drag that pages):
+     * its own listener forwards every event here first. With [hold], a drag that moves before [HOLD_MS] never starts the scrub.
+     */
+    fun listener(v: View, hold: Boolean = false, info: (x: Float, y: Float) -> Info?): View.OnTouchListener {
         val slop = ViewConfiguration.get(v.context).scaledTouchSlop
         val h = Handler(Looper.getMainLooper())
         var on = false; var downX = 0f; var downY = 0f; var lastX = 0f; var lastY = 0f; var moved = false
@@ -59,7 +68,7 @@ object Scrubber {
             on = true; v.parent?.requestDisallowInterceptTouchEvent(true)
             v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); show()
         }
-        v.setOnTouchListener { _, e ->
+        return View.OnTouchListener { _, e ->
             try {
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {

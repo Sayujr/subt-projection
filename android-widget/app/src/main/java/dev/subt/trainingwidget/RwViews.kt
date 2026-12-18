@@ -206,6 +206,28 @@ object RwViews {
                 if (sun.set in t0..t1) { c.drawLine(x(sun.set), cellTop, x(sun.set), cellBottom + 3f * d, tick); c.drawText("🌇", x(sun.set).coerceIn(8f * d, w - 8f * d), cellBottom + 16f * d, em) }
             }
         }
+        // Scrub: each hour cell's weather and whether it's in a window
+        val hits = ArrayList<ChartHits.Hit>()
+        var hs = Weather.hourFloor(t0)
+        while (hs < t1) {
+            val hr = byT[hs]
+            val cx = (x(hs) + x(hs + 3600)) / 2f
+            val lines = ArrayList<Scrubber.Line>()
+            if (hr == null) {
+                lines += Scrubber.Line(Weather.hhmm(hs, zone)); lines += Scrubber.Line("no data", DIM)
+            } else {
+                val night = Weather.isNight(hr.t, plan.sun, zone)
+                val tone = Weather.classify(hr, s, month, false).tone.argb
+                lines += Scrubber.Line("${Weather.hhmm(hs, zone)} · ${RwText.skyEmoji(hr.cloud, hr.rainMm, night)} ${RwText.skyLabel(hr.cloud, hr.rainMm, night)}")
+                hr.temp?.let { lines += Scrubber.Line("🌡 ${PlanCalc.temp(it)}" + ((hr.feels ?: it).let { f -> if (Math.abs(f - it) >= 1.0) " · feels ${PlanCalc.temp(f)}" else "" }), tone) }
+                if (hr.rainMm > 0.25) lines += Scrubber.Line("💧 ${RwText.num1(hr.rainMm)} mm/h (${hr.rainPct.roundToInt()}%)", 0xFF8FB8FF.toInt())
+                val bw = boxes.firstOrNull { hs + 1800 > it.start && hs + 1800 <= it.end }
+                if (bw != null) lines += Scrubber.Line("in your window ${Weather.hhmm(bw.start, zone)}–${Weather.hhmm(bw.end, zone)}", if (bw.narrow) 0xFFFFC53D.toInt() else 0xFFFFFFFF.toInt())
+            }
+            hits += ChartHits.Hit(cx, (cellTop + cellBottom) / 2f, "", 0xFFFFFFFF.toInt(), emptyList(), lines)
+            hs += 3600
+        }
+        ChartHits.put(bmp, hits)
         return bmp
     }
 
