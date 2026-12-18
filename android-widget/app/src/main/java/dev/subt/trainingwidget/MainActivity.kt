@@ -193,6 +193,7 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         // Health Connect's Steps permission screen: read again and redraw the Steps page
+        if (requestCode == HcPerms.REQ && !isFinishing) StepsCheckRun.refreshAsync(this, force = true) { drawContent() }
         if (requestCode == StepsCheckRun.REQ_STEPS && !isFinishing) StepsCheckRun.refreshAsync(this, force = true) { drawContent() }
     }
 
@@ -222,6 +223,7 @@ class MainActivity : Activity() {
         // Run windows: offer to check whether you've moved (not on top of the "What's new" dialog)
         if (!dialogShown) runCatching { LocPrompt.onOpen(this) { content.post { if (tab == Tab.HOME) drawContent() } } }
         // Food twice, Health Connect steps that look wrong, a workout in twice: one pop-up, each line opens its screen (food is cleaned up first)
+        if (!dialogShown && runCatching { HcPerms.askOnOpen(this) }.getOrDefault(false)) dialogShown = true
         if (!dialogShown) runCatching { Issues.checkOnOpen(this) }
     }
 
@@ -229,6 +231,7 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == LocPrompt.REQ) LocPrompt.onPermissionResult(this, grantResults)
         // Android 14+: Health Connect's Steps permission is answered here
+        if (requestCode == HcPerms.REQ && !isFinishing) StepsCheckRun.refreshAsync(this, force = true) { drawContent() }
         if (requestCode == StepsCheckRun.REQ_STEPS && !isFinishing) StepsCheckRun.refreshAsync(this, force = true) { drawContent() }
     }
 
