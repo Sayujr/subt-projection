@@ -64,6 +64,7 @@ class CalendarActivity : Activity() {
     private lateinit var handle: View
     private lateinit var panel: CalLibraryPanel
     private var panelPx = 0
+    private val openDays = HashSet<LocalDate>()
     private val panelOpen get() = panelPx > 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -238,19 +239,26 @@ class CalendarActivity : Activity() {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(4), 0, ui.dp(4)) }
         row.addView(leftColumn(d), LinearLayout.LayoutParams(ui.dp(52), ViewGroup.LayoutParams.WRAP_CONTENT))
         val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val main = d.items.take(2)
-        if (main.isNotEmpty() && panelOpen) {
-            // narrower calendar while the library is open: the two main tiles one under the other
-            for ((i, it) in main.withIndex()) right.addView(tile(it, ids), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { if (i > 0) topMargin = ui.dp(6) })
-        } else if (main.isNotEmpty()) {
-            val pair = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for ((i, it) in main.withIndex()) {
-                pair.addView(tile(it, ids), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (i == 0 && main.size > 1) marginEnd = ui.dp(6) })
+        // two tiles a day; "+N more" opens the rest as full tiles (draggable too) and pushes the days below down
+        val open = d.date in openDays
+        val shown = if (open) d.items else d.items.take(2)
+        for (pairItems in shown.chunked(if (panelOpen) 1 else 2)) {
+            if (panelOpen) {
+                // narrower calendar while the library is open: tiles one under the other
+                right.addView(tile(pairItems[0], ids), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { if (right.childCount > 0) topMargin = ui.dp(6) })
+            } else {
+                val pair = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                for ((i, it) in pairItems.withIndex()) {
+                    pair.addView(tile(it, ids), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (i == 0 && pairItems.size > 1) marginEnd = ui.dp(6) })
+                }
+                if (pairItems.size == 1) pair.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+                right.addView(pair, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { if (right.childCount > 0) topMargin = ui.dp(6) })
             }
-            if (main.size == 1) pair.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-            right.addView(pair)
         }
-        for (it in d.items.drop(2)) right.addView(strip(it), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(4) })
+        if (d.items.size > 2) right.addView(tv(if (open) "Show less ▴" else "+${d.items.size - 2} more ▾", 12.5f, GymColors.LINK, bold = true).apply {
+            setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(4))
+            setOnClickListener { if (open) openDays -= d.date else openDays += d.date; render() }
+        })
         if (d.items.isEmpty()) right.addView(View(this), LinearLayout.LayoutParams(1, ui.dp(24)))
         row.addView(right, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         dayDrop(row, d.date)
@@ -299,7 +307,7 @@ class CalendarActivity : Activity() {
             val tgt = plan.firstOrNull { p -> p.kind == WorkoutDetail.Kind.WORK && !p.hrTarget && p.loW != null }
             inner.addView(tv(listOfNotNull(tgt?.let { p -> val lo = p.loW!!; "${lo.roundToInt()}–${(p.hiW ?: lo).roundToInt()} W" }, it.load?.let { l -> "Plan $l" })
                 .joinToString(" · "), 11f, GymColors.DIM).apply { gravity = Gravity.CENTER })
-            inner.addView(PlanShapeView(this, plan, ftp), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(4) })
+            inner.addView(PlanShapeView(this, plan, ftp, scrub = false), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(4) })
             t.setOnClickListener { _ -> plannedSheet(it) }
             t.setOnLongClickListener { v -> startDrag(v, CalDrag.FromCal(it)); true }
         }
@@ -354,7 +362,7 @@ class CalendarActivity : Activity() {
         box.addView(tv("${dayName(it.date)} ${it.date.dayOfMonth} · ${Fmt.durSec(it.seconds)}" + (it.load?.let { l -> " · Plan $l" } ?: ""), 14f, GymColors.DIM))
         val plan = runCatching { WorkoutDetail.flattenPlan(it.doc, ftp) }.getOrDefault(emptyList())
         if (plan.isNotEmpty()) {
-            box.addView(PlanShapeView(this, plan, ftp), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(8) })
+            box.addView(PlanShapeView(this, plan, ftp, scrub = false), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(8) })
             for (p in plan) {
                 val tgt = when {
                     p.hrTarget && p.loW != null -> "${p.loW.roundToInt()}–${(p.hiW ?: p.loW).roundToInt()} bpm"
