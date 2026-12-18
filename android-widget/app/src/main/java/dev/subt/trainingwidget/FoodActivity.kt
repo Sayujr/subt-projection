@@ -394,22 +394,23 @@ object FoodUi {
         if (d.figures.isEmpty()) return
         val c = ui.card(col)
         ui.label(c, "Last 7 days", note = "Balance is against Cadence's maintenance. Load is intervals.icu's. Met counts Cadence's own pass / fail. ↑ a higher-food day, Est a day with guessed foods. Tap a day for its foods.")
-        val head = "Day        kcal    Balance   Protein   Load   Met"
-        ui.text(c, head, 11.5f, GymColors.FAINT, top = 6).typeface = android.graphics.Typeface.MONOSPACE
+        // one line per day at phone width: short columns, the same format for the heading
+        val fmt = "%-4s %6s %6s %4s %4s %4s"
+        ui.text(c, String.format(Locale.US, fmt, "Day", "kcal", "Bal", "Prot", "Load", "Met"), 12f, GymColors.FAINT, top = 6).apply { typeface = android.graphics.Typeface.MONOSPACE; maxLines = 1 }
         for (i in 0 until 7) {
             val day = d.today.minusDays(i.toLong())
             val f = d.figures[day]
             val e = FoodData.obj(f, "energy")
             val met = MET_KEYS.mapNotNull { (k, _) -> f?.let { FoodData.met(it, k) } }
-            val dn = day.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault())) + (if (FoodData.str(f, "day_type") == "higher") "↑" else " ")
-            val row = String.format(Locale.US, "%-5s %7s %9s %8s %6s %5s", dn,
+            val dn = day.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault())).take(3) + (if (FoodData.str(f, "day_type") == "higher") "↑" else "")
+            val row = String.format(Locale.US, fmt, dn,
                 FoodData.total(f, "kcal")?.let { n(it) + (if (f?.optString("estimate") == "guess") "*" else "") } ?: "—",
                 FoodData.num(e, "balance_kcal")?.let { signed(it) } ?: "—",
                 FoodData.total(f, "protein_g")?.roundToInt()?.toString() ?: "—",
                 d.load[day]?.roundToInt()?.toString() ?: "—",
                 if (met.isEmpty()) "" else "${met.count { it }}/${met.size}")
             val color = when { f == null -> GymColors.FAINT; met.isEmpty() -> GymColors.TEXT; met.count { it } * 6 >= met.size * 5 -> GymColors.GOOD; met.count { it } * 2 >= met.size -> GymColors.WARN; else -> GymColors.BAD }
-            ui.text(c, row, 13f, color, top = 4).apply { typeface = android.graphics.Typeface.MONOSPACE; if (f != null) setOnClickListener { open(day) } }
+            ui.text(c, row, 12.5f, color, top = 4).apply { typeface = android.graphics.Typeface.MONOSPACE; maxLines = 1; if (f != null) setOnClickListener { open(day) } }
         }
         ui.text(c, "* Est day (guessed foods) · ↑ higher-food day", 11.5f, GymColors.FAINT, top = 6)
     }
@@ -469,6 +470,11 @@ object FoodUi {
             val key = when (m) { Metric.KCAL -> "white: maintenance · green: daily guide · purple: load"; Metric.BALANCE -> "vs Cadence's maintenance · purple: load"
                 Metric.PROTEIN, Metric.FIBRE -> "white: Cadence's minimum · purple: load"; else -> "white: Cadence's limit · purple: load" }
             ui.text(c, key, 11.5f, GymColors.FAINT, top = 4)
+            val bars = android.text.SpannableStringBuilder()
+            fun part(t: String, col: Int) { val st = bars.length; bars.append(t); bars.setSpan(android.text.style.ForegroundColorSpan(col), st, bars.length, 0) }
+            part("blue: target met", 0xFF6A9BD0.toInt()); bars.append(" · "); part("red: not met", 0xFFC07A7A.toInt())
+            bars.append(" · "); part("amber edge: Est day", GymColors.WARN)
+            ui.text(c, "", 11.5f, GymColors.FAINT, top = 2).text = bars
         }
         ui.chipRow(c, Metric.entries.map { ui.chip(it.label, it == m) { pick(it) } }.take(3))
         ui.chipRow(c, Metric.entries.map { ui.chip(it.label, it == m) { pick(it) } }.drop(3))
