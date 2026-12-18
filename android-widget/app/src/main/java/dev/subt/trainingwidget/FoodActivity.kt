@@ -105,6 +105,7 @@ class FoodActivity : Activity() {
         { d -> sharedCard() },
         { d -> allRunCard() },
         { d -> waitingCard(d) },
+        { d -> FoodCheckUi.card(this, ui, col) { render() } },
         { d -> FoodUi.goal(ui, col, d) },
         { d -> FoodUi.yesterday(ui, col, d) { showDay(it) } },
         { d -> FoodUi.week(ui, col, d) { showDay(it) } },

@@ -91,6 +91,8 @@ object FoodHc {
         if (recs.isNotEmpty()) client.insertRecords(recs)
         val keep = day.entries.map { day.recordId(it) }.toSet()
         val stale = own(ctx, client, day.date).filterValues { it !in keep }.keys.toList()
+        // a new Cadence day replaces a day total you confirmed in the food check
+        runCatching { client.deleteRecords(NutritionRecord::class, recordIdsList = emptyList(), clientRecordIdsList = listOf(FoodCheckHc.cid(day.date))) }
         if (stale.isNotEmpty()) client.deleteRecords(NutritionRecord::class, recordIdsList = stale, clientRecordIdsList = emptyList())
         Written(recs.size, stale.size)
     }

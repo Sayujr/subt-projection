@@ -915,6 +915,13 @@ class IcuApi(private val creds: Credentials) {
         return HrPower(a.optNum("icu_ftp")?.takeIf { it > 0 }, a.optNum("lthr")?.takeIf { it > 100 }, one("watts"), one("heartrate"))
     }
 
+    /** Wellness records for [oldest]..[newest] (read only; the food check). */
+    fun fetchWellnessRange(oldest: LocalDate, newest: LocalDate): List<JSONObject> {
+        val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        val arr = getArray("/athlete/$ath/wellness", mapOf("oldest" to oldest.toString(), "newest" to newest.toString()))
+        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+    }
+
     /** One day's wellness record (an empty object when intervals.icu has none). */
     fun fetchWellnessDay(date: String): JSONObject {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
