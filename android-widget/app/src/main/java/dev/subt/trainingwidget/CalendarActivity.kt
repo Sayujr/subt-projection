@@ -229,7 +229,7 @@ class CalendarActivity : Activity() {
         d.well?.sleepSec?.let { l.addView(tv("☾ ${it / 3600}h${String.format(Locale.US, "%02d", it % 3600 / 60)}", 11f, GymColors.FAINT)) }
         d.well?.rhr?.let { l.addView(tv("♥ $it", 11f, GymColors.FAINT)) }
         d.well?.steps?.let { l.addView(tv("👣 ${String.format(Locale.US, "%.1f", it / 1000.0)}k", 11f, GymColors.FAINT)) }
-        if (d.notes.isNotEmpty()) l.addView(tv("✎", 15f, GymColors.WARN).apply { setOnClickListener { showNotes(d) } })
+        if (d.notes.isNotEmpty()) l.addView(tv("📄", 15f, GymColors.WARN).apply { setOnClickListener { showNotes(d) } })
         l.setOnClickListener { showWellness(d) }
         return l
     }
@@ -325,7 +325,7 @@ class CalendarActivity : Activity() {
         h.addView(tv("${dayName(d.date)} ${d.date.dayOfMonth}", 13f, if (d.date == LocalDate.now()) GymColors.LINK else GymColors.DIM, bold = true),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         if (d.load > 0) h.addView(tv("Load ${d.load}", 12f, GymColors.FAINT))
-        if (d.notes.isNotEmpty()) h.addView(tv("  ✎", 13f, GymColors.WARN).apply { setOnClickListener { showNotes(d) } })
+        if (d.notes.isNotEmpty()) h.addView(tv("  📄", 13f, GymColors.WARN).apply { setOnClickListener { showNotes(d) } })
         dayDrop(h, d.date)
         h.setOnClickListener { showWellness(d) }
         col.addView(h)
