@@ -11,7 +11,9 @@ import java.util.WeakHashMap
 
 /** Points a chart drew (bitmap pixels) with what to show when you touch near them. */
 object ChartHits {
-    data class Hit(val x: Float, val y: Float, val label: String, val color: Int)
+    data class Hit(val x: Float, val y: Float, val label: String, val color: Int,
+                   /** Optional richer scrub: a dot per line and coloured label lines (else one dot and [label]). */
+                   val dots: List<Scrubber.Dot>? = null, val lines: List<Scrubber.Line>? = null)
     private val byBitmap = WeakHashMap<Bitmap, List<Hit>>()
     private val byName = mutableMapOf<String, List<Hit>>()
 
@@ -27,46 +29,15 @@ object ChartHits {
  * chart so the original is untouched. Lift your finger and the plain chart comes back.
  */
 object Scrub {
+    /** Same look as every other graph (see [Scrubber]); the nearest drawn point's label shows above the graph. */
     fun attach(iv: ImageView, original: Bitmap, hits: List<ChartHits.Hit>) {
         if (hits.isEmpty()) return
-        val d = iv.resources.displayMetrics.density
-        var lastI = -1
-        iv.setOnTouchListener { v, e ->
-            try {
-                when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                        v.parent?.requestDisallowInterceptTouchEvent(true)
-                        // view → bitmap coordinates (works for any scale type)
-                        val inv = Matrix(); iv.imageMatrix.invert(inv)
-                        val pt = floatArrayOf(e.x - iv.paddingLeft, e.y - iv.paddingTop); inv.mapPoints(pt)
-                        val i = hits.indices.minByOrNull { kotlin.math.abs(hits[it].x - pt[0]) } ?: return@setOnTouchListener true
-                        if (i != lastI) { lastI = i; iv.setImageBitmap(draw(original, hits[i], d)) }
-                        true
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { lastI = -1; iv.setImageBitmap(original); true }
-                    else -> true
-                }
-            } catch (t: Throwable) { true }
+        Scrubber.attachImage(iv) { bx, _ ->
+            val h = hits.minByOrNull { kotlin.math.abs(it.x - bx) } ?: return@attachImage null
+            if (h.dots != null && h.lines != null) return@attachImage Scrubber.Info(h.x, h.dots, h.lines)
+            val parts = h.label.split(" · ", limit = 2)
+            Scrubber.Info(h.x, listOf(Scrubber.Dot(h.y, h.color)),
+                if (parts.size == 2) listOf(Scrubber.Line(parts[0]), Scrubber.Line(parts[1], h.color)) else listOf(Scrubber.Line(h.label, h.color)))
         }
-    }
-
-    private fun draw(src: Bitmap, h: ChartHits.Hit, d: Float): Bitmap {
-        val b = src.copy(Bitmap.Config.ARGB_8888, true)
-        val c = Canvas(b)
-        c.drawLine(h.x, 0f, h.x, b.height.toFloat(), Paint().apply { color = 0x88FFFFFF.toInt(); strokeWidth = 1.2f * d })
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.color = 0xFF161A22.toInt(); c.drawCircle(h.x, h.y, 5f * d, p)
-        p.color = h.color; c.drawCircle(h.x, h.y, 3.6f * d, p)
-        val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF2F4F8.toInt(); textSize = 11f * d; isFakeBoldText = true }
-        val tw = t.measureText(h.label)
-        val pad = 6f * d
-        val left = (h.x - tw / 2 - pad).coerceIn(0f, (b.width - tw - 2 * pad).coerceAtLeast(0f))
-        // label above the point, or below it when the point is near the top
-        val top = if (h.y > 30f * d) (h.y - 28f * d) else (h.y + 10f * d)
-        val r = RectF(left, top, left + tw + 2 * pad, top + 18f * d)
-        c.drawRoundRect(r, 6f * d, 6f * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xEE222733.toInt() })
-        c.drawRoundRect(r, 6f * d, 6f * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = h.color; style = Paint.Style.STROKE; strokeWidth = 1f * d })
-        c.drawText(h.label, r.left + pad, r.top + 13f * d, t)
-        return b
     }
 }

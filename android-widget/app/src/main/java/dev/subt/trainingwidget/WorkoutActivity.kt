@@ -676,7 +676,7 @@ class WorkoutActivity : Activity() {
         if (det.watts.any { it != null } || det.heart.any { it != null }) {
             val c = card()
             BandViews.heading(this, c, "POWER · ${if (ride) "SPEED" else "PACE"} · HEART RATE", "Shaded = work steps · green band = power target · dashed = HR 165 and 172. Touch and drag to read values.")
-            val bmp = WorkoutChart.draw(det, contentW(), dp(260), d, TILE)
+            val bmp = WorkoutChart.draw(det, contentW(), dp(260), d, TILE, Prefs.lt1(this).toDouble())
             val iv = image(c, bmp, 260)
             ChartHits.get(bmp)?.let { Scrub.attach(iv, bmp, it) }
         }
@@ -928,7 +928,11 @@ class WorkoutActivity : Activity() {
             val t = taps[st.index] ?: StepCurve.Tap.NONE
             val curveOn = StepCurve.isOpen(t, allCurves, st.isWork)
             if (curve != null) {
-                if (curveOn && curve.drawable == null) StepCurve.draw(det, st, contentW(), d, Prefs.lt1(this).toDouble())?.let { curve.setImageBitmap(it) }
+                if (curveOn && curve.drawable == null) StepCurve.draw(det, st, contentW(), d, Prefs.lt1(this).toDouble())?.let {
+                    curve.setImageBitmap(it)
+                    val w = contentW(); val lt = Prefs.lt1(this).toDouble()
+                    Scrubber.attachImage(curve, hold = true) { bx, _ -> StepCurve.scrub(det, st, w, d, lt, bx) }
+                }
                 curve.visibility = if (curveOn && curve.drawable != null) View.VISIBLE else View.GONE
             }
             detail?.visibility = if (t == StepCurve.Tap.OPEN) View.VISIBLE else View.GONE
@@ -980,7 +984,7 @@ class WorkoutActivity : Activity() {
 
 /** Power, pace (or speed) and heart rate over the workout, stacked, with work steps and targets marked. */
 object WorkoutChart {
-    fun draw(det: WorkoutDetail.Detail, w: Int, h: Int, d: Float, bg: Int): Bitmap {
+    fun draw(det: WorkoutDetail.Detail, w: Int, h: Int, d: Float, bg: Int, lt1: Double = 153.0): Bitmap {
         val bmp = Bitmap.createBitmap(w.coerceAtLeast(10), h.coerceAtLeast(10), Bitmap.Config.ARGB_8888)
         val n = det.t.size
         if (n < 2) return bmp
@@ -1062,7 +1066,17 @@ object WorkoutChart {
             val p = det.watts[i]; val v = det.vel[i]; val hr = det.heart[i]
             val parts = listOfNotNull(SubtModel.time(det.t[i].toDouble()), p?.let { "${it.roundToInt()} W" },
                 v?.takeIf { it > 0.6 }?.let { if (ride) String.format(Locale.US, "%.1f km/h", it * 3.6) else Charts.paceText(1000 / it / 60) + "/km" }, hr?.let { "${it.roundToInt()} bpm" })
-            ChartHits.Hit(x(i), p?.let { ys[0](it) } ?: hr?.let { ys[2](it) } ?: panels[0].bottom, parts.joinToString(" · "), WorkoutActivity.POWER)
+            val st = StepCurve.stepAtPoint(det, i)
+            val dots = ArrayList<Scrubber.Dot>(); val lines = ArrayList<Scrubber.Line>()
+            lines += Scrubber.Line(SubtModel.time(det.t[i].toDouble()) + (st?.let { " · " + StepCurve.stepName(det, it) } ?: ""))
+            p?.let { pv -> val pl = StepCurve.powerLine(pv, st?.takeIf { !it.hrTarget }?.loW, st?.takeIf { !it.hrTarget }?.hiW); dots += Scrubber.Dot(ys[0](pv), pl.color); lines += pl }
+            v?.takeIf { it > 0.6 }?.let { sp ->
+                dots += Scrubber.Dot(ys[1](sp), WorkoutActivity.PACE)
+                lines += Scrubber.Line(if (ride) String.format(Locale.US, "%.1f mph (%.1f km/h)", sp * 2.23694, sp * 3.6)
+                    else Charts.paceText(1609.344 / sp / 60) + "/mi (" + Charts.paceText(1000 / sp / 60) + "/km)", WorkoutActivity.PACE)
+            }
+            hr?.let { hv -> val sch = st?.let { StepCurve.scheme(det, it) } ?: StepCurve.HrScheme.EASY; val hl = StepCurve.hrLine(hv, sch, lt1); dots += Scrubber.Dot(ys[2](hv), hl.color); lines += hl }
+            ChartHits.Hit(x(i), p?.let { ys[0](it) } ?: hr?.let { ys[2](it) } ?: panels[0].bottom, parts.joinToString(" · "), WorkoutActivity.POWER, dots, lines)
         })
         return bmp
     }

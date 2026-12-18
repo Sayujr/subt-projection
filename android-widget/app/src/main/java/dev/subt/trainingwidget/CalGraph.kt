@@ -6,6 +6,7 @@ import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
 import android.view.View
+import kotlin.math.roundToInt
 
 /** The planned step shape on a calendar tile: one outlined bar per step, its height the target as a share of CP, work steps green. */
 class PlanShapeView(ctx: Context, private val plan: List<WorkoutDetail.Plan>, private val ftp: Double?) : View(ctx) {
@@ -13,6 +14,31 @@ class PlanShapeView(ctx: Context, private val plan: List<WorkoutDetail.Plan>, pr
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f * d }
 
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (30 * d).toInt())
+
+    init { Scrubber.attach(this, hold = true) { x, _ -> scrub(x) } }
+
+    /** Hold and slide: the step under your finger, its length and target. */
+    private fun scrub(x: Float): Scrubber.Info? {
+        val tot = plan.sumOf { it.seconds.coerceAtLeast(1) }.toFloat()
+        if (plan.isEmpty() || tot <= 0 || width <= 0) return null
+        var at = 0f
+        for ((k, p) in plan.withIndex()) {
+            val w = width * p.seconds.coerceAtLeast(1) / tot
+            if (x < at + w || k == plan.lastIndex) {
+                val same = plan.filter { it.kind == p.kind }
+                val name = if (same.size > 1) "${p.kind.label} ${same.indexOf(p) + 1}" else p.kind.label
+                val len = if (p.seconds > 0) SubtModel.time(p.seconds.toDouble()) else Fmt.dist(p.distance)
+                val lines = mutableListOf(Scrubber.Line("$name · $len"))
+                val lo = p.loW; val hi = p.hiW ?: lo
+                if (lo != null && hi != null) lines += if (p.hrTarget) Scrubber.Line("♥ ${lo.roundToInt()}–${hi.roundToInt()} bpm", DoneGraphView.HEART_ICON)
+                    else Scrubber.Line("⚡ ${lo.roundToInt()}–${hi.roundToInt()} W" + (if (p.hrLo != null && p.hrHi != null) "  ♥ ${p.hrLo.roundToInt()}–${p.hrHi.roundToInt()}" else ""),
+                        if (p.kind == WorkoutDetail.Kind.WORK || p.kind == WorkoutDetail.Kind.TEST) GymColors.GOOD else Scrubber.WHITE)
+                return Scrubber.Info(at + w / 2, emptyList(), lines)
+            }
+            at += w
+        }
+        return null
+    }
 
     override fun onDraw(c: Canvas) {
         val tot = plan.sumOf { it.seconds.coerceAtLeast(1) }.toFloat()
@@ -54,6 +80,44 @@ class DoneGraphView(ctx: Context, private val det: WorkoutDetail.Detail, private
 
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), ((if (dots) 64 else 78) * d + fitH).toInt())
 
+    // what the last draw used, so the scrub reads the same lines
+    private var gYP: ((Double) -> Float)? = null
+    private var gYH: ((Double) -> Float)? = null
+    private val gSm by lazy { StepCurve.smooth(det.watts, 5) }
+    private val gHs by lazy { StepCurve.smooth(det.heart, 5) }
+
+    init { Scrubber.attach(this, hold = true) { x, _ -> if (dots) scrubDots(x) else scrub(x) } }
+
+    private fun scrub(x: Float): Scrubber.Info? {
+        val n = det.watts.size
+        if (n < 3 || width <= 0) return null
+        val i = Scrubber.nearest(x, n, 0f, width.toFloat())
+        val st = StepCurve.stepAtPoint(det, i)
+        val dl = ArrayList<Scrubber.Dot>(); val lines = ArrayList<Scrubber.Line>()
+        lines += Scrubber.Line(SubtModel.time((det.t.getOrNull(i) ?: (i * det.stride)).toDouble()) + (st?.let { " · " + StepCurve.stepName(det, it) } ?: ""))
+        val (lo, hi) = target(st)
+        gSm.getOrNull(i)?.let { v -> val pl = StepCurve.powerLine(v, lo, hi); gYP?.let { y -> dl += Scrubber.Dot(y(v), pl.color) }; lines += pl }
+        gHs.getOrNull(i)?.let { v ->
+            val hl = StepCurve.hrLine(v, st?.let { StepCurve.scheme(det, it) } ?: StepCurve.HrScheme.EASY, lt1)
+            gYH?.let { y -> dl += Scrubber.Dot(y(v), hl.color) }; lines += hl
+        }
+        return Scrubber.Info(width * i / (n - 1).toFloat(), dl, lines)
+    }
+
+    private fun scrubDots(x: Float): Scrubber.Info? {
+        if (work.isEmpty() || width <= 0) return null
+        val slot = width / work.size.toFloat()
+        val k = (x / slot).toInt().coerceIn(0, work.lastIndex)
+        val st = work[k]
+        val (lo, hi) = target(st)
+        val lines = mutableListOf(Scrubber.Line("${StepCurve.stepName(det, st)} · ${SubtModel.time(st.seconds.toDouble())}"))
+        st.power.avg?.let { lines += StepCurve.powerLine(it, lo, hi) }
+        st.hr.avg?.let { lines += StepCurve.hrLine(it, StepCurve.scheme(det, st), lt1) }
+        val onOver = listOfNotNull(st.inT, st.over).sum()
+        lines += Scrubber.Line("${(onOver * 100).toInt()}% on or over target", if (onOver >= 0.7) GOOD else BAD)
+        return Scrubber.Info(slot * (k + 0.5f), emptyList(), lines)
+    }
+
     private fun stepAt(streamIdx: Int) = det.steps.firstOrNull { streamIdx in it.start..it.end }
     private fun target(st: WorkoutDetail.Step?) = st?.takeIf { !it.hrTarget }?.let { it.loW to it.hiW } ?: (null to null)
 
@@ -89,6 +153,7 @@ class DoneGraphView(ctx: Context, private val det: WorkoutDetail.Detail, private
             val pMax = maxOf(vals[(vals.size * 0.98).toInt().coerceAtMost(vals.size - 1)], bandMax) * 1.05
             val pMin = vals[(vals.size * 0.05).toInt()] * 0.85
             fun yP(v: Double) = top + pH * (1 - ((v.coerceIn(pMin, pMax) - pMin) / (pMax - pMin)).toFloat())
+            gYP = ::yP
             for (st in det.steps) {
                 val (lo, hi) = target(st); if (lo == null || hi == null) continue
                 p.style = Paint.Style.FILL; p.color = 0x2A3DD68C
@@ -114,6 +179,7 @@ class DoneGraphView(ctx: Context, private val det: WorkoutDetail.Detail, private
             val lines = StepCurve.hrLines(main, lt1)
             val hMin = minOf(hv.min(), lines.min()) - 3; val hMax = maxOf(hv.max(), lines.max()) + 3
             fun yH(v: Double) = hTop + hH * (1 - ((v - hMin) / (hMax - hMin)).toFloat())
+            gYH = ::yH
             p.style = Paint.Style.STROKE; p.strokeWidth = 1f * d; p.pathEffect = DashPathEffect(floatArrayOf(4 * d, 3 * d), 0f); p.color = 0x669AA3B2
             for (l in lines) c.drawLine(0f, yH(l), width.toFloat(), yH(l), p)
             p.pathEffect = null; p.strokeWidth = 1.4f * d

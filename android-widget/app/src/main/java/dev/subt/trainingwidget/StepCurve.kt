@@ -91,6 +91,66 @@ object StepCurve {
         else -> Zone.IN
     }
 
+    // ---------------------------------------------------------------- scrub labels (same words on every graph)
+
+    /** "Work 3", "Warm-up": the step's kind, numbered when there is more than one of that kind. */
+    fun stepName(det: WorkoutDetail.Detail, st: WorkoutDetail.Step): String {
+        val same = det.steps.filter { it.kind == st.kind }
+        return if (same.size > 1) "${st.kind.label} ${same.indexOf(st) + 1}" else st.kind.label
+    }
+
+    /** The step a down-sampled chart point [i] falls in. */
+    fun stepAtPoint(det: WorkoutDetail.Detail, i: Int): WorkoutDetail.Step? = det.steps.firstOrNull { i * det.stride in it.start..it.end }
+
+    fun powerLine(w: Double, lo: Double?, hi: Double?): Scrubber.Line {
+        val z = zone(w, lo, hi)
+        val range = if (lo != null && hi != null) "${lo.roundToInt()}–${hi.roundToInt()}" else ""
+        val word = when (z) { Zone.IN -> "  in $range"; Zone.UNDER -> "  under $range"; Zone.OVER -> "  over $range"; Zone.NONE -> "" }
+        return Scrubber.Line("⚡ ${w.roundToInt()} W$word", when (z) { Zone.IN -> GOOD; Zone.UNDER -> WARN; Zone.OVER -> BAD; Zone.NONE -> PLAIN })
+    }
+
+    /** Heart rate in its scheme colour, with where it sits against that scheme's lines ("under 155", "165–172", "over 172"). */
+    fun hrLine(h: Double, s: HrScheme, lt1: Double): Scrubber.Line {
+        val l = hrLines(s, lt1).sorted()
+        val where = when {
+            h < l.first() -> "under ${l.first().roundToInt()}"
+            h > l.last() -> "over ${l.last().roundToInt()}"
+            else -> { val k = l.indexOfLast { it <= h }.coerceAtMost(l.size - 2); "${l[k].roundToInt()}–${l[k + 1].roundToInt()}" }
+        }
+        return Scrubber.Line("♥ ${h.roundToInt()} bpm  $where", hrColor(h, s, lt1))
+    }
+
+    /** What the scrub shows on a step's curve at bitmap x [bx] (same layout as [draw]). */
+    fun scrub(det: WorkoutDetail.Detail, st: WorkoutDetail.Step, wPx: Int, d: Float, lt1: Double, bx: Float): Scrubber.Info? {
+        val (pw0, hr) = slice(det, st) ?: return null
+        if (pw0.none { it != null }) return null
+        val pw = smooth(pw0, maxOf(1, (10.0 / det.stride).roundToInt()))
+        val band = !st.hrTarget && st.loW != null && st.hiW != null
+        val lo = if (band) st.loW else null
+        val hi = if (band) st.hiW else null
+        val hasHr = hr.count { it != null } >= hr.size / 3
+        val pH = 70 * d; val hH = if (hasHr) 40 * d else 0f; val gap = 6 * d
+        val n = pw.size
+        val vals = pw.filterNotNull()
+        var pMin = vals.minOrNull()!!; var pMax = vals.maxOrNull()!!
+        if (band) { pMin = minOf(pMin, lo!! - 15); pMax = maxOf(pMax, hi!! + 15) }
+        if (band) pMin = maxOf(pMin, lo!! - 40)
+        if (pMax - pMin < 20) { pMax += 10; pMin -= 10 }
+        fun yP(v: Double) = pH * (1 - ((v.coerceIn(pMin, pMax) - pMin) / (pMax - pMin))).toFloat()
+        val i = Scrubber.nearest(bx, n, 0f, wPx.toFloat())
+        val x = wPx * i / (n - 1).toFloat()
+        val dots = ArrayList<Scrubber.Dot>(); val lines = ArrayList<Scrubber.Line>()
+        lines += Scrubber.Line("${SubtModel.time((i * det.stride).toDouble())} into ${stepName(det, st)}")
+        pw[i]?.let { v -> val pl = powerLine(v, lo, hi); dots += Scrubber.Dot(yP(v), pl.color); lines += pl }
+        if (hasHr) {
+            val hv = hr.filterNotNull(); val sch = scheme(det, st); val marks = hrLines(sch, lt1)
+            val hMin = minOf(hv.minOrNull()!!, marks.first() - 10); val hMax = maxOf(hv.maxOrNull()!!, marks.last() + 5)
+            val top = pH + gap
+            hr[i]?.let { v -> val hl = hrLine(v, sch, lt1); dots += Scrubber.Dot(top + hH * (1 - ((v - hMin) / (hMax - hMin))).toFloat(), hl.color); lines += hl }
+        }
+        return Scrubber.Info(x, dots, lines)
+    }
+
     // ---------------------------------------------------------------- saved state (this phone only)
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
