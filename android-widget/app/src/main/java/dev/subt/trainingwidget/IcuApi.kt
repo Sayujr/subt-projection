@@ -1111,6 +1111,22 @@ class IcuApi(private val creds: Credentials) {
         return out
     }
 
+    /** Trends (read only): intervals.icu's daily load (wellness ctlLoad) and run distance per day (m) for [start]..[end]. */
+    fun fetchTrend(start: LocalDate, end: LocalDate): Pair<Map<LocalDate, Double>, Map<LocalDate, Double>> {
+        val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        val p = mapOf("oldest" to start.toString(), "newest" to end.toString())
+        val loads = getArray("/athlete/$ath/wellness", p).objects().mapNotNull { o ->
+            val d = runCatching { LocalDate.parse(o.optString("id")) }.getOrNull() ?: return@mapNotNull null
+            o.optNum("ctlLoad")?.let { d to it }
+        }.toMap()
+        val runs = HashMap<LocalDate, Double>()
+        getArray("/athlete/$ath/activities", p).objects().filter { it.optString("type").contains("Run", true) && !it.has("_note") }.forEach { o ->
+            val d = runCatching { LocalDate.parse(date(o)) }.getOrNull() ?: return@forEach
+            o.optNum("distance")?.takeIf { it > 0 }?.let { runs[d] = (runs[d] ?: 0.0) + it }
+        }
+        return loads to runs
+    }
+
     private fun date(o: JSONObject) = o.optString("start_date_local").take(10)
 
     /** Run eFTP from a wellness row's sportInfo (what intervals.icu shows as the Run eFTP on that day). */
