@@ -21,7 +21,7 @@ class WattsonRaceTest {
 
     @Test fun splitsEveryKmAndFinish() {
         val r = WattsonRace(5000.0, 1185, 1200)
-        val states = run(r, 237.0)
+        val states = run(r, 236.0)
         val said = states.flatMap { it.say }
         assertEquals(4, said.count { it.startsWith("Kilometre") })
         assertTrue(said.any { it.startsWith("Halfway") })
