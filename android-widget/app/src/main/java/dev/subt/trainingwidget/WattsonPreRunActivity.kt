@@ -192,6 +192,11 @@ class WattsonPreRunActivity : Activity() {
         val km = raceKm.replace(",", ".").toDoubleOrNull()?.takeIf { it > 0 }
         if (raceLoaded && km != null) {
             st = st.copy(raceDistM = km * 1000, targetASec = secs(targetA), targetBSec = secs(targetB))
+            // the race step (its distance is the race distance) is a work step that ends at the distance, whatever intervals.icu flags it as
+            st.plan?.let { pl ->
+                val idx = pl.steps.indexOfFirst { it.distanceM?.let { m -> kotlin.math.abs(m - km * 1000) < km * 100 } == true }
+                if (idx >= 0) st = st.copy(plan = pl.copy(steps = pl.steps.mapIndexed { i, x -> if (i == idx) x.copy(kind = WStepKind.WORK, seconds = 0) else x }))
+            }
             val key = run.eventId?.toString() ?: run.date
             getSharedPreferences("wattson_coach", MODE_PRIVATE).edit().putString("race_km_$key", raceKm).putString("race_a_$key", targetA).putString("race_b_$key", targetB).apply()
         }

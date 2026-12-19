@@ -302,8 +302,13 @@ class WattsonService : Service() {
             val e2 = engine
             val steps = e2?.plan?.steps.orEmpty()
             // the race part: the current work step, or the whole run when the plan has no steps
-            val inRace = if (steps.isEmpty()) true else steps.getOrNull(e2?.step ?: -1)?.kind?.isWork == true
-            raceState = runCatching { r.tick(elapsed, sample.distanceM, inRace) }.getOrNull()
+            // the race step: the one whose distance is the race distance (else the longest work step); the whole run if no steps
+            val raceIdx = steps.indices.minByOrNull { i -> steps[i].distanceM?.let { kotlin.math.abs(it - r.raceDistM) } ?: Double.MAX_VALUE }
+                ?.takeIf { i -> steps[i].distanceM?.let { kotlin.math.abs(it - r.raceDistM) < r.raceDistM * 0.1 } == true }
+                ?: steps.indices.filter { steps[it].kind.isWork }.maxByOrNull { steps[it].seconds }
+            val inRace = if (steps.isEmpty()) true else (e2?.step ?: -1) == raceIdx
+            val st2 = raceIdx?.let { steps.getOrNull(it) }
+            raceState = runCatching { r.tick(elapsed, sample.distanceM, inRace, sample.powerW, sample.hr, st2?.loW, st2?.hiW) }.getOrNull()
         }
 
         // watch prompts

@@ -21,6 +21,11 @@ class WattsonRace(val raceDistM: Double, val targetA: Int?, val targetB: Int?) {
         const val WELL_AHEAD = 15   // s under A: "you've got it, hold form"
         const val MIN_PROJECT_M = 300.0
         val LEFT_MARKS = listOf(600, 400, 200, 100)
+        /** Second half: heart rate kept above this (you never slack in a race). */
+        const val HR_FLOOR = 170
+        /** First half: above this the only note is "control your heart rate a little". */
+        const val HR_EASE = 178
+        const val EFFORT_GAP_SEC = 75   // at least this long between effort cues
 
         /** "19:46" */
         fun clock(sec: Int): String { val s = sec.coerceAtLeast(0); return "${s / 60}:${(s % 60).toString().padStart(2, '0')}" }
@@ -43,9 +48,12 @@ class WattsonRace(val raceDistM: Double, val targetA: Int?, val targetB: Int?) {
     private var finished: Int? = null
     private var lastDist = 0.0
     private var lastElapsed = 0
+    private var underSec = 0; private var overSec = 0; private var hrLowSec = 0; private var hrHighSec = 0
+    private var lastEffortAt = -999
+    private var halfSec: Int? = null
 
     /** One second: [elapsed] run clock, [distTotal] Stryd's total distance (m), [inRace] whether the race part is on now. */
-    fun tick(elapsed: Int, distTotal: Double?, inRace: Boolean): WRaceState {
+    fun tick(elapsed: Int, distTotal: Double?, inRace: Boolean, powerW: Double? = null, hr: Int? = null, loW: Double? = null, hiW: Double? = null): WRaceState {
         val say = ArrayList<String>()
         if (inRace && startElapsed == null && distTotal != null) { startElapsed = elapsed; startDist = distTotal }
         val st = startElapsed; val sd = startDist
@@ -62,7 +70,8 @@ class WattsonRace(val raceDistM: Double, val targetA: Int?, val targetB: Int?) {
                 val split = e - kmStartSec; kmStartSec = e; splits += split
                 say += kmLine(kmDone, split, proj, d)
             }
-            if (!halfSaid && raceDistM >= 2000 && d >= raceDistM / 2) { halfSaid = true; say += "Halfway, ${spoken(e)}." + status(proj, d, short = true) }
+            if (!halfSaid && raceDistM >= 2000 && d >= raceDistM / 2) { halfSaid = true; halfSec = e; say += "Halfway, ${spoken(e)}." + status(proj, d, short = true) + " Now go negative." }
+            if (say.isEmpty()) effort(e, d, powerW, hr, loW, hiW)?.let { say += it }
             // the last 600 / 400 / 200 / 100 m
             val left = raceDistM - d
             for (m in LEFT_MARKS) if (raceDistM >= 1000 && m !in leftSaid && left <= m && left > m - 60) {
@@ -75,6 +84,29 @@ class WattsonRace(val raceDistM: Double, val targetA: Int?, val targetB: Int?) {
             }
         }
         return state(d, e, projected(e, d), pace(), inRace && finished == null, say)
+    }
+
+    /**
+     * Effort cues, never negative. First half: settle into the band, and only "control your heart rate a little" if it runs high.
+     * Second half: keep in the band and heart rate above [HR_FLOOR]; no "too hard" ever. Not in the last 600 m (the pushes own it).
+     */
+    private fun effort(e: Int, d: Double, w: Double?, hr: Int?, lo: Double?, hi: Double?): String? {
+        val firstHalf = d < raceDistM / 2
+        underSec = if (w != null && lo != null && w < lo) underSec + 1 else 0
+        overSec = if (w != null && hi != null && w > hi) overSec + 1 else 0
+        hrLowSec = if (!firstHalf && hr != null && hr < HR_FLOOR) hrLowSec + 1 else 0
+        hrHighSec = if (firstHalf && hr != null && hr > HR_EASE) hrHighSec + 1 else 0
+        if (e < 60 || raceDistM - d <= 650 || e - lastEffortAt < EFFORT_GAP_SEC) return null
+        val line = when {
+            !firstHalf && hrLowSec >= 20 -> "Heart rate ${hr}. Get it above one seventy. Push now."
+            !firstHalf && underSec >= 15 -> "Lift it back into the band. This is where you win it."
+            firstHalf && underSec >= 20 -> "Lift it into the band, smooth and strong."
+            firstHalf && hrHighSec >= 30 -> "Control your heart rate a little. The second half is where you go."
+            firstHalf && overSec >= 20 -> "Settle into the band. Save it for the second half."
+            else -> null
+        } ?: return null
+        lastEffortAt = e; underSec = 0; overSec = 0; hrLowSec = 0; hrHighSec = 0
+        return line
     }
 
     private fun state(d: Double, e: Int, proj: Int?, pace: Int?, active: Boolean, say: List<String>) =
@@ -117,8 +149,14 @@ class WattsonRace(val raceDistM: Double, val targetA: Int?, val targetB: Int?) {
         }
     }
 
-    private fun kmLine(n: Int, split: Int, proj: Int?, d: Double): String =
-        "Kilometre ${WattsonWords.under100(n)}, ${spoken(split)}." + status(proj, d)
+    private fun kmLine(n: Int, split: Int, proj: Int?, d: Double): String {
+        val h = halfSec
+        val neg = if (h != null && d > raceDistM / 2 && h > 0) {
+            val firstPace = h / (raceDistM / 2000.0)   // s per km in the first half
+            if (split < firstPace - 1) " Faster than your first half, that's the negative split." else ""
+        } else ""
+        return "Kilometre ${WattsonWords.under100(n)}, ${spoken(split)}." + status(proj, d) + neg
+    }
 
     private fun leftLine(m: Int, e: Int, d: Double, proj: Int?): String? {
         val c = chase(proj) ?: return null   // nothing within reach: silent
