@@ -57,6 +57,7 @@ object WidgetRenderer {
         RecoveryWidgetProvider::class.java,
         SubtWidgetProvider::class.java,
         RunWindowsWidgetProvider::class.java,
+        WattsonWidget::class.java,
     ) + PlanWidgets.PROVIDERS
 
     fun allIds(ctx: Context): List<Int> {
@@ -77,6 +78,7 @@ object WidgetRenderer {
         ExtraWidgets.renderAll(ctx, mgr)
         ids(ctx, mgr, RunWindowsWidgetProvider::class.java).forEach { RwWidgets.render(ctx, mgr, it) }
         runCatching { PlanWidgets.renderAll(ctx) }
+        runCatching { WattsonWidget.renderAll(ctx) }
         val withList = compact + list
         if (withList.isNotEmpty()) mgr.notifyAppWidgetViewDataChanged(withList, R.id.workout_list)
     }

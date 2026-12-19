@@ -3,6 +3,18 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Wattson: Stryd and Polar H10 over Bluetooth, the live run service, Talk to coach -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
@@ -40,6 +52,8 @@
             <category android:name="android.intent.category.BROWSABLE" />
             <data android:scheme="https" />
         </intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
     </queries>
 
     <application
@@ -481,5 +495,22 @@
             android:name=".WorkoutListService"
             android:exported="false"
             android:permission="android.permission.BIND_REMOTEVIEWS" />
+        <!-- Cadence page, gym logger, Wattson -->
+        <activity android:name=".CadenceActivity" android:exported="false" />
+        <activity android:name=".GymLogActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".WattsonPreRunActivity" android:exported="false" />
+        <activity android:name=".WattsonLiveActivity" android:exported="false" android:launchMode="singleTop"
+            android:showWhenLocked="true" android:turnScreenOn="true" />
+        <activity android:name=".WattsonSettingsActivity" android:exported="false" />
+        <service android:name=".WattsonService" android:process=":wattson" android:exported="false"
+            android:foregroundServiceType="connectedDevice|microphone" />
+        <receiver android:name=".WattsonUploadReceiver" android:exported="false" />
+        <receiver android:name=".WattsonStateReceiver" android:exported="false">
+            <intent-filter><action android:name="dev.subt.trainingwidget.wattson.STATE" /></intent-filter>
+        </receiver>
+        <receiver android:name=".WattsonWidget" android:exported="true" android:label="Wattson">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_wattson_info" />
+        </receiver>
     </application>
 </manifest>

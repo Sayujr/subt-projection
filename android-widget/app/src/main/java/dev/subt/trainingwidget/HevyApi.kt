@@ -184,6 +184,20 @@ class HevyApi(private val key: String) {
         return firstId(open("/workouts", method = "POST", body = JSONObject().put("workout", w)), "workout")
     }
 
+    /** One routine as Hevy has it (GET /routines/{id}; the answer is {"routine": {...}}). */
+    fun routine(id: String): JSONObject {
+        val o = JSONObject(open("/routines/" + URLEncoder.encode(id, "UTF-8")))
+        return when (val r = o.opt("routine")) { is JSONObject -> r; is JSONArray -> r.optJSONObject(0) ?: o; else -> o }
+    }
+
+    /** Replaces a routine with [routine] (PUT /routines/{id}, body {"routine": {title, notes, exercises}}): only on your tap, the old one kept for Undo. */
+    fun putRoutineJson(id: String, routine: JSONObject) {
+        open("/routines/" + URLEncoder.encode(id, "UTF-8"), method = "PUT", body = JSONObject().put("routine", routine))
+    }
+
+    /** Logs a workout exactly as given (POST /workouts, body {"workout": {...}}); returns its id. Hevy's API has no way to delete one. */
+    fun postWorkoutJson(workout: JSONObject): String = firstId(open("/workouts", method = "POST", body = JSONObject().put("workout", workout)), "workout")
+
     private fun routineJson(spec: RoutineSpec) = JSONObject().put("title", spec.title).put("notes", spec.notes).put("exercises", exercisesJson(spec.exercises, withRest = true))
 
     private fun exercisesJson(list: List<RoutineEx>, withRest: Boolean) = JSONArray().apply {

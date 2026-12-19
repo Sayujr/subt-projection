@@ -208,6 +208,37 @@ class WorkoutActivity : Activity() {
         parent.addView(r)
     }
 
+    /**
+     * Work steps card (runs): the work steps' cadence in steps a minute (min / max = lowest and highest step average), then warm-up and
+     * cool-down with a link to the Cadence page. The row and the link open it.
+     */
+    private fun cadenceRow(parent: LinearLayout, det: WorkoutDetail.Detail) {
+        val all = det.steps.map { Cadence.seg(it) }
+        val work = det.steps.filter { it.isWork }.map { Cadence.seg(it) }
+        val avg = Cadence.average(work)?.roundToInt() ?: return
+        val rng = Cadence.range(work)
+        val wu = Cadence.average(all.filter { it.role == Cadence.Role.WARMUP })?.roundToInt()
+        val cd = Cadence.average(all.filter { it.role == Cadence.Role.COOLDOWN })?.roundToInt()
+        val actId = det.id.ifEmpty { id }
+        val open = { CadenceActivity.open(this, actId) }
+        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(9), 0, dp(3)); setOnClickListener { open() } }
+        r.addView(TextView(this).apply { text = "●"; textSize = 10f; setTextColor(Cadence.COLOR); setPadding(0, 0, dp(10), 0) })
+        r.addView(TextView(this).apply { text = "Cadence"; textSize = 15.5f; setTextColor(TEXT) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
+        v.addView(TextView(this).apply { text = spans("$avg spm" to Cadence.color(avg)); textSize = 18f; gravity = Gravity.END; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
+        val sub = (if (rng != null) "Min ${rng.first.roundToInt()} · Max ${rng.second.roundToInt()} · " else "") + "goal ${Cadence.GOAL}+"
+        v.addView(TextView(this).apply { text = sub; textSize = 12f; setTextColor(DIM); gravity = Gravity.END })
+        r.addView(v)
+        parent.addView(r)
+        val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20), dp(2), 0, dp(2)) }
+        val parts = ArrayList<Pair<String, Int>>()
+        if (wu != null) { parts += "Warm-up " to DIM; parts += "$wu" to Cadence.color(wu) }
+        if (cd != null) { if (parts.isNotEmpty()) parts += " · " to FAINT; parts += "Cool-down " to DIM; parts += "$cd" to Cadence.color(cd) }
+        line.addView(TextView(this).apply { text = spans(*parts.toTypedArray()); textSize = 12.5f }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        line.addView(TextView(this).apply { text = "Trends ›"; textSize = 13f; setTextColor(OVER_C); setPadding(dp(10), dp(4), 0, dp(4)); setOnClickListener { open() } })
+        parent.addView(line)
+    }
+
     private fun tiles(parent: LinearLayout, items: List<Pair<String, String>>) {
         val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(4), 0, 0) }
         for ((k, v) in items) {
@@ -589,6 +620,7 @@ class WorkoutActivity : Activity() {
             metric(c, "Power", POWER, w(wk.power.avg), "Min ${wk.power.min?.roundToInt() ?: "–"} · Max ${wk.power.max?.roundToInt() ?: "–"}")
             metric(c, if (ride) "Speed" else "Pace", PACE, spd(wk.speed.avg, ride), "Min ${spd(wk.speed.min, ride, false)} · Max ${spd(wk.speed.max, ride, false)}")
             metric(c, "Heart rate", HEART, bpm(wk.hr.avg), "Min ${wk.hr.min?.roundToInt() ?: "–"} · Max ${wk.hr.max?.roundToInt() ?: "–"}")
+            if (!ride) cadenceRow(c, det)
             // An easy run: every planned step, no warm-up or recoveries, and targets well under threshold (or HR targets)
             val ftpD = det.ftp
             val easyRun = allSteps && (wk.hrTarget || (ftpD != null && wk.loW != null && wk.hiW != null && (wk.loW + wk.hiW) / 2 < 0.8 * ftpD))
@@ -859,6 +891,11 @@ class WorkoutActivity : Activity() {
             sb.setSpan(RelativeSizeSpan(0.72f), s0, sb.length, 0); sb.setSpan(ForegroundColorSpan(DIM), s0, sb.length, 0)
             // Small print, each part coloured by its own rule: time in the power range, average vs range, HR in band
             fun part(t: String, color: Int) { val a = sb.length; sb.append(t); sb.setSpan(RelativeSizeSpan(0.72f), a, sb.length, 0); sb.setSpan(ForegroundColorSpan(color), a, sb.length, 0) }
+            // Cadence (runs): on the name line of a warm-up / cool-down, else at the end of the HR line (or the on-target line without it)
+            val cad = if (ride) null else Cadence.spm(st.cadence)
+            fun cadPart() { if (cad != null) { part(" · ", FAINT); part("$cad spm", Cadence.color(cad)) } }
+            if (st.kind == WorkoutDetail.Kind.WARMUP || st.kind == WorkoutDetail.Kind.COOLDOWN) cadPart()
+            val hrShown = judged && st.hrB != null && !st.hrTarget && st.hrHiT == null
             val inShare = st.inT
             if (judged && inShare != null) {
                 part("\non target ${SubtModel.time(st.inSec)} (${(inShare * 100).roundToInt()}%)", DIM)
@@ -868,10 +905,12 @@ class WorkoutActivity : Activity() {
                     val avgS = if (st.hrTarget) bpm(st.hr.avg) else w(st.power.avg)
                     part(avgS + (if (vsT.isEmpty() || vsT == "in range") "" else " · $vsT"), avgColor(st.targetAvg, st.loW, st.hiW))
                 }
+                if (!hrShown) cadPart()
             }
             val band = st.hrB
             if (judged && band != null && !st.hrTarget && st.hrHiT == null) {
                 part("\n${bpm(st.hr.avg)}  ·  ${(band.frac * 100).roundToInt()}% in 155–172", hrColor(band.frac, st.hrOver?.frac))
+                cadPart()
             }
             text = sb; textSize = if (judged) 17f else 15f; setTextColor(if (judged) TEXT else DIM)
         }

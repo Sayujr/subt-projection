@@ -438,6 +438,9 @@ class CalendarActivity : Activity() {
         val dlg = AlertDialog.Builder(this).setTitle(it.name).setView(sc).setNegativeButton("Close", null).create()
         val acts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, ui.dp(10), 0, 0) }
         fun act(t: String, f: () -> Unit) = acts.addView(tv(t, 15f, GymColors.LINK, bold = true).apply { setPadding(0, ui.dp(8), 0, ui.dp(8)); setOnClickListener { dlg.dismiss(); f() } })
+        // a gym session planned for today: log it here (the routine comes from its hevy-routine line, or its name)
+        if (it.date == LocalDate.now() && (it.type.contains("Weight", true) || it.name.startsWith("Gym", true)))
+            act("▶ Start here") { GymLogActivity.open(this, GymLogCalc.routineIdIn(it.description), it.eventId, false) }
         act("Move to another day ›") { MoveDay.open(this, it.toWorkout()) { reload() } }
         if (it.eventId != null) act("Edit ›") { WorkoutEditor.open(this, WorkoutEditor.Target.Planned(it), ftp, it.date.plusDays(1)) { reload() } }
         act("Copy to a day ›") { copyTo(it) }
@@ -548,7 +551,7 @@ class CalendarActivity : Activity() {
         v.setOnDragListener { view, e ->
             val drag = e.localState as? CalDrag
             when (e.action) {
-                DragEvent.ACTION_DRAG_STARTED -> drag is CalDrag.FromLib || (drag is CalDrag.FromCal && !drag.item.done && drag.item.date != date)
+                DragEvent.ACTION_DRAG_STARTED -> drag is CalDrag.FromLib || drag is CalDrag.FromHevy || (drag is CalDrag.FromCal && !drag.item.done && drag.item.date != date)
                 DragEvent.ACTION_DRAG_ENTERED -> { view.background = dropBox(); true }
                 DragEvent.ACTION_DRAG_EXITED, DragEvent.ACTION_DRAG_ENDED -> { view.background = before; true }
                 DragEvent.ACTION_DRAG_LOCATION -> {
@@ -562,6 +565,15 @@ class CalendarActivity : Activity() {
                     when (drag) {
                         is CalDrag.FromLib -> act("Added ${drag.item.name} on ${dayName(date)} ${date.dayOfMonth}", { Library.addToDay(this, drag.item, date) }) { }
                         is CalDrag.FromCal -> moveOrCopy(drag.item, date)
+                        is CalDrag.FromHevy -> {
+                            // a Hevy routine: a planned WeightTraining workout "Gym · <routine>" with the estimated load, Undo removes it
+                            val r = drag.routine
+                            val est = panel.hevy?.estimateFor(r)
+                            val app = applicationContext
+                            act("Planned Gym · ${r.title} on ${dayName(date)} ${date.dayOfMonth}", {
+                                HevyLib.planOnDay(app, r, date, est ?: HevyLib.estimate(app, HevyLib.cached(app), r, GymStore.items(app)))
+                            }) { }
+                        }
                         else -> return@setOnDragListener false
                     }
                     true

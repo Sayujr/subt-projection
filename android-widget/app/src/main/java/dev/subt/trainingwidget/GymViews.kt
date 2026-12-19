@@ -591,10 +591,17 @@ object GymCards {
             12.5f, GymColors.FAINT, top = 3)
         val lastNext = listOfNotNull(GymPlan.lastTime(b, s), if (s.kind == Gym.Kind.ISO) GymPlan.nextCompound(b) else null)
         if (lastNext.isNotEmpty()) ui.text(c, lastNext.joinToString(" · "), 12.5f, GymColors.GOOD, top = 3)
-        if (!done) {
+        // the gym logger: a workout in progress, or today's finished one
+        val logged = GymLogStore.todayDone(a)
+        if (GymLogStore.hasLive(a)) ui.smallButtons(c, listOf(Triple("Workout in progress · Resume", true) { GymLogActivity.open(a, null, null, false) }))
+        else if (logged != null) ui.text(c, "Gym done · ${GymLogCalc.titleFromEventName(logged.title)} · ${(logged.seconds + 30) / 60} min", 12.5f, GymColors.GOOD, top = 3)
+        if (!done && !GymLogStore.hasLive(a)) {
             val start: () -> Unit = { GymDetailActivity.startInHevy(ui, b, s) }
             val swap: () -> Unit = { GymDetailActivity.swapToIso(ui, b, s) { onChange() } }
-            ui.smallButtons(c, listOfNotNull(Triple("▶ Start in Hevy", true, start), if (s.kind == Gym.Kind.COMPOUND) Triple("Swap to isometric", false, swap) else null))
+            // ▶ Start here: today's planned gym event picks the routine (its hevy-routine line or name); the app's own routine as a hint
+            val here: () -> Unit = { GymLogActivity.open(a, null, null, false, hint = GymStore.routineIds(a)[GymPlan.routineTitle(a, s)]) }
+            ui.smallButtons(c, listOfNotNull(Triple("▶ Start in Hevy", true, start), Triple("▶ Start here", false, here),
+                if (s.kind == Gym.Kind.COMPOUND) Triple("Swap to isometric", false, swap) else null))
         }
         ui.text(c, Gym.streakText(thisWeekCount(b), Gym.streakWeeks(GymPlan.doneDates(b), b.today)), 12f, GymColors.FAINT, top = 6)
         if (sug.isNotEmpty()) suggestionCard(ui, c, b, sug.first(), strip = true, onChange = onChange)

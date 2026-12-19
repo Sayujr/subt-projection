@@ -13,12 +13,14 @@ import java.time.LocalDate
  * listed, and put back with Undo (not for deletions). Stored as JSON in the app's files, newest last.
  */
 object FixLog {
-    enum class Kind { ACTIVITY, EVENT, EVENT_CREATED, ACTIVITY_DELETED, ACTIVITY_CREATED, NOTE, EVENT_DELETED, WELLNESS, LIBRARY, LIBRARY_CREATED }
+    enum class Kind { ACTIVITY, EVENT, EVENT_CREATED, ACTIVITY_DELETED, ACTIVITY_CREATED, NOTE, EVENT_DELETED, WELLNESS, LIBRARY, LIBRARY_CREATED,
+        /** A Hevy routine the gym logger saved changes to: [Rec.before] holds {"routine": the old routine}, Undo puts it back in Hevy. */
+        HEVY_ROUTINE }
 
     enum class Why(val label: String) {
         GYM_FIX("Gym fix"), PAIRING("Paired with plan"), LOAD_FILL("Load fill"), RUN_RATING("Run rating"), DUPLICATE("Duplicate removed"),
         PLANNED_LOAD("Planned load copied"), TM_UPDATE("Training max"), PLAN_CHANGE("Plan change"), HEVY("Hevy"), MANUAL_GYM("Gym from Strava"), GYM_ROLL("Gym moved"), RUN_TARGETS("Run targets"),
-        TRAVEL_PLAN("Travel plan"), PROXY_WALK("Walk from steps"), STEPS_FIX("Steps fix"), FOOD("Food from Cadence"), BUILD_IN("Build-in"), BUILD_OUT("Build-out"), TAPER("Taper"), MOVED("Moved by you"), CALENDAR("Calendar"), LIBRARY("Library"), OTHER("Change")
+        TRAVEL_PLAN("Travel plan"), PROXY_WALK("Walk from steps"), STEPS_FIX("Steps fix"), FOOD("Food from Cadence"), BUILD_IN("Build-in"), BUILD_OUT("Build-out"), TAPER("Taper"), MOVED("Moved by you"), CALENDAR("Calendar"), LIBRARY("Library"), GYM_LOG("Gym logger"), OTHER("Change")
     }
 
     /**
@@ -34,7 +36,7 @@ object FixLog {
     ) {
         /** A deleted activity whose full fields were saved first can be re-created ([GymIcu.recreateActivity]); older records only kept a few fields. */
         val recreatable get() = (kind == Kind.ACTIVITY_DELETED || kind == Kind.EVENT_DELETED) && before?.let { it.has("start_date_local") && !it.isNull("start_date_local") } == true
-        val undoable get() = !undone && (kind == Kind.ACTIVITY || kind == Kind.EVENT || kind == Kind.EVENT_CREATED || kind == Kind.ACTIVITY_CREATED || kind == Kind.WELLNESS || kind == Kind.LIBRARY || kind == Kind.LIBRARY_CREATED || recreatable)
+        val undoable get() = !undone && (kind == Kind.ACTIVITY || kind == Kind.EVENT || kind == Kind.EVENT_CREATED || kind == Kind.ACTIVITY_CREATED || kind == Kind.WELLNESS || kind == Kind.LIBRARY || kind == Kind.LIBRARY_CREATED || (kind == Kind.HEVY_ROUTINE && before?.has("routine") == true) || recreatable)
         val cannotUndo get() = kind == Kind.ACTIVITY_DELETED && !recreatable && !undone
 
         fun toJson(): JSONObject = JSONObject().put("id", id).put("at", at).put("d", date).put("w", why.name).put("k", kind.name).put("t", target).put("ti", title)
@@ -96,6 +98,9 @@ object FixLog {
         if (r.kind == Kind.ACTIVITY_CREATED && r.why == Why.PROXY_WALK) return "added walk from steps" +
             (r.after?.optInt("moving_time")?.takeIf { it > 0 }?.let { " (${it / 60} min" } ?: " (") +
             (r.after?.optInt("icu_training_load")?.let { ", load $it)" } ?: ")")
+        if (r.kind == Kind.HEVY_ROUTINE) return r.note ?: "changed Hevy routine ${r.title}"
+        if (r.kind == Kind.ACTIVITY_CREATED && r.why == Why.GYM_LOG) return "uploaded gym session ${r.after?.optString("name")?.ifBlank { null } ?: r.title}" +
+            (r.after?.optInt("moving_time")?.takeIf { it > 0 }?.let { " (${it / 60} min, heart rate from the H10)" } ?: "")
         if (r.kind == Kind.ACTIVITY_CREATED) return "added gym activity ${r.after?.optString("name")?.ifBlank { null } ?: r.title}" +
             (r.after?.optInt("moving_time")?.takeIf { it > 0 }?.let { " (${it / 60} min)" } ?: "") +
             (r.after?.optInt("icu_training_load")?.takeIf { it > 0 }?.let { ", load $it" } ?: "") + " (the Strava copy is read-only)"
@@ -201,6 +206,13 @@ object FixLog {
     fun undo(ctx: Context, r: Rec) {
         if (r.cannotUndo) throw IllegalStateException("This removed activity was logged before the app saved it, so it can't be put back")
         if (!r.undoable) throw IllegalStateException("Nothing to undo")
+        // a Hevy routine the gym logger changed: the old routine goes back into Hevy (no intervals.icu involved)
+        if (r.kind == Kind.HEVY_ROUTINE) {
+            val key = SecureKey.loadHevy(ctx) ?: throw IllegalStateException("Add your Hevy key first")
+            HevyApi(key).putRoutineJson(r.target, r.before?.optJSONObject("routine") ?: throw IllegalStateException("Nothing saved to put back"))
+            markUndone(ctx, setOf(r.id))
+            return
+        }
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
         val api = GymIcu(creds)
         when (r.kind) {

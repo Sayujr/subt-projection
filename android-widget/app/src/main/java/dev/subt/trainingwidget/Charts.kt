@@ -977,6 +977,8 @@ object Charts {
         w: Int, h: Int, density: Float, bg: Int,
         band: Pair<Double, Double>? = null, bandColor: Int = lineColor, threshold: Double? = null,
         scatter: Boolean = false, invert: Boolean = false, fmt: (Double) -> String = { it.roundToInt().toString() },
+        /** Optional, same order as [points]: the workout (activity id, name) each point is; its scrub label then opens it. */
+        acts: List<Pair<String, String>?>? = null,
     ): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         if (points.isEmpty()) return bmp
@@ -1034,7 +1036,8 @@ object Charts {
             d = if (stepDays >= 30) d.minusMonths((stepDays / 30).toLong()) else d.minusDays(stepDays.toLong())
         }
 
-        val sorted = points.sortedBy { it.first }
+        val order = points.indices.sortedBy { points[it].first }
+        val sorted = order.map { points[it] }
         if (scatter) {
             val dotP = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = withAlpha(lineColor, 0xAA) }
             sorted.forEach { (dd, v) -> c.drawCircle(x(dd), y(v), 2.6f * density, dotP) }
@@ -1055,7 +1058,11 @@ object Charts {
         val last = sorted.last()
         dot(c, x(last.first), y(last.second), lineColor, density, bg)
         val df = DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())
-        ChartHits.put(bmp, sorted.map { (dd, v) -> ChartHits.Hit(x(dd), y(v), "${dd.format(df)} · ${fmt(v)}", lineColor) })
+        ChartHits.put(bmp, order.map { k ->
+            val (dd, v) = points[k]
+            val act = acts?.getOrNull(k)
+            ChartHits.Hit(x(dd), y(v), "${dd.format(df)} · ${fmt(v)}", lineColor, activityId = act?.first, name = act?.second)
+        })
         return bmp
     }
 

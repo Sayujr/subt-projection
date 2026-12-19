@@ -797,7 +797,9 @@ object GymSync {
      */
     private fun createManualFromStrava(ctx: Context, api: GymIcu, acts: List<Workout>, planned: List<Workout>, hevy: List<HevyWorkout>) {
         val made = GymStore.copied(ctx)
-        for (m in GymLink.planManual(acts, planned, hevy, made.filter { it.startsWith("M:") }.map { it.removePrefix("M:") }.toSet())) {
+        // days the gym logger already uploaded a heart-rate activity for get no manual copy (no duplicate)
+        val logged = runCatching { GymLogStore.uploadedDays(ctx) }.getOrDefault(emptySet())
+        for (m in GymLink.planManual(acts, planned, hevy, made.filter { it.startsWith("M:") }.map { it.removePrefix("M:") }.toSet() + logged)) {
             DebugLog.decision(ctx, "gym manual: ${m.date} Strava ${m.stravaIds} is read-only → creating '${m.name}' ${m.seconds / 60} min load ${m.load}, plan event ${m.pairEventId}")
             // the marker goes in first: a kill after the POST can't make the next run create a second copy; removed again if the POST fails
             GymStore.addCopied(ctx, "M:" + m.date, sync = true)

@@ -20,12 +20,13 @@ import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.roundToInt
 
-/** What is being dragged on the Calendar: a calendar tile, or a workout from the library panel. */
+/** What is being dragged on the Calendar: a calendar tile, a workout from the library panel, or a Hevy routine from its Hevy tab. */
 sealed class CalDrag {
     data class FromCal(val item: CalData.Item) : CalDrag()
     data class FromLib(val item: Library.Item) : CalDrag()
+    data class FromHevy(val routine: HevyLib.Routine) : CalDrag()
 
-    val name: String get() = when (this) { is FromCal -> item.name; is FromLib -> item.name }
+    val name: String get() = when (this) { is FromCal -> item.name; is FromLib -> item.name; is FromHevy -> "Gym · " + routine.title }
 
     /** What you drag: a small pill with the name. */
     class Pill(v: View, private val label: String, private val d: Float) : View.DragShadowBuilder(v) {
@@ -68,8 +69,20 @@ class CalLibraryPanel(
     private val level = HashMap<Long, Int>()          // 0 closed, 1 steps, 2 full text
     private val shut = HashSet<Long>()                // folders folded up
     private var trashOpen = false
+    private val prefs = a.getSharedPreferences("calendar", android.content.Context.MODE_PRIVATE)
+    /** "icu" or "hevy": the tab shown (remembered). */
+    private var tab: String
+        get() = prefs.getString("lib_tab", "icu") ?: "icu"
+        set(v) { prefs.edit().putString("lib_tab", v).apply() }
+    /** The Hevy tab (made the first time it opens). */
+    var hevy: HevyLibPanel? = null
+        private set
+    private val icuPart = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+    private val tabs = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, ui.dp(6)) }
 
     init {
+        view.addView(tabs)
+        view.addView(icuPart, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         val top = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         top.addView(TextView(a).apply { text = "LIBRARY"; letterSpacing = 0.08f; setTextColor(GymColors.DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f) },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -77,7 +90,7 @@ class CalLibraryPanel(
             text = "+ New"; setTextColor(GymColors.LINK); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setPadding(ui.dp(8), ui.dp(4), ui.dp(2), ui.dp(4))
             setOnClickListener { WorkoutEditor.open(a, WorkoutEditor.Target.New, ftpOf()) { reload() } }
         })
-        view.addView(top)
+        icuPart.addView(top)
         val search = CalSheet.input(a, ui, "", "Search")
         search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         search.addTextChangedListener(object : TextWatcher {
@@ -85,12 +98,34 @@ class CalLibraryPanel(
             override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: Editable?) { q = s?.toString() ?: ""; draw() }
         })
-        view.addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(6); bottomMargin = ui.dp(6) })
-        view.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        icuPart.addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(6); bottomMargin = ui.dp(6) })
+        icuPart.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         Library.cached(a)?.let { (f, i) -> folders = f; items = i }
         if (items.isEmpty()) status = "Loading…"
         draw()
         reload()
+        showTab(tab)
+    }
+
+    /** "intervals.icu | Hevy" at the top of the panel; the Hevy tab reads Hevy again each time it opens. */
+    private fun showTab(t: String) {
+        tab = t
+        tabs.removeAllViews()
+        for ((k, label) in listOf("icu" to "intervals.icu", "hevy" to "Hevy")) tabs.addView(TextView(a).apply {
+            text = label; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); maxLines = 1
+            setTextColor(if (k == t) GymColors.TEXT else GymColors.DIM)
+            typeface = if (k == t) Typeface.create("sans-serif-medium", Typeface.BOLD) else Typeface.DEFAULT
+            background = GradientDrawable().apply { cornerRadius = ui.dp(8).toFloat(); if (k == t) setColor(0xFF283042.toInt()) else setStroke(ui.dp(1), 0xFF2C3240.toInt()) }
+            setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(6))
+            setOnClickListener { if (k != tab) showTab(k) }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = ui.dp(4) })
+        if (t == "hevy") {
+            val h = hevy ?: HevyLibPanel(a, ui, startDrag, write).also { hevy = it; view.addView(it.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)) }
+            icuPart.visibility = View.GONE; h.view.visibility = View.VISIBLE
+            h.reload()
+        } else {
+            hevy?.view?.visibility = View.GONE; icuPart.visibility = View.VISIBLE
+        }
     }
 
     /** Reads the library again from intervals.icu, then [then] (e.g. open the workout just saved). */

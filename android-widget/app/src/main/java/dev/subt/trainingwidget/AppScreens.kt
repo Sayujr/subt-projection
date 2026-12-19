@@ -1244,6 +1244,8 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             Triple("Reps", "${reps.size}" to TEXT, "median ${Charts.paceText(medPace)}"),
         ))
         fun pts(f: (SubtRep) -> Double?) = reps.mapNotNull { r -> f(r)?.let { v -> date(r.date)?.let { it to v } } }
+        // the workout each rep came from (same filter and order as pts): the scrub label opens it
+        fun acts(f: (SubtRep) -> Double?): List<Pair<String, String>?> = reps.filter { r -> f(r) != null && date(r.date) != null }.map { r -> r.activityId.takeIf { it.isNotEmpty() }?.let { it to r.activityName } }
         fun slopePerMonth(p: List<Pair<LocalDate, Double>>): Double? {
             if (p.size < 4) return null
             val xs = p.map { it.first.toEpochDay().toDouble() }; val ys = p.map { it.second }
@@ -1255,7 +1257,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         val paceP = pts { it.pace }
         label(tr, "Pace per rep").apply { setPadding(0, dp(12), 0, 0) }
         image(tr, Charts.timeChart(paceP, start, today, Charts.SUBT, chartW(), dp(140), d, TILE, scatter = true, invert = true,
-            fmt = { Charts.paceText(it) }), 140)
+            fmt = { Charts.paceText(it) }, acts = acts { it.pace }), 140)
         slopePerMonth(paceP)?.let { sl ->
             val sec = (sl * 60)
             text(tr, if (sec < -0.5) "Getting faster: ${fmt1(-sec)} s/km per month." else if (sec > 0.5) "Getting slower: ${fmt1(sec)} s/km per month. Check fatigue, heat or terrain." else "Pace steady.", 13f, if (sec < -0.5) GOOD else if (sec > 0.5) WARN else DIM, top = 4)
@@ -1263,12 +1265,12 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         val hrP = pts { it.avgHr }
         label(tr, "Heart rate per rep").apply { setPadding(0, dp(12), 0, 0) }
         image(tr, Charts.timeChart(hrP, start, today, 0xFFFF7A90.toInt(), chartW(), dp(140), d, TILE, scatter = true, threshold = 172.0,
-            fmt = { it.roundToInt().toString() }), 140)
+            fmt = { it.roundToInt().toString() }, acts = acts { it.avgHr }), 140)
         info(tr, "Dashed line = your 172 bpm ceiling.")
         val effP = pts { it.efficiency }
         label(tr, "Speed per heartbeat (efficiency)").apply { setPadding(0, dp(12), 0, 0) }
         image(tr, Charts.timeChart(effP, start, today, GOOD, chartW(), dp(140), d, TILE, scatter = true,
-            fmt = { String.format(loc, "%.2f", it) }), 140)
+            fmt = { String.format(loc, "%.2f", it) }, acts = acts { it.efficiency }), 140)
         slopePerMonth(effP)?.let { sl ->
             val pct = sl / effP.map { it.second }.average() * 100
             text(tr, "${if (pct >= 0) "+" else ""}${fmt1(pct)}% per month. " + when {
@@ -1281,7 +1283,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         if (powerP.size >= 4) {
             label(tr, "Power : HR per rep").apply { setPadding(0, dp(12), 0, 0) }
             image(tr, Charts.timeChart(powerP, start, today, FormColors.FITNESS, chartW(), dp(140), d, TILE, scatter = true,
-                fmt = { String.format(loc, "%.2f", it) }), 140)
+                fmt = { String.format(loc, "%.2f", it) }, acts = acts { r -> r.watts?.let { it / r.avgHr } }), 140)
             slopePerMonth(powerP)?.let { sl ->
                 val pct = sl / powerP.map { it.second }.average() * 100
                 text(tr, "${if (pct >= 0) "+" else ""}${fmt1(pct)}% per month in watts per beat. Unlike pace, power ignores wind and hills, so this is the cleaner signal.", 13f, if (pct >= 0) GOOD else WARN, top = 4)

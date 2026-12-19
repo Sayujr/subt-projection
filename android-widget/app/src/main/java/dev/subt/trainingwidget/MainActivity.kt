@@ -40,8 +40,9 @@ class MainActivity : Activity() {
         HOME("◉", "Today", "Training Today", true),
         WEEK("▥", "Week", "Training load", true),
         PLAN("☑", "Plan", "Plan", true),
+        COACH("◎", "Coach", "Coach", true),
         STREAKS("✦", "Streaks", "Streaks", true),
-        SUBT("⏱", "SubT", "SubT & sub-3", true),
+        SUBT("⏱", "SubT", "SubT & sub-3", false),
         POWER("ϟ", "Power", "Power", false),
         RACE("⚑", "Race", "Race", false),
         RECOVERY("♥", "Recovery", "Recovery", false),
@@ -128,6 +129,8 @@ class MainActivity : Activity() {
         controls = findViewById(R.id.controls)
         chips = findViewById(R.id.chips)
         Prefs.buildHidden(this)
+        // Wattson: extra data from a finished run still waiting to go to intervals.icu
+        runCatching { if (WattsonUpload.waiting(this)) WattsonUpload.enqueue(this) }
         savedInstanceState?.let { b ->
             b.getString("tab")?.let { name -> Tab.entries.firstOrNull { it.name == name }?.let { tab = it } }
             b.getString("mode")?.let { name -> RangeMode.entries.firstOrNull { it.name == name }?.let { mode = it } }
@@ -400,6 +403,7 @@ class MainActivity : Activity() {
                 chips.addView(chip("What if", false) { openWhatIfPage(1) })
                 chips.addView(chip("Changes", false) { FixedActivity.open(this) })
             }
+            Tab.COACH -> { }
             Tab.SUBT -> {
                 controls.visibility = View.VISIBLE
                 for (v in SubtView.entries) chips.addView(chip(v.label, v == subtView) { subtView = v; show() })
@@ -1315,7 +1319,11 @@ class MainActivity : Activity() {
                     // Long-press a card (where the card has no long-press of its own) and drag it up or down: the new order is saved
                     if (!focus) runCatching { HomeDrag.attach(this, col, groups) { content.post { drawContent() } } }.onFailure { DebugLog.error("home drag", it) }
                     // Food from Cadence: one line at the very bottom (only once a day has come in)
+                    runCatching { CoachUi.todayStrip(this, col) }.onFailure { DebugLog.error("coach today strip", it) }
                     runCatching { FoodUi.todayLine(this, col) }.onFailure { DebugLog.error("food today line", it) }
+                }, full)
+                Tab.COACH -> content.addView(scrollPage("coach") { col ->
+                    runCatching { CoachUi.render(this, col) { content.post { drawContent() } } }.onFailure { DebugLog.error("coach tab", it) }
                 }, full)
                 Tab.PLAN -> content.addView(scrollPage("plan") { col ->
                     PlanUi(this, { content.post { drawContent() } }, { openBuildPage() }, { page -> openWhatIfPage(page) }).draw(col)
