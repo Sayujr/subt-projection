@@ -131,6 +131,8 @@ class MainActivity : Activity() {
         Prefs.buildHidden(this)
         // Wattson: extra data from a finished run still waiting to go to intervals.icu
         runCatching { if (WattsonUpload.waiting(this)) WattsonUpload.enqueue(this) }
+        // bedtime reminders before an early run (21:00–01:00)
+        runCatching { SleepNudge.schedule(this) }
         savedInstanceState?.let { b ->
             b.getString("tab")?.let { name -> Tab.entries.firstOrNull { it.name == name }?.let { tab = it } }
             b.getString("mode")?.let { name -> RangeMode.entries.firstOrNull { it.name == name }?.let { mode = it } }

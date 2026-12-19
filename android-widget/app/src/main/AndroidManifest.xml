@@ -505,6 +505,7 @@
         <service android:name=".WattsonService" android:process=":wattson" android:exported="false"
             android:foregroundServiceType="connectedDevice|microphone" />
         <receiver android:name=".WattsonUploadReceiver" android:exported="false" />
+        <receiver android:name=".SleepNudgeReceiver" android:exported="false" />
         <receiver android:name=".WattsonStateReceiver" android:exported="false">
             <intent-filter><action android:name="dev.subt.trainingwidget.wattson.STATE" /></intent-filter>
         </receiver>

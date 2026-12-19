@@ -29,6 +29,7 @@ class RunWindowWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
                 runCatching { Notifier.runWindows(ctx) }
                 runCatching { RunWindows.headsUp(ctx) }        // from the cached forecast, so it still goes out when the refresh failed
             }
+            runCatching { SleepNudge.schedule(ctx) }
             runCatching { RunWindowSchedule.chain(ctx) }
             runCatching { RunWindowSchedule.chainHeadsUp(ctx) }
             runCatching { RunWindowSchedule.chainWatch(ctx, first = false) }
