@@ -167,20 +167,22 @@ data class WattsonStart(
     val lt1: Int, val easyHrCap: Int, val subtHrCap: Int, val cadenceFloor: Int = 174, val cadenceWarn: Int = 170,
     /** Race / time trial: the distance raced (in its work step, or the whole run), and the A and B finish times in seconds. */
     val raceDistM: Double? = null, val targetASec: Int? = null, val targetBSec: Int? = null,
+    /** Test run: sensors, live screen and voice only; nothing is kept or sent anywhere when it ends. */
+    val test: Boolean = false,
 ) {
     fun toBundle(): Bundle = Bundle().apply { putString("json", toJson().toString()) }
     fun toJson(): JSONObject = JSONObject().putOpt("plan", plan?.toJson()).put("mode", mode)
         .put("talk", JSONObject().apply { talk.forEach { (k, v) -> put(k.name, v.name) } }).putOpt("stryd", strydAddress).putOpt("h10", h10Id)
         .put("ecg", ecgOn).put("audio", audioBetweenReps).putOpt("heatF", heatF).putOpt("dewF", dewF).put("lt1", lt1)
         .put("easyCap", easyHrCap).put("subtCap", subtHrCap).put("cadFloor", cadenceFloor).put("cadWarn", cadenceWarn)
-        .putOpt("raceM", raceDistM).putOpt("tA", targetASec).putOpt("tB", targetBSec)
+        .putOpt("raceM", raceDistM).putOpt("tA", targetASec).putOpt("tB", targetBSec).put("test", test)
     companion object {
         fun fromJson(o: JSONObject) = WattsonStart(o.optJSONObject("plan")?.let { WPlan.fromJson(it) }, o.getString("mode"),
             o.optJSONObject("talk")?.let { t -> t.keys().asSequence().associate { WRunType.valueOf(it) to WTalk.valueOf(t.getString(it)) } } ?: emptyMap(),
             o.optString("stryd").ifEmpty { null }, o.optString("h10").ifEmpty { null }, o.optBoolean("ecg"), o.optString("audio", "book"),
             if (o.has("heatF")) o.getDouble("heatF") else null, if (o.has("dewF")) o.getDouble("dewF") else null, o.optInt("lt1", 135),
             o.optInt("easyCap", 135), o.optInt("subtCap", 172), o.optInt("cadFloor", 174), o.optInt("cadWarn", 170),
-            if (o.has("raceM")) o.getDouble("raceM") else null, if (o.has("tA")) o.getInt("tA") else null, if (o.has("tB")) o.getInt("tB") else null)
+            if (o.has("raceM")) o.getDouble("raceM") else null, if (o.has("tA")) o.getInt("tA") else null, if (o.has("tB")) o.getInt("tB") else null, o.optBoolean("test"))
     }
 }
 

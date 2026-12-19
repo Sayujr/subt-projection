@@ -286,6 +286,8 @@ object CoachUi {
             Triple("Scan for Stryd", false) { pickSensor(a, "Stryd", { it.contains("stryd", true) }) { addr, name -> CoachPrefs.setStryd(a, addr, name); onChange() } },
             Triple("Scan for H10", false) { pickSensor(a, "Polar H10", { it.contains("h10", true) || it.contains("polar", true) }) { addr, name -> CoachPrefs.setH10(a, addr, name); onChange() } },
         ))
+        ui.smallButtons(se, listOf(Triple("▶ Test run", true) { testRun(a) }))
+        ui.text(se, "Connects your sensors and shows the live screen; Wattson speaks once. Nothing is saved or sent.", 12f, GymColors.FAINT, top = 4)
 
         // audio
         val au = ui.card(col)
@@ -374,6 +376,17 @@ object CoachUi {
         runCatching { scanner.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), cb) }
             .onFailure { main.post { done(emptyList()) }; return }
         main.postDelayed({ runCatching { scanner.stopScan(cb) }; done(found.map { it.key to it.value }) }, seconds * 1000L)
+    }
+
+    /** A test run: one open step, live screen, voice; the service keeps and sends nothing when it ends. */
+    private fun testRun(a: Activity) {
+        if (!hasBle(a)) { a.requestPermissions(blePerms(), REQ_BLE); return }
+        val plan = WPlan(null, "Test run", java.time.LocalDate.now().toString(), WRunType.OTHER,
+            listOf(WStep(0, WStepKind.OTHER, 3600, null, null, null, label = "Test")), null)
+        val st = WattsonPlanner.buildStart(a, plan, "run", false, CoachPrefs.audio(a), null).copy(test = true)
+        runCatching { WattsonLink.send(a, WattsonLink.ACTION_START, st.toBundle()) }
+            .onFailure { android.widget.Toast.makeText(a, "Couldn't start: ${it.message ?: it.javaClass.simpleName}", android.widget.Toast.LENGTH_LONG).show(); return }
+        WattsonLiveActivity.open(a)
     }
 
     private fun pickSensor(a: Activity, what: String, match: (String) -> Boolean, save: (String?, String?) -> Unit) {

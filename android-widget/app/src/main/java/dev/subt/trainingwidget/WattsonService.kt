@@ -464,6 +464,12 @@ class WattsonService : Service() {
 
     /** A recovery file from a run that was never ended: written out as a finished run (nothing measured is lost). */
     private fun closeStale(live: JSONObject) {
+        if (live.optJSONObject("start")?.optBoolean("test") == true) {
+            // a test run is never kept
+            runCatching { File(WattsonFiles.dir(this), "raw-${live.optLong("startMs")}.txt").delete() }
+            WattsonFiles.live(this).delete()
+            return
+        }
         runCatching {
             val sm = live.optLong("startMs")
             if (sm > 0) {
@@ -505,7 +511,11 @@ class WattsonService : Service() {
         val raw = runCatching { s?.raw() }.getOrNull()
         runCatching { s?.stop() }
         sensors = null
-        runCatching {
+        if (st?.test == true) {
+            // test run: nothing is kept, nothing is sent
+            runCatching { rawFile().delete() }
+            WattsonFiles.live(this).delete()
+        } else runCatching {
             val plan = e?.plan ?: st?.plan
             val o = JSONObject().put("v", 1).put("mode", mode).put("start", startMs).put("end", endMs)
                 .put("plan", plan?.name ?: if (mode == "gym") "Gym" else "Run").putOpt("eventId", plan?.eventId)
