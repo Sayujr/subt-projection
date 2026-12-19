@@ -111,6 +111,7 @@ jobs:
           name: training-widget-screens
           path: android-widget/screens.zip
           if-no-files-found: ignore
+          retention-days: 7
 
       - name: Publish screenshots
         if: always() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ccr-df98c710-r5ksr7')
@@ -161,6 +162,38 @@ jobs:
         with:
           name: training-widget-apk
           path: android-widget/training-widget.apk
+          retention-days: 7
+
+      # Release policy: one beta ("android-widget-latest", overwritten by every build) and the last 2 stable builds
+      # ("android-widget-stable-<n>"). Before the first beta, the build currently in "latest" is kept as stable. A commit with
+      # "[stable]" in its message promotes its build to stable; then only the 2 newest stable releases are kept.
+      - name: Keep the current build as stable before the first beta
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ccr-df98c710-r5ksr7'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select(.tag_name|startswith("android-widget-stable-"))] | length')
+          if [ "$n" = "0" ]; then
+            mkdir -p prev
+            if gh release download android-widget-latest -R "$GITHUB_REPOSITORY" -D prev -p training-widget.apk -p version.json; then
+              code=$(python3 -c "import json;print(json.load(open('prev/version.json'))['code'])")
+              gh release create "android-widget-stable-$code" prev/training-widget.apk prev/version.json -R "$GITHUB_REPOSITORY" \
+                --prerelease --title "Training Today stable 1.$code" --notes "Stable build 1.$code, kept as the fallback while a beta is out."
+            fi
+          fi
+
+      - name: Mark this build as beta or stable
+        run: |
+          python3 - <<'PY'
+          import json, os
+          v = json.load(open('version.json'))
+          stable = '[stable]' in os.environ.get('MSG', '')
+          v['channel'] = 'stable' if stable else 'beta'
+          v['name'] = v['name'] + ('' if stable else ' beta')
+          json.dump(v, open('version.json', 'w'))
+          PY
+        env:
+          MSG: ${{ github.event.head_commit.message }}
 
       # Only main and the owner's working branch publish the release the app updates from; other branches build, test and upload the artifact above
       - name: Publish as "android-widget-latest" release
@@ -179,3 +212,16 @@ jobs:
             Android home-screen widget showing today's intervals.icu workouts plus Fitness / Fatigue / Form trends.
             Download `training-widget.apk` on your phone and open it to install (allow "install unknown apps" for your browser).
             Built from ${{ github.sha }}.
+
+      - name: Promote to stable (commit message has [stable]); keep the 2 newest stable builds
+        if: contains(github.event.head_commit.message, '[stable]') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ccr-df98c710-r5ksr7')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "android-widget-stable-$GITHUB_RUN_NUMBER" training-widget.apk version.json -R "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease --title "Training Today stable 1.$GITHUB_RUN_NUMBER" --notes "Stable build 1.$GITHUB_RUN_NUMBER (from $GITHUB_SHA)."
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name|startswith("android-widget-stable-")) | "\(.tag_name|ltrimstr("android-widget-stable-")) \(.id) \(.tag_name)"' \
+            | sort -n -r | tail -n +3 | while read num id tag; do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag" || true
+            done
