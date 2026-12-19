@@ -1,3 +1,4 @@
+- Wattson auto-end: in the cool-down or after the plan, 5 min without running ends the run (cut at your last running second). A notification gives you 1 minute to Undo.
 - "Your running load" now also says where your Fitness is heading by Sunday if you do the plan, using intervals.icu's own projection.
 - Coach settings → Sensors: "Test run" checks Stryd, H10, live screen and voice. Nothing is saved or sent.
 - Bedtime reminders at 21:00, 22:00, 23:00, 00:00 and 01:00 the night before an early run: when tomorrow's best window starts before 10:00, it's a time trial / CP test / race, a double day, a race is within 5 days, or your sleep has been short this week. They stop when your phone's Sleep mode turns on Do not disturb, or on "In bed ✓" / "Not tonight".

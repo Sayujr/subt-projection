@@ -97,6 +97,8 @@ class WattsonEngine(val plan: WPlan) {
     var total = 0; private set
     var lastJump: WJump? = null; private set
     private var runEndSent = false
+    /** True once the last step has finished (the plan is done). */
+    val planDone: Boolean get() = runEndSent
     private var started = false
 
     private var stillRun = 0

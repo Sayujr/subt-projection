@@ -31,6 +31,12 @@ class WattsonService : Service() {
     companion object {
         const val WATCH_START_SPM = 140.0
         const val WATCH_START_SECS = 10
+        /** Auto-end: no running (cadence 140+ and power) for this long, once in the cool-down or past the plan. */
+        const val AUTO_END_SECS = 300
+        /** Undo window on the auto-end notification before the run is saved. */
+        const val AUTO_END_UNDO_MS = 60_000L
+        const val END_NOTE_ID = 141
+        const val END_CHANNEL = "wattson_end"
         private const val TAG = "Wattson"
         const val NOTE_ID = 140
         const val CHANNEL = "wattson_live"
@@ -150,6 +156,7 @@ class WattsonService : Service() {
             WattsonLink.ACTION_UNDO_JUMP -> e?.let { manual(it.undoJump()) }
             WattsonLink.ACTION_TALK -> if (mode != "idle") { talkOn = !talkOn; coach { it.talkToggled(talkOn) }; pushNotification(true) }
             WattsonLink.ACTION_QUIETER -> coach { it.quieter() }
+            WattsonLink.ACTION_KEEP_RUN -> if (mode == "run") keepRunning()
             WattsonLink.ACTION_WATCH_YES -> e?.let { pending += it.confirm(); prompt?.dismiss() }
             WattsonLink.ACTION_WATCH_EARLIER -> e?.let { watchMove(it, -1) }
             WattsonLink.ACTION_WATCH_LATER -> e?.let { watchMove(it, +1) }
@@ -329,6 +336,53 @@ class WattsonService : Service() {
         pushNotification(false, snap)
         drainRaw()
         if (now - lastLiveAt >= LIVE_EVERY_MS) { lastLiveAt = now; writeLive() }
+        val running = (r.cadenceSpm ?: 0.0) >= WATCH_START_SPM && (r.powerW ?: 0.0) > 0.0
+        if (mode == "run" && start?.test != true) autoEnd(now, elapsed, running)
+    }
+
+    // ------------------------------------------------------------------ auto-end (the watch was stopped; the phone stays in the pocket)
+
+    private var lastRunEl = 0
+    private var endingAt = 0L
+
+    /** In the cool-down or past the plan, 5 min without running: a notification with Undo; 1 min later the run is saved, cut at the last running second. */
+    private fun autoEnd(now: Long, elapsed: Int, running: Boolean) {
+        if (running) { lastRunEl = elapsed; if (endingAt > 0) keepRunning(); return }
+        if (endingAt > 0) {
+            if (now - endingAt >= AUTO_END_UNDO_MS) finishRun(trimSec = lastRunEl + 1)
+            return
+        }
+        val e = engine ?: return
+        val late = e.planDone || e.current?.kind == WStepKind.COOLDOWN
+        if (late && elapsed - lastRunEl >= AUTO_END_SECS) {
+            endingAt = now
+            postEndNote(startMs + (lastRunEl + 1) * 1000L)
+        }
+    }
+
+    private fun keepRunning() {
+        endingAt = 0L
+        lastRunEl = ((System.currentTimeMillis() - startMs) / 1000).toInt()
+        runCatching { getSystemService(NotificationManager::class.java)?.cancel(END_NOTE_ID) }
+    }
+
+    private fun postEndNote(endedAtMs: Long) {
+        runCatching {
+            val nm = getSystemService(NotificationManager::class.java) ?: return
+            nm.createNotificationChannel(NotificationChannel(END_CHANNEL, "Wattson run ended", NotificationManager.IMPORTANCE_HIGH))
+            val at = java.time.Instant.ofEpochMilli(endedAtMs).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
+                .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+            val n = Notification.Builder(this, END_CHANNEL)
+                .setSmallIcon(R.drawable.ic_notify)
+                .setContentTitle("Run ended at $at")
+                .setContentText("No running for 5 min. Saving in 1 minute.")
+                .setCategory(Notification.CATEGORY_STATUS)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setAutoCancel(true)
+                .addAction(Notification.Action.Builder(null, "Undo", pi(WattsonLink.ACTION_KEEP_RUN, 1410)).build())
+                .build()
+            nm.notify(END_NOTE_ID, n)
+        }
     }
 
     private fun record(elapsed: Int, s: WSample) {
@@ -498,8 +552,12 @@ class WattsonService : Service() {
         f.delete()
     }
 
-    private fun finishRun() {
-        val endMs = System.currentTimeMillis()
+    private fun finishRun(trimSec: Int? = null) {
+        val endMs = trimSec?.let { startMs + it * 1000L } ?: System.currentTimeMillis()
+        // auto-end: the standing / walking after the last running second is not part of the run
+        trimSec?.let { t -> secs.values.forEach { l -> if (l.size > t) l.subList(t, l.size).clear() } }
+        endingAt = 0L
+        runCatching { getSystemService(NotificationManager::class.java)?.cancel(END_NOTE_ID) }
         h.removeCallbacks(tickR)
         val e = engine; val st = start
         coach { it.end() }
@@ -523,7 +581,7 @@ class WattsonService : Service() {
                 .put("secs", secsJson()).put("rr", JSONArray(rrAll))
                 .put("jumps", JSONArray().apply { jumps.forEach { put(jumpJson(it)) } })
                 .put("extras", JSONArray().apply { e?.extras?.forEach { put(JSONArray().put(it.first).put(it.second ?: JSONObject.NULL)) } })
-                .putOpt("strydAddress", s?.strydFound)
+                .putOpt("strydAddress", s?.strydFound).put("autoEnded", trimSec != null)
             if (raw != null && raw.ecg.isNotEmpty()) o.put("ecg", JSONObject().put("hz", WattsonSensors.ECG_HZ).put("unit", "uV").put("firstNs", raw.ecgFirstNs)
                 .put("firstMs", raw.ecgFirstMs).put("n", raw.ecg.size).put("gz", WattsonRunData.b64(WattsonRunData.packInts(raw.ecg))))
             if (raw != null && raw.acc.isNotEmpty()) o.put("acc", JSONObject().put("hz", WattsonSensors.ACC_HZ).put("unit", "mg xyz").put("firstNs", raw.accFirstNs)

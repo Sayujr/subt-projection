@@ -198,6 +198,7 @@ object WattsonLink {
     const val ACTION_UNDO_JUMP = "dev.subt.trainingwidget.wattson.UNDO_JUMP"
     const val ACTION_TALK = "dev.subt.trainingwidget.wattson.TALK"     // toggles Talk to coach (mic)
     const val ACTION_QUIETER = "dev.subt.trainingwidget.wattson.QUIETER"
+    const val ACTION_KEEP_RUN = "dev.subt.trainingwidget.wattson.KEEP_RUN" // Undo on the auto-end notification
     const val ACTION_WATCH_YES = "dev.subt.trainingwidget.wattson.W_YES"
     const val ACTION_WATCH_EARLIER = "dev.subt.trainingwidget.wattson.W_EARLIER"
     const val ACTION_WATCH_LATER = "dev.subt.trainingwidget.wattson.W_LATER"
