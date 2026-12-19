@@ -189,12 +189,13 @@ class WattsonLiveActivity : Activity() {
         left.text = clock(s.stepLeft) + " left"
         // the numbers this run type shows
         val type = s.plan?.type ?: WRunType.OTHER
-        val on = if (type in CoachPrefs.TYPES) CoachPrefs.metrics(this, type) else setOf("hr", "cadence", "pace")
+        val on = (if (type in CoachPrefs.TYPES) CoachPrefs.metrics(this, type) else setOf("cadence", "dfa")) + "hr"
         stats.removeAllViews()
-        fun add(k: String, label: String, v: String) { if (k in on) stats.addView(stat(label, v), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
-        add("hr", "HR", x?.hr?.toString() ?: "–")
+        fun add(k: String, label: String, v: String, big: Boolean = false) { if (k in on) stats.addView(stat(label, v).apply {
+            if (big) (getChildAt(0) as? TextView)?.setTextSize(TypedValue.COMPLEX_UNIT_SP, 44f) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, if (big) 1.4f else 1f)) }
+        // power (above) and heart rate are what you run by: heart rate is always shown, larger than the extras
+        add("hr", "bpm", x?.hr?.toString() ?: "–", big = true)
         add("cadence", "spm", x?.cadenceSpm?.roundToInt()?.toString() ?: "–")
-        add("pace", "/mi", pace(x?.speedMps))
         add("dfa", "α1", x?.dfaA1?.let { String.format(java.util.Locale.US, "%.2f", it) } ?: "–")
         add("gct", "GCT ms", x?.gctMsChest?.roundToInt()?.toString() ?: "–")
         line.text = s.lastLine?.let { "“$it”" } ?: ""

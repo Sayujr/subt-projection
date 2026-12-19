@@ -238,7 +238,7 @@ class WattsonPhrases(private val rng: Random = Random.Default) {
             WKind.RUN_DRIFT_WARN to listOf(
                 "Drift {pct} percent at the same watts. Hold it easy.", "{pct} percent drift now. Keep it easy, no higher.", "Drift's up to {pct} percent. Easy does it.",
                 "Heart rate's {pct} percent up for the same watts. Keep it gentle.", "{pct} percent drift. Stay easy.", "That's {pct} percent drift. Nice and easy now.",
-                "Drift {pct} percent. Relax the pace."),
+                "Drift {pct} percent. Ease the power a touch."),
             WKind.EASE_OFF to listOf(
                 "Two signs of fatigue now. Ease off.", "Heart rate and drift both say ease off.", "You're working harder for the same. Ease off.",
                 "A couple of signs say back off. Ease off a little.", "Ease off. Your body's telling us twice.", "Two signals agree. Ease off.",
