@@ -56,13 +56,26 @@ object MotNotify {
         val days = s.days.sortedBy { it.date }
         val now = days.lastOrNull() ?: return null
         val then = days.lastOrNull { it.date <= LocalDate.parse(now.date).minusDays(28).toString() }
-        if (then != null && LocalDate.now().dayOfWeek.value <= 3) return Motivation.fitnessTrend(then.ctl, now.ctl)
+        val ahead = fitnessAhead(ctx)
+        if (then != null && LocalDate.now().dayOfWeek.value <= 3) return Motivation.fitnessTrend(then.ctl, now.ctl) + ahead
         val done = LoadFactors.sum(s.week.filter { it.status == WorkoutStatus.DONE })
         val planned = LoadFactors.sum(s.week) { if (it.status == WorkoutStatus.DONE) maxOf(it.plannedLoad, it.load) else it.load }
         val cut = LocalDate.parse(now.date).minusDays(28).toString()
         val avg4 = (days.filter { it.date > cut }.sumOf { it.load ?: 0.0 } / 4).roundToInt()
-        return if (planned > 0) Motivation.weekLoad(done, planned, avg4) else then?.let { Motivation.fitnessTrend(it.ctl, now.ctl) }
+        return if (planned > 0) Motivation.weekLoad(done, planned, avg4) + ahead else then?.let { Motivation.fitnessTrend(it.ctl, now.ctl) + ahead }
     }
+
+    /** " Fitness 57 → 59 by Sunday if you do the plan." from intervals.icu's own numbers (yesterday's Fitness and its projection); "" if unavailable. */
+    private fun fitnessAhead(ctx: Context): String = runCatching {
+        val creds = Prefs.credentials(ctx) ?: return ""
+        val today = LocalDate.now()
+        val sunday = today.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SUNDAY))
+        val end = if (sunday == today) today.plusDays(7) else sunday
+        val rows = IcuApi(creds).fitnessDays(today.minusDays(1), end).toMap()
+        val from = rows[today.minusDays(1).toString()] ?: return ""
+        val to = rows[end.toString()] ?: return ""
+        Motivation.fitnessAhead(from, to, if (end == sunday) "Sunday" else "next Sunday")
+    }.getOrDefault("")
 
     fun check(ctx: Context) {
         val N = NotifySettings

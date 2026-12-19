@@ -57,6 +57,16 @@ object Motivation {
         return "Fitness ${ctlThen.roundToInt()} → ${ctlNow.roundToInt()} in 4 weeks (${if (d >= 0) "+" else ""}${d.roundToInt()}): $verdict."
     }
 
+    /** " Fitness 57 → 59 by Sunday if you do the plan." (intervals.icu's Fitness now and its projection) */
+    fun fitnessAhead(ctlNow: Double, ctlThen: Double, day: String): String {
+        val a = ctlNow.roundToInt(); val b = ctlThen.roundToInt()
+        return when {
+            b > a -> " Fitness $a → $b by $day if you do the plan."
+            b < a -> " Fitness $a → $b by $day with the plan (a lighter stretch)."
+            else -> " Fitness holds at $a through $day with the plan."
+        }
+    }
+
     /** "This week 307 of 572 planned load; your last 4 weeks averaged 480." */
     fun weekLoad(done: Int, planned: Int, avg4: Int): String =
         "This week $done of $planned planned load; your last 4 weeks averaged $avg4."

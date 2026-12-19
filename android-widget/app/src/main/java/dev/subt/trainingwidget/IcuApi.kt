@@ -1157,6 +1157,13 @@ class IcuApi(private val creds: Credentials) {
     private fun runEftpOf(o: JSONObject): Double? =
         o.optJSONArray("sportInfo")?.objects()?.firstOrNull { it.optString("type") == "Run" }?.optNum("eftp")?.takeIf { it > 50 }
 
+    /** intervals.icu's own Fitness (ctl) per day from [from] to [until]; future days are its projection from the planned workouts. */
+    fun fitnessDays(from: LocalDate, until: LocalDate): List<Pair<String, Double>> {
+        val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        return getArray("/athlete/$ath/wellness", mapOf("oldest" to from.toString(), "newest" to until.toString(), "cols" to "id,ctl"))
+            .objects().mapNotNull { o -> o.optNum("ctl")?.let { o.optString("id") to it } }.sortedBy { it.first }
+    }
+
     private fun getArray(path: String, params: Map<String, String>): JSONArray {
         val query = params.entries.joinToString("&") {
             "${it.key}=${URLEncoder.encode(it.value, "UTF-8")}"
