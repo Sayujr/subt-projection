@@ -76,6 +76,28 @@ data class WSample(
 /** A step change the engine made, and why (shown with Undo, and asked on the watch). */
 data class WJump(val fromStep: Int, val toStep: Int, val atSec: Int, val reason: String, val auto: Boolean)
 
+/**
+ * Race mode, every second: distance covered in the race part, race clock, projected finish, this km's pace, km splits, and the lines
+ * the race coach wants said this second ([say], spoken by [WattsonCoach]).
+ */
+data class WRaceState(
+    val raceDistM: Double, val distM: Double, val elapsedSec: Int, val projectedSec: Int?, val paceSecPerKm: Int?, val splits: List<Int>,
+    val targetASec: Int?, val targetBSec: Int?, val active: Boolean, val finishedSec: Int?, val say: List<String> = emptyList(),
+) {
+    fun toJson(): JSONObject = JSONObject().put("rd", raceDistM).put("d", distM).put("e", elapsedSec).putOpt("p", projectedSec).putOpt("pk", paceSecPerKm)
+        .put("sp", JSONArray(splits)).putOpt("a", targetASec).putOpt("b", targetBSec).put("on", active).putOpt("f", finishedSec)
+        .put("say", JSONArray(say))
+    companion object {
+        fun fromJson(o: JSONObject): WRaceState {
+            fun i(k: String) = if (o.has(k) && !o.isNull(k)) o.getInt(k) else null
+            val sp = o.optJSONArray("sp"); val sy = o.optJSONArray("say")
+            return WRaceState(o.getDouble("rd"), o.getDouble("d"), o.getInt("e"), i("p"), i("pk"),
+                (0 until (sp?.length() ?: 0)).map { sp!!.getInt(it) }, i("a"), i("b"), o.optBoolean("on"), i("f"),
+                (0 until (sy?.length() ?: 0)).map { sy!!.getString(it) })
+        }
+    }
+}
+
 /** Things the step engine tells the coach about, as they happen. */
 sealed class WEvent {
     data class StepStart(val step: Int) : WEvent()
@@ -113,11 +135,13 @@ data class WattsonSnapshot(
     val running: Boolean, val mode: String /* "run" | "gym" | "idle" */, val plan: WPlan?, val step: Int, val stepElapsed: Int, val stepLeft: Int,
     val paused: Boolean, val totalSec: Int, val sample: WSample?, val inBand: Int? /* -1 under, 0 in, 1 over */, val lastLine: String?,
     val lastJump: WJump?, val talkOn: Boolean, val stryd: String /* "connected" | "searching" | "off" */, val h10: String,
+    /** Race mode (a race or time trial with a distance): where you are against your A and B times. */
+    val race: WRaceState? = null,
 ) {
     fun toJson(): JSONObject = JSONObject().put("r", running).put("m", mode).putOpt("p", plan?.toJson()).put("s", step).put("se", stepElapsed)
         .put("sl", stepLeft).put("pa", paused).put("ts", totalSec).put("ib", inBand ?: JSONObject.NULL).putOpt("ll", lastLine)
         .putOpt("j", lastJump?.let { JSONObject().put("f", it.fromStep).put("t", it.toStep).put("a", it.atSec).put("r", it.reason).put("au", it.auto) })
-        .put("talk", talkOn).put("sd", stryd).put("h10", h10)
+        .put("talk", talkOn).put("sd", stryd).put("h10", h10).putOpt("race", race?.toJson())
         .putOpt("x", sample?.let { s -> JSONObject().put("t", s.tMs).put("e", s.elapsedSec).putOpt("w", s.powerW).putOpt("c", s.cadenceSpm)
             .putOpt("v", s.speedMps).putOpt("dist", s.distanceM).putOpt("hr", s.hr).putOpt("dfa", s.dfaA1).putOpt("br", s.breathRate)
             .putOpt("gct", s.gctMsChest).putOpt("vo", s.voCmChest) })
@@ -131,7 +155,7 @@ data class WattsonSnapshot(
             return WattsonSnapshot(o.getBoolean("r"), o.getString("m"), o.optJSONObject("p")?.let { WPlan.fromJson(it) }, o.getInt("s"), o.getInt("se"),
                 o.getInt("sl"), o.getBoolean("pa"), o.getInt("ts"), sample, if (o.isNull("ib")) null else o.getInt("ib"), o.optString("ll").ifEmpty { null },
                 j?.let { WJump(it.getInt("f"), it.getInt("t"), it.getInt("a"), it.getString("r"), it.getBoolean("au")) },
-                o.optBoolean("talk"), o.optString("sd", "off"), o.optString("h10", "off"))
+                o.optBoolean("talk"), o.optString("sd", "off"), o.optString("h10", "off"), o.optJSONObject("race")?.let { WRaceState.fromJson(it) })
         }
     }
 }
@@ -141,18 +165,22 @@ data class WattsonStart(
     val plan: WPlan?, val mode: String, val talk: Map<WRunType, WTalk>, val strydAddress: String?, val h10Id: String?,
     val ecgOn: Boolean, val audioBetweenReps: String /* "book" | "fun" | "silence" */, val heatF: Double?, val dewF: Double?,
     val lt1: Int, val easyHrCap: Int, val subtHrCap: Int, val cadenceFloor: Int = 174, val cadenceWarn: Int = 170,
+    /** Race / time trial: the distance raced (in its work step, or the whole run), and the A and B finish times in seconds. */
+    val raceDistM: Double? = null, val targetASec: Int? = null, val targetBSec: Int? = null,
 ) {
     fun toBundle(): Bundle = Bundle().apply { putString("json", toJson().toString()) }
     fun toJson(): JSONObject = JSONObject().putOpt("plan", plan?.toJson()).put("mode", mode)
         .put("talk", JSONObject().apply { talk.forEach { (k, v) -> put(k.name, v.name) } }).putOpt("stryd", strydAddress).putOpt("h10", h10Id)
         .put("ecg", ecgOn).put("audio", audioBetweenReps).putOpt("heatF", heatF).putOpt("dewF", dewF).put("lt1", lt1)
         .put("easyCap", easyHrCap).put("subtCap", subtHrCap).put("cadFloor", cadenceFloor).put("cadWarn", cadenceWarn)
+        .putOpt("raceM", raceDistM).putOpt("tA", targetASec).putOpt("tB", targetBSec)
     companion object {
         fun fromJson(o: JSONObject) = WattsonStart(o.optJSONObject("plan")?.let { WPlan.fromJson(it) }, o.getString("mode"),
             o.optJSONObject("talk")?.let { t -> t.keys().asSequence().associate { WRunType.valueOf(it) to WTalk.valueOf(t.getString(it)) } } ?: emptyMap(),
             o.optString("stryd").ifEmpty { null }, o.optString("h10").ifEmpty { null }, o.optBoolean("ecg"), o.optString("audio", "book"),
             if (o.has("heatF")) o.getDouble("heatF") else null, if (o.has("dewF")) o.getDouble("dewF") else null, o.optInt("lt1", 135),
-            o.optInt("easyCap", 135), o.optInt("subtCap", 172), o.optInt("cadFloor", 174), o.optInt("cadWarn", 170))
+            o.optInt("easyCap", 135), o.optInt("subtCap", 172), o.optInt("cadFloor", 174), o.optInt("cadWarn", 170),
+            if (o.has("raceM")) o.getDouble("raceM") else null, if (o.has("tA")) o.getInt("tA") else null, if (o.has("tB")) o.getInt("tB") else null)
     }
 }
 

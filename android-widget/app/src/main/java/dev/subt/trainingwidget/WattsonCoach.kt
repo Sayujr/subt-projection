@@ -22,6 +22,8 @@ object WattsonCoach : WattsonVoice {
     private var lastSnap: WattsonSnapshot? = null
     private var lastWork: Boolean? = null
     private var lastPaused = false
+    /** Race lines waiting to be said (race mode); while the race part is on they're the only lines besides safety. */
+    private val raceQueue = ArrayDeque<String>()
 
     override fun begin(ctx: Context, start: WattsonStart) {
         end()
@@ -31,7 +33,7 @@ object WattsonCoach : WattsonVoice {
             appCtx = app
             this.start = start
             brain = WattsonBrain(start, WattsonPhrases(), cfg.mute)
-            last = null; lastSnap = null; lastWork = null; lastPaused = false
+            last = null; lastSnap = null; lastWork = null; lastPaused = false; raceQueue.clear()
         }
         val a = WattsonAudio(app, start.audioBetweenReps, cfg.pushFolder?.let { runCatching { Uri.parse(it) }.getOrNull() })
         val m = WattsonMic(app) { cmd -> command(cmd) }
@@ -47,7 +49,20 @@ object WattsonCoach : WattsonVoice {
         synchronized(lock) { lastSnap = snap; b.observe(snap, events, now) }
         val work = snap.plan?.steps?.getOrNull(snap.step)?.kind?.isWork == true || start?.plan?.steps?.getOrNull(snap.step)?.kind?.isWork == true
         if (work != lastWork || snap.paused != lastPaused) { lastWork = work; lastPaused = snap.paused; a.setWork(work && snap.running, snap.paused) }
+        val r = snap.race
+        if (r != null) synchronized(lock) { r.say.forEach { raceQueue.addLast(it) }; while (raceQueue.size > 3) raceQueue.removeFirst() }
+        if (speakRace(a)) return
+        // in the race part the race coach does the talking
+        if (r?.active == true) return
         speakNext(b, a, now)
+    }
+
+    /** Says the next race line if one is waiting and nothing is being said. */
+    private fun speakRace(a: WattsonAudio): Boolean {
+        if (a.busy) return synchronized(lock) { raceQueue.isNotEmpty() }
+        val line = synchronized(lock) { raceQueue.removeFirstOrNull() } ?: return false
+        a.say(line) { ok -> if (ok) synchronized(lock) { last = line } }
+        return true
     }
 
     private fun speakNext(b: WattsonBrain, a: WattsonAudio, now: Long) {

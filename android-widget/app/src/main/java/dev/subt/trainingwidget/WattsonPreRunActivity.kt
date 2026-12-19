@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import kotlin.math.roundToInt
@@ -40,6 +41,11 @@ class WattsonPreRunActivity : Activity() {
     private var strydSeen: Boolean? = null
     private var h10Seen: Boolean? = null
     private var scanning = false
+    // race mode: distance (km) and A / B finish times as typed ("19:45")
+    private var raceKm: String = ""
+    private var targetA: String = ""
+    private var targetB: String = ""
+    private var raceLoaded = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -131,6 +137,42 @@ class WattsonPreRunActivity : Activity() {
             Triple("Set up", false) { WattsonSettingsActivity.open(this) },
         ))
 
+        // race or time trial: distance and A / B targets, for race mode (pace and time goals)
+        val p0 = plan
+        val distStep = p0?.steps?.filter { it.kind.isWork && (it.distanceM ?: 0.0) >= 800 }?.maxByOrNull { it.distanceM ?: 0.0 }
+        if (type == WRunType.RACE || distStep != null) {
+            if (!raceLoaded) {
+                raceLoaded = true
+                val sp = getSharedPreferences("wattson_coach", MODE_PRIVATE)
+                val key = run.eventId?.toString() ?: run.date
+                raceKm = sp.getString("race_km_$key", null) ?: (distStep?.distanceM ?: run.plannedDistanceM?.takeIf { it > 0 })?.let { fmtKm(it / 1000) } ?: kmFromName(run.name) ?: ""
+                targetA = sp.getString("race_a_$key", null) ?: ""
+                targetB = sp.getString("race_b_$key", null) ?: ""
+            }
+            val rc = ui.card(col)
+            ui.label(rc, "Race mode", "For races and time trials: Wattson tells you every km split and where it puts you against A and B. With 600, 400, 200 and 100 m to go it pushes only if a target is within reach (A within 10 s, else B within 15 s); otherwise it stays quiet. Distance comes from Stryd. Pace is only used in race mode.")
+            fun field(label: String, value: String, hint: String, set: (String) -> Unit) {
+                val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(0, ui.dp(6), 0, 0) }
+                r.addView(android.widget.TextView(this).apply { text = label; textSize = 15f; setTextColor(GymColors.TEXT) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                r.addView(EditText(this).apply {
+                    setText(value); this.hint = hint; textSize = 18f; setTextColor(GymColors.TEXT); setHintTextColor(GymColors.FAINT)
+                    inputType = android.text.InputType.TYPE_CLASS_TEXT; setSingleLine()
+                    addTextChangedListener(object : android.text.TextWatcher {
+                        override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+                        override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+                        override fun afterTextChanged(e: android.text.Editable?) { set(e?.toString().orEmpty()) }
+                    })
+                }, LinearLayout.LayoutParams(ui.dp(130), LinearLayout.LayoutParams.WRAP_CONTENT))
+                rc.addView(r)
+            }
+            field("Distance (km)", raceKm, "5") { raceKm = it }
+            field("A target", targetA, "19:45") { targetA = it }
+            field("B target", targetB, "20:00") { targetB = it }
+            val d = raceKm.replace(",", ".").toDoubleOrNull()
+            fun paceOf(t: String): String? = secs(t)?.let { sec -> d?.takeIf { it > 0 }?.let { km -> val p = (sec / km).roundToInt(); "${WattsonRace.clock(p)} /km · ${WattsonRace.clock((p * 1.609344).roundToInt())} /mi" } }
+            listOfNotNull(paceOf(targetA)?.let { "A: $it" }, paceOf(targetB)?.let { "B: $it" }).takeIf { it.isNotEmpty() }?.let { ui.text(rc, it.joinToString("\n"), 12.5f, GymColors.DIM, top = 4) }
+        }
+
         // audio and ECG for this run
         val ac = ui.card(col)
         ui.label(ac, "This run")
@@ -146,11 +188,30 @@ class WattsonPreRunActivity : Activity() {
     private fun start(mode: String) {
         val run = w ?: return
         val p = plan ?: WattsonPlanner.planFrom(null, run, WattsonPlanner.cp(this))
-        val st = WattsonPlanner.buildStart(this, p, mode, ecg, audio, WattsonPlanner.weather(this))
+        var st = WattsonPlanner.buildStart(this, p, mode, ecg, audio, WattsonPlanner.weather(this))
+        val km = raceKm.replace(",", ".").toDoubleOrNull()?.takeIf { it > 0 }
+        if (raceLoaded && km != null) {
+            st = st.copy(raceDistM = km * 1000, targetASec = secs(targetA), targetBSec = secs(targetB))
+            val key = run.eventId?.toString() ?: run.date
+            getSharedPreferences("wattson_coach", MODE_PRIVATE).edit().putString("race_km_$key", raceKm).putString("race_a_$key", targetA).putString("race_b_$key", targetB).apply()
+        }
         runCatching { WattsonLink.send(this, WattsonLink.ACTION_START, st.toBundle()) }
             .onFailure { ui.toast("Couldn't start the coach: ${it.message ?: it.javaClass.simpleName}"); return }
         WattsonLiveActivity.open(this)
         finish()
+    }
+
+    /** "19:45" or "1:28:30" to seconds; null if not a time. */
+    private fun secs(t: String): Int? {
+        val parts = t.trim().split(":").map { it.trim().toIntOrNull() ?: return null }
+        return when (parts.size) { 2 -> parts[0] * 60 + parts[1]; 3 -> parts[0] * 3600 + parts[1] * 60 + parts[2]; else -> null }?.takeIf { it > 0 }
+    }
+    private fun fmtKm(km: Double): String = if (kotlin.math.abs(km - km.roundToInt()) < 0.01) km.roundToInt().toString() else String.format(java.util.Locale.US, "%.2f", km)
+    /** "TT 5K", "10k race", "Half marathon" to km. */
+    private fun kmFromName(n: String): String? {
+        val l = n.lowercase()
+        Regex("""(\d+(?:\.\d+)?)\s*k(?:m)?\b""").find(l)?.let { return it.groupValues[1] }
+        return when { "half" in l -> "21.0975"; "marathon" in l -> "42.195"; "mile" in l -> "1.609"; else -> null }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

@@ -60,6 +60,7 @@ class WattsonLiveActivity : Activity() {
     private lateinit var band: BandBar
     private lateinit var left: TextView
     private lateinit var stats: LinearLayout
+    private lateinit var raceInfo: TextView
     private lateinit var banner: LinearLayout
     private lateinit var bannerText: TextView
     private lateinit var line: TextView
@@ -137,6 +138,8 @@ class WattsonLiveActivity : Activity() {
         root.addView(band, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(26)).apply { topMargin = ui.dp(8) })
         left = tv(44f, GymColors.TEXT, bold = true).apply { gravity = Gravity.CENTER; text = "–" }
         root.addView(left, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(6) })
+        raceInfo = tv(14f, GymColors.DIM).apply { gravity = Gravity.CENTER; visibility = View.GONE }
+        root.addView(raceInfo, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(4) })
         stats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         root.addView(stats, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(6) })
         line = tv(15f, GymColors.DIM).apply { gravity = Gravity.CENTER; maxLines = 2 }
@@ -153,6 +156,27 @@ class WattsonLiveActivity : Activity() {
         btns.addView(big("Step ▶") { send(WattsonLink.ACTION_STEP_NEXT) }, lp())
         root.addView(btns, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(10) })
         setContentView(root)
+    }
+
+    /** Race mode: race clock big, distance, projected finish against A and B, this km's pace (per km and mile), splits. */
+    private fun showRace(s: WattsonSnapshot) {
+        val r = s.race
+        if (r == null || (!r.active && r.finishedSec == null)) { raceInfo.visibility = View.GONE; band.visibility = View.VISIBLE; return }
+        val km = r.distM / 1000.0
+        val kmN = (r.distM / 1000).toInt() + 1
+        title.text = if (r.finishedSec != null) "Finished" else "Kilometre $kmN · " + String.format(java.util.Locale.US, "%.2f km (%.2f mi)", km, km / 1.609344)
+        power.text = WattsonRace.clock(r.finishedSec ?: r.elapsedSec)
+        power.setTextColor(GymColors.TEXT)
+        val w = s.sample?.powerW?.roundToInt()
+        powerCap.text = (if (r.finishedSec != null) "final time" else "race time") + (w?.let { " · $it W" } ?: "")
+        band.visibility = View.GONE
+        fun gap(t: Int?, name: String): String? { val p = r.projectedSec ?: return null; t ?: return null; val g = p - t; return "$name ${if (g <= 0) "−" else "+"}${kotlin.math.abs(g)} s" }
+        left.text = r.projectedSec?.let { "→ " + WattsonRace.clock(it) } ?: "→ –:–"
+        val gaps = listOfNotNull(gap(r.targetASec, "A"), gap(r.targetBSec, "B")).joinToString("   ")
+        val pace = r.paceSecPerKm?.let { p -> "${WattsonRace.clock(p)} /km (${WattsonRace.clock((p * 1.609344).roundToInt())} /mi)" } ?: "–"
+        val splits = r.splits.mapIndexed { i, v -> "km ${i + 1} ${WattsonRace.clock(v)}" }.joinToString(" · ")
+        raceInfo.text = listOf("projected finish   $gaps", "this km $pace", splits).filter { it.isNotBlank() }.joinToString("\n")
+        raceInfo.visibility = View.VISIBLE
     }
 
     private fun stat(label: String, value: String): LinearLayout = LinearLayout(this).apply {
@@ -199,6 +223,7 @@ class WattsonLiveActivity : Activity() {
         add("dfa", "α1", x?.dfaA1?.let { String.format(java.util.Locale.US, "%.2f", it) } ?: "–")
         add("gct", "GCT ms", x?.gctMsChest?.roundToInt()?.toString() ?: "–")
         line.text = s.lastLine?.let { "“$it”" } ?: ""
+        showRace(s)
         talkBtn.text = if (s.talkOn) "Talk ●" else "Talk"
         talkBtn.setTextColor(if (s.talkOn) GymColors.GOOD else GymColors.TEXT)
         // auto-jump banner

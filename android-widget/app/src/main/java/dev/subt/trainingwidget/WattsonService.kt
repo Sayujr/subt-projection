@@ -193,6 +193,8 @@ class WattsonService : Service() {
 
     private var waiting = false
     private var runningSecs = 0
+    private var race: WattsonRace? = null
+    private var raceState: WRaceState? = null
 
     private fun begin(st: WattsonStart, live: JSONObject?) {
         val liveStart = live?.optJSONObject("start")?.let { runCatching { WattsonStart.fromJson(it) }.getOrNull() }
@@ -222,6 +224,9 @@ class WattsonService : Service() {
         // "I'll start on my watch": connected and waiting; the clock starts when Stryd shows running for 10 s
         waiting = st.mode == "watch" && saved == null
         runningSecs = 0
+        // race mode: a race or time trial with a distance
+        race = if (mode == "run") st.raceDistM?.takeIf { it > 0 }?.let { WattsonRace(it, st.targetASec, st.targetBSec) } else null
+        raceState = null
         val plan = st.plan ?: emptyPlan()
         engine = if (mode == "run") WattsonEngine(plan).also { e ->
             if (saved != null) {
@@ -293,6 +298,13 @@ class WattsonService : Service() {
         }
         history += sample
         record(elapsed, sample)
+        race?.let { r ->
+            val e2 = engine
+            val steps = e2?.plan?.steps.orEmpty()
+            // the race part: the current work step, or the whole run when the plan has no steps
+            val inRace = if (steps.isEmpty()) true else steps.getOrNull(e2?.step ?: -1)?.kind?.isWork == true
+            raceState = runCatching { r.tick(elapsed, sample.distanceM, inRace) }.getOrNull()
+        }
 
         // watch prompts
         val p = prompt; val e = engine
@@ -331,7 +343,7 @@ class WattsonService : Service() {
             step = e?.step ?: 0, stepElapsed = e?.stepElapsed ?: 0, stepLeft = e?.stepLeft ?: 0, paused = e?.paused ?: false,
             totalSec = e?.total ?: ((System.currentTimeMillis() - startMs) / 1000).toInt(), sample = sample, inBand = e?.inBand(),
             lastLine = last, lastJump = e?.lastJump, talkOn = talkOn,
-            stryd = sensors?.strydState ?: "off", h10 = sensors?.h10State ?: "off",
+            stryd = sensors?.strydState ?: "off", h10 = sensors?.h10State ?: "off", race = raceState,
         )
     }
 
