@@ -24,14 +24,27 @@ class GymCheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
             runCatching { BikeDrop.check(ctx) }   // the 19:00 bike rule is unaffected
             return@withContext Result.success()
         }
-        DebugLog.decision(ctx, "worker: gym check")
-        // once a day: sync, which also rolls missed gym sessions forward (moves them in the calendar and intervals.icu)
-        if (Prefs.credentials(ctx) != null && java.time.LocalTime.now().hour >= 1) runCatching {
-            Notifier.once(ctx, "gym_roll_check", java.time.LocalDate.now().toString()) { GymSync.refresh(ctx) }
+        // one gym check at a time: a second one started while it runs would judge the same caches again
+        if (!running.compareAndSet(false, true)) {
+            DebugLog.decision(ctx, "worker: gym check skipped (one is already running)")
+            return@withContext Result.success()
         }
-        runCatching { NotifyExtras.run(ctx) }
-        runCatching { IcuUndo.notifyChanges(ctx) }
+        try {
+            DebugLog.decision(ctx, "worker: gym check")
+            // once a day: sync, which also rolls missed gym sessions forward (moves them in the calendar and intervals.icu)
+            if (Prefs.credentials(ctx) != null && java.time.LocalTime.now().hour >= 1) runCatching {
+                Notifier.once(ctx, "gym_roll_check", java.time.LocalDate.now().toString()) { GymSync.refresh(ctx) }
+            }
+            runCatching { NotifyExtras.run(ctx) }
+            runCatching { IcuUndo.notifyChanges(ctx) }
+        } finally {
+            running.set(false)
+        }
         Result.success()
+    }
+
+    private companion object {
+        val running = java.util.concurrent.atomic.AtomicBoolean(false)
     }
 }
 

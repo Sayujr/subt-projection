@@ -258,7 +258,7 @@ class SetupActivity : Activity() {
         section("backup", "Backup", "Save or restore your settings and numbers", false, backupViews())
         val crashes = CrashLog.count(this)
         section("crash", "Crash reports", if (crashes == 0) "No crashes recorded" else "⚠ $crashes recorded, last ${CrashLog.lastTime(this)}", false, crashViews())
-        section("dbg", "Debug log", if (DebugLog.isOn(this)) "On · off in ${DebugLog.hoursLeft(this)} h" else "Off · records requests and decisions for troubleshooting", false, debugViews())
+        section("dbg", "Debug log", if (DebugLog.isOn(this)) "On until you switch it off" else "Off · records requests and decisions for troubleshooting", false, debugViews())
         section("not", "Notifications & refresh", if (batteryOk) "Background refresh allowed" else "⚠ Battery saving may block refresh", false, groups["not"]!!)
         val upd = Updater.available(this)
         section("update", "App updates", if (upd != null) "⚠ ${upd.name} ready to install (you have ${Updater.currentName(this)})" else "Version ${Updater.currentName(this)}",

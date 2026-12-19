@@ -1,3 +1,4 @@
+- Wattson waits up to 3 s for your book to pause and only speaks once it is quiet, never over it; if it does not pause, no new try for 30 s. Debug log stays on until you switch it off, and a Wattson run turns it on for the run. Fewer duplicate background refreshes and calls.
 - Wattson auto-end: in the cool-down or after the plan, 5 min without running ends the run (cut at your last running second). A notification gives you 1 minute to Undo.
 - "Your running load" now also says where your Fitness is heading by Sunday if you do the plan, using intervals.icu's own projection.
 - Coach settings → Sensors: "Test run" checks Stryd, H10, live screen and voice. Nothing is saved or sent.

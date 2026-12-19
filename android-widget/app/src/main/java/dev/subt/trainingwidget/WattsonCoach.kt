@@ -45,7 +45,7 @@ object WattsonCoach : WattsonVoice {
 
     /** Test run: one line, so the voice and the audiobook pause can be checked (retries while the speech engine starts). */
     private fun hello(a: WattsonAudio, tries: Int) {
-        if (tries > 15) return
+        if (tries > 4) return
         a.say("Wattson test. I can hear your sensors. Press End when you're done.") { ok ->
             if (!ok && synchronized(lock) { audio } === a) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ hello(a, tries + 1) }, 2000)
         }

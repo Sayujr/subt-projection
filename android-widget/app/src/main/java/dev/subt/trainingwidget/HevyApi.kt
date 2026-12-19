@@ -72,6 +72,24 @@ object HevyParse {
 
     fun workouts(arr: JSONArray?): List<HevyWorkout> =
         if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map { workout(it) }.sortedBy { it.start }
+
+    /** A workout as far as a change goes: its id and when Hevy last updated it (the whole JSON when it has no updated_at). */
+    private fun changeKey(o: JSONObject?): String? = o?.let { it.optString("id") + "|" + it.optString("updated_at").ifBlank { it.toString() } }
+
+    /**
+     * Hevy's first page of workouts ([page], newest first, [pageSize] a page) is the start of the cached list [cached], unchanged: nothing
+     * was logged, edited or deleted at the top since the cache was read. A page shorter than [pageSize] is the whole list, so the cache
+     * must be that long too.
+     */
+    fun sameTop(page: JSONArray, cached: JSONArray, pageSize: Int = 10): Boolean {
+        val n = page.length()
+        if (cached.length() < n || (n < pageSize && cached.length() != n)) return false
+        for (i in 0 until n) {
+            val k = changeKey(page.optJSONObject(i)) ?: return false
+            if (k != changeKey(cached.optJSONObject(i))) return false
+        }
+        return true
+    }
 }
 
 /** One exercise of a routine the app is about to create: a Hevy exercise template and its sets (weights in kg). */
@@ -106,6 +124,9 @@ class HevyApi(private val key: String) {
     fun workoutCount(): Int = JSONObject(open("/workouts", mapOf("page" to "1", "pageSize" to "1"))).optInt("page_count", 0)
 
     private fun obj(path: String, params: Map<String, String> = emptyMap()) = JSONObject(open(path, params))
+
+    /** The newest workouts (page 1 of [workouts], same page size), to see whether anything changed before reading every page. */
+    fun firstPage(): JSONArray = obj("/workouts", mapOf("page" to "1", "pageSize" to "10")).optJSONArray("workouts") ?: JSONArray()
 
     /** Logged workouts, newest first, up to [maxPages] pages of 10. */
     fun workouts(maxPages: Int = 12): JSONArray {

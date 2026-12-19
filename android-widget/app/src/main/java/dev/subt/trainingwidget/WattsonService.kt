@@ -227,6 +227,7 @@ class WattsonService : Service() {
 
     private fun launch(st: WattsonStart, saved: JSONObject?) {
         start = st
+        runCatching { DebugLog.init(this); DebugLog.wattsonStart(this) }
         mode = if (st.mode == "gym") "gym" else "run"
         // "I'll start on my watch": connected and waiting; the clock starts when Stryd shows running for 10 s
         waiting = st.mode == "watch" && saved == null
@@ -243,7 +244,7 @@ class WattsonService : Service() {
             }
         } else null
         sensors = WattsonSensors(this, st.strydAddress, st.h10Id, st.ecgOn && mode == "run", wantStryd = mode == "run", startMs = startMs).also { s ->
-            s.onState = { name, on -> h.post { pending += WEvent.Sensor(name, on) } }
+            s.onState = { name, on -> h.post { pending += WEvent.Sensor(name, on) }; runCatching { DebugLog.log(this, DebugLog.DEC, "wattson: $name ${if (on) "connected" else "lost"}") } }
             s.start()
         }
         prompt = if (mode == "run") WattsonWatchPrompt(this) else null
@@ -594,6 +595,7 @@ class WattsonService : Service() {
         }.onFailure { Log.e(TAG, "run file failed", it) }
         mode = "idle"
         engine = null; prompt = null
+        runCatching { DebugLog.wattsonEnd(this) }
         broadcast(snapshot(null))
         runCatching { wake?.takeIf { it.isHeld }?.release() }; wake = null
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }

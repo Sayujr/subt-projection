@@ -31,11 +31,29 @@ object GymDay {
     /** A gym session is planned today and not logged yet. */
     fun isGymDay(ctx: Context): Boolean = state(ctx)?.let { it.gymDay && !it.done } == true
 
-    /** Pulls Hevy's workouts into the cache when it's over [maxAgeMin] old (Hevy only: nothing is written anywhere). */
+    private val hevyLock = Any()
+    /** Every page is read again at least this often; in between, an unchanged first page keeps the cached list. */
+    private const val HEVY_FULL_MS = 3 * 3600_000L
+
+    /**
+     * Pulls Hevy's workouts into the cache when it's over [maxAgeMin] old (Hevy only: nothing is written anywhere). One at a time, so
+     * two checks started together read Hevy once. When the newest page matches the cache (nothing logged, edited or deleted at the top)
+     * and every page was read under [HEVY_FULL_MS] ago, the cache is kept instead of reading all pages again.
+     */
     fun refreshHevy(ctx: Context, maxAgeMin: Long = 20) {
-        if (System.currentTimeMillis() - GymStore.hevyAt(ctx) < maxAgeMin * 60_000L) return
-        val key = SecureKey.loadHevy(ctx) ?: return
-        runCatching { GymStore.saveHevy(ctx, HevyApi(key).workouts()) }.onFailure { DebugLog.error("gym check: Hevy refresh failed", it) }
+        synchronized(hevyLock) {
+            if (System.currentTimeMillis() - GymStore.hevyAt(ctx) < maxAgeMin * 60_000L) return
+            val key = SecureKey.loadHevy(ctx) ?: return
+            runCatching {
+                val api = HevyApi(key)
+                val cached = GymStore.hevyRawWorkouts(ctx)
+                val fullAt = GymStore.hevyFullAt(ctx)
+                if (cached != null && System.currentTimeMillis() - fullAt < HEVY_FULL_MS && HevyParse.sameTop(api.firstPage(), cached)) {
+                    GymStore.saveHevy(ctx, cached, fullAt)
+                    DebugLog.decision(ctx, "gym check: Hevy unchanged at the top, cached workouts kept")
+                } else GymStore.saveHevy(ctx, api.workouts())
+            }.onFailure { ErrText.log("gym check: Hevy refresh failed", it) }
+        }
     }
 }
 

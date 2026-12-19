@@ -186,6 +186,6 @@ object NotifyExtras {
         runCatching { LoadNotify.check(ctx) }.onFailure { DebugLog.error("load notifications failed", it) }
         runCatching { GymNotify.check(ctx) }.onFailure { DebugLog.error("gym notifications failed", it) }
         runCatching { MotNotify.check(ctx) }.onFailure { DebugLog.error("motivation notifications failed", it) }
-        runCatching { BikeDrop.check(ctx) }.onFailure { DebugLog.error("bike check failed", it) }
+        runCatching { BikeDrop.check(ctx) }.onFailure { ErrText.log("bike check failed", it) }
     }
 }

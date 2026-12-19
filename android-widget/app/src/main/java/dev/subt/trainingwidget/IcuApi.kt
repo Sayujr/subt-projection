@@ -59,6 +59,8 @@ class IcuApi(private val creds: Credentials) {
         val wantForms = (recent + pastDates.filter { it !in knownForms && DayCache.shouldAsk(LocalDate.parse(it), today, misses[it], nowMs) }.take(45)).distinct()
         val fetched = if (wantForms.isEmpty()) FormFetch(emptyMap(), emptySet()) else runCatching { fetchDayForms(wantForms.map { LocalDate.parse(it) }) }.getOrDefault(FormFetch(emptyMap(), emptySet()))
         val fetchedForms = fetched.found
+        // kept at once: a refresh that fails further on doesn't ask intervals.icu for the same finished days again next time
+        runCatching { DayCache.addForms(fetchedForms.filterKeys { it < todayStr }) }
         val noValues = fetched.none.filter { it !in recent }
         if (noValues.isNotEmpty()) DayCache.saveMisses(DayCache.withMisses(misses, noValues, nowMs))
         val forms = knownForms + fetchedForms

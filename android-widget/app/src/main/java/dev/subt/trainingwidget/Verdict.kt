@@ -94,8 +94,23 @@ object Verdict {
         else -> null
     }
 
+    /** The last call worked out and what it was worked out from: the widgets, notifications and screens of one refresh ask with the same. */
+    // lt1 isn't part of the key: the call doesn't read it ([capHr] ignores it); add it here if that changes
+    private class Memo(val s: Snapshot, val rhr: Double?, val hrv: Double?, val day: LocalDate, val pct: Boolean, val at: Long, val r: Result)
+    @Volatile private var memo: Memo? = null
+    private const val MEMO_MS = 5 * 60_000L
+
+    /** Today's call. Asked again with the same snapshot, readings and day, the call already worked out is returned (worked out and logged once). */
     fun compute(s: Snapshot?, rhrToday: Double? = null, hrvToday: Double? = null, lt1: Int = 153): Result? {
         if (s == null || s.days.isEmpty()) return null
+        val day = LocalDate.now(); val pct = FormCalc.percent; val now = System.currentTimeMillis()
+        memo?.let { m ->
+            if (now - m.at in 0 until MEMO_MS && m.rhr == rhrToday && m.hrv == hrvToday && m.day == day && m.pct == pct && (m.s === s || m.s == s)) return m.r
+        }
+        return computeNow(s, rhrToday, hrvToday, lt1).also { memo = Memo(s, rhrToday, hrvToday, day, pct, now, it) }
+    }
+
+    private fun computeNow(s: Snapshot, rhrToday: Double?, hrvToday: Double?, lt1: Int): Result {
         // Your entered RHR / HRV (Settings) are treated as today's readings; Form, Fitness and Fatigue are yesterday's end of day
         val d = callDay(s, rhrToday, hrvToday)
         val dow = basisDay(s).let { if (it.isEmpty()) "" else " ($it)" }

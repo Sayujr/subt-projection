@@ -5,14 +5,13 @@ import java.io.File
 import java.net.HttpURLConnection
 
 /**
- * Settings → Debug log. Off by default and switched off again after 24 h. While on, the app writes one line per network request
+ * Settings → Debug log. Off by default; once on it stays on until switched off (Wattson also turns it on for the length of a run). While on, the app writes one line per network request
  * (method, path, HTTP status, time, size), per decision (with its inputs), cache hit and error to a rolling file of about 2 MB
  * (the newest lines are kept). Keys, Authorization headers and tokens are redacted before anything is written.
  * Line format: `2026-11-30T09:15:02.123|NET|GET /api/v1/activity/i1 -> 200 120ms 5.1kB`.
  */
 object DebugLog {
     const val MAX_BYTES = 2_000_000L
-    const val AUTO_OFF_MS = 24L * 60 * 60 * 1000
     private const val PREFS = "training_widget"
     private const val K_ON = "debug_log_on"
     private const val K_SINCE = "debug_log_since"
@@ -37,9 +36,7 @@ object DebugLog {
         if (fileOverride != null && ctx == null) return true
         val c = ctx ?: return false
         val sp = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (!sp.getBoolean(K_ON, false)) return false
-        if (now - sp.getLong(K_SINCE, 0L) > AUTO_OFF_MS) { sp.edit().putBoolean(K_ON, false).apply(); return false }
-        return true
+        return sp.getBoolean(K_ON, false)
     }
 
     fun setOn(ctx: Context, on: Boolean) {
@@ -47,11 +44,22 @@ object DebugLog {
         if (on) log(ctx, DEC, "debug log switched on")
     }
 
-    /** Hours left before it switches itself off (0 when off). */
-    fun hoursLeft(ctx: Context, now: Long = System.currentTimeMillis()): Int {
-        if (!isOn(ctx, now)) return 0
-        val since = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(K_SINCE, 0L)
-        return ((AUTO_OFF_MS - (now - since)) / 3_600_000L).toInt().coerceAtLeast(0)
+    private const val K_BY_WATTSON = "debug_log_by_wattson"
+
+    /** Wattson run starts: switch the log on if it is off (and remember that Wattson did it). */
+    fun wattsonStart(ctx: Context) {
+        if (isOn(ctx)) return
+        setOn(ctx, true)
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(K_BY_WATTSON, true).apply()
+        log(ctx, DEC, "debug log switched on for a Wattson run")
+    }
+
+    /** Wattson run ends: switch it back off only if Wattson switched it on. */
+    fun wattsonEnd(ctx: Context) {
+        val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!sp.getBoolean(K_BY_WATTSON, false)) return
+        log(ctx, DEC, "Wattson run over: debug log back off")
+        sp.edit().putBoolean(K_BY_WATTSON, false).putBoolean(K_ON, false).apply()
     }
 
     // ---------------------------------------------------------------- redaction

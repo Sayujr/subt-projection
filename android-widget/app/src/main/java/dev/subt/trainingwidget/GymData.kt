@@ -20,11 +20,16 @@ object GymStore {
     private fun file(ctx: Context, name: String) = File(ctx.filesDir, name)
 
     // ---- Hevy cache
-    fun saveHevy(ctx: Context, workouts: JSONArray) = runCatching {
-        file(ctx, "gym_hevy.json").writeText(JSONObject().put("at", System.currentTimeMillis()).put("workouts", workouts).toString())
+    /** [fullAt]: when every page was last read (now, unless only the first page was checked against the cache). */
+    fun saveHevy(ctx: Context, workouts: JSONArray, fullAt: Long = System.currentTimeMillis()) = runCatching {
+        file(ctx, "gym_hevy.json").writeText(JSONObject().put("at", System.currentTimeMillis()).put("full", fullAt).put("workouts", workouts).toString())
     }
 
     private fun hevyRaw(ctx: Context): JSONObject? = runCatching { JSONObject(file(ctx, "gym_hevy.json").readText()) }.getOrNull()
+    /** The cached workouts as Hevy sent them (newest first), or null when nothing is cached. */
+    fun hevyRawWorkouts(ctx: Context): JSONArray? = hevyRaw(ctx)?.optJSONArray("workouts")
+    /** When every page of Hevy's workouts was last read (a cache from before this was kept: its own time). */
+    fun hevyFullAt(ctx: Context): Long = hevyRaw(ctx)?.let { it.optLong("full", it.optLong("at")) } ?: 0L
     fun hevyWorkouts(ctx: Context): List<HevyWorkout> = HevyParse.workouts(hevyRaw(ctx)?.optJSONArray("workouts"))
     fun hevyAt(ctx: Context): Long = hevyRaw(ctx)?.optLong("at") ?: 0L
 
@@ -283,6 +288,8 @@ class GymIcu(private val creds: Credentials) {
 
     /** The activity's heart-rate stream (one value per second), or empty. */
     fun heartRate(activityId: String): List<Int> = runCatching {
+        // Strava-imported activities (numeric ids) can't be read through the API (HTTP 422): not asked
+        if (GymLink.isStravaId(activityId)) return@runCatching emptyList<Int>()
         val a = JSONArray(call("GET", "/activity/" + URLEncoder.encode(activityId, "UTF-8") + "/streams?types=heartrate"))
         for (i in 0 until a.length()) {
             val s = a.optJSONObject(i) ?: continue

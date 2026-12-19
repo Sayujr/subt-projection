@@ -3963,12 +3963,19 @@ class RulesTest {
         val f = java.io.File.createTempFile("dbg", ".log"); f.deleteOnExit(); f.delete()
         DebugLog.append(f, "should not appear", false)
         assertFalse(f.exists())
-        // off by default through the switch, and it switches itself off after 24 h
+        // off by default through the switch; once on it stays on until switched off
         assertFalse(DebugLog.isOn(ctx))
         DebugLog.setOn(ctx, true)
         assertTrue(DebugLog.isOn(ctx))
-        assertFalse(DebugLog.isOn(ctx, System.currentTimeMillis() + DebugLog.AUTO_OFF_MS + 60_000))
+        assertTrue(DebugLog.isOn(ctx, System.currentTimeMillis() + 7L * 24 * 3_600_000))
+        DebugLog.setOn(ctx, false)
         assertFalse(DebugLog.isOn(ctx))
+        // a Wattson run turns it on and back off; one the user turned on stays on
+        DebugLog.wattsonStart(ctx); assertTrue(DebugLog.isOn(ctx))
+        DebugLog.wattsonEnd(ctx); assertFalse(DebugLog.isOn(ctx))
+        DebugLog.setOn(ctx, true); DebugLog.wattsonStart(ctx); DebugLog.wattsonEnd(ctx)
+        assertTrue(DebugLog.isOn(ctx))
+        DebugLog.setOn(ctx, false)
         DebugLog.clear(ctx)
     }
 

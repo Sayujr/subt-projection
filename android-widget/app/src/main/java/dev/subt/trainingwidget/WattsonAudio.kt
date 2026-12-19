@@ -82,9 +82,15 @@ class WattsonAudio(private val ctx: Context, private val betweenReps: String, pr
     // ---------------------------------------------------------------- speech
 
     /** Says [text]; [result] gets true once said, false when it could not be said now (another app still playing, no speech engine). */
+    /** After a line could not be said (the book did not pause in time), no new try before this time: the book is never paused over and over. */
+    private var quietUntil = 0L
+
+    private fun dlog(msg: String) { runCatching { DebugLog.log(ctx, DebugLog.DEC, "wattson audio: $msg") } }
+
     fun say(text: String, result: (Boolean) -> Unit) = main.post {
         val t = tts
         if (!ttsReady || t == null || busy) { result(false); return@post }
+        if (System.currentTimeMillis() < quietUntil) { result(false); return@post }
         onDone = result
         if (player?.isPlaying == true) {
             // our own push music holds focus: duck it and speak
@@ -98,13 +104,25 @@ class WattsonAudio(private val ctx: Context, private val betweenReps: String, pr
             .setOnAudioFocusChangeListener { }.build()
         speechFocus = req
         val granted = am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        if (!granted) { giveBackSpeechFocus(); trying = false; onDone = null; result(false); return@post }
+        if (!granted) {
+            giveBackSpeechFocus(); trying = false; onDone = null
+            quietUntil = System.currentTimeMillis() + RETRY_AFTER_MS
+            dlog("focus refused, next try in 30 s: \"$text\"")
+            result(false); return@post
+        }
         val began = System.currentTimeMillis()
         val check = object : Runnable {
             override fun run() {
-                if (!othersPlaying()) { trying = false; speakNow(t, text); return }
-                if (System.currentTimeMillis() - began >= 700) {
+                // speak only once nothing else is coming out of the speaker: never over the book
+                if (!othersPlaying()) {
+                    trying = false
+                    dlog("book quiet after ${System.currentTimeMillis() - began} ms, saying: \"$text\"")
+                    speakNow(t, text); return
+                }
+                if (System.currentTimeMillis() - began >= WAIT_QUIET_MS) {
                     giveBackSpeechFocus(); trying = false
+                    quietUntil = System.currentTimeMillis() + RETRY_AFTER_MS
+                    dlog("book still playing after 3 s, not said, next try in 30 s: \"$text\"")
                     val r = onDone; onDone = null; r?.invoke(false)
                     return
                 }
@@ -137,13 +155,23 @@ class WattsonAudio(private val ctx: Context, private val betweenReps: String, pr
 
     /** Another app (the book, a podcast, music) is still playing. Wattson's own push music never counts (it isn't playing in book time). */
     private fun othersPlaying(): Boolean = runCatching {
+        // what is actually coming out of the speaker (a paused book does not count); then any active media player of another app
+        if (am.isMusicActive) return@runCatching true
         am.activePlaybackConfigurations.any {
             when (it.audioAttributes.usage) {
-                AudioAttributes.USAGE_MEDIA, AudioAttributes.USAGE_GAME, AudioAttributes.USAGE_UNKNOWN, AudioAttributes.USAGE_ASSISTANT -> true
+                AudioAttributes.USAGE_MEDIA, AudioAttributes.USAGE_GAME, AudioAttributes.USAGE_UNKNOWN -> false
+                AudioAttributes.USAGE_ASSISTANT -> true
                 else -> false
             }
         }
     }.getOrDefault(false)
+
+    companion object {
+        /** How long to wait for the book to pause before giving up on a line. */
+        const val WAIT_QUIET_MS = 3_000L
+        /** After a line could not be said: no new try (and no new pause of the book) for this long. */
+        const val RETRY_AFTER_MS = 30_000L
+    }
 
     // ---------------------------------------------------------------- push music
 

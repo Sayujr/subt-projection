@@ -64,11 +64,25 @@ object DayCache {
 
     private const val K_MISS = "form_miss"
     private const val K_TOTALS = "day_totals"
+    /** The same key and format as the app's Form cache (date → [Fitness, Fatigue, Form] as intervals.icu answered). */
+    private const val K_FORMS = "form_cache"
 
     fun misses(): Map<String, Miss> = decodeMisses(store?.load(K_MISS))
     fun saveMisses(m: Map<String, Miss>) { store?.save(K_MISS, encodeMisses(m)) }
     fun totals(): Map<String, LoadTotals.Tot> = decodeTotals(store?.load(K_TOTALS))
     fun saveTotals(m: Map<String, LoadTotals.Tot>) { store?.save(K_TOTALS, encodeTotals(m.entries.sortedBy { it.key }.takeLast(400).associate { it.key to it.value })) }
+
+    /**
+     * Finished days' Fitness, Fatigue and Form as intervals.icu answered them, kept as soon as they arrive, so a refresh that fails
+     * later on doesn't ask for the same days again next time (the snapshot keeps them too once it is saved).
+     */
+    fun addForms(found: Map<String, Triple<Double, Double, Double>>) {
+        val st = store ?: return
+        if (found.isEmpty()) return
+        val o = runCatching { JSONObject(st.load(K_FORMS) ?: "{}") }.getOrDefault(JSONObject())
+        found.forEach { (k, v) -> o.put(k, JSONArray().put(v.first).put(v.second).put(v.third)) }
+        st.save(K_FORMS, o.toString())
+    }
 
     /** A change was written to intervals.icu for [date]: its cached totals are not trusted any more. */
     fun forgetTotals(date: String) { val t = totals(); if (date in t) saveTotals(t - date) }

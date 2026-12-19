@@ -44,9 +44,9 @@ class DebugLogActivity : Activity() {
         col.removeAllViews()
         val all = DebugLog.read(this)
         val on = DebugLog.isOn(this)
-        ui.header(col, "Debug log", (if (on) "On · switches off in ${DebugLog.hoursLeft(this)} h" else "Off") + " · ${all.size} lines")
+        ui.header(col, "Debug log", (if (on) "On until you switch it off" else "Off") + " · ${all.size} lines")
         val c = ui.card(col)
-        ui.text(c, "Records requests (path, status, time, size, never keys), decisions with their inputs, cache hits and errors, in a rolling file of about 2 MB. Switches itself off after 24 hours.", 12.5f, GymColors.DIM)
+        ui.text(c, "Records requests (path, status, time, size, never keys), decisions with their inputs, cache hits and errors, in a rolling file of about 2 MB. Stays on until you switch it off; a Wattson run turns it on for the run.", 12.5f, GymColors.DIM)
         ui.button(c, if (on) "Switch off" else "Switch on", primary = !on) { DebugLog.setOn(this, !on); render() }
         ui.chipRow(col, DebugLog.Filter.entries.map { f -> ui.chip(f.label, f == filter) { filter = f; render() } })
         val lines = DebugLog.filtered(all, filter)

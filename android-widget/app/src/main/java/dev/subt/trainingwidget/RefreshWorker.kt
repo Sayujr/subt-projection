@@ -12,6 +12,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
@@ -21,9 +22,29 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         const val FORCE = "force"
         /** Set on refreshes the user asked for (they always run); everything else is background and sleeps in [QuietHours]. */
         const val USER = "user"
+
+        /**
+         * One refresh at a time in this process (the hourly job, the widget / alarm refreshes and the user's own can be started together):
+         * a background refresh that finds one running skips, as that one is fetching the same data; one the user asked for waits for it
+         * to finish and then runs in full.
+         */
+        private val running = Mutex()
     }
 
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+    override suspend fun doWork(): Result {
+        if (inputData.getBoolean(USER, false)) running.lock()
+        else if (!running.tryLock()) {
+            DebugLog.decision(applicationContext, "worker: background refresh skipped (a refresh is already running)")
+            return Result.success()
+        }
+        try {
+            return refresh()
+        } finally {
+            running.unlock()
+        }
+    }
+
+    private suspend fun refresh(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
         if (!inputData.getBoolean(USER, false) && !QuietHours.backgroundMayRun()) {
             // quiet hours (23:00-06:00): no background refresh; only the 19:00 bike rule may still act
@@ -42,7 +63,7 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                 DebugLog.error("worker refresh: API key rejected", e)
                 Prefs.setError(ctx, "check API key")
             } catch (e: Exception) {
-                DebugLog.error("worker refresh failed", e)
+                ErrText.log("worker refresh failed", e)
                 Prefs.setError(ctx, "offline")
             }
         }
