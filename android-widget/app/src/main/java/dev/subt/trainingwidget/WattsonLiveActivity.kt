@@ -222,6 +222,7 @@ class WattsonLiveActivity : Activity() {
         add("cadence", "spm", x?.cadenceSpm?.roundToInt()?.toString() ?: "–")
         add("dfa", "α1", x?.dfaA1?.let { String.format(java.util.Locale.US, "%.2f", it) } ?: "–")
         add("gct", "GCT ms", x?.gctMsChest?.roundToInt()?.toString() ?: "–")
+        add("fp", "form %", x?.strydExtra?.get("formPower")?.let { fp -> w?.takeIf { it > 0 }?.let { (fp / it * 100).roundToInt().toString() } } ?: "–")
         line.text = s.lastLine?.let { "“$it”" } ?: ""
         showRace(s)
         talkBtn.text = if (s.talkOn) "Talk ●" else "Talk"

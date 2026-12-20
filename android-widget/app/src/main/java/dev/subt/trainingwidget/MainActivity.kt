@@ -295,6 +295,7 @@ class MainActivity : Activity() {
                 pm.menu.add(0, 97, 97, "🏋   Gym")
                 pm.menu.add(0, 94, 94, "🍽   Food")
                 pm.menu.add(0, 93, 93, "📈   Trends")
+                pm.menu.add(0, 89, 93, "◔   Mechanics")
                 pm.menu.add(0, 92, 92, "⚠   Needs a look")
                 pm.menu.add(0, 91, 91, "📅   Calendar")
                 pm.menu.add(0, 90, 90, "↕   Reorder Today")
@@ -310,6 +311,7 @@ class MainActivity : Activity() {
                     else if (item.itemId == 97) startActivity(Intent(this@MainActivity, GymActivity::class.java))
                     else if (item.itemId == 94) FoodActivity.open(this@MainActivity)
                     else if (item.itemId == 93) TrendsActivity.open(this@MainActivity)
+                    else if (item.itemId == 89) MechanicsActivity.open(this@MainActivity)
                     else if (item.itemId == 92) Issues.openNow(this@MainActivity)
                     else if (item.itemId == 91) CalendarActivity.open(this@MainActivity)
                     else if (item.itemId == 90) HomeReorder.open(this@MainActivity) { if (tab == Tab.HOME) drawContent() }

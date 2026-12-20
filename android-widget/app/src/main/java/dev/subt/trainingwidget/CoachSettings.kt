@@ -18,9 +18,9 @@ object CoachPrefs {
     fun talk(ctx: Context, t: WRunType): WTalk = runCatching { WTalk.valueOf(sp(ctx).getString("talk_${t.name}", null) ?: "CHATTY") }.getOrDefault(WTalk.CHATTY)
     fun setTalk(ctx: Context, t: WRunType, v: WTalk) = sp(ctx).edit().putString("talk_${t.name}", v.name).apply()
 
-    /** Extra numbers on the live screen besides power and heart rate (always shown): "cadence", "dfa", "gct". */
+    /** Extra numbers on the live screen besides power and heart rate (always shown): "cadence", "dfa", "gct", "fp" (Stryd form power, % of power; off by default). */
     // Power and heart rate are always on the live screen (you run by them); these are the extras. No pace.
-    val METRICS = listOf("cadence" to "Cadence", "dfa" to "α1", "gct" to "GCT")
+    val METRICS = listOf("cadence" to "Cadence", "dfa" to "α1", "gct" to "GCT", "fp" to "Form power")
     private val METRIC_DEFAULT = setOf("cadence", "dfa")
     fun metrics(ctx: Context, t: WRunType): Set<String> = sp(ctx).getStringSet("metrics_${t.name}", null) ?: METRIC_DEFAULT
     fun setMetrics(ctx: Context, t: WRunType, v: Set<String>) = sp(ctx).edit().putStringSet("metrics_${t.name}", HashSet(v)).apply()

@@ -46,6 +46,7 @@ class TrendsActivity : Activity() {
     private fun render() {
         col.removeAllViews()
         ui.header(col, "Trends", "intervals.icu load and distance · steps")
+        ui.text(col, "Running mechanics ›", 14f, GymColors.LINK).apply { setPadding(0, 0, 0, ui.dp(8)); setOnClickListener { MechanicsActivity.open(this@TrendsActivity) } }
         val d = data
         if (d == null) { ui.text(col, error?.let { "Couldn't read intervals.icu: $it" } ?: "Reading intervals.icu…", 14f, if (error != null) GymColors.BAD else GymColors.DIM, top = 8); stepsCard(); return }
         val (loads, runs) = d

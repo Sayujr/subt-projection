@@ -621,6 +621,7 @@ class WorkoutActivity : Activity() {
             metric(c, if (ride) "Speed" else "Pace", PACE, spd(wk.speed.avg, ride), "Min ${spd(wk.speed.min, ride, false)} · Max ${spd(wk.speed.max, ride, false)}")
             metric(c, "Heart rate", HEART, bpm(wk.hr.avg), "Min ${wk.hr.min?.roundToInt() ?: "–"} · Max ${wk.hr.max?.roundToInt() ?: "–"}")
             if (!ride) cadenceRow(c, det)
+            if (!ride) MechPostRun.row(this, c, det.id.ifEmpty { id })
             // An easy run: every planned step, no warm-up or recoveries, and targets well under threshold (or HR targets)
             val ftpD = det.ftp
             val easyRun = allSteps && (wk.hrTarget || (ftpD != null && wk.loW != null && wk.hiW != null && (wk.loW + wk.hiW) / 2 < 0.8 * ftpD))
