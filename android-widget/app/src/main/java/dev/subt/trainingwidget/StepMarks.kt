@@ -6,7 +6,8 @@ import org.json.JSONObject
 /**
  * Step kinds you marked by hand on the workout page (long-press a step): warm-up, work, test, recovery or cool-down.
  * A mark beats both the plan and the guesses, is kept per activity id + step index ([WorkoutDetail.Step.index]) in a small JSON
- * in SharedPreferences, and lives on this phone only: nothing is written to intervals.icu.
+ * in SharedPreferences, and lives on this phone. The step sheet's boxes can also fix the planned workout in intervals.icu or save a
+ * library copy ([StepFix]); the mark itself is never sent.
  */
 object StepMarks {
     private const val PREFS = "training_widget"

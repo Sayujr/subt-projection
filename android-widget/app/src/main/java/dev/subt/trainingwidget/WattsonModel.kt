@@ -169,6 +169,8 @@ data class WattsonStart(
     val raceDistM: Double? = null, val targetASec: Int? = null, val targetBSec: Int? = null,
     /** Test run: sensors, live screen and voice only; nothing is kept or sent anywhere when it ends. */
     val test: Boolean = false,
+    /** Race / time trial: the power target from the workout notes ("Targets: 19:59, 370 W"); only spoken, the band still judges. */
+    val powerTargetW: Int? = null,
 ) {
     fun toBundle(): Bundle = Bundle().apply { putString("json", toJson().toString()) }
     fun toJson(): JSONObject = JSONObject().putOpt("plan", plan?.toJson()).put("mode", mode)
@@ -176,13 +178,15 @@ data class WattsonStart(
         .put("ecg", ecgOn).put("audio", audioBetweenReps).putOpt("heatF", heatF).putOpt("dewF", dewF).put("lt1", lt1)
         .put("easyCap", easyHrCap).put("subtCap", subtHrCap).put("cadFloor", cadenceFloor).put("cadWarn", cadenceWarn)
         .putOpt("raceM", raceDistM).putOpt("tA", targetASec).putOpt("tB", targetBSec).put("test", test)
+        .putOpt("tW", powerTargetW)
     companion object {
         fun fromJson(o: JSONObject) = WattsonStart(o.optJSONObject("plan")?.let { WPlan.fromJson(it) }, o.getString("mode"),
             o.optJSONObject("talk")?.let { t -> t.keys().asSequence().associate { WRunType.valueOf(it) to WTalk.valueOf(t.getString(it)) } } ?: emptyMap(),
             o.optString("stryd").ifEmpty { null }, o.optString("h10").ifEmpty { null }, o.optBoolean("ecg"), o.optString("audio", "book"),
             if (o.has("heatF")) o.getDouble("heatF") else null, if (o.has("dewF")) o.getDouble("dewF") else null, o.optInt("lt1", 135),
             o.optInt("easyCap", 135), o.optInt("subtCap", 172), o.optInt("cadFloor", 174), o.optInt("cadWarn", 170),
-            if (o.has("raceM")) o.getDouble("raceM") else null, if (o.has("tA")) o.getInt("tA") else null, if (o.has("tB")) o.getInt("tB") else null, o.optBoolean("test"))
+            if (o.has("raceM")) o.getDouble("raceM") else null, if (o.has("tA")) o.getInt("tA") else null, if (o.has("tB")) o.getInt("tB") else null, o.optBoolean("test"),
+            powerTargetW = if (o.has("tW")) o.getInt("tW") else null)
     }
 }
 

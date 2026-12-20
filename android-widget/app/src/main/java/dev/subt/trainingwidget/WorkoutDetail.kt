@@ -59,6 +59,8 @@ object WorkoutDetail {
         val marked: Boolean = false,
         /** Seconds with HR under 165, 165–168, 168–172 and 172 or over (all samples of the step), null without HR. */
         val hrBandSec: List<Double>? = null,
+        /** The planned step this lap was matched to: its place in the plan (0-based, repeats expanded), -1 when none. See [StepFix]. */
+        val planIndex: Int = -1,
     ) {
         /** The power range is not an intervals.icu target: it comes from a note or the Easy band. */
         val derivedPower get() = note != null || easyBand
@@ -782,6 +784,7 @@ object WorkoutDetail {
                 marked = overrides.containsKey(i + 1),
                 hrBandSec = if (has && hn > 0) listOf(cut(heart, vel, from, to, 0.0, 165.0).first, cut(heart, vel, from, to, 165.0, 168.0).first,
                     cut(heart, vel, from, to, 168.0, 172.0).first, cut(heart, vel, from, to, 172.0, null).first) else null,
+                planIndex = if (p == null) -1 else plan.indexOfFirst { it === p },
             )
         }
         if (powerBars) runCatching {

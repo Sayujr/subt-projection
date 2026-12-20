@@ -233,7 +233,7 @@ class WattsonService : Service() {
         waiting = st.mode == "watch" && saved == null
         runningSecs = 0
         // race mode: a race or time trial with a distance
-        race = if (mode == "run") st.raceDistM?.takeIf { it > 0 }?.let { WattsonRace(it, st.targetASec, st.targetBSec) } else null
+        race = if (mode == "run") st.raceDistM?.takeIf { it > 0 }?.let { WattsonRace(it, st.targetASec, st.targetBSec, st.powerTargetW) } else null
         raceState = null
         val plan = st.plan ?: emptyPlan()
         engine = if (mode == "run") WattsonEngine(plan).also { e ->

@@ -137,10 +137,10 @@ object Library {
 
     fun addToDay(ctx: Context, it: Item, date: LocalDate) = addToDay(ctx, it.name, it.type, it.description, it.seconds, date)
 
-    /** Saves a new workout in [folderId]. Undo removes it. */
-    fun create(ctx: Context, folderId: Long, name: String, type: String, text: String): FixLog.Rec = IcuWriteLock.hold {
+    /** Saves a new workout in [folderId] (null: no folder). Undo removes it. */
+    fun create(ctx: Context, folderId: Long?, name: String, type: String, text: String): FixLog.Rec = IcuWriteLock.hold {
         val c = guard(ctx)
-        val body = JSONObject().put("folder_id", folderId).put("name", name).put("type", type).put("description", text)
+        val body = JSONObject().putOpt("folder_id", folderId).put("name", name).put("type", type).put("description", text)
         val id = JSONObject(IcuHttp.request(c, "POST", "/athlete/${ath(c)}/workouts", body)).getLong("id")
         val rec = FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), LocalDate.now().toString(), FixLog.Why.LIBRARY, FixLog.Kind.LIBRARY_CREATED,
             id.toString(), "Library: added $name", null, JSONObject().put("name", name))

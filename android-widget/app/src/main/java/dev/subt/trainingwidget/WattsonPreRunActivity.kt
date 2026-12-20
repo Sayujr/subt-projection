@@ -46,6 +46,12 @@ class WattsonPreRunActivity : Activity() {
     private var targetA: String = ""
     private var targetB: String = ""
     private var raceLoaded = false
+    // time trial / CP test: the power target, and the "Targets: 19:59, 370 W" line read from the workout notes in intervals.icu
+    private var targetW: String = ""
+    private var notesState = "idle"   // idle, loading, ok, failed
+    private var notesTargets: TtTargets.Targets? = null
+    private var editedA = false
+    private var editedW = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,8 +66,51 @@ class WattsonPreRunActivity : Activity() {
         audio = CoachPrefs.audio(this)
         w?.let { ecg = CoachPrefs.ecg(this, WattsonPlanner.runType(it)) }
         render()
+        loadNotes()
         w?.let { run -> WattsonPlanner.fetchPlan(this, run) { p -> runOnUiThread { plan = p; loading = false; if (!isFinishing) render() } } } ?: run { loading = false }
         checkSensors()
+    }
+
+    /** A TT or CP test: reads the Targets line from the workout notes, so the fields are filled in. */
+    private fun loadNotes() {
+        val run = w ?: return
+        val ev = run.eventId ?: return
+        if (!TtNotes.isTtOrCpTest(run.name) || notesState == "loading") return
+        notesState = "loading"
+        val app = applicationContext
+        Thread {
+            val r = runCatching { TtNotes.fetch(app, ev) }
+            runOnUiThread {
+                r.onSuccess { d -> notesTargets = TtTargets.parse(d); notesState = "ok"; applyNotes() }
+                    .onFailure { notesState = "failed"; DebugLog.error("targets from the notes of event $ev", it) }
+                if (!isFinishing) render()
+            }
+        }.start()
+    }
+
+    /** Targets already in the notes fill the fields (unless you have typed in them). */
+    private fun applyNotes() {
+        val t = notesTargets ?: return
+        if (!editedA) t.timeSec?.let { targetA = TtTargets.clock(it) }
+        if (!editedW) t.powerW?.let { targetW = it.toString() }
+    }
+
+    /** The targets typed here differ from the notes (and the notes could be read). */
+    private fun targetsChanged(): Boolean = notesState == "ok" && w?.eventId != null &&
+        TtTargets.fromFields(targetA, targetW) != (notesTargets ?: TtTargets.Targets(null, null))
+
+    /** Writes the typed targets into the workout notes in the background (Undo in the change log). */
+    private fun saveNotes(then: ((TtNotes.Saved) -> Unit)? = null) {
+        val ev = w?.eventId ?: return
+        val t = TtTargets.fromFields(targetA, targetW)
+        val app = applicationContext
+        Thread {
+            val r = runCatching { TtNotes.save(app, ev, t) }.getOrElse { TtNotes.Saved("Couldn't save to the workout notes: ${it.message ?: it.javaClass.simpleName}", null, null) }
+            runOnUiThread {
+                if (r.recId != null) notesTargets = TtTargets.parse(r.notes)
+                if (then != null) then(r) else android.widget.Toast.makeText(app, r.message + if (r.recId != null) " · Undo in the change log" else "", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }.start()
     }
 
     private fun checkSensors() {
@@ -140,7 +189,8 @@ class WattsonPreRunActivity : Activity() {
         // race or time trial: distance and A / B targets, for race mode (pace and time goals)
         val p0 = plan
         val distStep = p0?.steps?.filter { it.kind.isWork && (it.distanceM ?: 0.0) >= 800 }?.maxByOrNull { it.distanceM ?: 0.0 }
-        if (type == WRunType.RACE || distStep != null) {
+        val ttOrCp = TtNotes.isTtOrCpTest(run.name)
+        if (type == WRunType.RACE || distStep != null || ttOrCp) {
             if (!raceLoaded) {
                 raceLoaded = true
                 val sp = getSharedPreferences("wattson_coach", MODE_PRIVATE)
@@ -148,6 +198,8 @@ class WattsonPreRunActivity : Activity() {
                 raceKm = sp.getString("race_km_$key", null) ?: (distStep?.distanceM ?: run.plannedDistanceM?.takeIf { it > 0 })?.let { fmtKm(it / 1000) } ?: kmFromName(run.name) ?: ""
                 targetA = sp.getString("race_a_$key", null) ?: ""
                 targetB = sp.getString("race_b_$key", null) ?: ""
+                targetW = sp.getString("race_w_$key", null) ?: ""
+                applyNotes()
             }
             val rc = ui.card(col)
             ui.label(rc, "Race mode", "For races and time trials: Wattson tells you every km split and where it puts you against A and B. With 600, 400, 200 and 100 m to go it pushes only if a target is within reach (A within 10 s, else B within 15 s); otherwise it stays quiet. Distance comes from Stryd. Pace is only used in race mode.")
@@ -165,12 +217,19 @@ class WattsonPreRunActivity : Activity() {
                 }, LinearLayout.LayoutParams(ui.dp(130), LinearLayout.LayoutParams.WRAP_CONTENT))
                 rc.addView(r)
             }
+            if (ttOrCp) ui.text(rc, when (notesState) {
+                "loading" -> "Reading targets from the workout notes…"
+                "failed" -> "Couldn't read the workout notes; type the targets here."
+                else -> "Targets from the workout notes:"
+            }, 13f, GymColors.DIM, top = 4)
             field("Distance (km)", raceKm, "5") { raceKm = it }
-            field("A target", targetA, "19:45") { targetA = it }
+            field("A target", targetA, "19:45") { targetA = it; editedA = true }
+            if (ttOrCp) field("Power target (W)", targetW, "370") { targetW = it; editedW = true }
             field("B target", targetB, "20:00") { targetB = it }
             val d = raceKm.replace(",", ".").toDoubleOrNull()
             fun paceOf(t: String): String? = secs(t)?.let { sec -> d?.takeIf { it > 0 }?.let { km -> val p = (sec / km).roundToInt(); "${WattsonRace.clock(p)} /km · ${WattsonRace.clock((p * 1.609344).roundToInt())} /mi" } }
             listOfNotNull(paceOf(targetA)?.let { "A: $it" }, paceOf(targetB)?.let { "B: $it" }).takeIf { it.isNotEmpty() }?.let { ui.text(rc, it.joinToString("\n"), 12.5f, GymColors.DIM, top = 4) }
+            if (ttOrCp) ttCards(rc, p0)
         }
 
         // audio and ECG for this run
@@ -185,21 +244,63 @@ class WattsonPreRunActivity : Activity() {
         ui.text(col, "On your watch: Wattson waits and starts its clock when it sees you running.", 12f, GymColors.FAINT, top = 6)
     }
 
+    /** Time trial / CP test: the band note, what Wattson says about the power target, and the Targets line in the workout notes. */
+    private fun ttCards(rc: LinearLayout, p: WPlan?) {
+        val band = p?.steps?.filter { it.kind.isWork && it.loW != null }?.maxByOrNull { it.distanceM ?: it.seconds.toDouble() }
+            ?.let { "${it.loW!!.roundToInt()}–${it.hiW?.roundToInt()} W" }
+        if (band != null) ui.text(rc, "Band still judged as in the workout: $band", 12f, GymColors.FAINT, top = 6)
+        val t = TtTargets.fromFields(targetA, targetW)
+        t.powerW?.let { pw ->
+            val wc = ui.card(col)
+            ui.label(wc, "What Wattson says", "The power target is only spoken. The workout's own band still decides in band or out of band. Nothing negative, ever (the race rule).")
+            val lines = listOfNotNull(
+                "“1 km ${t.timeSec?.let { s -> raceKm.replace(",", ".").toDoubleOrNull()?.takeIf { it > 0 }?.let { km -> WattsonRace.clock((s / km).roundToInt()) } } ?: "3:59"}. $pw watts, right on it.”",
+                t.timeSec?.let { s -> "“Halfway ${WattsonRace.clock(s / 2)}, on ${TtTargets.clock(s)} pace.”" },
+                "“Settle into $pw.”  (only if under)",
+            )
+            ui.text(wc, lines.joinToString("\n"), 13f, top = 4)
+            ui.text(wc, "Nothing negative, ever (race rule).", 12f, GymColors.FAINT, top = 4)
+        }
+        if (w?.eventId == null) return
+        val nc = ui.card(col)
+        ui.label(nc, "In intervals.icu (workout notes)")
+        val line = TtTargets.line(t)
+        ui.text(nc, line ?: "No targets yet", 15f, if (line != null) GymColors.GOOD else GymColors.DIM, bold = line != null, top = 4)
+        ui.text(nc, "Entered here → written into the workout notes; already in the notes → filled in here.", 12f, GymColors.DIM, top = 4)
+        if (targetsChanged()) ui.smallButtons(nc, listOf(Triple("Save to workout notes", false) { saveNotes { r ->
+            if (isFinishing) return@saveNotes
+            render()
+            val b = android.app.AlertDialog.Builder(this).setMessage(r.message).setPositiveButton("OK", null)
+            val id = r.recId
+            if (id != null) b.setNegativeButton("Undo") { _, _ ->
+                val app = applicationContext
+                Thread {
+                    val msg = runCatching { IcuUndo.run(app, IcuUndo.fix(listOf(id))) }.getOrElse { "Couldn't undo: ${it.message ?: "network error"}" }
+                    runOnUiThread { android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_LONG).show(); notesState = "idle"; loadNotes() }
+                }.start()
+            }
+            b.show()
+        } }))
+    }
+
     private fun start(mode: String) {
         val run = w ?: return
         val p = plan ?: WattsonPlanner.planFrom(null, run, WattsonPlanner.cp(this))
         var st = WattsonPlanner.buildStart(this, p, mode, ecg, audio, WattsonPlanner.weather(this))
         val km = raceKm.replace(",", ".").toDoubleOrNull()?.takeIf { it > 0 }
         if (raceLoaded && km != null) {
-            st = st.copy(raceDistM = km * 1000, targetASec = secs(targetA), targetBSec = secs(targetB))
+            st = st.copy(raceDistM = km * 1000, targetASec = secs(targetA), targetBSec = secs(targetB), powerTargetW = TtTargets.parsePower(targetW))
             // the race step (its distance is the race distance) is a work step that ends at the distance, whatever intervals.icu flags it as
             st.plan?.let { pl ->
                 val idx = pl.steps.indexOfFirst { it.distanceM?.let { m -> kotlin.math.abs(m - km * 1000) < km * 100 } == true }
                 if (idx >= 0) st = st.copy(plan = pl.copy(steps = pl.steps.mapIndexed { i, x -> if (i == idx) x.copy(kind = WStepKind.WORK, seconds = 0) else x }))
             }
             val key = run.eventId?.toString() ?: run.date
-            getSharedPreferences("wattson_coach", MODE_PRIVATE).edit().putString("race_km_$key", raceKm).putString("race_a_$key", targetA).putString("race_b_$key", targetB).apply()
+            getSharedPreferences("wattson_coach", MODE_PRIVATE).edit().putString("race_km_$key", raceKm).putString("race_a_$key", targetA).putString("race_b_$key", targetB)
+                .putString("race_w_$key", targetW).apply()
         }
+        // typed targets that differ from the notes go into the workout notes (Undo in the change log)
+        if (raceLoaded && targetsChanged()) saveNotes()
         runCatching { WattsonLink.send(this, WattsonLink.ACTION_START, st.toBundle()) }
             .onFailure { ui.toast("Couldn't start the coach: ${it.message ?: it.javaClass.simpleName}"); return }
         WattsonLiveActivity.open(this)
