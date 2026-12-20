@@ -1,3 +1,9 @@
+- Load chooser on runs with power: pick HR, Power, Pace, Typical (your usual pick, learned from your edits) or your own number. Next morning, one reminder if the load is still the HR load; type a number right in the notice. Undo in Changes.
+- Mechanics: fatigue signature overlays your last 6 steady long runs (power-adjusted, no gaps, interval sessions left out); 8-week stiffness × form power trail and runs per quadrant by month; every time chart scrubs and opens the run.
+- Mechanics: real shoe names; strides only from marked steps of 30 s or less; new hill sprints vs normal runs; impact card says when recording started; grades now read "research strength"; clearer watts lost to form.
+- Form power ratio, air power, Stryd temperature and humidity now come from intervals.icu. Stryd wins over Garmin whenever both record the same metric.
+- Add to Tuesday: plyo ideas go onto Tuesday's gym workout in intervals.icu when Spring is low, with Undo.
+- New alerts: Stryd CP more than 10 W above your intervals.icu CP (your setting is never changed), and a monthly mechanics report on the 1st.
 - New Mechanics page (More › Mechanics, or Trends): Stryd form scored against your own 90 days, Protect/Perform gauge, radar, 8-week trends, fatigue signature, shoes, hills, form power, race readiness before A/B races.
 - Long-run report after runs of 90 min or more: card, notification and early-vs-late table. New Durability, Engine, Fueling and Effort pages (Fitness).
 - Add RPE and Add carbs on any run, saved to intervals.icu only when empty, with Undo. Carbs prompt after long runs, TTs and races. Wattson fuel reminders every 25 min on long runs (On/Off in Fueling).
