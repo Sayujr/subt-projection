@@ -125,6 +125,8 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         runCatching { PhaseStore.withRunProfile(ctx) { FoodUi.notifyIfDue(ctx) } }.onFailure { DebugLog.error("food reminder failed", it) }
         runCatching { LtWatch.checkIfDue(ctx) }.onFailure { DebugLog.error("lt watch failed", it) }
         runCatching { LongRunNotify.checkIfDue(ctx) }.onFailure { DebugLog.error("long-run notice failed", it) }
+        runCatching { StrydCpAlert.checkIfDue(ctx) }.onFailure { DebugLog.error("Stryd CP alert failed", it) }
+        runCatching { MechMonthlyNotify.checkIfDue(ctx) }.onFailure { DebugLog.error("monthly mechanics notice failed", it) }
         runCatching { RaceMorning.run(ctx) }.onFailure { DebugLog.error("race morning notification failed", it) }
         runCatching { WidgetNudge.run(ctx) }.onFailure { DebugLog.error("widget reminder failed", it) }
         runCatching { IcuUndo.notifyChanges(ctx) }

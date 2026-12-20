@@ -96,6 +96,10 @@ object NotifySettings {
         Cat("taper", "Taper off target", "Race-morning Fatigue projected above your range (last 7 days)", true, null, group = G_OTHER, example = "Taper off target for the 10K"),
         Cat("streak", "Weekly streak result", "Mondays", true, null, group = G_OTHER, example = "Week passed: streak now 6 weeks."),
         Cat("update", "App update ready", "A new version is ready in Settings → App updates", true, null, group = G_OTHER, example = "Training Today 1.200 is ready"),
+        Cat("stryd_cp", "Stryd CP above yours", "When the latest run's Stryd CP is more than 10 W above the CP set in intervals.icu; once per new Stryd CP. Only an alert: your setting is never changed", true, null, group = G_OTHER,
+            example = "Stryd CP is 12 W above yours\nStryd 363 W · intervals.icu 351 W.\nYour setting is not changed."),
+        Cat("mech_monthly", "Monthly mechanics report", "On the 1st of each month (never in quiet hours): last month's running mechanics in two lines, with Open report and Share", true, 9 * 60 + 10, group = G_OTHER,
+            example = "December mechanics report\nSpring 39% → 45% · Hold 42% · form 31.3%\nBest: smoother form. Watch: slip point earlier."),
         // ---- Travel mode (only while a trip is on) and steps
         Cat("travel_plan", "Travel: plan for tomorrow", "The evening before each travel day: mark the busy parts, get run suggestions (nothing is written until you tap Save)", true, 20 * 60,
             group = G_OTHER, example = "What's the plan for tomorrow?"),
@@ -119,6 +123,8 @@ object NotifySettings {
         "travel_plan", "travel_long", "travel_steps", "travel_home", "travel_upnext", "steps_risk", "race_morning", "widget_nudge")
     /** Added later (default on); kept apart from [NEW_KEYS] so other additions merge cleanly. */
     private val BOOST_KEYS = setOf("boost")
+    /** Stryd CP alert and monthly mechanics report (default on). */
+    private val MECH_NOTIFY_KEYS = setOf("stryd_cp", "mech_monthly")
 
     const val ALERTS_FROM_DEFAULT = 9 * 60
 
@@ -140,6 +146,7 @@ object NotifySettings {
             "workout", "reminder", "rw_tomorrow", "rw_today", "rw_shift", "rw_missed", "rw_left", "rw_refire", "rw_fallback", "swap_missed", "swap_risk" -> c.defaultOn
             in NEW_KEYS -> c.defaultOn
             in BOOST_KEYS -> c.defaultOn
+            in MECH_NOTIFY_KEYS -> c.defaultOn
             else -> p.getBoolean("notify_alerts", c.defaultOn)
         }
     }
