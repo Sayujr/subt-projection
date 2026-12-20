@@ -49,6 +49,7 @@ sealed class CalDrag {
  * The Calendar's library panel (right side): your intervals.icu library by folder, each workout with its step shape.
  * Tap a workout: its steps; tap again: the full intervals.icu text with Edit / To Trash / Close. Long-press to drag it onto a day.
  * Drop a calendar tile on a folder to save it there (it opens right away). Nothing is ever deleted: To Trash moves it into the Trash folder.
+ * "Send to Hevy" on a workout (or "→ Hevy" on a folder) makes it a Hevy routine in the Hevy folder of the same name ([HevySendSheet]).
  */
 class CalLibraryPanel(
     private val a: Activity,
@@ -163,12 +164,21 @@ class CalLibraryPanel(
             if (q.isNotBlank() && its.isEmpty()) continue
             val block = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(2), ui.dp(4), ui.dp(2), ui.dp(6)) }
             val folded = if (trash) !trashOpen else f.id in shut
-            block.addView(TextView(a).apply {
+            val head = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            head.addView(TextView(a).apply {
                 text = (if (folded) "▸ " else "▾ ") + f.name + (if (trash) "  · restore in intervals.icu" else "") + "  (${its.size})"
                 setTextColor(if (trash) GymColors.FAINT else GymColors.TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setPadding(ui.dp(2), ui.dp(6), 0, ui.dp(4))
                 setOnClickListener { if (trash) trashOpen = !trashOpen else if (f.id in shut) shut -= f.id else shut += f.id; draw() }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            // Send to Hevy: every workout in the folder (not only those the search shows) into the Hevy folder of the same name
+            val inFolder = items.filter { w -> w.folderId == f.id }
+            if (!trash && inFolder.isNotEmpty()) head.addView(TextView(a).apply {
+                text = "→ Hevy"; setTextColor(GymColors.LINK); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f); typeface = Typeface.DEFAULT_BOLD
+                setPadding(ui.dp(8), ui.dp(6), ui.dp(2), ui.dp(4)); contentDescription = "Send ${f.name} to Hevy"
+                setOnClickListener { HevySendSheet.open(a, f.name, inFolder) }
             })
+            block.addView(head)
             if (!folded) for (it in its) block.addView(row(it, trash), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = ui.dp(6) })
             dropTarget(block, f)
             list.addView(block)
@@ -231,6 +241,11 @@ class CalLibraryPanel(
             }
             act("Close", GymColors.DIM) { level[it.id] = 0; draw() }
             r.addView(acts)
+            if (!trash) r.addView(TextView(a).apply {
+                text = "Send to Hevy"; setTextColor(GymColors.LINK); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+                background = GradientDrawable().apply { cornerRadius = ui.dp(8).toFloat(); setStroke(ui.dp(1), GymColors.LINK) }
+                setPadding(ui.dp(8), ui.dp(5), ui.dp(8), ui.dp(5)); setOnClickListener { _ -> HevySendSheet.open(a, it.folder.ifBlank { "intervals.icu" }, listOf(it)) }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(6) })
         }
         r.setOnClickListener { _ -> level[it.id] = when (lv) { 0 -> 1; 1 -> 2; else -> 0 }; draw() }
         if (!trash) r.setOnLongClickListener { v -> startDrag(v, CalDrag.FromLib(it)); true }
