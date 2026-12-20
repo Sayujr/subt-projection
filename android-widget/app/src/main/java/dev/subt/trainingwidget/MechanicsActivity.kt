@@ -25,7 +25,8 @@ import kotlin.math.roundToInt
  * More › Mechanics: Stryd-style visuals with our evidence-based scores. Tiles (CP, the Mechanics gauge, intervals.icu Form), the
  * 5-attribute radar and the Trends list, then the extra cards: fatigue signature, early warning, shoes, cadence vs stride, race
  * readiness (only in the 4 days before an A or B race), last run, gym link, Wattson's form cues, form power, hills, weight, a goal,
- * compare two runs, treadmill vs outdoor and the monthly report. Read only: nothing is written to intervals.icu.
+ * compare two runs, treadmill vs outdoor and the monthly report. Read only, except "Add to Tuesday" (a note on next Tuesday's gym session,
+ * logged with Undo; never a new event, never a load change).
  * Every score is against your own last 90 days; a card without enough Stryd data says so instead of showing numbers.
  */
 class MechanicsActivity : Activity() {
@@ -129,6 +130,19 @@ class MechanicsActivity : Activity() {
     private fun day(d: LocalDate, p: String = "EEE d MMM") = d.format(DateTimeFormatter.ofPattern(p, Locale.US))
     private fun runLabel(r: MechMath.Run) = (r.day?.let { day(it) } ?: r.date) + " · " + r.name.take(28)
     private fun openRun(r: MechMath.Run) = WorkoutActivity.open(this, r.id, r.name)
+
+    /** Opens one run, or lets you pick from a few (a week's or a month's runs on the weekly charts). */
+    private fun openList(title: String, runs: List<MechMath.Run>) {
+        val l = runs.sortedBy { it.date }
+        when (l.size) {
+            0 -> ui.toast("No runs in $title.")
+            1 -> openRun(l[0])
+            else -> AlertDialog.Builder(this).setTitle(title).setItems(l.map { runLabel(it) }.toTypedArray()) { _, i -> openRun(l[i]) }.setNegativeButton("Cancel", null).show()
+        }
+    }
+
+    /** What tapping a weekly chart's label opens: that week's outdoor runs. */
+    private fun weekOpen(all: List<MechMath.Run>, start: LocalDate): () -> Unit = { openList("Week of ${day(start, "d MMM")}", MechMath.between(all, start, start.plusDays(7))) }
     private fun f1(v: Double) = MechMath.fmt1(v)
     private fun f0(v: Double) = MechMath.fmt0(v)
 
@@ -191,7 +205,7 @@ class MechanicsActivity : Activity() {
         compare(all, p0, kg)
         treadmill(MechMath.between(all, today.minusDays(MechMath.BASE_DAYS), today.plusDays(1)), p0)
         monthly(all, p0, kg, today)
-        ui.text(col, "Scored against your own last 90 days at about ${p0.roundToInt()} W (±5%), flat ground, outdoor. Nothing here is written to intervals.icu.", 11.5f, GymColors.FAINT, top = 4)
+        ui.text(col, "Scored against your own last 90 days at about ${p0.roundToInt()} W (±5%), flat ground, outdoor. Only \"Add to Tuesday\" writes to intervals.icu (logged, with Undo).", 11.5f, GymColors.FAINT, top = 4)
     }
 
     // ---------------------------------------------------------------- base
@@ -246,7 +260,8 @@ class MechanicsActivity : Activity() {
         val attrs = MechMath.Attr.RADAR
         c.addView(MechRadar(this, attrs, attrs.map { scores[it] }), lp(300, 0))
         val gr = listOf(MechMath.Attr.SPRING, MechMath.Attr.BOUNCE, MechMath.Attr.LANDING, MechMath.Attr.IMPACT, MechMath.Attr.HOLD)
-        ui.text(c, "grades: " + gr.joinToString(" · ") { "${it.label} ${it.grade}" }, 11f, GymColors.FAINT, top = 4)
+        ui.text(c, "research strength: " + gr.joinToString(" · ") { "${it.label} ${it.grade}" }, 11f, GymColors.FAINT, top = 4)
+        ui.text(c, "How strong the studies behind each attribute are (A strongest). Not your score.", 10.5f, GymColors.FAINT, top = 1)
     }
 
     private fun raw(a: MechMath.Attr, p0: Double, kg: Double?): Triple<String, Int, (MechMath.Run) -> Double?> = when (a) {
@@ -279,9 +294,15 @@ class MechanicsActivity : Activity() {
             h.addView(TextView(this).apply { text = if (isOpen) "⌃" else "⌄"; textSize = 16f; setTextColor(GymColors.DIM); setPadding(ui.dp(14), 0, ui.dp(2), 0) })
             c.addView(h)
             h.setOnClickListener { if (!openRows.remove(a.name)) openRows += a.name; MechStore.setOpenRows(this, openRows); render() }
-            if (lt == null) needs(c, "too few runs with ${MechMath.parts(a).first().label.lowercase(Locale.US)} in the last 90 days")
+            if (lt == null && a == MechMath.Attr.IMPACT) {
+                // when impact loading started recording, and how many runs it has of the 6 a score needs
+                val since = all.filter { it.hasIlr && !it.treadmill }.mapNotNull { it.day }.minOrNull()
+                val n = MechMath.between(all, MechMath.updateDay(today).minusDays(MechMath.BASE_DAYS), MechMath.updateDay(today)).count { it.at(MechMath.M.ILR, p0) != null }
+                ui.text(c, MechNext.impactText(since, n), 13f, GymColors.DIM, top = 6)
+            }
+            else if (lt == null) needs(c, "too few runs with ${MechMath.parts(a).first().label.lowercase(Locale.US)} in the last 90 days")
             else c.addView(MechRangeBar(this, MechColors.of(a), tr), lp(76, 2))
-            ui.text(c, "${a.source} · ${a.grade}", 11.5f, GymColors.FAINT, top = 2)
+            ui.text(c, "${a.source} · research strength ${a.grade}", 11.5f, GymColors.FAINT, top = 2)
             if (isOpen) rowDetail(c, a, all, p0, kg, today)
         }
     }
@@ -291,7 +312,7 @@ class MechanicsActivity : Activity() {
         if (a == MechMath.Attr.HOLD) {
             // duty factor drift per week, 8 weeks: a fatigue marker, lower is better
             val wk = MechMath.weeklyMeans(all, today, 8) { it.dfDrift() }
-            val pts = wk.mapNotNull { (d, v) -> v?.let { MechLine.Pt(d, it, "Week of ${day(d, "d MMM")}") } }
+            val pts = wk.mapNotNull { (d, v) -> v?.let { MechLine.Pt(d, it, "Week of ${day(d, "d MMM")}", weekOpen(all, d)) } }
             ui.text(c, "DUTY FACTOR DRIFT · LAST 20% − FIRST 20%", 11f, GymColors.DIM, top = 10).letterSpacing = 0.06f
             if (pts.size >= 2) {
                 c.addView(MechLine(this, pts, MechColors.of(a), "points", 1, zeroLine = true), lp(150))
@@ -323,24 +344,29 @@ class MechanicsActivity : Activity() {
 
     private fun fatigue(all: List<MechMath.Run>, today: LocalDate) {
         val c = card()
-        ui.label(c, "Fatigue signature", "When your form starts to slip in long runs (75 min+): ground time minute by minute on flat ground; the slip point is the first minute after 20 where the next 10 minutes average 3%+ above minutes 10–20.")
-        val long = MechMath.between(all, today.minusWeeks(8), today.plusDays(1)).filter { it.isLong && it.gctMin.count { v -> v != null } >= 45 }
+        ui.label(c, "Fatigue signature", "When your form starts to slip in steady long runs (75 min+; interval sessions, tests and races left out): ground time minute by minute on flat ground, adjusted for power so the line has no gaps. The slip point is the first minute after 20 where the next 10 minutes average 3%+ above minutes 10–20.")
+        val long = MechNext.lastLong(MechMath.between(all, today.minusWeeks(12), today.plusDays(1)))
         val last = long.lastOrNull()
-        if (last == null) { needs(c, "long runs with ground time"); return }
-        ui.text(c, "Last long run · ${runLabel(last)}", 12.5f, GymColors.DIM, top = 4).setOnClickListener { openRun(last) }
-        c.addView(MechMinutes(this, last.gctMin, last.slipMin), lp(170))
-        ui.text(c, last.slipMin?.let { "Ground time slips at $it min." } ?: "Ground time held the whole run.", 13.5f, GymColors.TEXT, top = 4)
-        val wk = MechMath.weeklyMeans(all, today, 8) { r -> if (r.isLong && r.gctMin.size >= 60) (r.slipMin ?: r.gctMin.size).toDouble() else null }
-        val pts = wk.mapNotNull { (d, v) -> v?.let { MechLine.Pt(d, it, "Week of ${day(d, "d MMM")}") } }
+        if (last == null) { needs(c, "steady long runs with ground time"); return }
+        ui.text(c, "Ground time vs minute · last ${long.size} long run${if (long.size == 1) "" else "s"}", 12.5f, GymColors.DIM, top = 4)
+        val series = long.map { r -> MechOverlay.Series(r.gctMin, r.day?.let { day(it) } ?: r.date, r === last, r.slipMin) { openRun(r) } }
+        c.addView(MechOverlay(this, series), lp(180))
+        ui.text(c, "Power-adjusted: no gaps. Bold = latest.", 11.5f, GymColors.FAINT, top = 2)
+        ui.text(c, "Latest · ${runLabel(last)}: " + (last.slipMin?.let { "ground time slips at $it min." } ?: "ground time held the whole run."), 13.5f, GymColors.TEXT, top = 4)
+            .setOnClickListener { openRun(last) }
+        // slip point by long run, the same runs (12 weeks)
+        val slipRuns = MechMath.between(all, today.minusWeeks(12), today.plusDays(1)).filter { !it.treadmill && it.isLong && it.gctMin.size >= 60 && it.gctMin.count { v -> v != null } >= 45 }
+        val pts = slipRuns.mapNotNull { r -> r.day?.let { d -> MechLine.Pt(d, (r.slipMin ?: r.gctMin.size).toDouble(), r.name.take(30) + if (r.slipMin == null) " · held" else "") { openRun(r) } } }
         if (pts.size >= 2) {
-            ui.text(c, "SLIP POINT, WEEK BY WEEK (MIN)", 11f, GymColors.DIM, top = 10).letterSpacing = 0.06f
+            ui.text(c, "SLIP POINT BY LONG RUN (MIN)", 11f, GymColors.DIM, top = 10).letterSpacing = 0.06f
             c.addView(MechLine(this, pts, GymColors.GOOD, "min", 0), lp(130))
+            ui.text(c, "Interval sessions left out (only steady runs ≥75 min).", 11.5f, GymColors.FAINT, top = 2)
             val d = pts.last().v - pts.first().v
-            ui.text(c, "${pts.first().v.roundToInt()} → ${pts.last().v.roundToInt()} min in ${pts.size} weeks" + (if (d >= 1) ": form holds longer." else if (d <= -1) ": slipping earlier." else "."), 13f, if (d >= 1) GymColors.GOOD else GymColors.TEXT, top = 4)
+            ui.text(c, "${pts.first().v.roundToInt()} → ${pts.last().v.roundToInt()} min over ${pts.size} long runs" + (if (d >= 1) ": form holds longer." else if (d <= -1) ": slipping earlier." else "."), 13f, if (d >= 1) GymColors.GOOD else GymColors.TEXT, top = 4)
         }
         val s = MechMath.slips(long)
         if (s.n > 0) {
-            ui.text(c, "WHAT SLIPS LATE IN YOUR LONG RUNS", 11f, GymColors.DIM, top = 10).letterSpacing = 0.06f
+            ui.text(c, "WHAT SLIPS LATE (LAST ${long.size} RUNS)", 11f, GymColors.DIM, top = 10).letterSpacing = 0.06f
             s.gctMs?.let { rowView(c, "Ground time", "${MechMath.signed0(it)} ms", if (it > 3) GymColors.WARN else GymColors.DIM) }
             s.lssPct?.let { rowView(c, "Leg spring stiffness", "${MechMath.signed1(it)}%", if (it < -2) GymColors.WARN else GymColors.DIM) }
             s.cad?.let { rowView(c, "Cadence", "${MechMath.signed0(it)} spm", if (it < -2) GymColors.WARN else GymColors.DIM) }
@@ -363,9 +389,9 @@ class MechanicsActivity : Activity() {
     }
 
     private fun shoes(all: List<MechMath.Run>, p0: Double) {
-        val list = MechMath.shoes(all, p0)
+        val list = MechMath.shoes(all, p0, data?.gear.orEmpty(), data?.gearKm.orEmpty())
         val c = card()
-        ui.label(c, "Shoes", "Shoes from intervals.icu gear. Ground time and impact at the same power: each shoe's first 5 runs against its last 5.")
+        ui.label(c, "Shoes", "Shoes from intervals.icu gear (names from your gear list). Ground time and impact at the same power: each shoe's first 5 runs against its last 5.")
         if (list.isEmpty()) { ui.text(c, "No shoes on your runs in intervals.icu (or under 3 runs each).", 13f, GymColors.DIM, top = 4); return }
         for (s in list.take(4)) {
             ui.text(c, s.name, 15f, GymColors.TEXT, bold = true, top = 8)
@@ -374,7 +400,8 @@ class MechanicsActivity : Activity() {
             val di = if (s.ilrFirst != null && s.ilrLast != null && s.ilrFirst > 0) (s.ilrLast / s.ilrFirst - 1) * 100 else null
             val parts = listOfNotNull(dg?.let { "ground time ${MechMath.signed0(it)} ms" }, di?.let { "impact ${MechMath.signed0(it)}%" })
             if (parts.isNotEmpty()) ui.text(c, parts.joinToString(" · ") + " vs its first runs", 13f, if ((dg ?: 0.0) >= 4 || (di ?: 0.0) >= 5) GymColors.BAD else GymColors.GOOD, top = 2)
-            val pts = s.gct.map { (d, v) -> MechLine.Pt(d, v, s.name) }
+            val pts = all.filter { !it.treadmill && it.gearId == s.id }.sortedBy { it.date }
+                .mapNotNull { r -> val d = r.day ?: return@mapNotNull null; r.at(MechMath.M.GCT, p0)?.let { MechLine.Pt(d, it, "${s.name.take(22)} · ${r.name.take(22)}") { openRun(r) } } }
             if (pts.size >= 3) c.addView(MechLine(this, pts, GymColors.LINK, "ms", 0), lp(90, 4))
         }
     }
@@ -444,7 +471,7 @@ class MechanicsActivity : Activity() {
         ui.label(c, "Gym link", "Weeks with 2+ strength sessions (from your intervals.icu activities) are marked pink; the line is leg spring stiffness at the same power, week by week. The numbers compare the change into the next week after gym weeks and after weeks without.")
         val gymDays = data?.gymDays.orEmpty().mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
         val g = MechMath.gymLink(all, gymDays, p0, today)
-        val pts = g.weeks.mapNotNull { (d, v) -> v?.let { MechLine.Pt(d, it, "Week of ${day(d, "d MMM")}" + if (d in g.gymWeeks) " · gym week" else "") } }
+        val pts = g.weeks.mapNotNull { (d, v) -> v?.let { MechLine.Pt(d, it, "Week of ${day(d, "d MMM")}" + if (d in g.gymWeeks) " · gym week" else "", weekOpen(all, d)) } }
         if (pts.size < 3) { needs(c, "leg spring stiffness on most weeks"); return }
         c.addView(MechLine(this, pts, GymColors.GOOD, "kN/m", 1, marks = g.gymWeeks), lp(150))
         ui.text(c, "pink = weeks with 2+ strength sessions", 11.5f, GymColors.FAINT, top = 2)
@@ -454,8 +481,77 @@ class MechanicsActivity : Activity() {
         } else ui.text(c, "Not enough gym and non-gym weeks yet to compare.", 13f, GymColors.DIM, top = 4)
         if (spring != null && spring < 0.3) {
             ui.text(c, "Stiffness is in your low 30% this fortnight. Ideas for the next gym day:", 13.5f, GymColors.TEXT, top = 8)
-            listOf("Pogo hops  3×20", "Single-leg calf raises  3×12 each", "Low box jumps  3×6").forEach { ui.text(c, "• $it", 13.5f, GymColors.TEXT, top = 2) }
+            PLYO.forEach { ui.text(c, "• $it", 13.5f, GymColors.TEXT, top = 2) }
+            addToTuesday(c, (spring * 100).roundToInt(), today)
         }
+    }
+
+    // ---------------------------------------------------------------- Add to Tuesday
+
+    private val PLYO = listOf("Pogo hops  3×20", "Single-leg calf raises  3×12 each", "Low box jumps  3×6")
+    private var tueMsg: String? = null
+    private var tueBusy = false
+
+    /**
+     * "Add to Tuesday": appends the plyo ideas as a note to the description of next Tuesday's gym session in intervals.icu (logged with the old
+     * description, Undo in Changes). Never creates an event, never changes load, never adds the note twice.
+     */
+    private fun addToTuesday(c: LinearLayout, springPct: Int, today: LocalDate) {
+        val tue = today.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.TUESDAY))
+        val tueTxt = day(tue)
+        val rec = MechStore.tueRec(this, tue.toString())?.let { id -> FixLog.all(this).lastOrNull { it.id == id } }
+        if (rec != null && !rec.undone) {
+            ui.text(c, "Added to ${day(tue, "EEE d MMM")} · Gym", 14f, GymColors.GOOD, bold = true, top = 10)
+            ui.text(c, "Undo", 13.5f, GymColors.LINK, top = 2).setOnClickListener { undoTuesday(rec, tue) }
+            return
+        }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        c.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(8) })
+        ui.button(row, if (tueBusy) "Adding…" else "Add to Tuesday", primary = true, enabled = !tueBusy) { addTuesdayNow(tue, springPct) }
+        ui.text(row, "  $tueTxt", 13f, GymColors.DIM)
+        ui.text(c, "Adds a note to Tuesday's Gym workout in intervals.icu.", 12f, GymColors.DIM, top = 6)
+        ui.text(c, "No new event · load unchanged · Undo in Changes.", 12f, GymColors.DIM, top = 1)
+        tueMsg?.let { ui.text(c, it, 13f, GymColors.WARN, top = 6) }
+    }
+
+    private fun addTuesdayNow(tue: LocalDate, springPct: Int) {
+        val creds = Prefs.credentials(this) ?: run { ui.toast("Connect intervals.icu first."); return }
+        val ctx = applicationContext
+        tueBusy = true; tueMsg = null; render()
+        Thread {
+            val r = runCatching {
+                if (PreviewStore.active(ctx)) throw IllegalStateException(PreviewStore.NOTHING_SAVED)
+                val ev = IcuApi(creds).fetchEventsRaw(tue, tue).firstOrNull {
+                    MechNext.isGymEvent(it.optString("category"), it.optString("type"), it.optString("name"))
+                } ?: return@runCatching "No gym workout on ${day(tue, "EEE d MMM")}"
+                val id = ev.optLong("id")
+                val api = GymIcu(creds)
+                val cur = api.getEvent(id)
+                val desc = if (cur.isNull("description")) null else cur.optString("description")
+                if (MechNext.hasPlyoNote(desc)) return@runCatching "Already added to ${day(tue, "EEE d MMM")} · Gym"
+                val body = org.json.JSONObject().put("description", MechNext.withPlyoNote(desc, MechNext.plyoNote(PLYO.map { it.replace("  ", " ") }, springPct)))
+                IcuWriteLock.hold { FixWrite.event(ctx, api, id, tue.toString(), FixLog.Why.OTHER, "Mechanics: plyo ideas added to ${cur.optString("name").ifBlank { "Gym" }}", body) }
+                FixLog.all(ctx).lastOrNull { it.kind == FixLog.Kind.EVENT && it.target == id.toString() && !it.undone }?.let { MechStore.setTueRec(ctx, tue.toString(), it.id) }
+                null
+            }
+            runOnUiThread {
+                tueBusy = false
+                r.onSuccess { tueMsg = it }.onFailure { tueMsg = "Not added: ${it.message ?: it.javaClass.simpleName}" }
+                if (!isFinishing) render()
+            }
+        }.start()
+    }
+
+    private fun undoTuesday(rec: FixLog.Rec, tue: LocalDate) {
+        val ctx = applicationContext
+        Thread {
+            val r = runCatching { IcuWriteLock.hold { FixLog.undo(ctx, rec) } }
+            runOnUiThread {
+                r.onSuccess { MechStore.setTueRec(ctx, tue.toString(), null); tueMsg = null; ui.toast("Put back") }
+                    .onFailure { ui.toast("Undo failed: ${it.message}") }
+                if (!isFinishing) render()
+            }
+        }.start()
     }
 
     private fun signedKn(v: Double) = (if (v >= 0) "+" else "−") + String.format(Locale.US, "%.1f", kotlin.math.abs(v)) + " kN/m"
@@ -481,9 +577,12 @@ class MechanicsActivity : Activity() {
         val band = vals[(vals.size - 1) / 4] to vals[(vals.size - 1) * 3 / 4]
         c.addView(MechLine(this, series.map { (d, r, v) -> MechLine.Pt(d, v, r.name.take(30)) { openRun(r) } }, MechColors.PK, "%", 1, band = band), lp(160))
         val recent = MechMath.meanOf(all, today.minusDays(14), today.plusDays(1)) { it.fpr(p0) }
-        MechMath.wattsLost(recent, vals, p0)?.let { (best, w) ->
+        MechMath.wattsLost(recent, vals, p0)?.let { (best, _) ->
+            val oldest = MechMath.weeklyMeans(all, today, 8) { it.fpr(p0) }.firstOrNull { it.second != null }?.let { it.first to it.second!! }
+            val line = MechNext.formWattsText(recent!!, best, p0, oldest)
             ui.text(c, "WATTS LOST TO FORM", 11f, GymColors.DIM, top = 10).letterSpacing = 0.06f
-            ui.text(c, "Last 2 weeks ${recent?.let { f1(it) }}% at ${p0.roundToInt()} W. At your best-quarter ratio (${f1(best)}%) that's ${w.roundToInt()} W less going into form.", 13.5f, GymColors.TEXT, top = 2)
+            ui.text(c, "$line.", 13.5f, if (recent <= best) GymColors.GOOD else GymColors.TEXT, top = 2)
+            ui.text(c, "Last 2 weeks ${f1(recent)}% at ${p0.roundToInt()} W · your best quarter ${f1(best)}%.", 12f, GymColors.DIM, top = 2)
         }
     }
 
@@ -499,22 +598,93 @@ class MechanicsActivity : Activity() {
         val q = MechMath.quad(last.second, last.third, ml, mf)
         ui.text(c, "Latest run: ${q.label}", 14f, GymColors.TEXT, bold = true, top = 4)
         ui.text(c, q.text, 13f, GymColors.DIM, top = 2)
+        quadTrail(all, p0, today, ml, mf)
+        quadMonths(all, p0, today)
+    }
+
+    private val QUAD_COL = mapOf(MechMath.Quad.STIFF_HIGH to 0xFF968CE6.toInt(), MechMath.Quad.SOFT_HIGH to MechColors.PU,
+        MechMath.Quad.SOFT_LOW to 0xFFC85A96.toInt(), MechMath.Quad.STIFF_LOW to MechColors.PK)
+
+    /** 8-week trail of weekly averages, joined, the latest big; the cross is your 90-day medians. */
+    private fun quadTrail(all: List<MechMath.Run>, p0: Double, today: LocalDate, ml: Double, mf: Double) {
+        val tr = MechNext.trail(all, p0, today)
+        if (tr.size < 2) return
+        val c = card()
+        ui.label(c, "Stiffness × form power · 8-week trail", "Weekly averages at the same power: leg spring stiffness across, form power ratio up. Dashed lines are your 90-day medians; the big dot is this week.")
+        val dots = tr.mapIndexed { i, (d, l, f) ->
+            val latest = i == tr.size - 1
+            MechScatter.Dot(l, f, if (latest) MechColors.PK else MechColors.PU, "Wk of ${day(d, "d MMM")} · ${f1(f)}%", weekOpen(all, d), big = latest)
+        }
+        c.addView(MechScatter(this, dots, "kN/m", "FP %", cross = ml to mf, xDec = 1, yDec = 1, trail = true,
+            quads = listOf("Soft, costly", "Springy, costly", "Soft, smooth", "Springy, smooth")), lp(220))
+        ui.text(c, "Lower form power ratio = smoother (down is good)", 12f, GymColors.DIM, top = 4)
+        ui.text(c, "Scrub any dot · tap label → that week's runs", 11.5f, GymColors.FAINT, top = 1)
+    }
+
+    /** Runs per quadrant in each of the last 3 months (stacked), with a one-line takeaway. */
+    private fun quadMonths(all: List<MechMath.Run>, p0: Double, today: LocalDate) {
+        val from = today.withDayOfMonth(1).minusMonths(2)
+        val rs = MechMath.between(all, from, today.plusDays(1)).mapNotNull { r -> val l = r.at(MechMath.M.LSS, p0) ?: return@mapNotNull null; r.fpr(p0)?.let { Triple(r, l, it) } }
+        if (rs.size < MechMath.MIN_RUNS) return
+        val ml = MechMath.median(rs.map { it.second })!!; val mf = MechMath.median(rs.map { it.third })!!
+        val q = rs.mapNotNull { (r, l, f) -> r.day?.let { Triple(it, MechMath.quad(l, f, ml, mf), r) } }
+        val months = MechNext.quadMonths(q.map { it.first to it.second }, today)
+        val order = listOf(MechMath.Quad.STIFF_HIGH, MechMath.Quad.SOFT_HIGH, MechMath.Quad.SOFT_LOW, MechMath.Quad.STIFF_LOW)
+        val c = card()
+        ui.label(c, "Runs per quadrant by month", "Each run's quadrant against the medians of these 3 months, at the same power.")
+        val rows = months.map { (ym, cnt) ->
+            val tot = cnt.values.sum().coerceAtLeast(1)
+            val mName = ym.month.getDisplayName(java.time.format.TextStyle.SHORT, Locale.US)
+            MechStack.Row(mName, order.map { k ->
+                val n = cnt[k] ?: 0
+                MechStack.Seg(n.toDouble(), QUAD_COL[k]!!, "${MechNext.quadShort(k)} · $n run${if (n == 1) "" else "s"} (${n * 100 / tot}%)") {
+                    openList("$mName · ${MechNext.quadShort(k)}", q.filter { java.time.YearMonth.from(it.first) == ym && it.second == k }.map { it.third })
+                }
+            })
+        }
+        c.addView(MechStack(this, rows), lp(120))
+        ui.text(c, order.joinToString("  ") { "● " + MechNext.quadShort(it) }, 11f, GymColors.DIM, top = 4)
+        MechNext.quadTakeaway(months)?.let { ui.text(c, it, 13f, GymColors.GOOD, top = 4) }
     }
 
     private fun strides(all: List<MechMath.Run>, p0: Double, today: LocalDate) {
         val c = card()
-        ui.label(c, "Drills and strides", "Runs with 4+ short bursts (8–40 s at 115%+ of CP) or a name with \"strides\" or \"drills\" count as a strides session. Pink marks those weeks on the form power line.")
+        ui.label(c, "Drills and strides", "Strides are counted only from marked steps of 30 s or less: in the planned workout paired with the run, or the run's intervals marked as work. Pink marks those weeks on the form power line.")
         val wk = MechMath.weeklyMeans(all, today, 10) { it.fpr(p0) }
         val weeks = wk.map { it.first }
         val sessions = weeks.associateWith { s -> MechMath.between(all, s, s.plusDays(7)).count { MechMath.isStrides(it) } }
         val marked = sessions.filterValues { it >= 1 }.keys
         ui.text(c, "Sessions per week: " + weeks.takeLast(8).joinToString("  ") { "${sessions[it] ?: 0}" } + "  (oldest → this week)", 13f, GymColors.TEXT, top = 4)
-        val pts = wk.mapNotNull { (d, v) -> v?.let { MechLine.Pt(d, it, "Week of ${day(d, "d MMM")} · ${sessions[d] ?: 0} strides sessions") } }
+        val pts = wk.mapNotNull { (d, v) -> v?.let { MechLine.Pt(d, it, "Week of ${day(d, "d MMM")} · ${sessions[d] ?: 0} strides sessions", weekOpen(all, d)) } }
         if (pts.size >= 3) {
             c.addView(MechLine(this, pts, MechColors.PK, "% form power", 1, marks = marked), lp(140))
             val a = pts.filter { it.day in marked }.map { it.v }; val b = pts.filter { it.day !in marked }.map { it.v }
             if (a.isNotEmpty() && b.isNotEmpty()) ui.text(c, "Form power ratio ${f1(a.average())}% in strides weeks, ${f1(b.average())}% in others.", 13f, GymColors.DIM, top = 4)
         } else needs(c, "form power on most weeks")
+        hillSprints(all, p0, today)
+    }
+
+    /** Runs with hill sprints (steps of about 45–90 s named or labelled "hill") against your other steady runs, at the same power. */
+    private fun hillSprints(all: List<MechMath.Run>, p0: Double, today: LocalDate) {
+        val rs = MechMath.between(all, today.minusDays(MechMath.BASE_DAYS), today.plusDays(1)).filter { it.hasStryd }
+        val hill = rs.filter { MechMath.isHillSprints(it) }
+        val normal = rs.filter { !MechMath.isHillSprints(it) && !it.structured && !MechMath.isStrides(it) }
+        val c = card()
+        ui.label(c, "Hill sprints vs normal runs", "Runs with hill sprints (steps of about 45–90 s named or labelled \"hill\" in the plan or the intervals) against your other steady runs, last 90 days. Form on the flat rest of each run at ${p0.roundToInt()} W (±5%).")
+        if (hill.isEmpty()) { ui.text(c, "No runs with marked hill sprints in the last 90 days.", 13f, GymColors.DIM, top = 4); return }
+        fun avg(l: List<MechMath.Run>, f: (MechMath.Run) -> Double?) = l.mapNotNull(f).takeIf { it.isNotEmpty() }?.average()
+        val rows = listOf<Triple<String, (MechMath.Run) -> Double?, (Double) -> String>>(
+            Triple("Stiffness", { it.at(MechMath.M.LSS, p0) }, { f1(it) }),
+            Triple("Ground time", { it.at(MechMath.M.GCT, p0) }, { "${f0(it)} ms" }),
+            Triple("Form power ratio", { it.fpr(p0) }, { "${f1(it)}%" }),
+            Triple("Cadence", { it.at(MechMath.M.CAD, p0) }, { f0(it) }),
+        ).mapNotNull { (label, f, fmt) ->
+            val a = avg(normal, f); val b = avg(hill, f)
+            if (a == null && b == null) null else listOf(label to GymColors.TEXT, (a?.let(fmt) ?: "–") to GymColors.TEXT, (b?.let(fmt) ?: "–") to GymColors.LINK)
+        }
+        if (rows.isEmpty()) { needs(c, "form data on the hill sprint runs"); return }
+        table(c, listOf("", "Normal (${normal.size})", "Hill sprints (${hill.size})"), rows)
+        hill.lastOrNull()?.let { r -> ui.text(c, "Latest: ${runLabel(r)} · ${r.hills} hill sprint${if (r.hills == 1) "" else "s"}", 12f, GymColors.DIM, top = 6).setOnClickListener { openRun(r) } }
     }
 
     private fun bestForm(all: List<MechMath.Run>, p0: Double, today: LocalDate) {
@@ -558,7 +728,7 @@ class MechanicsActivity : Activity() {
             val v = w.filterKeys { it >= s.toString() && it < s.plusDays(7).toString() }.values
             s to (if (v.isEmpty()) null else v.average())
         }
-        val pts = wk.mapNotNull { (d, v) -> v?.let { MechLine.Pt(d, it, "Week of ${day(d, "d MMM")}") } }
+        val pts = wk.mapNotNull { (d, v) -> v?.let { MechLine.Pt(d, it, "Week of ${day(d, "d MMM")}", weekOpen(all, d)) } }
         if (pts.size < 4) { ui.text(c, "Needs weight logged in intervals.icu on most weeks.", 13f, GymColors.DIM, top = 4); return }
         c.addView(MechLine(this, pts, GymColors.DIM, "kg", 1), lp(120))
         val lss = MechMath.weeklyMeans(all, today, weeks) { it.at(MechMath.M.LSS, p0) }

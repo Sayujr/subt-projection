@@ -230,12 +230,14 @@ class MechMathTest {
         assertEquals(250.0, pm[2]!!, 1e-9)
     }
 
-    @Test fun stridesAreShortBurstsAboveCp() {
-        val n = 1200
-        val s = hour(n = n, power = { i -> if (i % 200 in 100 until 120 || i in 1100 until 1170) 400.0 else 250.0 })
-        // bursts at 100, 300, 500, 700, 900 (20 s each) count; 1100–1170 (70 s, includes the burst at 1100) is too long
-        assertEquals(5, MechMath.strides(s, MechMath.weights(s.time, s.size), 300.0))
-        assertEquals(0, MechMath.strides(s, MechMath.weights(s.time, s.size), null))
+    @Test fun stridesComeOnlyFromMarkedSteps() {
+        // power bursts no longer count: a run without marked steps has no strides
+        val s = hour(n = 1200, power = { i -> if (i % 200 in 100 until 120) 400.0 else 250.0 })
+        val r = MechMath.summarize("x", "2026-12-01", "Easy", 1200, false, s)
+        assertEquals(0, r.strides)
+        val m = MechMath.summarize("y", "2026-12-01", "Easy", 1200, false, s, marks = MechNext.Marks(6, 0, false))
+        assertEquals(6, m.strides)
+        assertTrue(MechMath.isStrides(m)); assertFalse(MechMath.isStrides(r))
     }
 
     @Test fun warningNeedsImpactUpAndStiffnessDownTogether() {
