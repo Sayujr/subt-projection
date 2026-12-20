@@ -173,7 +173,7 @@ object SessionFlow {
                 val api = IcuApi(creds(app))
                 val minutes = Swaps.doubleMinutes(SwapFlow.slots(app), date)
                 val pct = SwapFlow.weekEasyPct(app, api)
-                val text = SwapFlow.easyDocText(minutes, pct, "Added by Training Today (double for ${w.name}, added by you)")
+                val text = SwapFlow.easyDocText(app, minutes, pct, "Added by Training Today (double for ${w.name}, added by you)")
                 val impact = LoadImpactUi.line(app, LoadImpact.add(date, LoadImpact.easyRunLoad(LoadImpactUi.snapshot(app), minutes), "Run", true))
                 a.runOnUiThread {
                     if (gone(a)) return@runOnUiThread

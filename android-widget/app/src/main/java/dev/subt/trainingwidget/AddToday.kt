@@ -126,7 +126,7 @@ object AddToday {
                 val now = LocalTime.now()
                 val start = SessionRules.addRunStartMin(now.hour * 60 + now.minute)
                 val pct = SwapFlow.weekEasyPct(app, api)
-                val text = SwapFlow.easyDocText(minutes, pct, "Added by Training Today (easy run for today, added by you)")
+                val text = SwapFlow.easyDocText(app, minutes, pct, "Added by Training Today (easy run for today, added by you)")
                 val impact = LoadImpactUi.line(app, LoadImpact.add(date, LoadImpact.easyRunLoad(LoadImpactUi.snapshot(app), minutes), "Run", true))
                 a.runOnUiThread {
                     if (gone(a)) return@runOnUiThread

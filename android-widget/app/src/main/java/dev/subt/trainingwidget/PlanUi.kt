@@ -213,10 +213,7 @@ class PlanUi(
             }
         }
         SwapFlow.undoRec(a)?.let { u -> out += Change(dayMillis(u.day, 12), "Swap · ${u.label.ifBlank { "plan change" }} · ${u.day}", "Undo") { SwapFlow.undo(app) } }
-        BikeDrop.restorable(a).takeIf { it.isNotEmpty() }?.let { saved ->
-            val day = saved.last().day
-            out += Change(dayMillis(day, 19), "Bike removed · $day (not done by 7pm)", "Restore") { BikeDrop.restore(app) }
-        }
+        // a ride the 7pm bike check removed: Restore is only on its notice; the change log (FixLog, above) can still undo it
         DayRemove.last(a)?.let { l -> out += Change(l.at.takeIf { it > 0 } ?: dayMillis(l.date, 12), "Removed · ${l.name} · ${l.date}", "Undo") { DayRemove.restore(app).also { Refresh.now(app, replace = true) } } }
         Prefs.buildPush(a)?.let { rec ->
             out += Change(rec.at, "Build push · ${rec.stepLabel} · ${rec.items.size} session${if (rec.items.size == 1) "" else "s"}", "Open") { openBuild(); "" }

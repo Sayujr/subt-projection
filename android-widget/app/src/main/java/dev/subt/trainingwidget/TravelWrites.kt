@@ -222,7 +222,7 @@ object TravelWrites {
                 for ((sec, slot) in d.slots) {
                     val p = slot.pick
                     if (p != null && p.write) {
-                        val text = SwapFlow.easyDocText(p.minutes, pct, "Added by Training Today (travel plan: ${p.kind.label}, ${sec.label.lowercase()}, saved by you)")
+                        val text = SwapFlow.easyDocText(ctx, p.minutes, pct, "Added by Training Today (travel plan: ${p.kind.label}, ${sec.label.lowercase()}, saved by you)")
                         val id = api.createRunEvent(d.date.toString(), p.startMin, p.title, p.minutes, text)
                         out += FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), d.date.toString(), FixLog.Why.TRAVEL_PLAN, FixLog.Kind.EVENT_CREATED, id.toString(),
                             "Travel plan ${Gym.dayLabel(d.date)}: ${p.title}", null, JSONObject().put("name", p.title))

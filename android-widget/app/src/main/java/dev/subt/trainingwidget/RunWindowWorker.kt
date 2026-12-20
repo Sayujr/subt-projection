@@ -5,7 +5,6 @@ import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -24,7 +23,9 @@ class RunWindowWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
         val ctx = applicationContext
         DebugLog.decision(ctx, "worker: run windows, location ${if (RunWindows.hasLocation(ctx)) "set" else "missing"}, quiet hours=${Weather.quiet(LocalTime.now().hour)}")
         if (RunWindows.hasLocation(ctx)) {
-            if (!Weather.quiet(LocalTime.now().hour) && QuietHours.backgroundMayRun()) {
+            val wifiWait = WifiOnly.blocked(ctx)
+            if (wifiWait) DebugLog.decision(ctx, "worker: run windows forecast waits for Wi-Fi (Wi-Fi only is on)")
+            if (!Weather.quiet(LocalTime.now().hour) && QuietHours.backgroundMayRun() && !wifiWait) {
                 runCatching { RunWindows.refresh(ctx, notify = true) }
                 runCatching { Notifier.runWindows(ctx) }
                 runCatching { RunWindows.headsUp(ctx) }        // from the cached forecast, so it still goes out when the refresh failed
@@ -47,14 +48,15 @@ object RunWindowSchedule {
     private const val K_NEXT = "rw_chain_next"
     private const val K_WATCH_NEXT = "rw_watch_next"
 
-    private val net = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+    /** Network rule for the forecast checks: any network, or Wi-Fi only when [WifiOnly] is on. */
+    private fun net(ctx: Context): Constraints = Constraints.Builder().setRequiredNetworkType(WifiOnly.networkType(ctx)).build()
 
-    /** The 3-hourly job is on while a location is set. */
-    fun ensure(ctx: Context) {
+    /** The 3-hourly job is on while a location is set. [update] = the [WifiOnly] setting changed: replace the job's network rule. */
+    fun ensure(ctx: Context, update: Boolean = false) {
         val wm = WorkManager.getInstance(ctx)
         if (!RunWindows.hasLocation(ctx)) { wm.cancelUniqueWork(PERIODIC); return }
-        val req = PeriodicWorkRequestBuilder<RunWindowWorker>(3, TimeUnit.HOURS).setConstraints(net).build()
-        wm.enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, req)
+        val req = PeriodicWorkRequestBuilder<RunWindowWorker>(3, TimeUnit.HOURS).setConstraints(net(ctx)).build()
+        wm.enqueueUniquePeriodicWork(PERIODIC, if (update) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP, req)
     }
 
     /** On a run day, queue the next hourly check (once: a check already waiting is left alone). */
@@ -66,7 +68,7 @@ object RunWindowSchedule {
         RwStore.putLong(ctx, K_NEXT, now + 60 * 60_000L)
         WorkManager.getInstance(ctx).enqueueUniqueWork(
             HOURLY, ExistingWorkPolicy.APPEND_OR_REPLACE,
-            OneTimeWorkRequestBuilder<RunWindowWorker>().setConstraints(net).setInitialDelay(60, TimeUnit.MINUTES).build(),
+            OneTimeWorkRequestBuilder<RunWindowWorker>().setConstraints(net(ctx)).setInitialDelay(60, TimeUnit.MINUTES).build(),
         )
     }
 
@@ -98,7 +100,7 @@ object RunWindowSchedule {
         RwStore.putLong(ctx, K_WATCH_NEXT, now + 30 * 60_000L)
         WorkManager.getInstance(ctx).enqueueUniqueWork(
             WATCH, if (first) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.APPEND_OR_REPLACE,
-            OneTimeWorkRequestBuilder<RunWindowWorker>().setConstraints(net).setInitialDelay(30, TimeUnit.MINUTES).build(),
+            OneTimeWorkRequestBuilder<RunWindowWorker>().setConstraints(net(ctx)).setInitialDelay(30, TimeUnit.MINUTES).build(),
         )
     }
 

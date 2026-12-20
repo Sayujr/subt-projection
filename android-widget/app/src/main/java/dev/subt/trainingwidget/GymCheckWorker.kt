@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -22,6 +23,12 @@ class GymCheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         if (!QuietHours.backgroundMayRun()) {
             DebugLog.decision(ctx, "worker: gym check skipped (quiet hours)")
             runCatching { BikeDrop.check(ctx) }   // the 19:00 bike rule is unaffected
+            return@withContext Result.success()
+        }
+        if (WifiOnly.blocked(ctx)) {
+            // Wi-Fi only: the gym check waits for Wi-Fi (its next run); the 19:00 bike rule still acts, as in quiet hours
+            DebugLog.decision(ctx, "worker: gym check waits for Wi-Fi (Wi-Fi only is on)")
+            runCatching { BikeDrop.check(ctx) }
             return@withContext Result.success()
         }
         // one gym check at a time: a second one started while it runs would judge the same caches again
@@ -51,12 +58,15 @@ class GymCheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
 object GymSchedule {
     private const val PERIODIC = "gym-check-30m"
 
-    fun ensure(ctx: Context) {
+    /** [update] = the [WifiOnly] setting changed: replace the job's network rule (otherwise an existing job is kept). */
+    fun ensure(ctx: Context, update: Boolean = false) {
         val wm = WorkManager.getInstance(ctx)
         val any = NotifySettings.groupOn(ctx, NotifySettings.G_GYM) || NotifySettings.groupOn(ctx, NotifySettings.G_MOT) || NotifySettings.groupOn(ctx, NotifySettings.G_LOAD)
         if (!any) { wm.cancelUniqueWork(PERIODIC); return }
-        val req = PeriodicWorkRequestBuilder<GymCheckWorker>(30, TimeUnit.MINUTES).setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build()).build()
-        wm.enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, req)
+        val c = Constraints.Builder().setRequiresBatteryNotLow(true)
+        if (WifiOnly.on(ctx)) c.setRequiredNetworkType(NetworkType.UNMETERED)
+        val req = PeriodicWorkRequestBuilder<GymCheckWorker>(30, TimeUnit.MINUTES).setConstraints(c.build()).build()
+        wm.enqueueUniquePeriodicWork(PERIODIC, if (update) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP, req)
     }
 
     fun cancel(ctx: Context) = WorkManager.getInstance(ctx).cancelUniqueWork(PERIODIC)

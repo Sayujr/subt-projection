@@ -100,7 +100,7 @@ object WattsonUpload {
         if (sendable.isEmpty()) { backupAndDelete(ctx, f, o); return true }
 
         val acts = activitiesAround(creds, startMs)
-        val actId = WattsonRunData.match(startMs, acts)
+        val actId = WattsonMatch.match(startMs, endMs, acts)
         if (actId == null) {
             if (!waitedTooLong) return false
             note(ctx, creds, o, secs, "the Garmin run never showed up in intervals.icu, so these are not on an activity")
@@ -109,7 +109,7 @@ object WattsonUpload {
         try {
             val time = timeStream(creds, actId)
             if (time.isEmpty()) throw IOException("intervals.icu returned HTTP 422 (no time stream)")
-            val actStart = acts.first { it.first == actId }.second
+            val actStart = acts.first { it.id == actId }.startMs
             val offset = Math.round((startMs - actStart) / 1000.0).toInt()
             ensureDefinitions(ctx, creds, sendable)
             val body = JSONArray()
@@ -145,18 +145,19 @@ object WattsonUpload {
 
     private fun ath(creds: Credentials) = URLEncoder.encode(creds.athleteId, "UTF-8")
 
-    /** Runs from the day before to the day after the start: (id, start epoch ms). */
-    private fun activitiesAround(creds: Credentials, startMs: Long): List<Pair<String, Long>> {
+    /** Runs from the day before to the day after the start: id, start epoch ms and intervals.icu's elapsed_time. */
+    private fun activitiesAround(creds: Credentials, startMs: Long): List<WattsonMatch.Act> {
         val d = Instant.ofEpochMilli(startMs).atZone(ZoneId.systemDefault()).toLocalDate()
         val text = send(creds, "GET", "/athlete/${ath(creds)}/activities?oldest=${d.minusDays(1)}&newest=${d.plusDays(1)}", null)
         val a = JSONArray(text)
-        val out = ArrayList<Pair<String, Long>>()
+        val out = ArrayList<WattsonMatch.Act>()
         for (i in 0 until a.length()) {
             val x = a.optJSONObject(i) ?: continue
             if (!x.optString("type").contains("Run", ignoreCase = true)) continue
             val id = x.opt("id")?.toString()?.takeIf { it.isNotBlank() } ?: continue
             val ms = startOf(x) ?: continue
-            out += id to ms
+            val elapsed = x.optLong("elapsed_time", 0L).takeIf { it > 0 } ?: x.optLong("moving_time", 0L)
+            out += WattsonMatch.Act(id, ms, elapsed)
         }
         return out
     }

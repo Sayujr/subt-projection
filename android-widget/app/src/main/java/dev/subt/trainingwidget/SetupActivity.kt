@@ -259,7 +259,7 @@ class SetupActivity : Activity() {
         val crashes = CrashLog.count(this)
         section("crash", "Crash reports", if (crashes == 0) "No crashes recorded" else "⚠ $crashes recorded, last ${CrashLog.lastTime(this)}", false, crashViews())
         section("dbg", "Debug log", if (DebugLog.isOn(this)) "On until you switch it off" else "Off · records requests and decisions for troubleshooting", false, debugViews())
-        section("not", "Notifications & refresh", if (batteryOk) "Background refresh allowed" else "⚠ Battery saving may block refresh", false, groups["not"]!!)
+        section("not", "Notifications & refresh", if (batteryOk) "Background refresh allowed" else "⚠ Battery saving may block refresh", false, groups["not"]!! + wifiOnlyViews())
         val upd = Updater.available(this)
         section("update", "App updates", if (upd != null) "⚠ ${upd.name} ready to install (you have ${Updater.currentName(this)})" else "Version ${Updater.currentName(this)}",
             intent?.getStringExtra(EXTRA_OPEN) == "update", updateViews())
@@ -518,6 +518,13 @@ class SetupActivity : Activity() {
                 setOnClickListener { runCatching { startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, android.net.Uri.parse("package:$packageName"))) } }
             })
         }
+    }
+
+    /** Settings › Notifications & refresh: "Wi‑Fi only" for background sync ([WifiOnly]). */
+    private fun wifiOnlyViews(): List<View> {
+        val box = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        row2(box, "Wi‑Fi only", "Background sync and checks wait for Wi‑Fi. Pull to refresh and buttons always run.", WifiOnly.on(this)) { WifiOnly.set(this, it) }
+        return listOf(box)
     }
 
     private fun row2(box: android.widget.LinearLayout, title: String, help: String, checked: Boolean, onToggle: (Boolean) -> Unit) {

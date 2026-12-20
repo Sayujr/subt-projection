@@ -70,7 +70,7 @@ object PhaseWrites {
         val run = BuildKit.Item.fromJson(runs[0]) ?: throw IllegalStateException("That day's run can't be read")
         if (run.isDouble || BuildKit.kind(run) !in setOf(BuildKit.Kind.EASY, BuildKit.Kind.SUBT)) throw IllegalStateException("That day's run is not one to double")
         if (BuildKit.overlapsDouble(run)) throw IllegalStateException("The run at ${Swaps.hhmm(run.startMin ?: 0)} takes the ${Swaps.hhmm(BuildKit.DOUBLE_START_MIN)} slot")
-        val text = SessionRules.easyDoc(BuildKit.DOUBLE_MIN, pct, BuildKit.doubleNote(tag))
+        val text = SwapFlow.easyDocText(ctx, BuildKit.DOUBLE_MIN, pct, BuildKit.doubleNote(tag))
         val title = "${tag.label.replaceFirstChar { it.uppercase() }}: double ${Gym.dayLabel(date)}"
         val after = JSONObject().put("name", BuildKit.DOUBLE_NAME)
         // recorded first (pending, its id not known yet): a kill or a lost answer never leaves the new event without a record

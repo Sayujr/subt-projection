@@ -496,6 +496,40 @@ object WorkoutDetail {
         return ts <= 0L || now - ts > EVENT_RETRY_MS
     }
 
+    /** How long a cached planned event is trusted before it is read again on open (edits to the planned workout then show). */
+    const val EVENT_STALE_MS = 6L * 3600 * 1000
+
+    /** When the cached planned event was read: "e_ts" once it has been read on its own, else the whole workout's "ts". */
+    fun eventReadAt(raw: JSONObject): Long = raw.optLong("e_ts", 0L).takeIf { it > 0 } ?: raw.optLong("ts", 0L)
+
+    /** A cached workout with a planned event whose copy is older than [EVENT_STALE_MS] (or of unknown age): read the event again. */
+    fun eventStale(raw: JSONObject, now: Long = System.currentTimeMillis()): Boolean {
+        if (raw.optJSONObject("e") == null) return false
+        val at = eventReadAt(raw)
+        return at <= 0L || now - at > EVENT_STALE_MS
+    }
+
+    /**
+     * Whether the planned event changed: intervals.icu's "updated" time when both copies have it, otherwise the fields the page
+     * draws from (name, description, steps, time, load, date).
+     */
+    fun eventChanged(old: JSONObject?, new: JSONObject): Boolean {
+        if (old == null) return true
+        val uo = old.optString("updated"); val un = new.optString("updated")
+        if (uo.isNotBlank() && uo != "null" && un.isNotBlank() && un != "null") return uo != un
+        for (k in listOf("name", "description", "moving_time", "icu_training_load", "start_date_local", "type")) {
+            if (old.opt(k)?.toString() != new.opt(k)?.toString()) return true
+        }
+        return old.optJSONObject("workout_doc")?.toString() != new.optJSONObject("workout_doc")?.toString()
+    }
+
+    /** A copy of the cached workout with the planned event replaced by [event], read at [now]. */
+    fun withEvent(raw: JSONObject, event: JSONObject, now: Long = System.currentTimeMillis()): JSONObject =
+        JSONObject(raw.toString()).put("e", event).put("e_ts", now)
+
+    /** The cached planned event's id, or null. */
+    fun eventId(raw: JSONObject): Long? = raw.optJSONObject("e")?.num("id")?.toLong()?.takeIf { it > 0 }
+
     private fun isRunType(t: String) = t.contains("Run", ignoreCase = true)
     private fun sameSport(a: String, b: String) = a.equals(b, true) || (isRunType(a) && isRunType(b)) ||
         (a.contains("Ride", true) && b.contains("Ride", true))

@@ -2,18 +2,12 @@ package dev.subt.trainingwidget
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Run file and upload helpers, and the notification words (pure; no Android). */
 class WattsonRunDataTest {
-    @Test fun matchesTheActivityWithinTwoMinutes() {
-        val start = 1_000_000_000L
-        val acts = listOf("a" to start - 300_000, "b" to start + 90_000, "c" to start - 30_000)
-        assertEquals("c", WattsonRunData.match(start, acts))
-        assertNull(WattsonRunData.match(start, listOf("a" to start + 121_000)))
-    }
+    // which activity is the run: WattsonMatchTest (time overlap)
 
     @Test fun alignsToActivityRecordsAcrossPauses() {
         // the watch started 3 s before Wattson and paused for 2 s after its record at t=4

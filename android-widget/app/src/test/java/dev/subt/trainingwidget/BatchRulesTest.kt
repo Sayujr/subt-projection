@@ -212,7 +212,8 @@ class BatchRulesTest {
     }
 
     @Test fun doubleTextIsTheSameEasyStepAsOtherAddedRuns() {
-        assertEquals("- 35m 61-65%\n\nnote", SessionRules.easyDoc(35, "61-65%", "note"))
+        // added easy runs are 2 equal halves (EasyRunText); without a heart-rate range only the power range is written
+        assertEquals("- 17m30s 61-65%\n- 17m30s 61-65%\n\nnote", SessionRules.easyDoc(35, "61-65%", "note"))
     }
 
     @Test fun compoundOnAnEasyDayWarnsButIsAllowed() {

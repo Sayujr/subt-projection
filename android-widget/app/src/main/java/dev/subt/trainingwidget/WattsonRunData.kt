@@ -4,7 +4,6 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
-import kotlin.math.abs
 
 /**
  * The pure parts of a Wattson run file and its upload (unit-tested): which custom streams go to intervals.icu, how the per-second values
@@ -23,15 +22,11 @@ object WattsonRunData {
         StreamDef("bounceChest", "WattsonBounce", "Vertical ratio, chest (Wattson, experimental)", "%", "0.0"),
     )
 
-    /** A run started on the phone matches a Garmin activity starting within this many ms. */
-    const val MATCH_MS = 120_000L
     /** Give up waiting for the Garmin activity after this long (then a note goes on the day instead). */
     const val WAIT_MS = 8 * 3600_000L
     const val RETRY_MIN = 15L
 
-    /** The activity (id, start epoch ms) starting closest to [startMs], within [MATCH_MS]; null if none. */
-    fun match(startMs: Long, acts: List<Pair<String, Long>>): String? =
-        acts.filter { abs(it.second - startMs) <= MATCH_MS }.minByOrNull { abs(it.second - startMs) }?.first
+    // which activity is the run: [WattsonMatch] (time overlap)
 
     /**
      * Values per activity record: record k is [time] k seconds after the activity's start (gaps where the watch was paused), and Wattson's

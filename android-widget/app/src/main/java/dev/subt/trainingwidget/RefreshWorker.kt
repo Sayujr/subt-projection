@@ -52,6 +52,13 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
             runCatching { BikeDrop.check(ctx) }
             return@withContext Result.success()
         }
+        if (!inputData.getBoolean(USER, false) && WifiOnly.blocked(ctx)) {
+            // Wi-Fi only: no background refresh on mobile data; one waits for Wi-Fi. Only the 19:00 bike rule may still act, as in quiet hours.
+            DebugLog.decision(ctx, "worker: background refresh waits for Wi-Fi (Wi-Fi only is on)")
+            runCatching { BikeDrop.check(ctx) }
+            runCatching { Refresh.queueForWifi(ctx) }
+            return@withContext Result.success()
+        }
         val creds = Prefs.credentials(ctx)
         DebugLog.decision(ctx, "worker: background refresh started (credentials ${if (creds != null) "set" else "missing"})")
         if (creds != null) {
@@ -127,17 +134,32 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
 object Refresh {
     private const val PERIODIC = "training-widget-periodic"
     private const val NOW = "training-widget-now"
+    /** A background refresh waiting for Wi-Fi ([WifiOnly]); kept apart from [NOW] so it never holds back one the user asks for. */
+    private const val WIFI = "training-widget-wifi"
 
-    fun schedulePeriodic(ctx: Context) {
+    /** [update] = the [WifiOnly] setting changed: replace the job's network rule (otherwise an existing job is kept). */
+    fun schedulePeriodic(ctx: Context, update: Boolean = false) {
         val req = PeriodicWorkRequestBuilder<RefreshWorker>(1, TimeUnit.HOURS)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(WifiOnly.networkType(ctx)).build())
             .build()
-        WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, req)
+        WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(PERIODIC, if (update) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP, req)
+    }
+
+    /** One background refresh that runs once the phone is on Wi-Fi (one at a time). */
+    fun queueForWifi(ctx: Context) {
+        WorkManager.getInstance(ctx).enqueueUniqueWork(
+            WIFI, ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<RefreshWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build())
+                .setInputData(workDataOf(RefreshWorker.FORCE to false, RefreshWorker.USER to false))
+                .build(),
+        )
     }
 
     /** [background] = started by the system on a schedule (alarm, widget update), not by the user: it sleeps in [QuietHours]. */
     fun now(ctx: Context, replace: Boolean, background: Boolean = false) {
         if (background && !QuietHours.backgroundMayRun()) return
+        if (background && WifiOnly.on(ctx)) { queueForWifi(ctx); return }
         WorkManager.getInstance(ctx).enqueueUniqueWork(
             NOW,
             if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
@@ -150,5 +172,6 @@ object Refresh {
     fun cancel(ctx: Context) {
         WorkManager.getInstance(ctx).cancelUniqueWork(PERIODIC)
         WorkManager.getInstance(ctx).cancelUniqueWork(NOW)
+        WorkManager.getInstance(ctx).cancelUniqueWork(WIFI)
     }
 }

@@ -633,7 +633,7 @@ object FitnessFlow {
                     resized += Ext(ch.eventId, ch.fromSec, old, ch.toMin * 60)
                 }
                 is FitnessPlan.Change.AddDouble -> created += api.createRunEvent(ch.date.toString(), ch.startMin, "Easy run (double)", ch.minutes,
-                    "- ${ch.minutes}m $easyPct\n\nAdded by Training Today (double to build Fitness, after ${ch.forName})")
+                    SwapFlow.easyDocText(ctx, ch.minutes, easyPct, "Added by Training Today (double to build Fitness, after ${ch.forName})"))
             }
         } catch (e: Exception) {
             for (r in resized.reversed()) runCatching { api.updateEventDuration(r.id, r.fromSec, r.fromDesc ?: "") }

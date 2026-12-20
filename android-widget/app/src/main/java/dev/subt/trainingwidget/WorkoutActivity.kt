@@ -89,7 +89,30 @@ class WorkoutActivity : Activity() {
                 "activity paired_event_id=${raw.optJSONObject("a")?.opt("paired_event_id") ?: "none"}, refetch=$again, age ${(System.currentTimeMillis() - raw.optLong("ts", 0L)) / 60000} min")
             show(raw)
             if (again) refetchEvent()
+            else if (WorkoutDetail.eventStale(raw)) refreshPlannedEvent(raw)
         } else load()
+    }
+
+    /** The cached planned event is over 6 h old: read just that event again and redraw when it changed (the ⟳ button reloads everything). */
+    private fun refreshPlannedEvent(raw: JSONObject) {
+        val creds = Prefs.credentials(this) ?: return
+        val eid = WorkoutDetail.eventId(raw) ?: return
+        if (loading || id.isEmpty()) return
+        loading = true
+        val app = applicationContext
+        Thread {
+            val r = runCatching { GymIcu(creds).getEvent(eid) }
+            runOnUiThread {
+                loading = false
+                r.onSuccess { ev ->
+                    val changed = WorkoutDetail.eventChanged(raw.optJSONObject("e"), ev)
+                    val fresh = WorkoutDetail.withEvent(raw, ev)
+                    WorkoutDetail.save(app, id, fresh)
+                    DebugLog.decision(app, "workout $id: planned event $eid read again, ${if (changed) "changed" else "unchanged"}")
+                    if (changed && !isFinishing) show(fresh)
+                }.onFailure { DebugLog.error("planned event $eid of workout $id not read again", it) }
+            }
+        }.start()
     }
 
     /** A cached workout without its planned event: fetch it again quietly and redraw when the plan turned up. */

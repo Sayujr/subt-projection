@@ -30,16 +30,23 @@ object HcPerms {
         HealthPermission.getReadPermission(SleepSessionRecord::class),
     )
 
+    /** Heart rate read (gym sessions, run checks). */
+    val HEART_RATE: String get() = HealthPermission.getReadPermission(HeartRateRecord::class)
+
     /** True when it asked (the caller then skips other pop-ups this time). */
     fun askOnOpen(a: Activity): Boolean {
         val sp = a.getSharedPreferences("hc_perms", Activity.MODE_PRIVATE)
-        if (sp.getInt("asked_round", 0) >= ROUND) return false
+        val roundDue = sp.getInt("asked_round", 0) < ROUND
+        // Heart rate gets one ask of its own on open when it isn't granted, also for phones that used up the round above.
+        // Saying no is kept, so it isn't asked again on every open.
+        val hrDue = !sp.getBoolean("hr_asked", false)
+        if (!roundDue && !hrDue) return false
         if (!StepsCheckRun.available(a)) return false
         val granted = runCatching { runBlocking { HealthConnectClient.getOrCreate(a).permissionController.getGrantedPermissions() } }.getOrNull() ?: return false
-        sp.edit().putInt("asked_round", ROUND).apply()
-        val missing = ALL - granted
+        sp.edit().putInt("asked_round", ROUND).putBoolean("hr_asked", true).apply()
+        val missing = if (roundDue) ALL - granted else setOf(HEART_RATE) - granted
         if (missing.isEmpty()) return false
         DebugLog.decision(a, "Health Connect: asking on open for ${missing.size} permission(s)")
-        return HcAsk.request(a, missing, REQ, "all on open")
+        return HcAsk.request(a, missing, REQ, if (roundDue) "all on open" else "heart rate on open")
     }
 }

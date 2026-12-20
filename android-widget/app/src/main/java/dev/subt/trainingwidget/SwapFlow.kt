@@ -173,8 +173,12 @@ object SwapFlow {
         return desc?.let { Regex("""(\d{2,3})\s*-\s*(\d{2,3})\s*%""").find(it) }?.let { "${it.groupValues[1]}-${it.groupValues[2]}%" } ?: "61-65%"
     }
 
-    /** Workout text of an added easy run: one step at the easy range ("- 35m 61-65%"), then the note. */
-    fun easyDocText(minutes: Int, pct: String, note: String) = SessionRules.easyDoc(minutes, pct, note)
+    /**
+     * Workout text of an added easy run: 2 equal steps of half the time, in the plan's format with the easy heart-rate range of
+     * Settings › Training targets and the power range [pct] ([EasyRunText]), then the note.
+     */
+    fun easyDocText(ctx: Context, minutes: Int, pct: String, note: String) =
+        SessionRules.easyDoc(minutes, pct, note, RunTargetsStore.hrRange(ctx, RunTargets.Role.EASY), RunTargetsStore.mode(ctx))
 
     /** Workout text of a planned walk / hike: one heart-rate step (% of max HR), which is what makes intervals.icu count its load. */
     fun walkDoc(minutes: Int, hike: Boolean, note: String) = "- ${minutes}m ${if (hike) "50-60" else "40-50"}% HR\n\n$note"
@@ -203,7 +207,7 @@ object SwapFlow {
         // so added runs copy the power range of this week's own easy run (default 61-65 % of CP)
         var easyPctCache: String? = null
         fun easyPct(): String = easyPctCache ?: weekEasyPct(ctx, api).also { easyPctCache = it }
-        fun easyDoc(minutes: Int, note: String) = easyDocText(minutes, easyPct(), note)
+        fun easyDoc(minutes: Int, note: String) = easyDocText(ctx, minutes, easyPct(), note)
         var done = start
         try {
             for ((i, ch) in opt.changes.withIndex()) {

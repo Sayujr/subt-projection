@@ -39,8 +39,12 @@ object SessionRules {
         return out
     }
 
-    /** The workout text of an added easy run: one step at the easy range ("- 35m 61-65%", which is what makes intervals.icu count load), then the note. */
-    fun easyDoc(minutes: Int, pct: String, note: String) = "- ${minutes}m $pct\n\n$note"
+    /**
+     * The workout text of an added easy run: 2 equal steps of half the time each at the easy range (workout steps are what make intervals.icu
+     * count load), in the plan's step format when [hr] is given ([EasyRunText]), then the note.
+     */
+    fun easyDoc(minutes: Int, pct: String, note: String, hr: String? = null, mode: RunTargets.Mode = RunTargets.Mode.HR) =
+        EasyRunText.build(minutes, pct, note, hr, mode)
 
     // ---------------------------------------------------------------- add a session from the Today tab
 
