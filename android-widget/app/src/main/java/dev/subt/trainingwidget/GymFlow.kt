@@ -135,8 +135,9 @@ object GymFlow {
 object GymHevy {
     private fun templatesFile(ctx: Context) = File(ctx.filesDir, "gym_templates.json")
 
-    fun templates(ctx: Context, api: HevyApi): List<Pair<String, String>> {
-        runCatching {
+    /** Hevy's exercise templates, from the phone's copy; [fresh] reads them from Hevy again (and replaces the copy). */
+    fun templates(ctx: Context, api: HevyApi, fresh: Boolean = false): List<Pair<String, String>> {
+        if (!fresh) runCatching {
             val a = JSONArray(templatesFile(ctx).readText())
             val l = (0 until a.length()).map { a.getJSONArray(it).let { p -> p.getString(0) to p.getString(1) } }
             if (l.isNotEmpty()) return l
