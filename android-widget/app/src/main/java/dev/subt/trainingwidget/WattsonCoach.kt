@@ -24,6 +24,9 @@ object WattsonCoach : WattsonVoice {
     private var lastPaused = false
     /** Race lines waiting to be said (race mode); while the race part is on they're the only lines besides safety. */
     private val raceQueue = ArrayDeque<String>()
+    /** Fuel reminders ([WattsonFuel]): on for runs planned for 90 min or more while the switch is on; how many 25-min marks are done. */
+    private var fuelOn = false
+    private var fuelSaid = 0
 
     override fun begin(ctx: Context, start: WattsonStart) {
         end()
@@ -40,6 +43,7 @@ object WattsonCoach : WattsonVoice {
         a.onSpeakingChanged = { speaking -> m.hold(speaking) }
         a.start()
         synchronized(lock) { audio = a; mic = m }
+        synchronized(lock) { fuelSaid = 0; fuelOn = !start.test && runCatching { WattsonFuel.isOn(app) && LongRunMath.fuelRun(WattsonFuel.plannedSec(start)) }.getOrDefault(false) }
         if (start.test) hello(a, 0)
     }
 
@@ -58,12 +62,22 @@ object WattsonCoach : WattsonVoice {
         synchronized(lock) { lastSnap = snap; b.observe(snap, events, now) }
         val work = snap.plan?.steps?.getOrNull(snap.step)?.kind?.isWork == true || start?.plan?.steps?.getOrNull(snap.step)?.kind?.isWork == true
         if (work != lastWork || snap.paused != lastPaused) { lastWork = work; lastPaused = snap.paused; a.setWork(work && snap.running, snap.paused) }
+        if (speakFuel(a, snap)) return
         val r = snap.race
         if (r != null) synchronized(lock) { r.say.forEach { raceQueue.addLast(it) }; while (raceQueue.size > 3) raceQueue.removeFirst() }
         if (speakRace(a)) return
         // in the race part the race coach does the talking
         if (r?.active == true) return
         speakNext(b, a, now)
+    }
+
+    /** The fuel reminder once the next 25-min mark has passed, through [WattsonAudio.say] (which waits for the book to go quiet). */
+    private fun speakFuel(a: WattsonAudio, snap: WattsonSnapshot): Boolean {
+        val due = synchronized(lock) { fuelOn && LongRunMath.fuelDue(snap.totalSec, fuelSaid) }
+        if (!due || snap.paused || a.busy) return false
+        val marks = snap.totalSec / LongRunMath.FUEL_EVERY_SEC
+        a.say(WattsonFuel.LINE) { ok -> if (ok) synchronized(lock) { fuelSaid = marks; last = WattsonFuel.LINE } }
+        return true
     }
 
     /** Says the next race line if one is waiting and nothing is being said. */
