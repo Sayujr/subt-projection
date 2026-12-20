@@ -55,6 +55,8 @@ object NotifySettings {
             example = "Week is 45 load short\nAdd an easy 40 min on Saturday? Tap Add."),
         Cat("load_trend", "Fitness trend", "Mondays: Fitness change over 28 days against the healthy +2 to +4", true, 9 * 60, group = G_LOAD,
             example = "Fitness +3.1 in 28 days: right in the +2…+4 range."),
+        Cat("boost", "Long-run boost", "Fri and Sat evening for Sunday's long run, Tue for Wednesday's: add 10, 20 or 30 min to the two steady blocks (the card on Today has all three; Undo in the notice and on the card)", true, 18 * 60, group = G_LOAD,
+            example = "Make Sunday longer?\nTomorrow 120m E-Steady.\n+10: load +9 · fitness +0.2\n+20: load +18 · fitness +0.4"),
         Cat("load_outlook", "Week outlook / at risk", "When this week is at risk of failing the load rules, with the smallest fix", true, 18 * 60, group = G_LOAD,
             example = "Week at risk: Fatigue would average 62% of Fitness\nFix: add an easy 30 min on Friday"),
         // ---- Gym
@@ -115,6 +117,8 @@ object NotifySettings {
     private val NEW_KEYS = setOf("load_wed", "load_gap", "load_trend", "load_outlook", "gym_after", "gym_closing", "gym_last", "gym_special", "gym_roll",
         "mot_streak", "mot_lift", "mot_why", "mot_wins", "mot_recap", "mot_missed", "mot_usual",
         "travel_plan", "travel_long", "travel_steps", "travel_home", "travel_upnext", "steps_risk", "race_morning", "widget_nudge")
+    /** Added later (default on); kept apart from [NEW_KEYS] so other additions merge cleanly. */
+    private val BOOST_KEYS = setOf("boost")
 
     const val ALERTS_FROM_DEFAULT = 9 * 60
 
@@ -135,6 +139,7 @@ object NotifySettings {
             "recovery" -> p.getBoolean("notify_morning", c.defaultOn)
             "workout", "reminder", "rw_tomorrow", "rw_today", "rw_shift", "rw_missed", "rw_left", "rw_refire", "rw_fallback", "swap_missed", "swap_risk" -> c.defaultOn
             in NEW_KEYS -> c.defaultOn
+            in BOOST_KEYS -> c.defaultOn
             else -> p.getBoolean("notify_alerts", c.defaultOn)
         }
     }

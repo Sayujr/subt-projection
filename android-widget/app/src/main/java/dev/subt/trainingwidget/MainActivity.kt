@@ -1277,6 +1277,7 @@ class MainActivity : Activity() {
                         "window" -> runCatching { screens.runWindowCard(col) }
                         "busy" -> runCatching { BusyUi.todayCard(this, col) }.onFailure { DebugLog.error("busy today card", it) }
                         "coach" -> screens.coachRepliedCard(col)
+                        "boost" -> runCatching { LongBoostUi.card(this, col) { content.post { drawContent() } } }.onFailure { DebugLog.error("long-run boost card", it) }
                         "gym" -> runCatching { GymCards.today(this, col) { drawContent() } }
                         "today" -> {
                             val chartH = (hDp * 0.6).roundToInt().coerceAtLeast(300)   // leave room so the next card peeks in

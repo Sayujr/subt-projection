@@ -138,7 +138,7 @@ object PhaseNotify {
 
     /** "Do more load" pushes, held back in a taper: 22 missed-session options, 70 load pace, 71 load gap (one-tap add), 73 week at risk
      *  (its fix adds load), 111 travel long run, 112 travel steps to 20k, 116 10k steps week at risk, 117 walk from steps to add. */
-    val MORE_LOAD = setOf(22, 70, 71, 73, 111, 112, 116, 117)
+    val MORE_LOAD = setOf(22, 70, 71, 73, 111, 112, 116, 117, LongBoostNotify.ASK_ID)
 
     fun profile(i: RacePhases.Info?): Profile = when (i?.stage) {
         RacePhases.Stage.TAPER -> if ((i?.toRace ?: Int.MAX_VALUE) <= POSITIVE_ONLY_DAYS) Profile.PRE_RACE else Profile.TAPER

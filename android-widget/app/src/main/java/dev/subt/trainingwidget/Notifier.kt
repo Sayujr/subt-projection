@@ -30,6 +30,7 @@ object Notifier {
         20, 21, 22, 23, 24, 25 -> NotifySettings.G_RW
         60, 61, 62, 63, 64, 65, 66, 67 -> NotifySettings.G_GYM
         70, 71, 72, 73, PhaseNotify.LOAD_ADD_RESULT_ID -> NotifySettings.G_LOAD
+        LongBoostNotify.ASK_ID, LongBoostNotify.RESULT_ID -> NotifySettings.G_LOAD
         in 80..89 -> NotifySettings.G_MOT
         else -> NotifySettings.G_OTHER
     }

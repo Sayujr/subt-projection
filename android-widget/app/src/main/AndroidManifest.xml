@@ -491,6 +491,10 @@
             android:name=".IcuUndoReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".BoostReceiver"
+            android:exported="false" />
+
         <service
             android:name=".WorkoutListService"
             android:exported="false"
