@@ -57,6 +57,8 @@ object NotifySettings {
             example = "Fitness +3.1 in 28 days: right in the +2…+4 range."),
         Cat("boost", "Long-run boost", "Fri and Sat evening for Sunday's long run, Tue for Wednesday's: add 10, 20 or 30 min to the two steady blocks (the card on Today has all three; Undo in the notice and on the card)", true, 18 * 60, group = G_LOAD,
             example = "Make Sunday longer?\nTomorrow 120m E-Steady.\n+10: load +9 · fitness +0.2\n+20: load +18 · fitness +0.4"),
+        Cat("load_pick", "Yesterday's load: pick one", "The morning after a run with power, if its load is still intervals.icu's HR load: Typical, Power, or type your own. Once per run, after quiet hours; nothing changes unless you tap", true, 8 * 60 + 40, group = G_LOAD,
+            example = "Yesterday's load: pick one?\nTempo 3×10 · HR 64 · Power 70 · Pace 61\nTypical 65. Keeping 64 (HR) unless you choose."),
         Cat("load_outlook", "Week outlook / at risk", "When this week is at risk of failing the load rules, with the smallest fix", true, 18 * 60, group = G_LOAD,
             example = "Week at risk: Fatigue would average 62% of Fitness\nFix: add an easy 30 min on Friday"),
         // ---- Gym
@@ -119,6 +121,8 @@ object NotifySettings {
         "travel_plan", "travel_long", "travel_steps", "travel_home", "travel_upnext", "steps_risk", "race_morning", "widget_nudge")
     /** Added later (default on); kept apart from [NEW_KEYS] so other additions merge cleanly. */
     private val BOOST_KEYS = setOf("boost")
+    /** The load chooser's reminder (default on); its own set so other additions merge cleanly. */
+    private val LOAD_PICK_KEYS = setOf("load_pick")
 
     const val ALERTS_FROM_DEFAULT = 9 * 60
 
@@ -140,6 +144,7 @@ object NotifySettings {
             "workout", "reminder", "rw_tomorrow", "rw_today", "rw_shift", "rw_missed", "rw_left", "rw_refire", "rw_fallback", "swap_missed", "swap_risk" -> c.defaultOn
             in NEW_KEYS -> c.defaultOn
             in BOOST_KEYS -> c.defaultOn
+            in LOAD_PICK_KEYS -> c.defaultOn
             else -> p.getBoolean("notify_alerts", c.defaultOn)
         }
     }

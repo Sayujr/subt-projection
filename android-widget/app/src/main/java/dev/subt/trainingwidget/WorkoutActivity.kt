@@ -71,6 +71,8 @@ class WorkoutActivity : Activity() {
     private var loading = false
     /** The workout on screen, kept for redrawing after a step is marked by hand. */
     private var shown: JSONObject? = null
+    /** Opened from the load reminder: scroll to the load card once it is drawn. */
+    private var scrollToLoad = false
 
     private val d get() = resources.displayMetrics.density
     private fun dp(v: Int) = (v * d).roundToInt()
@@ -78,6 +80,7 @@ class WorkoutActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         id = intent?.getStringExtra(EXTRA_ID).orEmpty()
+        scrollToLoad = intent?.getBooleanExtra(LoadPickCard.EXTRA_SCROLL, false) == true
         val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false; fitsSystemWindows = true }
         col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(12), dp(12), dp(24)) }
         sv.addView(col)
@@ -615,6 +618,12 @@ class WorkoutActivity : Activity() {
         val ride = det.isRide
         val dateTxt = runCatching { LocalDate.parse(det.date).format(DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.getDefault())) }.getOrDefault(det.date)
         header(det.name, "$dateTxt · ${det.type}")
+        // load chooser (runs with power): HR / Power / Pace / Typical / Custom, writes icu_training_load only
+        runCatching {
+            LoadPickCard.add(this, col, raw) { fresh -> if (!isFinishing) show(fresh) }?.let { v ->
+                if (scrollToLoad) { scrollToLoad = false; col.post { (col.parent as? ScrollView)?.smoothScrollTo(0, v.top) } }
+            }
+        }.onFailure { DebugLog.error("load chooser card", it) }
         // long-run report, its strip and the after-run carbs / RPE prompt (extras; nothing below changes)
         runCatching { LongRunViews.top(this, col, raw) }.onFailure { DebugLog.error("long-run report", it) }
 
