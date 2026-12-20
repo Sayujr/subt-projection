@@ -13,8 +13,11 @@ import kotlin.math.roundToInt
  *    [B_REACH] of B); otherwise nothing; well ahead of A it says to hold form;
  *  - at the finish: the time and which target it beat.
  * Pace is only spoken and shown in race mode.
+ * [powerTarget] (from "Targets: 19:59, 370 W" in the workout notes) is only spoken, never judged: each km split says the km's power
+ * when it is on or over the target, "Settle into 370." when under, and a stretch under it gets "Settle into 370." between splits.
+ * Nothing negative is ever said. The workout's own band still decides in band / out of band.
  */
-class WattsonRace(val raceDistM: Double, val targetA: Int?, val targetB: Int?) {
+class WattsonRace(val raceDistM: Double, val targetA: Int?, val targetB: Int?, val powerTarget: Int? = null) {
     companion object {
         const val A_REACH = 10      // s over A that still counts as "A is on"
         const val B_REACH = 15      // s over B that still counts as "B is on"
@@ -26,6 +29,24 @@ class WattsonRace(val raceDistM: Double, val targetA: Int?, val targetB: Int?) {
         /** First half: above this the only note is "control your heart rate a little". */
         const val HR_EASE = 178
         const val EFFORT_GAP_SEC = 75   // at least this long between effort cues
+        /** A km's average power at or above this share of the power target is "right on it". */
+        const val TARGET_ON = 0.98
+        /** Above this share of the target the split says "strong". */
+        const val TARGET_STRONG = 1.03
+        /** Under this share of the target for [TARGET_UNDER_SEC] s: "Settle into 370." */
+        const val TARGET_UNDER = 0.97
+        const val TARGET_UNDER_SEC = 20
+
+        /** What a km split says about the power target ("Three seventy watts, right on it."), from the km's average power. */
+        fun powerLine(target: Int?, kmAvg: Double?): String? {
+            if (target == null || target <= 0 || kmAvg == null || kmAvg <= 0) return null
+            val said = WattsonWords.watts(kmAvg).replaceFirstChar { it.uppercase() }
+            return when {
+                kmAvg >= target * TARGET_STRONG -> "$said watts, strong."
+                kmAvg >= target * TARGET_ON -> "$said watts, right on it."
+                else -> "Settle into ${WattsonWords.watts(target)}."
+            }
+        }
 
         /** "19:46" */
         fun clock(sec: Int): String { val s = sec.coerceAtLeast(0); return "${s / 60}:${(s % 60).toString().padStart(2, '0')}" }
@@ -51,6 +72,8 @@ class WattsonRace(val raceDistM: Double, val targetA: Int?, val targetB: Int?) {
     private var underSec = 0; private var overSec = 0; private var hrLowSec = 0; private var hrHighSec = 0
     private var lastEffortAt = -999
     private var halfSec: Int? = null
+    private var kmPowSum = 0.0; private var kmPowN = 0
+    private var targetUnderSec = 0
 
     /** One second: [elapsed] run clock, [distTotal] Stryd's total distance (m), [inRace] whether the race part is on now. */
     fun tick(elapsed: Int, distTotal: Double?, inRace: Boolean, powerW: Double? = null, hr: Int? = null, loW: Double? = null, hiW: Double? = null): WRaceState {
@@ -63,12 +86,15 @@ class WattsonRace(val raceDistM: Double, val targetA: Int?, val targetB: Int?) {
         lastDist = d; lastElapsed = e
         if (finished == null) {
             trail.addLast(e to d); while (trail.size > 31) trail.removeFirst()
+            if (powerW != null && powerW > 0) { kmPowSum += powerW; kmPowN++ }
             val proj = projected(e, d)
             // km splits
             while (d >= (kmDone + 1) * 1000.0 && (kmDone + 1) * 1000.0 < raceDistM - 50) {
                 kmDone++
                 val split = e - kmStartSec; kmStartSec = e; splits += split
-                say += kmLine(kmDone, split, proj, d)
+                val kmAvg = if (kmPowN >= 30) kmPowSum / kmPowN else null
+                kmPowSum = 0.0; kmPowN = 0
+                say += kmLine(kmDone, split, proj, d, powerLine(powerTarget, kmAvg))
             }
             if (!halfSaid && raceDistM >= 2000 && d >= raceDistM / 2) { halfSaid = true; halfSec = e; say += "Halfway, ${spoken(e)}." + status(proj, d, short = true) + " Now go negative." }
             if (say.isEmpty()) effort(e, d, powerW, hr, loW, hiW)?.let { say += it }
@@ -96,6 +122,8 @@ class WattsonRace(val raceDistM: Double, val targetA: Int?, val targetB: Int?) {
         overSec = if (w != null && hi != null && w > hi) overSec + 1 else 0
         hrLowSec = if (!firstHalf && hr != null && hr < HR_FLOOR) hrLowSec + 1 else 0
         hrHighSec = if (firstHalf && hr != null && hr > HR_EASE) hrHighSec + 1 else 0
+        val pt = powerTarget
+        targetUnderSec = if (pt != null && pt > 0 && w != null && w < pt * TARGET_UNDER) targetUnderSec + 1 else 0
         if (e < 60 || raceDistM - d <= 650 || e - lastEffortAt < EFFORT_GAP_SEC) return null
         val line = when {
             !firstHalf && hrLowSec >= 20 -> "Heart rate ${hr}. Get it above one seventy. Push now."
@@ -103,9 +131,10 @@ class WattsonRace(val raceDistM: Double, val targetA: Int?, val targetB: Int?) {
             firstHalf && underSec >= 20 -> "Lift it into the band, smooth and strong."
             firstHalf && hrHighSec >= 30 -> "Control your heart rate a little. The second half is where you go."
             firstHalf && overSec >= 20 -> "Settle into the band. Save it for the second half."
+            pt != null && targetUnderSec >= TARGET_UNDER_SEC -> "Settle into ${WattsonWords.watts(pt)}."
             else -> null
         } ?: return null
-        lastEffortAt = e; underSec = 0; overSec = 0; hrLowSec = 0; hrHighSec = 0
+        lastEffortAt = e; underSec = 0; overSec = 0; hrLowSec = 0; hrHighSec = 0; targetUnderSec = 0
         return line
     }
 
@@ -149,13 +178,13 @@ class WattsonRace(val raceDistM: Double, val targetA: Int?, val targetB: Int?) {
         }
     }
 
-    private fun kmLine(n: Int, split: Int, proj: Int?, d: Double): String {
+    private fun kmLine(n: Int, split: Int, proj: Int?, d: Double, power: String? = null): String {
         val h = halfSec
         val neg = if (h != null && d > raceDistM / 2 && h > 0) {
             val firstPace = h / (raceDistM / 2000.0)   // s per km in the first half
             if (split < firstPace - 1) " Faster than your first half, that's the negative split." else ""
         } else ""
-        return "Kilometre ${WattsonWords.under100(n)}, ${spoken(split)}." + status(proj, d) + neg
+        return "Kilometre ${WattsonWords.under100(n)}, ${spoken(split)}." + (power?.let { " $it" } ?: "") + status(proj, d) + neg
     }
 
     private fun leftLine(m: Int, e: Int, d: Double, proj: Int?): String? {

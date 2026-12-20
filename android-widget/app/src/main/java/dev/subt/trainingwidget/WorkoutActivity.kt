@@ -1021,22 +1021,52 @@ class WorkoutActivity : Activity() {
         curveApply[st.index]?.invoke()
     }
 
-    /** Long-press on a step: mark it as warm-up, work, test, recovery or cool-down, or go back to the automatic kind (plan). Kept on this phone only. */
+    /**
+     * Long-press on a step: mark it as warm-up, work, test, recovery or cool-down, or go back to the automatic kind (plan). The mark is
+     * kept on this phone; the sheet's two boxes can also fix the planned workout in intervals.icu and save a library copy ([StepFix]).
+     */
     private fun chooseKind(st: WorkoutDetail.Step) {
         val raw = shown ?: return
         val actId = raw.optJSONObject("a")?.optString("id").orEmpty().ifEmpty { id }
-        val kinds = StepMarks.CHOICES
-        val items = kinds.map { it.label + (if (st.marked && st.kind == it) "  ✓" else "") } + ("Automatic (from the plan)" + (if (!st.marked) "  ✓" else ""))
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Step ${st.index}")
-            .setItems(items.toTypedArray()) { _, which ->
-                val kind = kinds.getOrNull(which)
-                StepMarks.set(this, actId, st.index, kind)
-                DebugLog.decision(this, "workout $actId: step ${st.index} ${if (kind == null) "mark cleared" else "marked ${kind.name.lowercase()}"}")
-                refreshZones(raw, actId)
-                show(raw)
+        val ev = raw.optJSONObject("e")
+        val hasText = ev != null && !ev.isNull("description") && ev.optString("description").isNotBlank()
+        val why = when { ev == null -> "No planned workout is paired with this run, so there's nothing to fix in intervals.icu."
+            !hasText -> "The planned workout has no text to fix."; st.planIndex < 0 -> "This step wasn't matched to a planned step."; else -> null }
+        StepEditSheet.show(this, st, why == null, why) { kind, fixIcu, saveCopy ->
+            StepMarks.set(this, actId, st.index, kind)
+            DebugLog.decision(this, "workout $actId: step ${st.index} ${if (kind == null) "mark cleared" else "marked ${kind.name.lowercase()}"}")
+            refreshZones(raw, actId)
+            show(raw)
+            if (kind != null && (fixIcu || saveCopy)) stepFix(actId, raw, st, kind, fixIcu, saveCopy)
+        }
+    }
+
+    /** Runs the sheet's boxes in the background, then shows the result with Undo, and the page again with intervals.icu's new labels. */
+    private fun stepFix(actId: String, raw: JSONObject, st: WorkoutDetail.Step, kind: WorkoutDetail.Kind, fixIcu: Boolean, saveCopy: Boolean) {
+        val app = applicationContext
+        android.widget.Toast.makeText(this, "Saving to intervals.icu…", android.widget.Toast.LENGTH_SHORT).show()
+        Thread {
+            val o = runCatching { StepFix.apply(app, actId, raw, st, kind, fixIcu, saveCopy) }
+                .getOrElse { StepFix.Outcome("Marked on this phone. Couldn't change intervals.icu: ${it.message ?: it.javaClass.simpleName}", emptyList(), null) }
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                o.fresh?.let { if (id == actId || raw.optJSONObject("a")?.optString("id") == actId) { refreshZones(it, actId); show(it) } }
+                val b = android.app.AlertDialog.Builder(this).setMessage(o.message).setPositiveButton("OK", null)
+                if (o.undoIds.isNotEmpty()) b.setNegativeButton("Undo") { _, _ ->
+                    Thread {
+                        val msg = runCatching { IcuUndo.run(app, IcuUndo.fix(o.undoIds)) }.getOrElse { "Couldn't undo: ${it.message ?: "network error"}" }
+                        val again = Prefs.credentials(app)?.let { c -> runCatching { IcuApi(c).fetchWorkoutRaw(actId) }.getOrNull() }
+                        again?.let { WorkoutDetail.save(app, actId, it) }
+                        runOnUiThread {
+                            if (isFinishing) return@runOnUiThread
+                            android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show()
+                            again?.let { refreshZones(it, actId); show(it) }
+                        }
+                    }.start()
+                }
+                b.show()
             }
-            .show()
+        }.start()
     }
 
     /** A cached zones entry of this run is worked out again with the marks, so the Week / Zones views agree with this page. */
