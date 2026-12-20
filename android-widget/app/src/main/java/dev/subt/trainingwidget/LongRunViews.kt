@@ -178,6 +178,7 @@ object LongRunViews {
             el.cadence?.let { L("Cadence", it) { v -> "${v.roundToInt()}" } },
             el.effectiveness?.let { L("Effectiveness", it) { v -> String.format(Locale.US, "%.2f", v) } },
             el.formRatio?.let { L("Form power ratio", it) { v -> "${v.roundToInt()}%" } },
+            el.air?.let { L("Air power", it) { v -> String.format(Locale.US, "%.1f%%", v) } },
         )
         if (lines.isEmpty()) return
         val c = LrUi.card(box)

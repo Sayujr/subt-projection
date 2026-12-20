@@ -25,7 +25,7 @@ private fun JSONObject.num(k: String): Double? = if (has(k) && !isNull(k)) optDo
  */
 object LongRunStore {
     /** Bump when the stream maths changes, so cached runs are worked out again. */
-    const val METRICS_V = 1
+    const val METRICS_V = 2
 
     private fun dir(ctx: Context) = File(ctx.filesDir, "longrun").apply { mkdirs() }
     private fun sp(ctx: Context) = ctx.getSharedPreferences("long_run", Context.MODE_PRIVATE)
@@ -119,6 +119,7 @@ object LongRunStore {
     /** Our streams out of intervals.icu's list: cadence per foot × 2, ground contact in ms. Missing streams stay empty. */
     fun parse(arr: JSONArray): LongRunMath.Streams {
         val m = HashMap<String, List<Double?>>()
+        val rank = HashMap<String, Int>()
         for (i in 0 until arr.length()) {
             val s = arr.optJSONObject(i) ?: continue
             val type = s.optString("type")
@@ -129,12 +130,15 @@ object LongRunStore {
                 "watts", "heartrate", "cadence", "velocity_smooth", "altitude", "fixed_altitude", "distance" -> type
                 else -> LongRunMath.streamKind(type, if (s.isNull("name")) null else s.optString("name"))
             } ?: continue
-            if (!m.containsKey(key)) m[key] = vals
+            // Stryd's streams win over Garmin's (stance_time, GarminGCT) whatever order they come in
+            val r = LongRunMath.streamRank(type)
+            if (!m.containsKey(key) || r < (rank[key] ?: 9)) { m[key] = vals; rank[key] = r }
         }
         return LongRunMath.Streams(
             watts = m["watts"].orEmpty(), hr = m["heartrate"].orEmpty(), spm = m["cadence"].orEmpty().map { c -> c?.takeIf { it > 0 }?.times(2) },
             gctMs = LongRunMath.gctToMs(m["gct"].orEmpty()), formPower = m["formpower"].orEmpty(), vel = m["velocity_smooth"].orEmpty(),
             alt = m["fixed_altitude"] ?: m["altitude"].orEmpty(), dist = m["distance"].orEmpty(),
+            formRatio = m["formratio"].orEmpty(), airPct = m["airpct"].orEmpty(),
         )
     }
 
@@ -148,7 +152,7 @@ object LongRunStore {
         return LongRunMath.Cmp(f, l)
     }
 
-    fun earlyLateOf(m: JSONObject) = LongRunMath.EarlyLate(m.num("hr"), cmpOf(m, "p"), cmpOf(m, "d"), cmpOf(m, "g"), cmpOf(m, "c"), cmpOf(m, "e"), cmpOf(m, "fr"))
+    fun earlyLateOf(m: JSONObject) = LongRunMath.EarlyLate(m.num("hr"), cmpOf(m, "p"), cmpOf(m, "d"), cmpOf(m, "g"), cmpOf(m, "c"), cmpOf(m, "e"), cmpOf(m, "fr"), cmpOf(m, "ai"))
 
     /** Works out one run's stream numbers (fetching its streams) and caches them. Network. */
     fun compute(ctx: Context, creds: Credentials, id: String, kg: Double?): JSONObject {
@@ -156,7 +160,7 @@ object LongRunStore {
         val el = LongRunMath.earlyLate(s, kg)
         val m = JSONObject().put("v", METRICS_V).put("at", System.currentTimeMillis())
         el.hrRef?.let { m.put("hr", it) }
-        m.putCmp("p", el.powerAtHr).putCmp("d", el.duty).putCmp("g", el.gct).putCmp("c", el.cadence).putCmp("e", el.effectiveness).putCmp("fr", el.formRatio)
+        m.putCmp("p", el.powerAtHr).putCmp("d", el.duty).putCmp("g", el.gct).putCmp("c", el.cadence).putCmp("e", el.effectiveness).putCmp("fr", el.formRatio).putCmp("ai", el.air)
         if (kg != null && kg > 25) {
             m.put("kg", kg)
             LongRunMath.bestAfter(s.watts, kg, 0.0)?.let { m.put("b0", it) }

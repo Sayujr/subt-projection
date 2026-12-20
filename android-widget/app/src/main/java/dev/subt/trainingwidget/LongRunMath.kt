@@ -34,15 +34,27 @@ object LongRunMath {
 
     // ---------------------------------------------------------------- streams
 
-    /** Which of our streams an intervals.icu stream is ("gct", "formpower"), from its type and name; null for the rest. */
+    /**
+     * Which of our streams an intervals.icu stream is ("gct", "formpower"; intervals.icu's own "formratio" = StrydFormPowerRatio and
+     * "airpct" = StrydAirPowerPct), from its type and name; null for the rest. Garmin's GarminGCT counts as ground contact too (Stryd's wins, see [streamRank]).
+     */
     fun streamKind(type: String, name: String?): String? {
         for (raw in listOf(type, name.orEmpty())) {
             val t = raw.lowercase(Locale.US).filter { it in 'a'..'z' }
-            if (t.isEmpty() || t.contains("balance") || t.contains("percent") || t.contains("chest") || t.contains("wattson")) continue
-            if (t == "gct" || t.contains("groundcontact") || t.contains("groundtime") || t.contains("stancetime")) return "gct"
+            if (t.isEmpty() || t.contains("balance") || t.contains("chest") || t.contains("wattson")) continue
+            if (t.contains("formpower") && (t.contains("ratio") || t.contains("pct") || t.contains("percent"))) return "formratio"
+            if (t.contains("airpower")) return "airpct"
+            if (t.contains("percent")) continue
+            if (t == "gct" || t == "garmingct" || t.contains("groundcontact") || t.contains("groundtime") || t.contains("stancetime")) return "gct"
             if (t.contains("formpower")) return "formpower"
         }
         return null
+    }
+
+    /** Stryd's streams first (0), others (1), Garmin's native ones (snake_case like stance_time, or named Garmin…) last (2). */
+    fun streamRank(type: String): Int {
+        val t = type.lowercase(Locale.US)
+        return when { t.contains("stryd") -> 0; t.contains("garmin") || t.contains('_') -> 2; else -> 1 }
     }
 
     /** Ground contact in ms: a stream in seconds (median under 3) is turned into ms. */
@@ -55,6 +67,8 @@ object LongRunMath {
     data class Streams(
         val watts: List<Double?>, val hr: List<Double?> = emptyList(), val spm: List<Double?> = emptyList(), val gctMs: List<Double?> = emptyList(),
         val formPower: List<Double?> = emptyList(), val vel: List<Double?> = emptyList(), val alt: List<Double?> = emptyList(), val dist: List<Double?> = emptyList(),
+        /** intervals.icu's StrydFormPowerRatio (a ratio, 0.35, or %) and StrydAirPowerPct (%), as recorded. */
+        val formRatio: List<Double?> = emptyList(), val airPct: List<Double?> = emptyList(),
     )
 
     fun median(v: List<Double>): Double? = if (v.isEmpty()) null else v.sorted().let { s -> if (s.size % 2 == 1) s[s.size / 2] else (s[s.size / 2 - 1] + s[s.size / 2]) / 2 }
@@ -87,6 +101,8 @@ object LongRunMath {
     data class EarlyLate(
         val hrRef: Double? = null, val powerAtHr: Cmp? = null, val duty: Cmp? = null, val gct: Cmp? = null,
         val cadence: Cmp? = null, val effectiveness: Cmp? = null, val formRatio: Cmp? = null,
+        /** Air power, % of power (intervals.icu's StrydAirPowerPct). */
+        val air: Cmp? = null,
     ) {
         /** Duty factor drift in percentage points (last minus first; lower is better). */
         val dutyDrift: Double? get() = duty?.diff
@@ -130,9 +146,13 @@ object LongRunMath {
         val gct = if (hasG) cmp { s.gctMs[it]?.takeIf { g -> g > 50 } } else null
         val cad = if (hasC) cmp { s.spm[it] } else null
         val duty = if (hasG && hasC) cmp { i -> val g = s.gctMs[i]; val c = s.spm[i]; if (g != null && g > 50 && c != null && c > 0) dutyFactor(g, c) else null } else null
-        val form = if (hasF) cmp { i -> val f = s.formPower[i]; val w = s.watts[i]; if (f != null && f > 0 && w != null && w > 0) f / w * 100 else null } else null
+        // form power ratio: intervals.icu's own stream when recorded (a ratio is turned into %), else form power ÷ power
+        val rScale = if ((median(s.formRatio.filterNotNull().filter { it > 0 }) ?: 100.0) < 1.5) 100.0 else 1.0
+        val form = if (s.formRatio.size >= n) cmp { i -> s.formRatio[i]?.takeIf { it > 0 }?.times(rScale) }
+            else if (hasF) cmp { i -> val f = s.formPower[i]; val w = s.watts[i]; if (f != null && f > 0 && w != null && w > 0) f / w * 100 else null } else null
+        val air = if (s.airPct.size >= n) cmp { i -> s.airPct[i]?.takeIf { it > 0 } } else null
         val eff = if (hasV && kg != null && kg > 25) cmp { i -> val v = s.vel[i]; val w = s.watts[i]; if (v != null && v > 0 && w != null && w > 0) v / (w / kg) else null } else null
-        return EarlyLate(hrRef, pah, duty, gct, cad, eff, form)
+        return EarlyLate(hrRef, pah, duty, gct, cad, eff, form, air)
     }
 
     /** How well a number held from first to last 20%, 0–1 (1 = no change, 0 = 10% or more change). For the bars in section C. */

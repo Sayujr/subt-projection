@@ -218,10 +218,14 @@ class MechLine(
     }
 }
 
-/** Dots on two axes (cadence vs step length, stiffness × form power). Optional median cross for quadrants. Hold to read; tap the label to open. */
+/**
+ * Dots on two axes (cadence vs step length, stiffness × form power). Optional median cross for quadrants, a [trail] joining the dots in
+ * order (the weekly trail) and [quads] labels in the corners (top left, top right, bottom left, bottom right). Hold to read; tap the label to open.
+ */
 class MechScatter(
     ctx: Context, private val pts: List<Dot>, private val xName: String, private val yName: String,
     private val cross: Pair<Double, Double>? = null, private val xDec: Int = 0, private val yDec: Int = 2,
+    private val trail: Boolean = false, private val quads: List<String>? = null,
 ) : View(ctx) {
     class Dot(val x: Double, val y: Double, val color: Int, val label: String, val open: (() -> Unit)? = null, val big: Boolean = false)
 
@@ -263,6 +267,18 @@ class MechScatter(
             p.color = 0x889AA3B2.toInt(); p.pathEffect = DashPathEffect(floatArrayOf(4 * dp, 4 * dp), 0f)
             c.drawLine(sx(mx), gt, sx(mx), gb, p); c.drawLine(gl, sy(my), gr, sy(my), p); p.pathEffect = null
         }
+        quads?.takeIf { it.size == 4 }?.let { q ->
+            val qt = Paint(t).apply { color = 0xFF8A90A0.toInt() }
+            c.drawText(q[0], gl + 6 * dp, gt + 22 * dp, qt)
+            c.drawText(q[1], gr - qt.measureText(q[1]) - 4 * dp, gt + 22 * dp, qt)
+            c.drawText(q[2], gl + 6 * dp, gb - 6 * dp, qt)
+            c.drawText(q[3], gr - qt.measureText(q[3]) - 4 * dp, gb - 6 * dp, qt)
+        }
+        if (trail && pts.size >= 2) {
+            p.style = Paint.Style.STROKE; p.strokeWidth = 2f * dp; p.color = 0xFF6E64C8.toInt()
+            val path = Path(); pts.forEachIndexed { i, q -> if (i == 0) path.moveTo(sx(q.x), sy(q.y)) else path.lineTo(sx(q.x), sy(q.y)) }
+            c.drawPath(path, p)
+        }
         p.style = Paint.Style.FILL
         for (q in pts) {
             val r = if (q.big) 5.5f * dp else 3.6f * dp
@@ -289,8 +305,8 @@ class MechBar(ctx: Context, private val frac: Double, private val color: Int) : 
     }
 }
 
-/** Ground time minute by minute through one run (5-minute average), with the slip point marked. Hold to read. */
-class MechMinutes(ctx: Context, perMin: List<Double?>, private val slip: Int?) : View(ctx) {
+/** Ground time minute by minute through one run (5-minute average), with the slip point marked. Hold to read; tap the label to open [open]. */
+class MechMinutes(ctx: Context, perMin: List<Double?>, private val slip: Int?, private val open: (() -> Unit)? = null) : View(ctx) {
     private val dp = ctx.resources.displayMetrics.density
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10.5f * dp; color = GymColors.FAINT }
@@ -314,7 +330,7 @@ class MechMinutes(ctx: Context, perMin: List<Double?>, private val slip: Int?) :
         if (width <= 0) return null
         val m = Scrubber.nearest(xf, vals.size, gl, gr)
         val v = vals.getOrNull(m) ?: return null
-        return Scrubber.Info(x(m), listOf(Scrubber.Dot(y(v), GymColors.LINK)), listOf(Scrubber.Line("Minute $m"), Scrubber.Line("${v.roundToInt()} ms ground time", GymColors.LINK)))
+        return Scrubber.Info(x(m), listOf(Scrubber.Dot(y(v), GymColors.LINK)), listOf(Scrubber.Line("Minute $m"), Scrubber.Line("${v.roundToInt()} ms ground time", GymColors.LINK)), open)
     }
 
     override fun onDraw(c: Canvas) {
@@ -332,5 +348,111 @@ class MechMinutes(ctx: Context, perMin: List<Double?>, private val slip: Int?) :
         val every = when { vals.size <= 75 -> 15; vals.size <= 150 -> 30; else -> 60 }
         var m = 0
         while (m < vals.size) { val l = "$m"; c.drawText(l, (x(m) - t.measureText(l) / 2).coerceIn(gl - 4 * dp, width - t.measureText(l)), height - 4 * dp, t); m += every }
+    }
+}
+
+/**
+ * Ground time minute by minute for several long runs on one chart (5-minute averages of the power-adjusted line): the latest bold, the
+ * others faint, the latest's slip point marked. Hold to read the run nearest your finger; the label stays and tapping it opens that run.
+ */
+class MechOverlay(ctx: Context, private val series: List<Series>) : View(ctx) {
+    /** One run: per-minute values, its label ("Sun 13 Dec"), bold for the latest, its slip minute, and what tapping opens. */
+    class Series(perMin: List<Double?>, val label: String, val bold: Boolean, val slip: Int?, val open: (() -> Unit)?) {
+        val vals: List<Double?> = perMin.indices.map { i -> perMin.subList((i - 2).coerceAtLeast(0), (i + 3).coerceAtMost(perMin.size)).filterNotNull().takeIf { it.size >= 2 }?.average() }
+    }
+
+    private val dp = ctx.resources.displayMetrics.density
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10.5f * dp; color = GymColors.FAINT }
+    private val gl get() = 38 * dp
+    private val gr get() = width - 6 * dp
+    private val gt get() = 18 * dp
+    private val gb get() = height - 18 * dp
+    private var lo = 0.0; private var hi = 1.0
+    private val maxMin = (series.maxOfOrNull { it.vals.size } ?: 1).coerceAtLeast(2) - 1
+
+    init {
+        val v = series.flatMap { it.vals.filterNotNull() }
+        if (v.isNotEmpty()) { lo = v.min() - 3; hi = v.max() + 3 }
+        Scrubber.attach(this, hold = true) { x, y -> scrub(x, y) }
+    }
+
+    private fun x(m: Int) = gl + (gr - gl) * m / maxMin.toFloat()
+    private fun y(v: Double) = (gb - (gb - gt) * (v - lo) / (hi - lo)).toFloat()
+
+    private fun scrub(xf: Float, yf: Float): Scrubber.Info? {
+        if (width <= 0 || series.isEmpty()) return null
+        val m = Scrubber.nearest(xf, maxMin + 1, gl, gr)
+        // the run whose line is nearest the finger at that minute (the latest when the finger is far from all)
+        val s = series.filter { it.vals.getOrNull(m) != null }.minByOrNull { kotlin.math.abs(y(it.vals[m]!!) - yf) } ?: return null
+        val v = s.vals[m]!!
+        val col = if (s.bold) GymColors.LINK else 0xFFB4BCCB.toInt()
+        return Scrubber.Info(x(m), listOf(Scrubber.Dot(y(v), col)),
+            listOf(Scrubber.Line("${s.label} · ${MechNext.hm(m)}"), Scrubber.Line("${v.roundToInt()} ms ground time (power-adjusted)", col)), s.open)
+    }
+
+    override fun onDraw(c: Canvas) {
+        if (width <= 0 || series.isEmpty()) return
+        p.style = Paint.Style.STROKE; p.strokeWidth = 1f; p.color = 0x339AA3B2
+        for (k in 0..3) { val v = lo + (hi - lo) * k / 3; c.drawLine(gl, y(v), gr, y(v), p); c.drawText("${v.roundToInt()}", 2 * dp, y(v) + 3.5f * dp, t) }
+        for (s in series.sortedBy { it.bold }) {
+            val path = Path(); var on = false
+            s.vals.forEachIndexed { i, v -> if (v == null) on = false else if (!on) { path.moveTo(x(i), y(v)); on = true } else path.lineTo(x(i), y(v)) }
+            p.color = if (s.bold) GymColors.LINK else 0x80707A90.toInt(); p.strokeWidth = (if (s.bold) 2.6f else 1.2f) * dp
+            c.drawPath(path, p)
+        }
+        series.lastOrNull { it.bold }?.slip?.let { sl ->
+            p.color = GymColors.WARN; p.strokeWidth = 1.6f * dp; c.drawLine(x(sl), gt, x(sl), gb, p)
+            val l = "slips at $sl min"; val tp = Paint(t).apply { color = GymColors.WARN; textSize = 11.5f * dp }
+            c.drawText(l, (x(sl) - tp.measureText(l) / 2).coerceIn(gl, gr - tp.measureText(l)), gt - 5 * dp, tp)
+        }
+        c.drawText("0", gl, height - 4 * dp, t)
+        val end = "$maxMin min"; c.drawText(end, width - t.measureText(end) - 2 * dp, height - 4 * dp, t)
+    }
+}
+
+/**
+ * Stacked bars, one row each (runs per quadrant by month): each segment's width is its share of the row. Hold to read a segment; the label
+ * stays and tapping it opens that segment's runs.
+ */
+class MechStack(ctx: Context, private val rows: List<Row>) : View(ctx) {
+    class Seg(val value: Double, val color: Int, val text: String, val open: (() -> Unit)? = null)
+    class Row(val label: String, val segs: List<Seg>)
+
+    private val dp = ctx.resources.displayMetrics.density
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12.5f * dp; color = GymColors.DIM }
+    private val gl get() = 46 * dp
+    private val gr get() = width - 6 * dp
+    private fun rowH() = height / rows.size.coerceAtLeast(1).toFloat()
+
+    init { Scrubber.attach(this, hold = true) { x, y -> scrub(x, y) } }
+
+    /** (left, right) of each segment of row [r], in view pixels. */
+    private fun spans(r: Row): List<Pair<Float, Float>> {
+        val tot = r.segs.sumOf { it.value }
+        var x = gl
+        return r.segs.map { sg -> val w = if (tot > 0) ((gr - gl) * sg.value / tot).toFloat() else 0f; val a = x; x += w; a to x }
+    }
+
+    private fun scrub(xf: Float, yf: Float): Scrubber.Info? {
+        if (width <= 0 || rows.isEmpty()) return null
+        val i = (yf / rowH()).toInt().coerceIn(0, rows.size - 1)
+        val r = rows[i]; val sp = spans(r)
+        val k = sp.indices.filter { sp[it].second > sp[it].first }.minByOrNull { j -> if (xf in sp[j].first..sp[j].second) 0f else minOf(kotlin.math.abs(xf - sp[j].first), kotlin.math.abs(xf - sp[j].second)) } ?: return null
+        val sg = r.segs[k]
+        return Scrubber.Info((sp[k].first + sp[k].second) / 2, listOf(Scrubber.Dot(rowH() * i + rowH() / 2, sg.color)), listOf(Scrubber.Line(r.label), Scrubber.Line(sg.text, sg.color)), sg.open)
+    }
+
+    override fun onDraw(c: Canvas) {
+        if (width <= 0) return
+        val h = rowH(); val bh = minOf(h * 0.62f, 22 * dp)
+        rows.forEachIndexed { i, r ->
+            val cy = h * i + h / 2
+            c.drawText(r.label, 2 * dp, cy + 4.5f * dp, t)
+            p.style = Paint.Style.FILL; p.color = MechColors.TRACK
+            c.drawRect(gl, cy - bh / 2, gr, cy + bh / 2, p)
+            spans(r).forEachIndexed { k, (a, b) -> if (b > a) { p.color = r.segs[k].color; c.drawRect(a, cy - bh / 2, b, cy + bh / 2, p) } }
+        }
     }
 }

@@ -16,8 +16,11 @@ import kotlin.math.roundToInt
  * nobody else's data is used. Treadmill runs never mix into outdoor scores.
  */
 object MechMath {
-    /** The metrics kept per sample. DF = duty factor in points: ground time (s) × cadence (steps/min) ÷ 60 × 100. */
-    enum class M(val key: String) { PWR("p"), GCT("g"), VO("v"), LSS("l"), FP("f"), ILR("i"), CAD("c"), SPD("s"), DF("d"), HR("h") }
+    /**
+     * The metrics kept per sample. DF = duty factor in points: ground time (s) × cadence (steps/min) ÷ 60 × 100. FPR = intervals.icu's
+     * StrydFormPowerRatio in %, AIR = its StrydAirPowerPct (%): read as recorded, never worked out here.
+     */
+    enum class M(val key: String) { PWR("p"), GCT("g"), VO("v"), LSS("l"), FP("f"), ILR("i"), CAD("c"), SPD("s"), DF("d"), HR("h"), FPR("r"), AIR("a") }
 
     const val BIN_W = 5
     /** "Same power": within ±5%. */
@@ -58,6 +61,8 @@ object MechMath {
         val time: List<Double?>, val watts: List<Double?>, val cad: List<Double?>, val speed: List<Double?>, val grade: List<Double?>,
         val gct: List<Double?>, val vo: List<Double?>, val lss: List<Double?>, val fp: List<Double?>, val ilr: List<Double?>,
         val hr: List<Double?> = emptyList(),
+        /** intervals.icu's own Stryd numbers when recorded: form power ratio (%), air power (%), temperature (°C), humidity (%). */
+        val fpr: List<Double?> = emptyList(), val air: List<Double?> = emptyList(), val temp: List<Double?> = emptyList(), val hum: List<Double?> = emptyList(),
     ) {
         val size: Int get() = watts.size
         fun hasStryd() = listOf(gct, vo, lss, fp, ilr).any { l -> l.any { it != null && it > 0 } }
@@ -73,6 +78,7 @@ object MechMath {
     fun normalize(
         time: List<Double?>, watts: List<Double?>, cadRaw: List<Double?>, speed: List<Double?>, grade: List<Double?>,
         gct: List<Double?>, vo: List<Double?>, lss: List<Double?>, fp: List<Double?>, ilr: List<Double?>, hr: List<Double?> = emptyList(),
+        fpr: List<Double?> = emptyList(), air: List<Double?> = emptyList(), temp: List<Double?> = emptyList(), hum: List<Double?> = emptyList(),
     ): Streams {
         fun pos(l: List<Double?>) = l.map { v -> v?.takeIf { it > 0 && !it.isNaN() } }
         val cm = median(pos(cadRaw).filterNotNull().filter { it > 30 })
@@ -81,7 +87,11 @@ object MechMath {
         val g = if (gm != null && gm < 5) pos(gct).map { it?.times(1000) } else pos(gct)
         val vm = median(pos(vo).filterNotNull())
         val v = if (vm != null && vm > 30) pos(vo).map { it?.div(10) } else pos(vo)
-        return Streams(time, watts, cad, speed, grade, g, v, pos(lss), pos(fp), pos(ilr), hr)
+        // form power ratio comes as a ratio (0.35): kept in % like the rest of the page
+        val rm = median(pos(fpr).filterNotNull())
+        val r = if (rm != null && rm < 1.5) pos(fpr).map { it?.times(100) } else pos(fpr)
+        val tc = temp.map { t -> t?.takeIf { !it.isNaN() && it > -40 && it < 60 } }
+        return Streams(time, watts, cad, speed, grade, g, v, pos(lss), pos(fp), pos(ilr), hr, r, pos(air), tc, pos(hum))
     }
 
     /** Duty factor in points from ground time (ms) and steps a minute: GCT (s) × cadence ÷ 60 × 100. */
@@ -95,6 +105,9 @@ object MechMath {
         val t = time.getOrNull(i); val p = time.getOrNull(i - 1)
         if (i == 0 || t == null || p == null) 1.0 else (t - p).coerceIn(0.0, 5.0)
     }
+
+    internal fun isMoving(s: Streams, i: Int): Boolean = moving(s, i)
+    internal fun isFlat(s: Streams, i: Int): Boolean = flat(s, i)
 
     private fun moving(s: Streams, i: Int): Boolean {
         val c = s.cad.getOrNull(i); val v = s.speed.getOrNull(i); val p = s.watts.getOrNull(i)
@@ -112,6 +125,7 @@ object MechMath {
         a.add(M.FP, s.fp.getOrNull(i), w); a.add(M.ILR, s.ilr.getOrNull(i), w); a.add(M.CAD, s.cad.getOrNull(i), w)
         a.add(M.SPD, s.speed.getOrNull(i), w); a.add(M.HR, s.hr.getOrNull(i)?.takeIf { it > 0 }, w)
         a.add(M.DF, dutyFactor(s.gct.getOrNull(i), s.cad.getOrNull(i)), w)
+        a.add(M.FPR, s.fpr.getOrNull(i), w); a.add(M.AIR, s.air.getOrNull(i), w)
     }
 
     /** Slope class: −2 down over 4%, −1 down 1–4%, 0 flat, 1 up 1–4%, 2 up over 4%. */
@@ -128,6 +142,8 @@ object MechMath {
         val early: Agg? = null, val late: Agg? = null,
         val gctMin: List<Double?> = emptyList(), val slipMin: Int? = null,
         val strides: Int = 0, val hasStryd: Boolean = false, val distanceM: Double? = null,
+        /** An interval session (by its plan, its intervals); hill sprint steps marked in it; run averages of temperature (°C) and humidity (%); Stryd's CP field (W). */
+        val structured: Boolean = false, val hills: Int = 0, val tempC: Double? = null, val humidity: Double? = null, val strydCp: Double? = null,
     ) {
         val day: LocalDate? get() = runCatching { LocalDate.parse(date.take(10)) }.getOrNull()
 
@@ -137,8 +153,18 @@ object MechMath {
         /** [m] at [p0] (±5%), or null with under 2 min of it. */
         fun at(m: M, p0: Double): Double? = band(p0).mean(m, MIN_SECS)
 
-        /** Form power as % of power at [p0]. */
-        fun fpr(p0: Double): Double? { val b = band(p0); val f = b.mean(M.FP, MIN_SECS) ?: return null; val p = b.mean(M.PWR, MIN_SECS) ?: return null; return if (p > 0) f / p * 100 else null }
+        /** Form power as % of power at [p0]: intervals.icu's StrydFormPowerRatio when recorded, else form power ÷ power. */
+        fun fpr(p0: Double): Double? {
+            val b = band(p0)
+            b.mean(M.FPR, MIN_SECS)?.let { return it }
+            val f = b.mean(M.FP, MIN_SECS) ?: return null; val p = b.mean(M.PWR, MIN_SECS) ?: return null; return if (p > 0) f / p * 100 else null
+        }
+
+        /** Air power (% of power) at [p0], from intervals.icu's StrydAirPowerPct; null when not recorded. */
+        fun air(p0: Double): Double? = band(p0).mean(M.AIR, MIN_SECS)
+
+        /** Whether impact loading was recorded on this run. */
+        val hasIlr: Boolean get() = bins.values.any { it.secsOf(M.ILR) > 0 }
 
         /** Running effectiveness at [p0]: speed (m/s) ÷ (power ÷ kg). */
         fun re(p0: Double, kgNow: Double?): Double? = effectiveness(band(p0).mean(M.SPD, MIN_SECS), band(p0).mean(M.PWR, MIN_SECS), kg ?: kgNow)
@@ -149,11 +175,13 @@ object MechMath {
         fun lssDriftPct(): Double? = driftPct(early, late, M.LSS)
         fun fprDrift(): Double? {
             val e = early ?: return null; val l = late ?: return null
+            drift(e, l, M.FPR)?.let { return it }
             val ef = e.mean(M.FP, DRIFT_MIN_SECS); val ep = e.mean(M.PWR, DRIFT_MIN_SECS); val lf = l.mean(M.FP, DRIFT_MIN_SECS); val lp = l.mean(M.PWR, DRIFT_MIN_SECS)
             if (ef == null || ep == null || lf == null || lp == null || ep <= 0 || lp <= 0) return null
             return lf / lp * 100 - ef / ep * 100
         }
-        val isLong: Boolean get() = secs >= 75 * 60
+        /** A steady long run: 75 min+, not an interval session, not named like reps, a test or a race. */
+        val isLong: Boolean get() = MechNext.isSteadyLong(secs, name, structured)
     }
 
     fun binOf(w: Double): Int = (w / BIN_W).toInt()
@@ -221,7 +249,7 @@ object MechMath {
         return if (bestT >= DRIFT_MIN_SECS) best else null
     }
 
-    /** Ground time per minute of moving, flat time (null where a minute has under 20 s of it). */
+    /** Ground time per minute of moving, flat time (null where a minute has under 20 s of it). The page uses [MechNext.adjustedMinutes]. */
     fun perMinute(s: Streams, w: DoubleArray, values: List<Double?>): List<Double?> {
         val sum = HashMap<Int, Double>(); val n = HashMap<Int, Double>()
         var t = 0.0
@@ -251,23 +279,13 @@ object MechMath {
         return null
     }
 
-    /** Strides: bursts of 8–40 s at 115%+ of CP. */
-    fun strides(s: Streams, w: DoubleArray, cp: Double?): Int {
-        if (cp == null || cp <= 0) return 0
-        var n = 0; var run = 0.0
-        for (i in 0..s.size) {
-            val p = s.watts.getOrNull(i)
-            if (i < s.size && p != null && p >= cp * 1.15) run += w[i]
-            else { if (run in 8.0..40.0) n++; run = 0.0 }
-        }
-        return n
-    }
-
     /** Boils one run's streams down to a [Run]. */
     fun summarize(
         id: String, date: String, name: String, secs: Int, treadmill: Boolean, s: Streams,
         gearId: String? = null, gearName: String? = null, gearKm: Double? = null, ef: Double? = null, kg: Double? = null, cp: Double? = null,
         distanceM: Double? = null,
+        /** Marked strides, hill sprints and interval session from the plan / intervals (null: none known). */
+        marks: MechNext.Marks? = null, strydCp: Double? = null,
     ): Run {
         val w = weights(s.time, s.size)
         val bins = HashMap<Int, Agg>(); val slopes = HashMap<Int, Agg>()
@@ -282,9 +300,12 @@ object MechMath {
             addSample(bins.getOrPut(binOf(s.watts[i]!!)) { Agg() }, s, i, w[i])
         }
         val e = ends(s, w)
-        val gm = perMinute(s, w, s.gct)
+        // ground time per minute adjusted for power (no gaps where power wandered); the slip point reads the same line
+        val gm = MechNext.adjustedMinutes(s, w).first
+        fun avg(l: List<Double?>): Double? = l.filterNotNull().takeIf { it.size >= 60 }?.average()
         return Run(id, date, name, secs, treadmill, gearId, gearName, gearKm, ef, kg, cp, bins, slopes, e?.first, e?.second,
-            gm, slipPoint(gm), strides(s, w, cp), s.hasStryd(), distanceM)
+            gm, slipPoint(gm), marks?.strides ?: 0, s.hasStryd(), distanceM,
+            marks?.structured ?: false, marks?.hills ?: 0, avg(s.temp), avg(s.hum), strydCp)
     }
 
     // ======================================================================== the reference power
@@ -452,10 +473,12 @@ object MechMath {
     class Shoe(val id: String, val name: String, val runs: Int, val km: Double?, val gctFirst: Double?, val gctLast: Double?, val ilrFirst: Double?, val ilrLast: Double?,
                val gct: List<Pair<LocalDate, Double>>)
 
-    fun shoes(runs: List<Run>, p0: Double): List<Shoe> = runs.filter { !it.treadmill && it.gearId != null }.groupBy { it.gearId!! }.map { (id, l) ->
+    /** [names] / [km]: intervals.icu's gear list (id → name, km) for activities that carry only the gear id. A shoe is never named "null". */
+    fun shoes(runs: List<Run>, p0: Double, names: Map<String, String> = emptyMap(), km: Map<String, Double> = emptyMap()): List<Shoe> =
+        runs.filter { !it.treadmill && it.gearId != null }.groupBy { it.gearId!! }.map { (id, l) ->
         val s = l.sortedBy { it.date }
         fun avg(rs: List<Run>, m: M) = rs.mapNotNull { it.at(m, p0) }.takeIf { it.isNotEmpty() }?.average()
-        Shoe(id, s.last().gearName ?: id, s.size, s.last().gearKm, avg(s.take(5), M.GCT), avg(s.takeLast(5), M.GCT), avg(s.take(5), M.ILR), avg(s.takeLast(5), M.ILR),
+        Shoe(id, MechNext.shoeName(id, s.lastOrNull { MechNext.cleanName(it.gearName) != null }?.gearName, names), s.size, s.last().gearKm ?: km[id], avg(s.take(5), M.GCT), avg(s.takeLast(5), M.GCT), avg(s.take(5), M.ILR), avg(s.takeLast(5), M.ILR),
             s.mapNotNull { r -> val d = r.day ?: return@mapNotNull null; r.at(M.GCT, p0)?.let { d to it } })
     }.filter { it.runs >= 3 }.sortedByDescending { it.runs }
 
@@ -535,8 +558,11 @@ object MechMath {
         else -> Quad.SOFT_HIGH
     }
 
-    /** Runs with strides: detected bursts (4+) or a name that says strides or drills. */
-    fun isStrides(r: Run): Boolean = r.strides >= 4 || r.name.contains("stride", true) || r.name.contains("drill", true)
+    /** Runs with strides: marked workout steps of 30 s or less (from the plan or the intervals), never guessed from power. */
+    fun isStrides(r: Run): Boolean = r.strides >= 1
+
+    /** Runs with hill sprints: steps of about 45–90 s named or labelled "hill". */
+    fun isHillSprints(r: Run): Boolean = r.hills >= 1
 
     /** The [n] runs with the lowest form power ratio at [p0]. */
     fun bestForm(runs: List<Run>, p0: Double, n: Int = 5): List<Pair<Run, Double>> =
@@ -610,6 +636,7 @@ object MechMath {
         }
         add("Stiffness", { it.at(M.LSS, p0) }, { fmt1(it) }, true, 0.05)
         add("Form power ratio", { it.fpr(p0) }, { "${fmt1(it)}%" }, false, 0.05)
+        add("Air power", { it.air(p0) }, { "${fmt1(it)}%" }, false, 0.05)
         add("Ground time", { it.at(M.GCT, p0) }, { "${fmt0(it)} ms" }, false, 0.5)
         add("Vertical osc.", { it.at(M.VO, p0) }, { "${fmt1(it)} cm" }, false, 0.05)
         add("Impact", { it.at(M.ILR, p0) }, { fmt0(it) }, false, 0.5)
@@ -618,6 +645,8 @@ object MechMath {
         add("DF drift", { it.dfDrift() }, { signed1(it) }, false, 0.1)
         add("Slip point", { it.slipMin?.toDouble() }, { "${it.roundToInt()} min" }, true, 0.5)
         add("Efficiency factor (icu)", { it.ef }, { String.format(java.util.Locale.US, "%.2f", it) }, true, 0.005)
+        add("Temperature", { it.tempC }, { MechNext.fC(it) }, true, 1e9)
+        add("Humidity", { it.humidity }, { "${fmt0(it)}%" }, true, 1e9)
         return rows
     }
 
