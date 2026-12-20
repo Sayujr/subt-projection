@@ -615,6 +615,8 @@ class WorkoutActivity : Activity() {
         val ride = det.isRide
         val dateTxt = runCatching { LocalDate.parse(det.date).format(DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.getDefault())) }.getOrDefault(det.date)
         header(det.name, "$dateTxt · ${det.type}")
+        // long-run report, its strip and the after-run carbs / RPE prompt (extras; nothing below changes)
+        runCatching { LongRunViews.top(this, col, raw) }.onFailure { DebugLog.error("long-run report", it) }
 
         val zAny = if (det.heart.any { it != null } || det.watts.any { it != null }) runCatching { Zones.compute(raw, Prefs.lt1(this).toDouble(), Prefs.cpOverride(this) ?: Prefs.snapshot(this)?.runFtp, marks) }.getOrNull() else null
         val z = if (det.heart.any { it != null }) zAny else null
@@ -751,6 +753,9 @@ class WorkoutActivity : Activity() {
             det.ftp?.let { text(c, "CP ${it.roundToInt()} W (your CP that day)", 12.5f, DIM, top = 2) }
             c.addView(BandViews.buildPower(this, zAny.pwSec, zAny.pwM, contentW(), decimals = 2))
         }
+
+        // Long runs: first 20% vs last 20% (an extra)
+        runCatching { LongRunViews.earlyLate(this, col, raw) }.onFailure { DebugLog.error("long-run early vs late", it) }
 
         // Power / pace / HR over time
         if (det.watts.any { it != null } || det.heart.any { it != null }) {

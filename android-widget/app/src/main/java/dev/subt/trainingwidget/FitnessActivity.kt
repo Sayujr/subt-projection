@@ -140,6 +140,7 @@ class FitnessActivity : Activity() {
         val yc = card()
         row(yc, "All years ›", "") 
         yc.setOnClickListener { YearsActivity.open(this) }
+        LongRunActivity.fitnessLinks(this, col)
     }
 
     private fun verdict(s: Snapshot, call: FitnessPlan.Call) {
