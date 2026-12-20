@@ -16,7 +16,7 @@ import java.util.concurrent.Executors
 object MechStreams {
     /** Asked for on every run: the standard streams, plus the likely names of Stryd's fields (unknown names just come back empty). */
     val STANDARD = listOf("time", "watts", "cadence", "velocity_smooth", "heartrate", "grade_smooth", "altitude", "distance")
-    val GUESSES = listOf("GroundContactTime", "GroundTime", "StanceTime", "VerticalOscillation", "LegSpringStiffness", "FormPower", "ImpactLoadingRate")
+    val GUESSES = listOf("StrydLSS", "StrydFormPower", "StrydImpactLoading", "GroundContactTime", "GroundTime", "StanceTime", "VerticalOscillation", "LegSpringStiffness", "FormPower", "ImpactLoadingRate")
 
     private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
 
@@ -26,7 +26,7 @@ object MechStreams {
         if (n.startsWith("wattson")) return null
         return when {
             "formpower" in n -> "fp"
-            "legspring" in n || "stiffness" in n || n == "lss" -> "lss"
+            "legspring" in n || "stiffness" in n || n.endsWith("lss") -> "lss"
             "impact" in n -> "ilr"
             ("verticaloscillation" in n || n == "vo" || n == "vosc") && "ratio" !in n -> "vo"
             ("groundcontact" in n || "groundtime" in n || "stancetime" in n || n == "gct") && "balance" !in n && "percent" !in n -> "gct"
@@ -34,10 +34,17 @@ object MechStreams {
         }
     }
 
+    /** Stryd's own fields first; Garmin's native fields (snake_case, or named Garmin…) last. */
+    private fun rank(t: String): Int = when {
+        norm(t).contains("stryd") -> 0
+        norm(t).contains("garmin") || t.contains('_') -> 2
+        else -> 1
+    }
+
     /** kind → stream type, preferring names that say Stryd. */
     fun match(types: List<String>): Map<String, String> {
         val out = LinkedHashMap<String, String>()
-        for (t in types.sortedBy { if (norm(it).contains("stryd")) 0 else 1 }) { val k = kindOf(t) ?: continue; if (k !in out) out[k] = t }
+        for (t in types.sortedBy { rank(it) }) { val k = kindOf(t) ?: continue; if (k !in out) out[k] = t }
         return out
     }
 
