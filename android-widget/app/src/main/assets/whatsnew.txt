@@ -1,3 +1,13 @@
+- New Mechanics page (More › Mechanics, or Trends): Stryd form scored against your own 90 days, Protect/Perform gauge, radar, 8-week trends, fatigue signature, shoes, hills, form power, race readiness before A/B races.
+- Long-run report after runs of 90 min or more: card, notification and early-vs-late table. New Durability, Engine, Fueling and Effort pages (Fitness).
+- Add RPE and Add carbs on any run, saved to intervals.icu only when empty, with Undo. Carbs prompt after long runs, TTs and races. Wattson fuel reminders every 25 min on long runs (On/Off in Fueling).
+- Long-run boost: Fri/Sat evening ask to make Sunday longer, Tue asks about Wednesday. +10/+20/+30 split into the two blocks, with load and fitness, then intervals.icu's real numbers.
+- Long-press a step: also fix it in intervals.icu (Undo) or save a "(fixed)" copy to the library.
+- TTs and CP tests: time and power targets read from and saved to the workout notes; race mode speaks your power target.
+- Library: Send to Hevy on any workout or folder, into a Hevy folder with the same name; sending again updates, never duplicates.
+- New setting: Wi-Fi only background sync. Pull to refresh always works.
+- Easy runs the app adds are now 2 equal halves in your plan's HR (FMP) format.
+- Workout page refetches an edited planned workout. Wattson matches your watch run by overlap. Asks once for Health Connect heart rate. Bike Restore only from the 7pm notification (also in Changes).
 - Wattson waits up to 3 s for your book to pause and only speaks once it is quiet, never over it; if it does not pause, no new try for 30 s. Debug log stays on until you switch it off, and a Wattson run turns it on for the run. Fewer duplicate background refreshes and calls.
 - Wattson auto-end: in the cool-down or after the plan, 5 min without running ends the run (cut at your last running second). A notification gives you 1 minute to Undo.
 - "Your running load" now also says where your Fitness is heading by Sunday if you do the plan, using intervals.icu's own projection.
