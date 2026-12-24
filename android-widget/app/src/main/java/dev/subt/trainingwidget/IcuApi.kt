@@ -92,6 +92,7 @@ class IcuApi(private val creds: Credentials) {
                 load = o.optNum("ctlLoad"),
                 rampRate = o.optNum("rampRate"),
                 runEftp = runEftpOf(o),
+                carbs = o.optNum("carbohydrates")?.takeIf { it > 0 },
             )
         }.sortedBy { it.date }
         // Form of finished days is intervals.icu's own (athlete-summary), never subtracted here: the last 3 days again (it can still move),

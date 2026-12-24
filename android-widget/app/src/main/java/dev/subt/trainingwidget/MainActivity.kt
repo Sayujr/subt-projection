@@ -173,6 +173,10 @@ class MainActivity : Activity() {
         tab = t
         pendingScroll = intent?.getStringExtra(EXTRA_SCROLL)
         if (t == Tab.WEEK && pendingScroll != null) { mode = RangeMode.WEEK; offset = 0; buildOpen = false }
+        if (t == Tab.RACE) intent?.getStringExtra(EXTRA_RACE)?.let { d ->
+            racePast = false
+            raceIndex = Prefs.snapshot(this)?.races.orEmpty().filter { it.date >= LocalDate.now().toString() }.indexOfFirst { it.date == d }.coerceAtLeast(0)
+        }
         if (t == Tab.STREAKS && pendingScroll == SCROLL_STEPS) { stepsOpen = true; calendarOpen = false; pendingScroll = null }
         return true
     }
@@ -184,6 +188,8 @@ class MainActivity : Activity() {
         const val SCROLL_RW7 = "rw7"
         /** With EXTRA_TAB = "STREAKS": opens Streaks › Steps. */
         const val SCROLL_STEPS = "steps"
+        /** With EXTRA_TAB = "RACE": the race's date, to open that race. */
+        const val EXTRA_RACE = "race_date"
     }
 
     private var pendingScroll: String? = null
