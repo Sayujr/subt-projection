@@ -95,6 +95,8 @@ object LocPrompt {
         if (Prefs.credentials(a) == null || !RunWindows.hasLocation(a)) return
         // travelling: run windows follow the trip's stop, and your home location stays as it is
         if (runCatching { TravelStore.activeStop(a) }.getOrNull() != null) return
+        // "Use live location now" is on: run windows already follow where you are
+        if (runCatching { Stays.live(a) }.getOrNull() != null) return
         val now = System.currentTimeMillis()
         if (now - lastRun < 30 * 60_000L) return
         if (!LocState.due(a)) return

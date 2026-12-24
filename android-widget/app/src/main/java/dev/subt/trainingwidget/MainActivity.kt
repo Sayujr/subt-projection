@@ -293,6 +293,7 @@ class MainActivity : Activity() {
                 val pm = android.widget.PopupMenu(this@MainActivity, v)
                 Tab.entries.filter { !it.inBar }.forEachIndexed { i, t -> pm.menu.add(0, t.ordinal, i, "${t.icon}   ${t.label}") }
                 pm.menu.add(0, 97, 97, "🏋   Gym")
+                pm.menu.add(0, 88, 97, "✈   Travel")   // always opens the Travel page, trip or not
                 pm.menu.add(0, 94, 94, "🍽   Food")
                 pm.menu.add(0, 93, 93, "📈   Trends")
                 pm.menu.add(0, 89, 93, "◔   Mechanics")
@@ -309,6 +310,7 @@ class MainActivity : Activity() {
                     else if (item.itemId == 96) YearsActivity.open(this@MainActivity)
                     else if (item.itemId == 95) WidgetsActivity.open(this@MainActivity)
                     else if (item.itemId == 97) startActivity(Intent(this@MainActivity, GymActivity::class.java))
+                    else if (item.itemId == 88) startActivity(TravelActivity.intent(this@MainActivity, TravelActivity.MODE_TRIP))
                     else if (item.itemId == 94) FoodActivity.open(this@MainActivity)
                     else if (item.itemId == 93) TrendsActivity.open(this@MainActivity)
                     else if (item.itemId == 89) MechanicsActivity.open(this@MainActivity)

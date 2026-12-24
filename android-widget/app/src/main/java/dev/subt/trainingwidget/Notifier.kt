@@ -150,7 +150,8 @@ object Notifier {
             val n = RwText.dayNote(p, RwStore.loadFor(ctx, tomorrow), zone, today = false)
             title = n.title; body = n.body
         }
-        once(ctx, "rw_tomorrow", LocalDate.now().toString()) { post(ctx, DAILY, 20, title, body, "RW:$tomorrow") }
+        val move = runCatching { RunWindows.moveLine(ctx, tomorrow) }.getOrNull()   // a move day: which place each window is for
+        once(ctx, "rw_tomorrow", LocalDate.now().toString()) { post(ctx, DAILY, 20, title, listOfNotNull(body, move).joinToString("\n"), "RW:$tomorrow") }
     }
 
     /** One "You missed today's window (A–B)" per closed window while the run isn't done. */

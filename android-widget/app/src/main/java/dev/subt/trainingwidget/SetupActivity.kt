@@ -1087,6 +1087,7 @@ class SetupActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         // Android 14+: Health Connect's Steps permission is answered here
         if (requestCode == StepsCheckRun.REQ_STEPS) { sectionOpen["steps"] = true; recreate(); return }
+        if (StayFix.onResult(this, requestCode, grantResults)) return
         if (requestCode == REQ_LOC) {
             if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) useMyLocation()
             else rwSay("No location permission. Type a place or lat, lon instead.")
@@ -1142,6 +1143,7 @@ class SetupActivity : Activity() {
             else requestPermissions(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION), REQ_LOC)
         }
         out += note("Android asks first, and offers \"Only this time\". The app never reads your location in the background; the position is stored on this phone and sent only to the weather services as coordinates.")
+        out += LiveLocUi.views(this)   // "Use live location now": a temporary override, also during a trip
 
         // ---- running hours
         // ---- location check when the app opens
