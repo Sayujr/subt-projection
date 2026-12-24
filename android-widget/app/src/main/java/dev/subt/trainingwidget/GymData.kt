@@ -80,7 +80,7 @@ object GymStore {
 
     // ---- settings
     fun defaultGym(ctx: Context): String = sp(ctx).getString("gym_default", "Potrock") ?: "Potrock"
-    fun setDefaultGym(ctx: Context, g: String) = sp(ctx).edit().putString("gym_default", g).apply()
+    fun setDefaultGym(ctx: Context, g: String) { sp(ctx).edit().putString("gym_default", g).apply(); runCatching { GymHours.Store.freezeForNextRelease(ctx) } }
 
     /** Routine title → Hevy routine id, for the routines this app created (the only ones it ever updates). */
     fun routineIds(ctx: Context): Map<String, String> = runCatching {
