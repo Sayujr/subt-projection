@@ -170,7 +170,7 @@ object FocusText {
         }
     }
 
-    /** "Dec 21–23", "24–28" (the month only on the first stop and when it changes). */
+    /** "Mar 3–5", "6–9" (the month only on the first stop and when it changes). */
     fun dates(from: LocalDate, to: LocalDate, prev: LocalDate?): String {
         val mon = if (prev == null || prev.month != from.month) from.month.getDisplayName(TextStyle.SHORT, Locale.US) + " " else ""
         return mon + if (from == to) "${from.dayOfMonth}" else "${from.dayOfMonth}–${to.dayOfMonth}"
@@ -220,7 +220,7 @@ object FocusText {
     /** From the old shade tip, the other pick that stays shaded ("Oak Park stays shaded until 12:00"), or null. */
     fun altTip(tip: String?): String? = tip?.substringAfter("; ", "")?.removeSuffix(".")?.ifBlank { null }
 
-    /** The hero's Where line: "📍 Stevens Creek · walk 8 min · 80% shaded at 16:30". */
+    /** The hero's Where line: "📍 Creek Path · walk 8 min · 80% shaded at 16:30". */
     fun whereLine(name: String, access: String, shadePct: Int?, startMin: Int, night: Boolean): String =
         "📍 " + listOfNotNull(name, access.lowercase().ifBlank { null }, shadePct?.takeIf { !night }?.let { "$it% shaded at ${RGeo.hhmm(startMin)}" }).joinToString(" · ")
 }
@@ -270,7 +270,7 @@ object MoveHero {
     /** "6h", "1h40". */
     fun hours(min: Int) = if (min >= 60 && min % 60 == 0) "${min / 60}h" else Fmt.dur(min)
 
-    /** "🚗 drive ~6h · 10:00–16:00 · LA ☀ 66°F (19°C)" (✈ flight; the parts that are known). */
+    /** "🚗 drive ~6h · 10:00–16:00 · Town B ☀ 66°F (19°C)" (✈ flight; the parts that are known). */
     fun travelLine(flight: Boolean, depart: String?, arrive: String?, destCity: String, wx: String?): String {
         val dm = Travel.minuteOf(depart); val am = Travel.minuteOf(arrive)
         val len = if (dm != null && am != null && am > dm) "~" + hours(am - dm) else null
@@ -294,11 +294,11 @@ object MoveHero {
         else -> "No window before you leave" to false
     }
 
-    /** "🏃 60m Easy · Stevens Creek · run in 8 min". */
+    /** "🏃 60m Easy · Creek Path · run in 8 min". */
     fun runLine(run: String, pick: String?, access: String?) =
         "🏃 " + listOfNotNull(run, pick, access?.lowercase()?.ifBlank { null }).joinToString(" · ")
 
-    /** "Backup: LA 17:00–20:00 San Vicente (shaded 80% at 17:00) · treadmill any time", or just the treadmill. */
+    /** "Backup: Town B 17:00–20:00 Creek Path (shaded 80% at 17:00) · treadmill any time", or just the treadmill. */
     fun backup(destCity: String, range: String?, pick: String?, shade17: Int?): String {
         val at = listOfNotNull(range, pick?.let { p -> p + (shade17?.let { " (shaded $it% at 17:00)" } ?: "") })
         return if (at.isEmpty()) "Backup: treadmill any time" else "Backup: $destCity ${at.joinToString(" ")} · treadmill any time"
@@ -573,7 +573,7 @@ object TravelHome {
             val w = shown[i]
             sessionRow(a, panel, r, if (GymPlan.isGym(w)) "🏋 " else "", if (i == 0) 0 else 8) { openSession(a, w, onChange) }
         }
-        // "📍 Stevens Creek · walk 8 min · 80% shaded at 16:30": the top route near the stay for today's run
+        // "📍 Creek Path · walk 8 min · 80% shaded at 16:30": the top route near the stay for today's run
         if (shown.any { FocusToday.isRun(it) && it.status != WorkoutStatus.DONE })
             runCatching { RouteUi.heroWhere(a, onChange) }.onFailure { DebugLog.error("travel focus: where line", it) }.getOrNull()?.let { (t, key) ->
                 panelText(a, panel, t, 13f, 0xFFC9D0DC.toInt(), topDp = 10).setOnClickListener { RouteUi.open(a, key) }
@@ -600,7 +600,7 @@ object TravelHome {
         val runText = MoveHero.runLabel(run.name, run.minutes)
         val (head, ok) = MoveHero.leave(mode == PlanCalc.Mode.DONE, mode == PlanCalc.Mode.REST, runText, MoveHero.before(ahead, leaveMin))
         panelText(a, panel, head, 16.5f, if (ok) GymColors.GOOD else GymColors.WARN, bold = true)
-        // which place each window is for: "Philadelphia 07:00–09:00 · Cupertino 17:00–20:00 (local)"
+        // which place each window is for: "Town A 07:00–09:00 · Town B 17:00–20:00 (local)"
         runCatching { RunWindows.moveLine(a, today) }.getOrNull()?.let { panelText(a, panel, it, 13f, GymColors.DIM, topDp = 4) }
 
         // the run, with the top route at the origin

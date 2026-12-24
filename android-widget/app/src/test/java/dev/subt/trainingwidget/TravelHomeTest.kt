@@ -144,10 +144,10 @@ class TravelHomeTest {
         assertEquals(GymColors.GOOD, FocusText.tagTone("shade 80% @7am"))
         assertEquals(RouteColors.WATER, FocusText.tagTone("creek"))
         assertEquals(GymColors.WARN, FocusText.tagTone("lit"))
-        val d = LocalDate.of(2026, 12, 21)
-        assertEquals("Dec 21–23", FocusText.dates(d, d.plusDays(2), null))
-        assertEquals("24–28", FocusText.dates(d.plusDays(3), d.plusDays(7), d.plusDays(2)))
-        assertEquals("Jan 2", FocusText.dates(LocalDate.of(2027, 1, 2), LocalDate.of(2027, 1, 2), d.plusDays(10)))
+        val d = LocalDate.of(2027, 3, 3)
+        assertEquals("Mar 3–5", FocusText.dates(d, d.plusDays(2), null))
+        assertEquals("6–10", FocusText.dates(d.plusDays(3), d.plusDays(7), d.plusDays(2)))
+        assertEquals("Apr 2", FocusText.dates(LocalDate.of(2027, 4, 2), LocalDate.of(2027, 4, 2), d.plusDays(10)))
         val stops = listOf(d to d.plusDays(2), d.plusDays(3) to d.plusDays(7), d.plusDays(8) to d.plusDays(9))
         assertEquals(0.0, FocusText.progress(stops, d.minusDays(1)), 0.0)
         assertEquals(0.0, FocusText.progress(stops, d), 0.0)
@@ -201,11 +201,11 @@ class TravelHomeTest {
     }
 
     @Test fun moveDayHero() {
-        assertEquals("Cupertino → LA", MoveHero.title("Cupertino", "LA"))
-        assertEquals("Home → LA", MoveHero.title(null, "LA"))
-        assertEquals("🚗 drive ~6h · 10:00–16:00 · LA ☀ 66°F (19°C)", MoveHero.travelLine(false, "10:00", "16:00", "LA", "☀ 66°F (19°C)"))
-        assertEquals("✈ flight ~1h40 · 09:20–11:00", MoveHero.travelLine(true, "09:20", "11:00", "LA", null))
-        assertEquals("🚗 drive · 10:00", MoveHero.travelLine(false, "10:00", null, "LA", null))
+        assertEquals("Town A → Town B", MoveHero.title("Town A", "Town B"))
+        assertEquals("Home → Town B", MoveHero.title(null, "Town B"))
+        assertEquals("🚗 drive ~6h · 10:00–16:00 · Town B ☀ 66°F (19°C)", MoveHero.travelLine(false, "10:00", "16:00", "Town B", "☀ 66°F (19°C)"))
+        assertEquals("✈ flight ~1h40 · 09:20–11:00", MoveHero.travelLine(true, "09:20", "11:00", "Town B", null))
+        assertEquals("🚗 drive · 10:00", MoveHero.travelLine(false, "10:00", null, "Town B", null))
         // run before you leave: the first window that starts before leaving, cut at it
         val wins = listOf(7 * 60 to 11 * 60, 17 * 60 to 20 * 60)
         assertEquals(7 * 60 to 10 * 60, MoveHero.before(wins, 10 * 60))
@@ -216,12 +216,12 @@ class TravelHomeTest {
         assertEquals("Rest day: travel easy, keep moving" to true, MoveHero.leave(false, true, "x", null))
         assertEquals("Easy run · 45m", MoveHero.runLabel("Easy run", 45))
         assertEquals("60m Easy", MoveHero.runLabel("60m Easy", 60))
-        assertEquals("🏃 60m Easy · Stevens Creek · run in 8 min", MoveHero.runLine("60m Easy", "Stevens Creek", "Run in 8 min"))
+        assertEquals("🏃 60m Easy · Creek Path · run in 8 min", MoveHero.runLine("60m Easy", "Creek Path", "Run in 8 min"))
         assertEquals("🏃 60m Easy", MoveHero.runLine("60m Easy", null, null))
         // the backup at the destination, and the treadmill
-        assertEquals("Backup: LA 17:00–20:00 San Vicente (shaded 80% at 17:00) · treadmill any time", MoveHero.backup("LA", "17:00–20:00", "San Vicente", 80))
-        assertEquals("Backup: LA 17:00–20:00 · treadmill any time", MoveHero.backup("LA", "17:00–20:00", null, null))
-        assertEquals("Backup: treadmill any time", MoveHero.backup("LA", null, null, null))
+        assertEquals("Backup: Town B 17:00–20:00 Creek Path (shaded 80% at 17:00) · treadmill any time", MoveHero.backup("Town B", "17:00–20:00", "Creek Path", 80))
+        assertEquals("Backup: Town B 17:00–20:00 · treadmill any time", MoveHero.backup("Town B", "17:00–20:00", null, null))
+        assertEquals("Backup: treadmill any time", MoveHero.backup("Town B", null, null, null))
         // move a lot: steps against 20k, per hour to 21:00, walk at each stop
         assertEquals("Move a lot: 6.1k / 20k · ~1.6k/hour · walk at each stop", MoveHero.steps(6_100, 20_000, 12 * 60 + 30))
         assertEquals("Move a lot: 6.1k / 20k · walk at each stop", MoveHero.steps(6_100, 20_000, 22 * 60))
@@ -255,7 +255,7 @@ class TravelHomeTest {
         assertEquals("Oak Park stays shaded until 12:00", FocusText.altTip("After 10:00 Creek Trail loses shade (85% → 30%); Oak Park stays shaded until 12:00."))
         assertNull(FocusText.altTip("After 10:00 Creek Trail loses shade (85% → 30%)."))
         assertNull(FocusText.altTip(null))
-        assertEquals("📍 Stevens Creek · walk 8 min · 80% shaded at 16:30", FocusText.whereLine("Stevens Creek", "Walk 8 min", 80, 16 * 60 + 30, false))
-        assertEquals("📍 Stevens Creek · walk 8 min", FocusText.whereLine("Stevens Creek", "Walk 8 min", 80, 21 * 60, true))
+        assertEquals("📍 Creek Path · walk 8 min · 80% shaded at 16:30", FocusText.whereLine("Creek Path", "Walk 8 min", 80, 16 * 60 + 30, false))
+        assertEquals("📍 Creek Path · walk 8 min", FocusText.whereLine("Creek Path", "Walk 8 min", 80, 21 * 60, true))
     }
 }

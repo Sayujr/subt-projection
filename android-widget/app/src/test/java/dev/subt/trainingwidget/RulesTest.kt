@@ -96,7 +96,7 @@ class RulesTest {
         assertEquals(listOf(3.0, 10.0), SubtWorkouts.repLengths("3'x3 + 10'x3 repeats cpt"))
         assertEquals("12' cpt isn't a SubT rep", listOf(3.0), SubtWorkouts.repLengths("3'x3, 12' cpt repeats"))
         assertTrue(SubtWorkouts.isSubtWorkout("3' repeats & 5k TT 🎃"))
-        assertTrue(SubtWorkouts.isSubtWorkout("Philadelphia - NSM Flex Sub-Ts 160-165"))
+        assertTrue(SubtWorkouts.isSubtWorkout("Town A - NSM Flex Sub-Ts 160-165"))
         assertFalse(SubtWorkouts.isSubtWorkout("18 x 45/15 repeats"))
         assertFalse(SubtWorkouts.isSubtWorkout("400s, 800 repeats cpt"))
         assertFalse(SubtWorkouts.isSubtWorkout("1h easy"))
@@ -400,7 +400,7 @@ class RulesTest {
     private fun relaxedWeek(formPct: Double, rise: Boolean, withRace: Boolean = true): Streaks.WeekResult {
         val t = LocalDate.now()
         val monday = t.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY)).minusWeeks(3)
-        val race = Race(monday.minusDays(8).toString(), "Philadelphia Half", "Run", "RACE_A")   // the Sunday before the 1st week after
+        val race = Race(monday.minusDays(8).toString(), "Town A Half", "Run", "RACE_A")   // the Sunday before the 1st week after
         val days = (150 downTo 0).map {
             val d = t.minusDays(it.toLong())
             val k = java.time.temporal.ChronoUnit.DAYS.between(monday, d).toInt()
@@ -417,7 +417,7 @@ class RulesTest {
     @Test fun secondWeekAfterAnARaceIsJudgedOnRelaxedLimits() {
         val w = relaxedWeek(12.0, rise = true)
         assertEquals(w.reasons.toString(), true, w.passed)
-        assertTrue(w.kind, w.kind == "2nd week after Philadelphia Half (relaxed)" && w.relaxed)
+        assertTrue(w.kind, w.kind == "2nd week after Town A Half (relaxed)" && w.relaxed)
         assertTrue("within 2 points of the +12 % limit is a borderline pass", w.borderline)
         assertTrue(w.reasons.toString(), w.reasons.any { it.startsWith("Form +10% (limit +12%)") })
         assertTrue(w.reasons.first().startsWith("Relaxed limits"))
@@ -1206,7 +1206,7 @@ class RulesTest {
         ok("75.1972° W, 39.9532° N", 39.9532, -75.1972)
         ok("39°57'11\"N 75°11'50\"W", 39.9531, -75.1972)
         ok("-33.87 151.21", -33.87, 151.21)
-        assertNull(Weather.parseCoords("Philadelphia"))
+        assertNull(Weather.parseCoords("Town A"))
         assertNull(Weather.parseCoords("New York 10001"))
         assertNull(Weather.parseCoords("95, 200"))
     }
@@ -3834,7 +3834,7 @@ class RulesTest {
         // Real 2024-01-22: Garmin "Strength" loaded 34 at 10:18, MyFitnessPal copy at 10:17 with no load → skipped
         val day = listOf(row("g", "WeightTraining", "Strength", "2024-01-22T10:18:00", 34),
             row("m", "Workout", "Strength training (weight lifting, weight training) - MyFitnessPal", "2024-01-22T10:17:00", null),
-            row("w", "Walk", "Philadelphia Walking", "2024-01-22T12:12:00", 17))
+            row("w", "Walk", "Town A Walking", "2024-01-22T12:12:00", 17))
         assertTrue(HistoryFill.plan(day).isEmpty())
         // A lone 2026 Hevy session with no load still gets filled
         val lone = listOf(row("h", "WeightTraining", "Quick Full Body (Hevy)", "2026-04-10T23:27:00", null))
@@ -4514,15 +4514,15 @@ class RulesTest {
     }
 
     @Test fun trendNamesARaceTaperAndRecoveryInsteadOfSlipping() {
-        val race = Streaks.RaceRef(LocalDate.of(2026, 11, 22), "RACE_A", "Philadelphia Half")
+        val race = Streaks.RaceRef(LocalDate.of(2026, 11, 22), "RACE_A", "Town A Half")
         val since = LocalDate.of(2026, 11, 9)
         val w = LoadRules.raceWindow(listOf(race), since, LocalDate.of(2026, 12, 7))!!
         assertTrue(w.taper && w.recovery)
-        assertEquals("Fitness −3.8 since 9 Nov, through the Philadelphia Half taper and recovery: expected", LoadRules.trend(-3.8, since, w))
+        assertEquals("Fitness −3.8 since 9 Nov, through the Town A Half taper and recovery: expected", LoadRules.trend(-3.8, since, w))
         // only the recovery in the window
         val rec = LoadRules.raceWindow(listOf(race), LocalDate.of(2026, 11, 25), LocalDate.of(2026, 12, 23))!!
         assertTrue(!rec.taper && rec.recovery)
-        assertTrue(LoadRules.trend(-2.0, LocalDate.of(2026, 11, 25), rec).contains("through the Philadelphia Half recovery: expected"))
+        assertTrue(LoadRules.trend(-2.0, LocalDate.of(2026, 11, 25), rec).contains("through the Town A Half recovery: expected"))
         // a race well outside the window changes nothing
         assertNull(LoadRules.raceWindow(listOf(race), LocalDate.of(2027, 1, 10), LocalDate.of(2027, 2, 7)))
         assertTrue(LoadRules.trend(-1.0, since, null).contains("slipping"))

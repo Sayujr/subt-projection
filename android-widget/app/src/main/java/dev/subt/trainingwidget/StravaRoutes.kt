@@ -20,33 +20,49 @@ object StravaRoutes {
         class Err(val msg: String, val reconnect: Boolean = false) : Res<Nothing>()
     }
 
-    /** The authorize URL with read + read_all and a fresh state, or null when no Client ID is saved. */
-    fun authStart(ctx: Context): String? {
+    /**
+     * The one Strava sign-in for the whole app (My Strava routes and the route finder's popularity): the authorize URL, always with
+     * read + read_all, and a fresh state; null when no Client ID is saved. Both use the same tokens ([RouteApis.stravaToken]).
+     */
+    fun authStart(ctx: Context, redirect: String = StravaCore.REDIRECT): String? {
         val id = RouteKeys.load(ctx, RouteKeys.STRAVA_ID) ?: return null
         val state = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
         RouteKeys.putStr(ctx, K_STATE, state)
-        return StravaCore.authUrl(id, state)
+        return StravaCore.authUrl(id, state, redirect, StravaCore.SCOPE)
     }
 
-    /** The callback: the code is exchanged by [RouteApis.stravaFinish] (state checked there). Remembers the granted scopes. */
+    /**
+     * The callback, from either path (/strava-routes, or the older /strava of Where to run): the code is exchanged by
+     * [RouteApis.stravaFinish] (state checked there), and the granted scopes are stored.
+     */
     fun finish(ctx: Context, code: String?, state: String?, error: String?, scope: String?): String {
         val msg = RouteApis.stravaFinish(ctx, code, state, error)
         if (RouteApis.stravaConnected(ctx) && error == null && !code.isNullOrBlank()) {
-            RouteKeys.putStr(ctx, K_SCOPE, scope)
+            RouteKeys.putStr(ctx, K_SCOPE, scope?.takeIf { it.isNotBlank() })
             // a new sign-in may be another account: look the athlete up again
             RouteKeys.putStr(ctx, K_ATHLETE, null)
         }
         return msg
     }
 
-    /** Whether the last sign-in allowed private routes (unknown for a connection made from Settings → Routes). */
+    /** Whether the last sign-in allowed private routes. */
     fun hasPrivate(ctx: Context): Boolean = StravaCore.hasPrivate(RouteKeys.getStr(ctx, K_SCOPE))
 
-    /** Ends the connection on this phone (tokens only; the Client ID and Secret stay). */
+    /** The granted scopes of the last sign-in, or null. */
+    fun scope(ctx: Context): String? = RouteKeys.getStr(ctx, K_SCOPE)
+
+    /** Ends the connection on this phone: the tokens, the athlete id and the granted scopes go (the Client ID and Secret stay). */
     fun disconnect(ctx: Context) {
         RouteApis.stravaDisconnect(ctx)
         RouteKeys.putStr(ctx, K_ATHLETE, null)
         RouteKeys.putStr(ctx, K_SCOPE, null)
+    }
+
+    /** Disconnects and removes the Client ID and Secret from this phone. */
+    fun removeKeys(ctx: Context) {
+        disconnect(ctx)
+        RouteKeys.remove(ctx, RouteKeys.STRAVA_ID)
+        RouteKeys.remove(ctx, RouteKeys.STRAVA_SECRET)
     }
 
     private class Resp(val code: Int, val body: String)

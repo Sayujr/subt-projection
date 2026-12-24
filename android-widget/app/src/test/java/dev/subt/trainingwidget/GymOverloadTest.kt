@@ -177,7 +177,7 @@ class GymOverloadTest {
     private val ge = LocalDateTime.of(2026, 12, 3, 20, 11)
 
     @Test fun aWalkAfterTheGymIsNeverUsedForHeartRate() {
-        val walk = act("Philadelphia Walking", "Walk", "2026-12-03T20:22:00", 6 * 60)
+        val walk = act("Town A Walking", "Walk", "2026-12-03T20:22:00", 6 * 60)
         assertTrue(GymHr.watchCandidates(listOf(walk), gs, ge).isEmpty())
         // even a walk that overlaps the whole session is rejected: only strength / gym types
         assertTrue(GymHr.watchCandidates(listOf(act("Walk", "Walk", "2026-12-03T19:47:00", 24 * 60), act("Run", "Run", "2026-12-03T19:47:00", 24 * 60)), gs, ge).isEmpty())

@@ -11,17 +11,8 @@ import android.view.ViewGroup
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
-import java.time.LocalDate
 import kotlin.math.max
 import kotlin.math.roundToInt
-
-/**
- * Your stay, for the route screens. Reads the stay saved on the Where to run page; when exact stays per date arrive
- * (Stays.forDate(ctx, date)), switch the one line below and every route screen follows.
- */
-object RouteStayLink {
-    fun stay(ctx: Context, key: String, @Suppress("UNUSED_PARAMETER") date: LocalDate): RouteStore.Stay? = RouteStore.stay(ctx, key)
-}
 
 /**
  * "Routes near your stay" on the Where to run page: chips Trail / Hilly / Shady / Flat / Loop / Night-safe and a few routes in each,

@@ -150,7 +150,7 @@ object RouteUi {
     }
 
     /**
-     * The travel hero's Where line, "📍 Stevens Creek · walk 8 min · 80% shaded at 16:30" (your saved pick first), with the place's key;
+     * The travel hero's Where line, "📍 Creek Path · walk 8 min · 80% shaded at 16:30" (your saved pick first), with the place's key;
      * null (and the routes worked out in the background) while there are none yet.
      */
     fun heroWhere(a: Activity, onChange: () -> Unit): Pair<String, String>? {
@@ -441,38 +441,18 @@ object RouteUi {
         }
         out += note("First counts most. Dawn / night is used when the run starts before sunrise or after sunset; parks closed at night, unlit trails and routes nobody runs (with Strava) are left out then.")
 
-        // ---- Strava
+        // ---- Strava: one setup for the whole app, in Settings › Strava (the route finder uses the same sign-in for popularity)
         out += head("Strava popularity (optional)")
-        val stStatus = TextView(a).apply { setTextColor(GymColors.TEXT); textSize = 14f; setPadding(0, dp(6), 0, 0) }
-        fun stLabel() {
-            stStatus.text = when {
-                RouteApis.stravaConnected(a) -> "✓ Strava connected (read-only) · Client ID ${RouteKeys.masked(a, RouteKeys.STRAVA_ID)}"
-                RouteApis.stravaConfigured(a) -> "Client ID and Secret saved · not connected yet"
-                else -> "Not set up: routes come from OpenStreetMap only."
+        out += TextView(a).apply {
+            text = StravaCore.routesStatus(RouteApis.stravaConnected(a))
+            setTextColor(GymColors.LINK); textSize = 14f; setPadding(0, dp(8), 0, dp(8))
+            contentDescription = text
+            setOnClickListener {
+                runCatching { a.startActivity(android.content.Intent(a, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_OPEN, "strava")) }
+                    .onFailure { say("Open Settings › Strava") }
             }
         }
-        stLabel()
-        out += stStatus
-        val idF = field("Strava Client ID", false)
-        val secF = field("Strava Client Secret", true)
-        out += idF; out += secF
-        out += button("Save Strava app") {
-            val id = RouteKeys.clean(idF.text.toString()); val sec = RouteKeys.clean(secF.text.toString())
-            if (id.isEmpty() && sec.isEmpty()) { say("Paste the Client ID and Secret first."); return@button }
-            val ok = (id.isEmpty() || RouteKeys.save(a, RouteKeys.STRAVA_ID, id)) && (sec.isEmpty() || RouteKeys.save(a, RouteKeys.STRAVA_SECRET, sec))
-            idF.setText(""); secF.setText("")
-            stLabel(); say(if (ok) "✓ Saved (encrypted on this phone)" else "This phone couldn't store them securely, so they were not saved.")
-        }
-        out += button("Connect Strava") {
-            val u = RouteApis.stravaAuthStart(a)
-            if (u == null || !RouteApis.stravaConfigured(a)) { say("Save the Client ID and Secret first."); return@button }
-            runCatching { a.startActivity(WidgetRenderer.browserIntent(a, u)) }.onFailure { say("No browser to open Strava") }
-        }
-        out += button("Disconnect / remove Strava") {
-            RouteApis.stravaDisconnect(a); RouteKeys.remove(a, RouteKeys.STRAVA_ID); RouteKeys.remove(a, RouteKeys.STRAVA_SECRET); stLabel(); say("Strava removed from this phone.")
-        }
-        out += note("Your own Strava API app (strava.com/settings/api): set its Authorization Callback Domain to localhost. Read-only: running segments " +
-            "around the stop and their athlete counts, at most ~20 calls per area, cached 14 days. Keys are encrypted on this phone and never logged.")
+        out += note("Read-only: running segments around the stop and their athlete counts, at most ~20 calls per area, cached 14 days.")
 
         // ---- OpenRouteService
         out += head("OpenRouteService (optional)")

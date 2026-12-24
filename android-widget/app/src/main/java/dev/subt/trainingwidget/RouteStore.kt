@@ -36,10 +36,34 @@ object RouteStore {
     }.getOrNull()
 
     fun saveStay(ctx: Context, key: String, ll: LL, label: String) {
-        sp(ctx).edit().putString("stay_$key", JSONObject().put("la", ll.lat).put("lo", ll.lon).put("l", label.take(60)).toString()).apply()
+        sp(ctx).edit().putString("stay_$key", JSONObject().put("la", ll.lat).put("lo", ll.lon).put("l", label.take(60)).toString())
+            .remove("centre_$key").apply()
     }
 
     fun clearStay(ctx: Context, key: String) = sp(ctx).edit().remove("stay_$key").apply()
+
+    /** "Use city centre" for a stop: its own stay goes, and an earlier stay in the same city isn't reused for it (until you set one). */
+    fun useCentre(ctx: Context, key: String) = sp(ctx).edit().remove("stay_$key").putBoolean("centre_$key", true).apply()
+
+    fun isCentre(ctx: Context, key: String): Boolean = sp(ctx).getBoolean("centre_$key", false)
+
+    /** The stop keys that hold a stay or a "Use city centre" choice. */
+    fun stayKeys(ctx: Context): Set<String> = sp(ctx).all.keys.mapNotNull { k ->
+        when { k.startsWith("stay_") -> k.removePrefix("stay_"); k.startsWith("centre_") -> k.removePrefix("centre_"); else -> null }
+    }.toSet()
+
+    /** A stop's stay, city-centre choice and saved pick move to its new key (the itinerary was re-read and its dates shifted). */
+    fun moveStop(ctx: Context, from: String, to: String) {
+        if (from == to) return
+        val p = sp(ctx); val e = p.edit()
+        p.getString("stay_$from", null)?.let { e.putString("stay_$to", it) }
+        if (p.getBoolean("centre_$from", false)) e.putBoolean("centre_$to", true)
+        p.getString("saved_$from", null)?.let { e.putString("saved_$to", it) }
+        e.remove("stay_$from").remove("centre_$from").remove("saved_$from").apply()
+    }
+
+    /** A stop that is no longer in the trip: its stay and city-centre choice are deleted from the phone. */
+    fun dropStop(ctx: Context, key: String) = sp(ctx).edit().remove("stay_$key").remove("centre_$key").apply()
 
     // ---------------------------------------------------------------- limits
 

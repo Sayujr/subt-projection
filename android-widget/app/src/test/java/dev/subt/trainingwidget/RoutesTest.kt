@@ -257,7 +257,7 @@ class RoutesTest {
     @Test fun stravaOAuthUrl() {
         val u = RGeo.stravaAuthUrl("12345", "abc")
         assertEquals("https://www.strava.com/oauth/mobile/authorize?client_id=12345&redirect_uri=trainingtoday%3A%2F%2Flocalhost%2Fstrava" +
-            "&response_type=code&approval_prompt=auto&scope=read&state=abc", u)
+            "&response_type=code&approval_prompt=auto&scope=read%2Cread_all&state=abc", u)
         assertFalse(u.contains("secret"))
     }
 
