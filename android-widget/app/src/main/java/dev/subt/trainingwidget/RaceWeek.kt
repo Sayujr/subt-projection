@@ -21,7 +21,7 @@ import kotlin.math.roundToInt
 object RaceWeek {
     /** The cards start this many days before the race and end with race day. */
     const val DAYS = 7
-    /** The day before, from 17:00, the race-day cards come first. */
+    /** The day before, from 17:00, the race-day cards come first; until then they are below the week's cards. */
     const val EVENING_MIN = 17 * 60
 
     /** LINK: a C race's single line "Show race week ›". WEEK: the days before. RACE: the evening before and race day. */
@@ -41,7 +41,7 @@ object RaceWeek {
 
     fun cards(s: Show): List<Card> = when (s) {
         Show.NONE, Show.LINK -> emptyList()
-        Show.WEEK -> listOf(Card.WEEK, Card.MORNING, Card.CARBS, Card.CHECKLIST)
+        Show.WEEK -> listOf(Card.WEEK, Card.MORNING, Card.CARBS, Card.CHECKLIST, Card.WEATHER, Card.PLAN, Card.TIMELINE)
         Show.RACE -> listOf(Card.WEATHER, Card.PLAN, Card.TIMELINE, Card.BUTTONS, Card.CHECKLIST)
     }
 
@@ -163,11 +163,12 @@ object RaceWeek {
 
     // ================================================================ power plan
 
-    /** A part of the race in miles with your watts; [hrCap] and [note] are optional. */
-    data class Segment(val fromMi: Double, val toMi: Double, val loW: Int, val hiW: Int, val hrCap: Int? = null, val note: String? = null) {
+    /** A part of the race in miles with your watts (null until you type them); [hrCap] and [note] are optional. */
+    data class Segment(val fromMi: Double, val toMi: Double, val loW: Int?, val hiW: Int?, val hrCap: Int? = null, val note: String? = null) {
         val miles: String get() = "Mile ${num(fromMi)}–${num(toMi)}"
         val km: String get() = "(${num1(fromMi * Fmt.KM_PER_MI)}–${num1(toMi * Fmt.KM_PER_MI)} km)"
-        val watts: String get() = if (loW == hiW) "$loW W" else "$loW–$hiW W"
+        val filled: Boolean get() = loW != null && hiW != null
+        val watts: String get() = if (!filled) "Set watts ›" else if (loW == hiW) "$loW W" else "$loW–$hiW W"
     }
 
     /** Up to two decimals, no trailing zeros: 3, 26.2, 13.11. */
@@ -177,18 +178,23 @@ object RaceWeek {
     /** A typed part, or why it can't be used. */
     data class Checked(val segment: Segment?, val error: String?)
 
-    /** Reads the typed fields. An empty second watt field means one number. [others]: the plan's other parts (parts may touch, not overlap). */
-    fun check(from: String, to: String, lo: String, hi: String, hr: String, note: String, others: List<Segment>): Checked {
+    /** Reads the typed fields. An empty second watt field means one number. [others]: the plan's other parts (parts may touch, not overlap).
+     * [emptyOk]: a part that had no watts yet may stay without. */
+    fun check(from: String, to: String, lo: String, hi: String, hr: String, note: String, others: List<Segment>, emptyOk: Boolean = false): Checked {
         fun d(s: String) = s.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
         fun bad(why: String) = Checked(null, why)
         val f = d(from) ?: return bad("Type the mile it starts at")
         val t = d(to) ?: return bad("Type the mile it ends at")
         if (f < 0 || t > 200) return bad("Miles go from 0 to 200")
         if (t - f < 0.01) return bad("The end mile must be after the start mile")
-        val l = lo.trim().toIntOrNull() ?: return bad("Type your watts")
-        val h = if (hi.isBlank()) l else hi.trim().toIntOrNull() ?: return bad("Type your watts")
-        if (l !in 50..2000 || h !in 50..2000) return bad("Watts go from 50 to 2000")
-        if (h < l) return bad("The higher watts go second")
+        var l: Int? = null; var h: Int? = null
+        if (!emptyOk || lo.isNotBlank() || hi.isNotBlank()) {
+            val lw = lo.trim().toIntOrNull() ?: return bad("Type your watts")
+            val hw = if (hi.isBlank()) lw else hi.trim().toIntOrNull() ?: return bad("Type your watts")
+            if (lw !in 50..2000 || hw !in 50..2000) return bad("Watts go from 50 to 2000")
+            if (hw < lw) return bad("The higher watts go second")
+            l = lw; h = hw
+        }
         val cap = if (hr.isBlank()) null else hr.trim().toIntOrNull()?.takeIf { it in 60..240 } ?: return bad("The heart rate cap goes from 60 to 240")
         others.firstOrNull { f < it.toMi - 0.005 && t > it.fromMi + 0.005 }?.let { return bad("It overlaps ${it.miles.lowercase(Locale.US)}") }
         return Checked(Segment(f, t, l, h, cap, note.trim().ifBlank { null }), null)
@@ -212,8 +218,8 @@ object RaceWeek {
 
     // ================================================================ what is kept for one race
 
-    /** [file]: the GPX, relative to the app's files folder. */
-    data class Course(val title: String, val file: String)
+    /** [file]: the GPX, relative to the app's files folder. [climbM]: the total climb Strava lists for one of its routes. */
+    data class Course(val title: String, val file: String, val climbM: Double? = null)
 
     /** Everything you entered for one race. [items] null: the start list, untouched. */
     data class State(
@@ -231,10 +237,10 @@ object RaceWeek {
             carbs?.let { put("carbs", JSONObject().put("g", it.grams).put("d", JSONArray().apply { it.daysBefore.sorted().forEach { d -> put(d) } })) }
             putOpt("start", startMin)
             if (plan.isNotEmpty()) put("plan", JSONArray().apply {
-                plan.forEach { put(JSONObject().put("f", it.fromMi).put("t", it.toMi).put("l", it.loW).put("h", it.hiW).putOpt("hr", it.hrCap).putOpt("n", it.note)) }
+                plan.forEach { put(JSONObject().put("f", it.fromMi).put("t", it.toMi).putOpt("l", it.loW).putOpt("h", it.hiW).putOpt("hr", it.hrCap).putOpt("n", it.note)) }
             })
             if (times.isNotEmpty()) put("times", JSONArray().apply { times.forEach { put(JSONObject().put("i", it.id).put("m", it.min).put("t", it.text)) } })
-            course?.let { put("course", JSONObject().put("t", it.title).put("f", it.file)) }
+            course?.let { put("course", JSONObject().put("t", it.title).put("f", it.file).putOpt("c", it.climbM)) }
             if (open) put("open", true)
         }.toString()
 
@@ -256,9 +262,12 @@ object RaceWeek {
                         Carbs(c.getInt("g"), (0 until (d?.length() ?: 0)).map { d!!.getInt(it) }.toSet())
                     },
                     startMin = o.int("start")?.takeIf { it in 0 until 24 * 60 },
-                    plan = list(o.optJSONArray("plan")) { x -> Segment(x.getDouble("f"), x.getDouble("t"), x.getInt("l"), x.getInt("h"), x.int("hr"), x.str("n")) },
+                    plan = list(o.optJSONArray("plan")) { x ->
+                        val l = x.int("l")   // left out until you type the watts
+                        Segment(x.getDouble("f"), x.getDouble("t"), l, if (l == null) null else x.getInt("h"), x.int("hr"), x.str("n"))
+                    },
                     times = list(o.optJSONArray("times")) { x -> TimeRow(x.getInt("i"), x.getInt("m"), x.getString("t")) },
-                    course = o.optJSONObject("course")?.let { Course(it.getString("t"), it.getString("f")) },
+                    course = o.optJSONObject("course")?.let { Course(it.getString("t"), it.getString("f"), it.optDouble("c").takeIf { c -> c > 0 }) },
                     open = o.optBoolean("open"),
                 )
             }.getOrDefault(State())

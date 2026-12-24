@@ -31,13 +31,23 @@ object RaceWeekStore {
         Regex("<name>(.*?)</name>", RegexOption.DOT_MATCHES_ALL).find(head)?.groupValues?.get(1)?.let { NavGpx.unescape(it) }?.takeIf { it.isNotBlank() }
     }.getOrNull()
 
-    /** Keeps a copy of [f] as the race's course (the route files themselves are cleared after two weeks). */
-    fun keepCourse(ctx: Context, r: Race, title: String, f: File): RaceWeek.Course {
+    /** Keeps a copy of [f] as the race's course (the route files themselves are cleared after two weeks). [climbM]: Strava's own total. */
+    fun keepCourse(ctx: Context, r: Race, title: String, f: File, climbM: Double? = null): RaceWeek.Course = keep(ctx, r, title, climbM) { f.copyTo(it, overwrite = true) }
+
+    /** Keeps [gpx] as the race's course. */
+    fun keepCourse(ctx: Context, r: Race, title: String, gpx: String): RaceWeek.Course = keep(ctx, r, title, null) { it.writeText(gpx) }
+
+    /** Written beside the old one first, so a failed copy leaves the course you had. */
+    private fun keep(ctx: Context, r: Race, title: String, climbM: Double?, write: (File) -> Unit): RaceWeek.Course {
         val rel = "race_week/" + RaceWeek.key(r) + ".gpx"
         val to = File(ctx.filesDir, rel)
         to.parentFile?.mkdirs()
-        f.copyTo(to, overwrite = true)
-        return RaceWeek.Course(title, rel)
+        val tmp = File(to.parentFile, to.name + ".tmp")
+        try {
+            write(tmp)
+            if (!tmp.renameTo(to)) { to.delete(); if (!tmp.renameTo(to)) throw java.io.IOException("Couldn't save the course on this phone") }
+        } finally { tmp.delete() }
+        return RaceWeek.Course(title, rel, climbM?.takeIf { it > 0 })
     }
 
     /** The one-number race power target typed on Wattson's pre-run screen (kept by Wattson; read here, never copied). */

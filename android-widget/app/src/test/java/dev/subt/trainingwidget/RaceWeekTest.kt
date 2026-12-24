@@ -44,8 +44,30 @@ class RaceWeekTest {
     }
 
     @Test fun cardOrder() {
-        assertEquals(listOf(Card.WEEK, Card.MORNING, Card.CARBS, Card.CHECKLIST), RaceWeek.cards(Show.WEEK))
+        // the start, plan and timeline are open all week, below the week's own cards
+        assertEquals(listOf(Card.WEEK, Card.MORNING, Card.CARBS, Card.CHECKLIST, Card.WEATHER, Card.PLAN, Card.TIMELINE), RaceWeek.cards(Show.WEEK))
         assertEquals(listOf(Card.WEATHER, Card.PLAN, Card.TIMELINE, Card.BUTTONS, Card.CHECKLIST), RaceWeek.cards(Show.RACE))
+    }
+
+    @Test fun thePlanIsOpenAllWeek() {
+        fun plan(cat: String, now: LocalDateTime, opened: Boolean = false) = Card.PLAN in RaceWeek.cards(show(cat, now, opened))
+        for (cat in listOf("RACE_A", "RACE_B")) {
+            assertFalse(plan(cat, at(8, 23, 59)))
+            for (d in 0L..7L) for (h in listOf(0, 16, 17, 23)) assertTrue("$cat $d days before at $h", plan(cat, at(d, h)))
+            assertFalse(plan(cat, at(-1, 0)))
+        }
+        assertFalse(plan("RACE_C", at(7))); assertTrue(plan("RACE_C", at(7), opened = true))
+        assertFalse("Wattson's button keeps its time", Card.BUTTONS in RaceWeek.cards(show("RACE_A", at(1, 16, 59))))
+        assertTrue(Card.BUTTONS in RaceWeek.cards(show("RACE_A", at(1, 17))))
+    }
+
+    @Test fun oldEntriesLoadAndEmptyPartsAreKept() {
+        val old = RaceWeek.State.fromJson("{\"plan\":[{\"f\":0,\"t\":3,\"l\":285,\"h\":290,\"hr\":160},{\"f\":3,\"t\":26.2,\"l\":290,\"h\":290,\"n\":\"steady\"}],\"course\":{\"t\":\"Example course\",\"f\":\"race_week/e22.gpx\"}}")
+        assertEquals(listOf(RaceWeek.Segment(0.0, 3.0, 285, 290, 160), RaceWeek.Segment(3.0, 26.2, 290, 290, null, "steady")), old.plan)
+        assertEquals(RaceWeek.Course("Example course", "race_week/e22.gpx"), old.course)
+        val new = old.copy(plan = RaceCourse.split(old.plan, RaceCourse.Climb(8046.72, 9656.064, 50.0))!!, course = old.course!!.copy(climbM = 274.0))
+        assertEquals(1, new.plan.count { !it.filled })
+        assertEquals(new, RaceWeek.State.fromJson(new.toJson()))
     }
 
     @Test fun racesCloseTogetherAreKeptApart() {
