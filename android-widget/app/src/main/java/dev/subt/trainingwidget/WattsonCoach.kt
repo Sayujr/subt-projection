@@ -76,7 +76,10 @@ object WattsonCoach : WattsonVoice {
         val due = synchronized(lock) { fuelOn && LongRunMath.fuelDue(snap.totalSec, fuelSaid) }
         if (!due || snap.paused || a.busy) return false
         val marks = snap.totalSec / LongRunMath.FUEL_EVERY_SEC
-        a.say(WattsonFuel.LINE) { ok -> if (ok) synchronized(lock) { fuelSaid = marks; last = WattsonFuel.LINE } }
+        a.say(WattsonFuel.LINE) { ok ->
+            // a reminder cut by the book counts as given: it is not said again every 30 s
+            if (ok || a.lastCut) synchronized(lock) { fuelSaid = marks; if (ok) last = WattsonFuel.LINE }
+        }
         return true
     }
 

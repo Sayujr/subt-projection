@@ -7,12 +7,14 @@ import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -22,12 +24,12 @@ import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
 
 /**
- * Wattson's sound, in the service process. Everything runs on the main looper.
+ * Wattson's sound: in the service process, for phone navigation and for the briefing's Listen button. Everything runs on the main looper.
  *
- *  - Speech: offline [TextToSpeech]. When Wattson doesn't hold audio focus itself (book time: every non-work step, or a work step
- *    without push music) it first asks for transient focus as navigation speech, then checks that no other app is still playing
- *    (up to ~700 ms). If something still plays it does not speak (the coach keeps the line up to 20 s, then drops it). Focus is
- *    given back the moment the line ends, so the book resumes by itself.
+ *  - Speech: offline [TextToSpeech], never together with the book; [SpeechGate] has the rules. When push music isn't playing it first asks
+ *    for transient focus as navigation speech and waits for quiet (up to 3 s). If something still plays it does not speak (the coach keeps
+ *    the line up to 20 s, then drops it). If the book starts while a line is spoken, the line stops at once. Focus is given back only when
+ *    the voice is silent, so the book resumes by itself. Playback is watched only around a line.
  *  - Push music: local files from the folder picked in the app, played with a plain [MediaPlayer] during work steps (and the whole
  *    run with "fun" between reps). No media session, no media buttons, no media notification, no media keys.
  */
@@ -36,22 +38,22 @@ class WattsonAudio(private val ctx: Context, private val betweenReps: String, pr
     private val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var tts: TextToSpeech? = null
     private var ttsReady = false
-    private var speaking = false
-    private var trying = false
     private var speechFocus: AudioFocusRequest? = null
-    private var onDone: ((Boolean) -> Unit)? = null
-    private var guard: Runnable? = null
 
     private var player: MediaPlayer? = null
     private var musicFocus: AudioFocusRequest? = null
+    /** Another app has focus for a moment: our music is paused until it comes back. */
+    private var musicHeld = false
+    /** Music due while a line is being said: it starts when the line ends (its focus request would cut the line). */
+    private var musicPending = false
     private var tracks: List<Uri> = emptyList()
     private var track = 0
     private var inWork = false
 
-    /** Called around speech so the microphone doesn't hear Wattson. */
+    /** Called around speech, from the wait for quiet on, so the microphone doesn't hear Wattson or take the sound from it. */
     var onSpeakingChanged: ((Boolean) -> Unit)? = null
-
-    val busy: Boolean get() = speaking || trying
+    /** Called once the speech engine has started (true) or can't (false). */
+    var onReady: ((Boolean) -> Unit)? = null
 
     private val speechAttrs: AudioAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
@@ -59,118 +61,147 @@ class WattsonAudio(private val ctx: Context, private val betweenReps: String, pr
         .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
 
     fun start() = main.post {
-        tts = TextToSpeech(ctx.applicationContext) { status ->
+        startEngine()
+        tracks = runCatching { listTracks() }.getOrDefault(emptyList()).shuffled()
+        if (betweenReps == "fun" && tracks.isNotEmpty()) startMusic()
+    }
+
+    private fun startEngine() {
+        ttsReady = false
+        var mine: TextToSpeech? = null
+        mine = TextToSpeech(ctx.applicationContext) { status ->
             main.post {
                 val t = tts ?: return@post
+                if (t !== mine) return@post
                 ttsReady = status == TextToSpeech.SUCCESS
                 if (ttsReady) {
                     t.language = Locale.US
                     t.setAudioAttributes(speechAttrs)
                     t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {}
-                        override fun onDone(utteranceId: String?) { main.post { finishSpeech(true) } }
+                        override fun onDone(utteranceId: String?) { ended(utteranceId, true) }
                         @Deprecated("Deprecated in Java")
-                        override fun onError(utteranceId: String?) { main.post { finishSpeech(false) } }
+                        override fun onError(utteranceId: String?) { ended(utteranceId, false) }
+                        override fun onStop(utteranceId: String?, interrupted: Boolean) { ended(utteranceId, false) }
                     })
                 }
+                onReady?.invoke(ttsReady)
             }
         }
-        tracks = runCatching { listTracks() }.getOrDefault(emptyList()).shuffled()
-        if (betweenReps == "fun" && tracks.isNotEmpty()) startMusic()
+        tts = mine
     }
+
+    private fun ended(id: String?, ok: Boolean) { main.post { gate.voiceEnded(id, ok, clock()) } }
 
     // ---------------------------------------------------------------- speech
 
-    /** Says [text]; [result] gets true once said, false when it could not be said now (another app still playing, no speech engine). */
-    /** After a line could not be said (the book did not pause in time), no new try before this time: the book is never paused over and over. */
-    private var quietUntil = 0L
+    private fun clock(): Long = SystemClock.elapsedRealtime()
 
     private fun dlog(msg: String) { runCatching { DebugLog.log(ctx, DebugLog.DEC, "wattson audio: $msg") } }
 
+    private val poll: Runnable = object : Runnable {
+        override fun run() {
+            // queued again first: the step may end the line, which takes it off
+            main.postDelayed(this, POLL_MS)
+            gate.step(clock())
+        }
+    }
+    private val playback: AudioManager.AudioPlaybackCallback = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) { gate.step(clock()) }
+    }
+
+    private val port: SpeechGate.Port = object : SpeechGate.Port {
+        override fun takeFocus(): Boolean {
+            // our own push music already holds focus; its listener reports a loss
+            if (ownMusic()) return true
+            var req: AudioFocusRequest? = null
+            req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(speechAttrs)
+                .setWillPauseWhenDucked(true)
+                .setOnAudioFocusChangeListener({ change -> if (speechFocus === req && isLoss(change)) gate.focusLost(clock()) }, main).build()
+            speechFocus = req
+            return am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        }
+
+        override fun giveBackFocus() {
+            player?.setVolume(1f, 1f)
+            // music due now takes over the focus before the voice lets go, so the book doesn't start in between
+            if (musicPending && player == null) startMusic()
+            speechFocus?.let { am.abandonAudioFocusRequest(it) }; speechFocus = null
+            if (player == null) dropMusicFocus()
+        }
+
+        override fun other(voiceOn: Boolean): String? {
+            val music = ownMusic()
+            // the voice and our music are on the music stream too, so this check only works before a line and without our music
+            if (!voiceOn && !music) {
+                val active = runCatching { am.isMusicActive }.getOrNull() ?: return "playback couldn't be read"
+                if (active) return "sound on the music stream"
+            }
+            return PlaybackCheck.other(usages(), voiceOn, music)
+        }
+
+        override fun startVoice(text: String, id: String): Boolean {
+            val t = tts
+            if (t == null || !ttsReady) return false
+            if (ownMusic()) player?.setVolume(0.25f, 0.25f)
+            if (t.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), id) == TextToSpeech.SUCCESS) return true
+            // the engine was closed or updated: a new one for the next line
+            restartEngine()
+            return false
+        }
+
+        override fun stopVoice() { runCatching { tts?.stop() } }
+
+        override fun voiceSilent(): Boolean {
+            if (engineSpeaking()) return false
+            return usages()?.none { it == AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE } ?: true
+        }
+
+        override fun resetVoice() { if (engineSpeaking()) { dlog("voice didn't stop, speech engine restarted"); restartEngine() } }
+
+        override fun watch(on: Boolean) {
+            main.removeCallbacks(poll)
+            runCatching { if (on) am.registerAudioPlaybackCallback(playback, main) else am.unregisterAudioPlaybackCallback(playback) }
+            if (on) main.postDelayed(poll, POLL_MS)
+            onSpeakingChanged?.invoke(on)
+        }
+
+        override fun closed() {
+            runCatching { tts?.stop(); tts?.shutdown() }
+            tts = null; ttsReady = false
+        }
+
+        override fun log(msg: String) = dlog(msg)
+    }
+    private val gate: SpeechGate = SpeechGate(port)
+
+    val busy: Boolean get() = gate.busy
+
+    /** Inside [say]'s result: the line had started and was stopped partway (the book started, or it took too long). */
+    val lastCut: Boolean get() = gate.lastCut
+
+    /** Says [text]; [result] gets true once all of it was said, false when it was not said or was cut (another app playing, no speech engine). */
     fun say(text: String, result: (Boolean) -> Unit) = main.post {
-        val t = tts
-        if (!ttsReady || t == null || busy) { result(false); return@post }
-        if (System.currentTimeMillis() < quietUntil) { result(false); return@post }
-        onDone = result
-        if (player?.isPlaying == true) {
-            // our own push music holds focus: duck it and speak
-            player?.setVolume(0.25f, 0.25f)
-            speakNow(t, text)
-            return@post
-        }
-        // book time: ask for transient focus, then wait for the other app to go quiet
-        trying = true
-        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(speechAttrs)
-            .setOnAudioFocusChangeListener { }.build()
-        speechFocus = req
-        val granted = am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        if (!granted) {
-            giveBackSpeechFocus(); trying = false; onDone = null
-            quietUntil = System.currentTimeMillis() + RETRY_AFTER_MS
-            dlog("focus refused, next try in 30 s (${NavLogText.spoken(text)})")
-            result(false); return@post
-        }
-        val began = System.currentTimeMillis()
-        val check = object : Runnable {
-            override fun run() {
-                // speak only once nothing else is coming out of the speaker: never over the book
-                if (!othersPlaying()) {
-                    trying = false
-                    dlog("book quiet after ${System.currentTimeMillis() - began} ms, saying a line (${NavLogText.spoken(text)})")
-                    speakNow(t, text); return
-                }
-                if (System.currentTimeMillis() - began >= WAIT_QUIET_MS) {
-                    giveBackSpeechFocus(); trying = false
-                    quietUntil = System.currentTimeMillis() + RETRY_AFTER_MS
-                    dlog("book still playing after 3 s, not said, next try in 30 s (${NavLogText.spoken(text)})")
-                    val r = onDone; onDone = null; r?.invoke(false)
-                    return
-                }
-                main.postDelayed(this, 100)
-            }
-        }
-        main.postDelayed(check, 100)
+        if (!ttsReady || tts == null) { result(false); return@post }
+        gate.say(text, clock(), result)
     }
 
-    private fun speakNow(t: TextToSpeech, text: String) {
-        speaking = true
-        onSpeakingChanged?.invoke(true)
-        val params = Bundle()
-        t.speak(text, TextToSpeech.QUEUE_FLUSH, params, "w" + System.nanoTime())
-        guard?.let { main.removeCallbacks(it) }
-        guard = Runnable { finishSpeech(true) }.also { main.postDelayed(it, 15_000) }
+    private fun isLoss(change: Int) = change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ||
+        change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK
+
+    /** The usage of every active player on the phone (Android doesn't say whose they are); null when it can't be read. */
+    private fun usages(): List<Int>? = runCatching { am.activePlaybackConfigurations.map { it.audioAttributes.usage } }.getOrNull()
+
+    private fun engineSpeaking(): Boolean = runCatching { tts?.isSpeaking == true }.getOrDefault(false)
+
+    private fun restartEngine() {
+        runCatching { tts?.shutdown() }
+        startEngine()
     }
-
-    private fun finishSpeech(ok: Boolean) {
-        if (!speaking) return
-        speaking = false
-        guard?.let { main.removeCallbacks(it) }; guard = null
-        giveBackSpeechFocus()
-        player?.setVolume(1f, 1f)
-        onSpeakingChanged?.invoke(false)
-        val r = onDone; onDone = null; r?.invoke(ok)
-    }
-
-    private fun giveBackSpeechFocus() { speechFocus?.let { am.abandonAudioFocusRequest(it) }; speechFocus = null }
-
-    /** Another app (the book, a podcast, music) is still playing. Wattson's own push music never counts (it isn't playing in book time). */
-    private fun othersPlaying(): Boolean = runCatching {
-        // what is actually coming out of the speaker (a paused book does not count); then any active media player of another app
-        if (am.isMusicActive) return@runCatching true
-        am.activePlaybackConfigurations.any {
-            when (it.audioAttributes.usage) {
-                AudioAttributes.USAGE_MEDIA, AudioAttributes.USAGE_GAME, AudioAttributes.USAGE_UNKNOWN -> false
-                AudioAttributes.USAGE_ASSISTANT -> true
-                else -> false
-            }
-        }
-    }.getOrDefault(false)
 
     companion object {
-        /** How long to wait for the book to pause before giving up on a line. */
-        const val WAIT_QUIET_MS = 3_000L
-        /** After a line could not be said: no new try (and no new pause of the book) for this long. */
-        const val RETRY_AFTER_MS = 30_000L
+        /** How often playback is checked, only around a line. */
+        const val POLL_MS = 100L
     }
 
     // ---------------------------------------------------------------- push music
@@ -178,18 +209,37 @@ class WattsonAudio(private val ctx: Context, private val betweenReps: String, pr
     /** The step changed: push music runs in work steps (and the whole run with "fun"); it stops at the end of a rep. */
     fun setWork(work: Boolean, paused: Boolean) = main.post {
         val want = !paused && tracks.isNotEmpty() && (work || betweenReps == "fun")
+        if (!want) musicPending = false
         if (work == inWork && (player != null) == want) return@post
         inWork = work
-        if (want && player == null) startMusic() else if (!want && player != null) stopMusic()
+        if (want && player == null) { if (gate.busy) musicPending = true else startMusic() } else if (!want && player != null) stopMusic()
     }
 
+    /** Our push music is sounding now. */
+    private fun ownMusic(): Boolean = player != null && !musicHeld
+
     private fun startMusic() {
+        musicPending = false
         if (tracks.isEmpty()) return
-        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(musicAttrs)
-            .setOnAudioFocusChangeListener { change -> main.post { if (change == AudioManager.AUDIOFOCUS_LOSS) stopMusic() } }.build()
-        if (am.requestAudioFocus(req) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
-        musicFocus = req
+        // still ours when the music stopped and is due again within one line
+        if (musicFocus == null) {
+            var req: AudioFocusRequest? = null
+            req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(musicAttrs)
+                .setOnAudioFocusChangeListener({ change -> if (musicFocus === req) musicFocusChanged(change) }, main).build()
+            if (am.requestAudioFocus(req) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
+            musicFocus = req
+        }
         playTrack()
+    }
+
+    /** The book (or another app) took or gave back focus: a line said over our music stops first, then the music. */
+    private fun musicFocusChanged(change: Int) {
+        if (isLoss(change)) gate.focusLost(clock())
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> { musicPending = false; stopMusic() }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (player != null) { runCatching { player?.pause() }; musicHeld = true }
+            AudioManager.AUDIOFOCUS_GAIN -> if (musicHeld) { musicHeld = false; runCatching { player?.start() } }
+        }
     }
 
     private fun playTrack() {
@@ -200,19 +250,21 @@ class WattsonAudio(private val ctx: Context, private val betweenReps: String, pr
                 setAudioAttributes(musicAttrs)
                 setDataSource(ctx, uri)
                 setOnCompletionListener { main.post { track++; if (player != null) playTrack() } }
-                setOnErrorListener { _, _, _ -> main.post { track++; if (player != null && tracks.size > 1) playTrack() }; true }
+                setOnErrorListener { _, _, _ -> main.post { track++; if (player != null) { if (tracks.size > 1) playTrack() else stopMusic() } }; true }
                 prepare()
                 start()
             }
-        }.onFailure { track++ }
+        }.onFailure { track++; player = null; stopMusic() }
     }
 
     private fun stopMusic() {
         player?.let { runCatching { it.stop() }; it.release() }
-        player = null
-        musicFocus?.let { am.abandonAudioFocusRequest(it) }
-        musicFocus = null
+        player = null; musicHeld = false
+        // a line is being said: focus is kept until it ends, or the book would start under it
+        if (!gate.busy) dropMusicFocus()
     }
+
+    private fun dropMusicFocus() { musicFocus?.let { am.abandonAudioFocusRequest(it) }; musicFocus = null }
 
     /** Audio files directly in the picked folder (a document tree), in no particular order. */
     private fun listTracks(): List<Uri> {
@@ -228,12 +280,11 @@ class WattsonAudio(private val ctx: Context, private val betweenReps: String, pr
         return out
     }
 
+    /** Stops the voice, then the engine; focus goes back once the voice is silent. */
     fun shutdown() = main.post {
+        onReady = null; musicPending = false
         stopMusic()
-        guard?.let { main.removeCallbacks(it) }
-        giveBackSpeechFocus()
-        runCatching { tts?.stop(); tts?.shutdown() }
-        tts = null; ttsReady = false; speaking = false; trying = false; onDone = null
+        gate.shutdown(clock())
     }
 }
 

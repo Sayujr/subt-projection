@@ -16,7 +16,6 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.speech.tts.TextToSpeech
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.ViewGroup
@@ -419,15 +418,13 @@ object WattsonLive {
 }
 
 /**
- * The briefing's Listen button: offline text-to-speech in the main process. The engine is shut down when the briefing has been read, when
- * Stop is pressed, and when the screen that asked for it closes.
+ * The briefing's Listen button: offline text-to-speech in the main process, through [WattsonAudio], so the audiobook pauses first and the
+ * voice stops if the book starts. The engine is shut down when the briefing has been read, when Stop is pressed, and when the screen that
+ * asked for it closes.
  */
 object CoachTts {
-    private var tts: TextToSpeech? = null
-    private var ready = false
-    private var pending: String? = null
+    private var audio: WattsonAudio? = null
     private var host: Activity? = null
-    private val main = Handler(Looper.getMainLooper())
 
     /** Shuts the engine down when the screen that asked for it stops. */
     private val lifecycle = object : android.app.Application.ActivityLifecycleCallbacks {
@@ -440,38 +437,38 @@ object CoachTts {
         override fun onActivitySaveInstanceState(a: Activity, b: android.os.Bundle) {}
     }
 
-    private val done = object : android.speech.tts.UtteranceProgressListener() {
-        override fun onStart(id: String?) {}
-        override fun onDone(id: String?) { main.post { shutdown() } }
-        @Deprecated("Deprecated in Java")
-        override fun onError(id: String?) { main.post { shutdown() } }
-    }
-
     fun say(ctx: Context, text: String) {
         if (ctx is Activity && host !== ctx) {
             host?.application?.unregisterActivityLifecycleCallbacks(lifecycle)
             host = ctx
             ctx.application.registerActivityLifecycleCallbacks(lifecycle)
         }
-        val t = tts
-        if (t != null && ready) { t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "brief"); return }
-        pending = text
-        if (t == null) tts = TextToSpeech(ctx.applicationContext) { st ->
-            ready = st == TextToSpeech.SUCCESS
-            if (ready) {
-                tts?.language = Locale.US
-                tts?.setOnUtteranceProgressListener(done)
-                pending?.let { tts?.speak(it, TextToSpeech.QUEUE_FLUSH, null, "brief") }; pending = null
+        // a second tap starts again from the top
+        audio?.shutdown()
+        val app = ctx.applicationContext
+        val v = WattsonAudio(app, "book", null)
+        audio = v
+        v.onReady = { ok ->
+            v.onReady = null
+            if (audio === v) {
+                if (ok) v.say(text) { said -> finished(app, v, said || v.lastCut) } else finished(app, v, false)
             }
         }
+        v.start()
+    }
+
+    /** [heard]: it was read, or it started and you started the book. */
+    private fun finished(ctx: Context, v: WattsonAudio, heard: Boolean) {
+        if (audio !== v) return
+        if (!heard) android.widget.Toast.makeText(ctx, "Couldn't read it: other sound is playing, or no voice is installed", android.widget.Toast.LENGTH_LONG).show()
+        shutdown()
     }
 
     fun stop() { shutdown() }
 
     /** Stops and frees the speech engine (a later Listen starts it again). */
     fun shutdown() {
-        runCatching { tts?.stop(); tts?.shutdown() }
-        tts = null; ready = false; pending = null
+        audio?.shutdown(); audio = null
         host?.application?.unregisterActivityLifecycleCallbacks(lifecycle)
         host = null
     }
