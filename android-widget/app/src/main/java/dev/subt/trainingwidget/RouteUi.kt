@@ -53,7 +53,7 @@ object RouteInputs {
     fun build(ctx: Context, place: Place, live: LL?, nightOverride: Boolean?, runMinOverride: Int?, allTimes: Boolean = false): RouteEngine.Input? {
         val zone = ZoneId.systemDefault()
         val stop = place.stop
-        val saved = if (stop != null) RouteStore.stay(ctx, place.key) else null
+        val saved = if (stop != null) RouteStayLink.stay(ctx, place.key, place.date) else null
         val sLat = stop?.lat; val sLon = stop?.lon
         val stay: LL; val from: String; val exact: Boolean
         when {
