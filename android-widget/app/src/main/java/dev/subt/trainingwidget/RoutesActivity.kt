@@ -61,6 +61,8 @@ class RoutesActivity : Activity() {
     private var detail: String? = null
     private var gen = 0
     private var afterFix: ((LL?) -> Unit)? = null
+    /** "Routes near your stay" (categories): its chip and the measured routes. */
+    private val near = RouteNearStay.State()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -253,6 +255,10 @@ class RoutesActivity : Activity() {
         o.note?.takeIf { o.picks.isNotEmpty() }?.let { ui.text(ui.card(col), it, 13.5f, GymColors.DIM) }
         if (o.speed == null) ui.text(col, "Easy pace unknown: no recent easy runs in intervals.icu, so turn distances and run-in aren't shown.", 12.5f, GymColors.WARN).apply { setPadding(ui.dp(4), 0, 0, ui.dp(8)) }
         if (o.picks.isEmpty()) emptyCard(p)
+        if (o.picks.isNotEmpty()) {
+            runCatching { RouteNearStay.section(this, ui, col, o, near) { render() } }.onFailure { DebugLog.error("routes: categories section", it) }
+            ui.text(col, "Best overall", Ui.TITLE, GymColors.TEXT, bold = true, top = 6).apply { setPadding(ui.dp(4), ui.dp(6), 0, ui.dp(6)) }
+        }
         for ((i, pk) in o.picks.take(3).withIndex()) pickCard(o, pk, i + 1)
 
         // dawn / night box (Day only: All times already counts the night)
@@ -338,6 +344,7 @@ class RoutesActivity : Activity() {
         RouteEngine.fitText(pk, o.input.runMin, o.speed)?.let { ui.text(c, it, 12.5f, GymColors.DIM, top = 6) }
         val b = flow(c, 10)
         b.addView(FlowRow.tag(this, "Map & shade ›", GymColors.LINK) { detail = pk.id; render(); scroll.scrollTo(0, 0) })
+        b.addView(FlowRow.tag(this, "Route map ›", GymColors.LINK) { RouteMapActivity.openPick(this, o, pk) })
         b.addView(FlowRow.tag(this, "Directions", GymColors.LINK) { directions(pk) })
         b.addView(FlowRow.tag(this, "GPX → watch", GymColors.LINK) { gpx(o, pk) })
         b.addView(FlowRow.tag(this, "Heatmap ›", GymColors.LINK) { heatmap(pk) })
@@ -432,6 +439,7 @@ class RoutesActivity : Activity() {
         val b = flow(m, 10)
         b.addView(FlowRow.tag(this, if (pk.access.mode == RouteFinder.Mode.DRIVE) "Directions to start (drive)" else "Directions to start", GymColors.LINK) { directions(pk) })
         b.addView(FlowRow.tag(this, "GPX → watch", GymColors.LINK) { gpx(o, pk) })
+        b.addView(FlowRow.tag(this, "Route map & relief ›", GymColors.LINK) { RouteMapActivity.openPick(this, o, pk) })
         val saved = RouteStore.savedPick(this, o.input.key) == pk.name
         b.addView(FlowRow.tag(this, if (saved) "Saved for trip ✓" else "Save for trip", if (saved) GymColors.GOOD else GymColors.LINK) {
             RouteStore.savePick(this, o.input.key, if (saved) null else pk.name); runCatching { PlanWidgets.renderAll(this) }; render()
