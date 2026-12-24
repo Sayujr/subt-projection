@@ -37,6 +37,8 @@ import kotlin.math.sin
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w412dp-h915dp-xhdpi")
 class CompareScreensTest {
+    @get:org.junit.Rule val stuck = StuckWatch(60)
+
     private lateinit var ctx: Context
     private val outDir = File(System.getProperty("screens.dir") ?: "build/screens").apply { mkdirs() }
     private val nowDay = Fixture.today.minusDays(1).toString()
@@ -168,7 +170,8 @@ class CompareScreensTest {
     }
 
     @Test fun vsLastCard() {
-        val act = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java)).setup().get()
+        // a plain activity: the whole MainActivity never goes idle here and stalls the run
+        val act = Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
         fun reps(id: String, day: String, w: Double, hr: Double) = List(10) { SubtRep(id, day, "3'x10 repeats", 2 * it + 2, 180, 4.1, hr + it, hr + it + 4, w + it % 3) }
         val col = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
         CompareUi.vsLastCard(act, col, reps("c2", thenDay, 330.0, 158.0) + reps("c1", nowDay, 332.0, 152.0))

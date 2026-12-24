@@ -20,6 +20,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w412dp-h915dp-xhdpi")
 class WarmupScreensTest {
+    @get:org.junit.Rule val stuck = StuckWatch(60)
+
     private lateinit var ctx: Context
     private fun kg(lb: Double) = GymLogCalc.kg(lb)
 

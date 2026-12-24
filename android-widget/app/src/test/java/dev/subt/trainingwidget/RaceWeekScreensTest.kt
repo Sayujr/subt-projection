@@ -30,6 +30,8 @@ import java.io.FileOutputStream
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w412dp-h915dp-xhdpi")
 class RaceWeekScreensTest {
+    @get:org.junit.Rule val stuck = StuckWatch(60)
+
     private lateinit var ctx: Context
     private val outDir = File(System.getProperty("screens.dir") ?: "build/screens").apply { mkdirs() }
 

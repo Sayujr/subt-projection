@@ -37,6 +37,8 @@ import java.time.LocalDateTime
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w412dp-h915dp-xhdpi")
 class HabitsScreensTest {
+    @get:org.junit.Rule val stuck = StuckWatch(60)
+
     private lateinit var ctx: Context
     private val outDir = File(System.getProperty("screens.dir") ?: "build/screens").apply { mkdirs() }
     private val today: LocalDate = Fixture.today
