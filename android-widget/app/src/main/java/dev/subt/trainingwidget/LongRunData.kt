@@ -312,7 +312,9 @@ object LongRunNotify {
         val creds = Prefs.credentials(ctx) ?: return
         sp(ctx).edit().putLong("notify_checked", now).apply()
         val today = LocalDate.now()
-        val fresh = IcuApi(creds).fetchActivitiesRaw(today.minusDays(1), today).map { LongRunStore.rowOf(it) }.filter { LongRunMath.isRunType(it.type) && it.id.isNotBlank() }
+        // the background refresh's own activity list when it covers these days, else one read
+        val acts = RefreshShared.activities(ctx, today.minusDays(1), today) ?: IcuApi(creds).fetchActivitiesRaw(today.minusDays(1), today)
+        val fresh = acts.map { LongRunStore.rowOf(it) }.filter { LongRunMath.isRunType(it.type) && it.id.isNotBlank() }
         LongRunStore.mergeRuns(ctx, fresh)
         val seen = sp(ctx).getStringSet("notified", emptySet()).orEmpty()
         // first check after install: today's and yesterday's runs count as seen, so nothing old pops up

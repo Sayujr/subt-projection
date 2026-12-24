@@ -58,6 +58,8 @@ object StepsCheckRun {
     private val PERM: String get() = HealthPermission.getReadPermission(StepsRecord::class)
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences("steps_check", Context.MODE_PRIVATE)
+    /** The whole 90-day window was read raw once: after that only the last days are ([StepsCheck.rawFrom]). */
+    private const val K_RAW_FULL = "raw_full_v1"
 
     // ---------------------------------------------------------------- switches
 
@@ -138,11 +140,22 @@ object StepsCheckRun {
         e.apply()
     }
 
-    /** Reads the last 90 days from Health Connect and keeps them. Blocking; never throws. */
+    /**
+     * Reads the last 90 days from Health Connect and keeps them. Raw records only for the last 8 days once the whole window was read raw
+     * ([StepsCheck.rawFrom]); older days keep their numbers with Health Connect's daily aggregate read again. Blocking; never throws.
+     */
     fun refresh(ctx: Context, src: HcStepsSource = HealthConnectSteps(ctx)): StepsCheck.Read? {
         val today = LocalDate.now()
-        return runCatching { StepsCheck.read(src, today.minusDays(StepsCheck.DAYS.toLong() - 1), today) }
-            .onSuccess { save(ctx, it); DebugLog.decision(ctx, "steps check: Health Connect ${it.status.name.lowercase()}, ${it.days.size} days") }
+        val first = today.minusDays(StepsCheck.DAYS.toLong() - 1)
+        val lastRead = readAt(ctx).takeIf { it > 0 }?.let { java.time.Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate() }
+        val fullDone = sp(ctx).getBoolean(K_RAW_FULL, false) && status(ctx) == HcStepsSource.Status.OK
+        val rawFrom = StepsCheck.rawFrom(today, lastRead, fullDone)
+        return runCatching { if (rawFrom == first) StepsCheck.read(src, first, today) else StepsCheck.readSplit(src, first, rawFrom, today, days(ctx)) }
+            .onSuccess {
+                save(ctx, it)
+                if (it.status == HcStepsSource.Status.OK && rawFrom == first) sp(ctx).edit().putBoolean(K_RAW_FULL, true).apply()
+                DebugLog.decision(ctx, "steps check: Health Connect ${it.status.name.lowercase()}, ${it.days.size} days, raw from $rawFrom")
+            }
             .onFailure { DebugLog.error("steps check: Health Connect read failed", it) }
             .getOrNull()
     }

@@ -232,7 +232,11 @@ object PastWalksRun {
     /** Reads the window's activities and planned runs from intervals.icu (read only) and keeps them. Blocking. */
     fun fetch(ctx: Context, creds: Credentials, today: LocalDate = LocalDate.now()): Cache {
         val from = today.minusDays(PastWalks.DAYS_BACK.toLong())
-        val (wk, rows) = IcuApi(creds).fetchPastDays(from, today)
+        // the background refresh's own lists when they cover the window, else one events and one activities read
+        val api = IcuApi(creds)
+        val sharedEvents = RefreshShared.events(ctx, from, today)
+        val sharedActs = sharedEvents?.let { RefreshShared.activities(ctx, from, today) }
+        val (wk, rows) = if (sharedEvents != null && sharedActs != null) api.pastDaysOf(sharedEvents, sharedActs, from, today) else api.fetchPastDays(from, today)
         val acts = rows.mapNotNull { r -> runCatching { LocalDate.parse(r.date.take(10)) }.getOrNull()?.let { it to PastWalks.Act(r.type, r.name, r.seconds, WalkSplit.minuteOf(r.start)) } }
             .groupBy({ it.first }, { it.second })
         val open = wk.filter { it.type.contains("Run", ignoreCase = true) && it.status != WorkoutStatus.DONE }

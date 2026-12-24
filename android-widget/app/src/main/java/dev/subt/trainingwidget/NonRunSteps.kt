@@ -6,7 +6,8 @@ import kotlin.math.roundToInt
 
 /**
  * Non-running steps, pure (no Android). A day's non-running steps = the day's steps (intervals.icu's count, the one the app already uses)
- * minus the steps of that day's runs, never below 0.
+ * minus the steps of that day's runs. While the day's count is still below its run steps (the wellness steps sync later than the run),
+ * the count is shown as it is, marked "updating", instead of 0.
  *
  * A run's steps come from the intervals.icu custom activity field `RunSteps` (Garmin's total strides × 2). When a run doesn't have it, they
  * are estimated as average cadence (intervals.icu's `average_cadence`, per foot) × 2 × moving minutes, and marked "≈ estimated".
@@ -64,8 +65,11 @@ object NonRunSteps {
     fun perDay(runs: List<Pair<String, Run>>): Map<String, Day> =
         runs.groupBy { it.first }.mapValues { (_, l) -> Day(l.sumOf { it.second.steps }, l.any { it.second.estimated }) }
 
-    /** A day's non-running steps: [total] minus [runSteps], never below 0. */
-    fun nonRunning(total: Int, runSteps: Int?): Int = (total - (runSteps ?: 0)).coerceAtLeast(0)
+    /** The day's step count is still below its run steps: the wellness steps haven't caught up with the run yet. */
+    fun updating(total: Int, runSteps: Int?): Boolean = runSteps != null && runSteps > 0 && total < runSteps
+
+    /** A day's non-running steps: [total] minus [runSteps]; while the count is [updating], the count as it is (never a made-up 0). */
+    fun nonRunning(total: Int, runSteps: Int?): Int = if (updating(total, runSteps)) total.coerceAtLeast(0) else (total - (runSteps ?: 0)).coerceAtLeast(0)
 
     /** Non-running steps for every day that has a count. */
     fun nonRunningMap(steps: Map<LocalDate, Int>, runs: Map<LocalDate, Day>): Map<LocalDate, Int> =
@@ -101,6 +105,7 @@ object NonRunSteps {
     /** "14,200 steps − 6,100 run steps = 8,100 non-running" (the run part marked ≈ when estimated); just the total with no run. */
     fun breakdown(total: Int, run: Day?): String =
         if (run == null || run.steps <= 0) "${Steps.fmt(total)} steps · no run"
+        else if (updating(total, run.steps)) "${Steps.fmt(total)} steps · updating (${runText(run)} not in the count yet)"
         else "${Steps.fmt(total)} steps − ${runText(run)} = ${Steps.fmt(nonRunning(total, run.steps))} non-running"
 
     // ---------------------------------------------------------------- storage (JSON in prefs)
