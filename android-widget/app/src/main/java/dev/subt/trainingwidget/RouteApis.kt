@@ -205,11 +205,11 @@ object RouteApis {
     }
 
     /** A valid access token, refreshed when it expires within 5 minutes; null when not connected. Blocking. */
-    private fun stravaToken(ctx: Context): String? {
+    fun stravaToken(ctx: Context): String? {
         if (!stravaConnected(ctx)) return null
         val exp = RouteKeys.getLong(ctx, K_EXP)
         val access = RouteKeys.load(ctx, RouteKeys.STRAVA_ACCESS)
-        if (access != null && exp - 300 > System.currentTimeMillis() / 1000) return access
+        if (access != null && StravaCore.fresh(exp, System.currentTimeMillis() / 1000)) return access
         val id = RouteKeys.load(ctx, RouteKeys.STRAVA_ID) ?: return null
         val sec = RouteKeys.load(ctx, RouteKeys.STRAVA_SECRET) ?: return null
         val ref = RouteKeys.load(ctx, RouteKeys.STRAVA_REFRESH) ?: return null
@@ -226,7 +226,7 @@ object RouteApis {
     /** Calls in the last 15 minutes and today; kept far under Strava's 100 / 15 min and 1,000 / day. */
     private fun calls(ctx: Context): List<Long> = RouteKeys.getStr(ctx, K_CALLS)?.split(',')?.mapNotNull { it.toLongOrNull() }.orEmpty()
 
-    @Synchronized private fun countCall(ctx: Context) {
+    @Synchronized fun countCall(ctx: Context) {
         val now = System.currentTimeMillis()
         val keep = calls(ctx).filter { now - it < 86_400_000L } + now
         RouteKeys.putStr(ctx, K_CALLS, keep.takeLast(1000).joinToString(","))
