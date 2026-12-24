@@ -138,6 +138,7 @@ class MainActivity : Activity() {
             b.getString("tab")?.let { name -> Tab.entries.firstOrNull { it.name == name }?.let { tab = it } }
             b.getString("mode")?.let { name -> RangeMode.entries.firstOrNull { it.name == name }?.let { mode = it } }
             offset = b.getInt("offset")
+            b.getString("race_course")?.let { RaceCourseStore.picking = it }
             b.getString("cs")?.let { customStart = LocalDate.parse(it) }
             b.getString("ce")?.let { customEnd = LocalDate.parse(it) }
         }
@@ -201,11 +202,14 @@ class MainActivity : Activity() {
         outState.putInt("offset", offset)
         customStart?.let { outState.putString("cs", it.toString()) }
         customEnd?.let { outState.putString("ce", it.toString()) }
+        RaceCourseStore.picking?.let { outState.putString("race_course", it) }
     }
 
     @Deprecated("Activity result API")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        // the file picker for a race's course
+        if (requestCode == RaceCourseStore.REQ) RaceCourseStore.onFile(this, resultCode, data)
         // Health Connect's Steps permission screen: read again and redraw the Steps page
         if (requestCode == HcPerms.REQ && !isFinishing) StepsCheckRun.refreshAsync(this, force = true) { drawContent() }
         if (requestCode == StepsCheckRun.REQ_STEPS && !isFinishing) StepsCheckRun.refreshAsync(this, force = true) { drawContent() }

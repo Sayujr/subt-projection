@@ -37,7 +37,7 @@ class RaceWeekScreensTest {
         ctx = ApplicationProvider.getApplicationContext()
         WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
         Fixture.seed(ctx)
-        RaceWeekUi.editing = null; RaceWeekUi.undo = null
+        RaceWeekUi.editing = null; RaceWeekUi.undo = null; RaceCourseStore.picking = null
     }
 
     private fun texts(v: View, out: MutableList<String> = mutableListOf()): MutableList<String> {
@@ -67,14 +67,39 @@ class RaceWeekScreensTest {
         Prefs.saveSnapshot(ctx, s.copy(days = days, races = listOf(r), ahead = s.ahead + event), 400)
     }
 
-    /** The Race page's root, with its whole length saved as [name].png. */
-    private fun open(name: String): View {
+    private fun page(): MainActivity {
         val act = Robolectric.buildActivity(MainActivity::class.java, Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "RACE")).setup().get()
         repeat(3) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(80) }
-        val root = act.window.decorView
+        return act
+    }
+
+    /** Lets background work finish: up to 10 s for [ok]. */
+    private fun until(what: String, ok: () -> Boolean) {
+        repeat(200) { shadowOf(Looper.getMainLooper()).idle(); if (ok()) return; Thread.sleep(50) }
+        assertTrue(what, ok())
+    }
+
+    /** The Race page's root, with its whole length saved as [name].png; with [wait], once that text is there. */
+    private fun open(name: String, wait: String? = null): View {
+        val root = page().window.decorView
+        if (wait != null) until("$wait in ${texts(root)}") { wait in texts(root) }
         save(name, root)
         return root
     }
+
+    /** An invented course in the open sea: [miles] north from 0°, 0°, with a climb at mile 15.5–17 and a smaller one at 22–23. */
+    private fun course(miles: Double = 26.2): String {
+        val corners = listOf(0.0 to 30.0, 5.0 to 40.0, 13.0 to 22.0, 15.5 to 20.0, 17.0 to 84.0, 19.0 to 30.0, 22.0 to 28.0, 22.5 to 50.0, 26.2 to 30.0)
+        fun ele(m: Double): Double {
+            val k = (1 until corners.size).firstOrNull { m <= corners[it].first } ?: corners.lastIndex
+            val (m0, e0) = corners[k - 1]; val (m1, e1) = corners[k]
+            return e0 + (e1 - e0) * ((m - m0) / (m1 - m0)).coerceIn(0.0, 1.0)
+        }
+        val pts = (0..(miles * 32).toInt()).map { val m = it / 32.0; NavGpx.Pt(m * RGeo.M_PER_MI / 111_195.0, 0.0, ele(m), null) }
+        return NavGpx.course("Harbour Marathon", pts, emptyList())
+    }
+
+    private val plan = listOf(RaceWeek.Segment(0.0, 3.0, 285, 290, 160), RaceWeek.Segment(3.0, 20.0, 290, 295, 168), RaceWeek.Segment(20.0, 26.2, 290, 290, null, "then all in"))
 
     private fun save(name: String, root: View) {
         val child = firstScroll(root.findViewById<View>(R.id.content))!!.getChildAt(0)
@@ -93,7 +118,8 @@ class RaceWeekScreensTest {
         val root = open("race_week_4_days")
         val t = texts(root)
         for (x in listOf("This week", "Race morning, from intervals.icu", "Carbs", "your target 600 g · Change", "Checklist", "Bib and pickup time", "Alarm and ride")) assertTrue("$x in $t", x in t)
-        assertFalse("race-day cards wait for the evening before", "Power plan" in t)
+        for (x in listOf("Power plan", "Timeline", "Add your power plan ›", "to see its climbs here")) assertTrue("$x is open all week, below the week's cards", t.indexOf(x) > t.indexOf("Alarm and ride"))
+        assertFalse("the buttons wait for the evening before", "Start with Wattson" in t)
         assertTrue("the page's own cards stay", t.any { it.startsWith("COACH NOTES") })
         assertTrue(t.indexOf("Checklist") < t.indexOfFirst { it.startsWith("FITNESS BUILD-UP") })
         // remove an item, then Undo
@@ -127,5 +153,60 @@ class RaceWeekScreensTest {
         byText(root, "Show race week ›")!!.performClick()
         assertTrue("Checklist" in texts(root))
         assertTrue(RaceWeekStore.load(ctx, r).open)
+    }
+
+    @Test fun theCourseBesideThePlan() {
+        val r = race(4, "RACE_A"); seed(r)
+        val start = RaceWeek.State(plan = plan, course = RaceWeekStore.keepCourse(ctx, r, "Harbour Marathon", course()))
+        RaceWeekStore.save(ctx, r, start)
+        val root = open("race_week_course", "Your plan and its climbs")
+        val t = texts(root)
+        for (x in listOf("Course", "285–290 W", "No real climb", "290 W, then all in", "Split at the climb", "Change course ›", "Green lines: where your plan changes. Slide for details."))
+            assertTrue("$x in $t", x in t)
+        assertTrue("$t", t.any { it.startsWith("26.2 mi (42.1 km) · ") || it.startsWith("26.2 mi (42.2 km) · ") })
+        assertTrue("$t", t.any { it.startsWith("Mile 15.5–17: +2") && it.endsWith(", the big one") })
+        assertFalse("the lengths agree", t.any { it.startsWith("Course is") })
+        // split at the climb: empty watts, nothing lost, then Undo
+        byText(root, "Split at the climb")!!.performClick()
+        val cut = RaceWeekStore.load(ctx, r).plan
+        assertEquals(listOf(true, true, false, true, true), cut.map { it.filled })
+        assertEquals(listOf(160, 168, 168, 168, null), cut.map { it.hrCap })
+        assertTrue("Set watts ›" in texts(root))
+        save("race_week_course_split", root)
+        byText(root, "Undo")!!.performClick()
+        assertEquals(start, RaceWeekStore.load(ctx, r))
+    }
+
+    @Test fun aCourseThatIsTooShortOrUnreadable() {
+        val r = race(0, "RACE_B"); seed(r)
+        RaceWeekStore.save(ctx, r, RaceWeek.State(plan = plan, course = RaceWeekStore.keepCourse(ctx, r, "Harbour Marathon", course(24.0))))
+        val t = texts(open("race_week_course_short", "Your plan and its climbs"))
+        assertTrue("$t", "Course is 24.0 mi, race is 26.2 mi" in t)
+        RaceWeekStore.save(ctx, r, RaceWeek.State(plan = plan, course = RaceWeekStore.keepCourse(ctx, r, "Broken", "not a route")))
+        val b = texts(open("race_week_course_bad", "This course has no route line the app can read. Pick another."))
+        for (x in listOf("Power plan", "285–290 W", "Timeline")) assertTrue("the plan keeps working: $x in $b", x in b)
+    }
+
+    @Test fun aPickedFileBecomesTheCourse() {
+        val r = race(4, "RACE_A"); seed(r)
+        RaceWeekStore.save(ctx, r, RaceWeek.State(plan = plan))
+        val act = page()
+        fun pick(name: String, text: String) {
+            val uri = android.net.Uri.parse("content://test.files/$name")
+            shadowOf(act.contentResolver).registerInputStream(uri, text.byteInputStream())
+            RaceCourseStore.picking = RaceWeek.key(r)
+            RaceCourseStore.onFile(act, android.app.Activity.RESULT_OK, Intent().setData(uri))
+        }
+        pick("good", course())
+        until("the course is kept") { RaceWeekStore.load(ctx, r).course != null }
+        until("and shown") { "Your plan and its climbs" in texts(act.window.decorView) }
+        val s = RaceWeekStore.load(ctx, r)
+        assertEquals("Harbour Marathon", s.course!!.title); assertEquals(plan, s.plan)
+        val kept = RaceWeekStore.courseFile(ctx, s)!!.readText()
+        // a damaged file says so and leaves the course you had
+        org.robolectric.shadows.ShadowToast.reset()
+        pick("bad", course().dropLast(200))
+        until("it says why") { org.robolectric.shadows.ShadowToast.getTextOfLatestToast() == RaceGpx.BROKEN }
+        assertEquals(s, RaceWeekStore.load(ctx, r)); assertEquals(kept, RaceWeekStore.courseFile(ctx, s)!!.readText())
     }
 }

@@ -21,6 +21,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -30,7 +31,8 @@ import kotlin.math.roundToInt
 
 /**
  * Race week on the Race page, under the race's header ([RaceWeek] decides which cards): this week's sessions, race morning, carbs and
- * the checklist; from the evening before, the start weather, your power plan, the timeline and the buttons, then the checklist.
+ * the checklist, then the start weather, your power plan (beside the course, [RaceCourse]) and the timeline; from the evening before those
+ * three come first, with the buttons, then the checklist.
  * Nothing is written to intervals.icu; what you enter stays in [RaceWeekStore]. A card that fails is left out, never the page.
  */
 object RaceWeekUi {
@@ -45,12 +47,22 @@ object RaceWeekUi {
     /** The race whose checklist is being edited ([RaceWeek.key]). */
     internal var editing: String? = null
 
-    /** The last removal, until something else changes: [prev] is everything as it was. */
-    internal class Undo(val key: String, val card: RaceWeek.Card, val what: String, val prev: RaceWeek.State)
+    /** The last removal or split, until something else changes: [prev] is everything as it was, [text] what the line says. */
+    internal class Undo(val key: String, val card: RaceWeek.Card, val text: String, val prev: RaceWeek.State)
     internal var undo: Undo? = null
 
     /** Mechanics' saved data has been read once on a background thread (the file is big), so reading it again is free. */
     @Volatile internal var gearReady = false
+
+    /** Reads the entries again and redraws the cards on screen (held by the cards themselves, so it goes with them). */
+    internal var live: java.lang.ref.WeakReference<() -> Unit>? = null
+
+    /** A course that was picked while the page may have been redrawn: saved into what is stored now. Main thread. */
+    internal fun setCourse(ctx: Context, r: Race, c: RaceWeek.Course) {
+        undo = null
+        RaceWeekStore.save(ctx, r, RaceWeekStore.load(ctx, r).copy(course = c))
+        live?.get()?.invoke()
+    }
 }
 
 private class RaceWeekSection(private val a: Activity, private val box: LinearLayout, private val race: Race) {
@@ -60,6 +72,9 @@ private class RaceWeekSection(private val a: Activity, private val box: LinearLa
     private var st = RaceWeekStore.load(a, race)
     private var weatherAsked = false
     private var gearAsked = false
+    private val reload: () -> Unit = { st = RaceWeekStore.load(a, race); redraw() }
+
+    init { RaceWeekUi.live = java.lang.ref.WeakReference(reload) }
 
     private fun dp(v: Int) = ui.dp(v)
 
@@ -95,8 +110,11 @@ private class RaceWeekSection(private val a: Activity, private val box: LinearLa
     private fun redraw() { if (!a.isFinishing) runCatching { draw() }.onFailure { DebugLog.error("race week", it) } }
 
     /** Keeps [n] and redraws; [removed] is set for a removal, so the card offers Undo. */
-    private fun change(n: RaceWeek.State, removed: Pair<RaceWeek.Card, String>? = null) {
-        RaceWeekUi.undo = removed?.let { RaceWeekUi.Undo(key, it.first, it.second, st) }
+    private fun change(n: RaceWeek.State, removed: Pair<RaceWeek.Card, String>? = null) =
+        changeWith(n, removed?.let { RaceWeekUi.Undo(key, it.first, "Removed “${it.second.take(40)}”", st) })
+
+    private fun changeWith(n: RaceWeek.State, undo: RaceWeekUi.Undo?) {
+        RaceWeekUi.undo = undo
         st = n
         RaceWeekStore.save(a, race, n)
         redraw()
@@ -105,7 +123,7 @@ private class RaceWeekSection(private val a: Activity, private val box: LinearLa
     private fun undoLine(c: LinearLayout, card: RaceWeek.Card) {
         val u = RaceWeekUi.undo?.takeIf { it.key == key && it.card == card } ?: return
         val r = line(c, 8)
-        r.addView(tv("Removed “${u.what.take(40)}” · ", 13f, GymColors.DIM))
+        r.addView(tv("${u.text} · ", 13f, GymColors.DIM))
         r.addView(tv("Undo", 13f, GymColors.LINK).apply { setPadding(dp(4), dp(4), dp(12), dp(4)); setOnClickListener { change(u.prev) } })
     }
 
@@ -401,25 +419,123 @@ private class RaceWeekSection(private val a: Activity, private val box: LinearLa
     // ---------------------------------------------------------------- power plan
 
     private fun plan() {
+        val f = RaceWeekStore.courseFile(a, st)
+        val loaded = f?.let { RaceCourseStore.cached(it) }
+        val n = box.childCount
+        // the plan works without the course card
+        if (f != null) runCatching { course(f, loaded) }.onFailure {
+            while (box.childCount > n) box.removeViewAt(box.childCount - 1)
+            DebugLog.error("race week: course card", it)
+        }
+        val p = loaded?.profile?.takeIf { it.heights != RaceCourse.Heights.NONE }
+        val climbs = p?.climbs ?: emptyList()
+        val big = RaceCourse.bigOne(climbs)
         val c = ui.card(box)
-        if (st.plan.isEmpty()) { head(c, "Power plan"); link(c, "Add your power plan ›") { editPart(null) } }
+        fun climbLine(k: RaceCourse.Climb, parent: LinearLayout) = ui.text(parent, k.text + if (k == big) ", the big one" else "", 13f, if (k == big) GymColors.WARN else GymColors.DIM)
+            .apply { setPadding(0, dp(5), 0, dp(5)); setOnClickListener { climbSheet(k) } }
+        val title = if (p != null) "Your plan and its climbs" else "Power plan"
+        if (st.plan.isEmpty()) { head(c, title); link(c, "Add your power plan ›") { editPart(null) } }
         else {
-            head(c, "Power plan", "set by you · Change") { changePlan() }
+            head(c, title, if (p != null) "Change" else "set by you · Change") { changePlan() }
             for (s in st.plan) {
                 val v = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(9), 0, dp(3)); setOnClickListener { editPart(s) } }
                 val r = line(v)
                 r.addView(tv(s.miles, 15f, GymColors.TEXT), wide())
                 val short = s.note?.takeIf { it.length <= 16 }
-                r.addView(tv(s.watts + (short?.let { ", $it" } ?: ""), 15f, GymColors.GOOD, true).apply { gravity = Gravity.END })
+                r.addView(tv(s.watts + (short?.let { ", $it" } ?: ""), 15f, if (s.filled) GymColors.GOOD else GymColors.LINK, true).apply { gravity = Gravity.END })
                 v.addView(tv(listOfNotNull(s.km, s.hrCap?.let { "HR under $it" }, s.note.takeIf { short == null }).joinToString(" · "), 12.5f, GymColors.DIM))
                 c.addView(v)
+                if (p != null) {
+                    val l = RaceCourse.climbsIn(st.plan, s, climbs)
+                    if (l.isEmpty()) ui.text(c, "No real climb", 13f, GymColors.DIM, top = 2) else l.forEach { climbLine(it, c) }
+                }
             }
+        }
+        if (p != null) {
+            val rest = RaceCourse.climbsOutside(st.plan, climbs)
+            if (rest.isNotEmpty()) {
+                ui.text(c, if (st.plan.isEmpty()) "Climbs on the course" else "Climbs outside your plan", 13f, GymColors.DIM, top = 10)
+                rest.forEach { climbLine(it, c) }
+            } else if (st.plan.isEmpty() && climbs.isEmpty()) ui.text(c, "No real climb on the course", 13f, GymColors.DIM, top = 6)
+        }
+        if (f == null) {
+            val r = line(c, 6)
+            r.addView(tv("Pick a course ›", 13f, GymColors.LINK).apply { setPadding(0, dp(4), dp(8), dp(4)); setOnClickListener { pickCourse() } })
+            r.addView(tv("to see its climbs here", 13f, GymColors.DIM), wide())
         }
         undoLine(c, RaceWeek.Card.PLAN)
         RaceWeekStore.wattsonTarget(a, race)?.let { w ->
             val t = "Wattson's race target: $w W"
             if (date == LocalDate.now()) link(c, "$t ›") { WattsonPreRunActivity.open(a, race.eventId) } else ui.text(c, t, 13f, GymColors.DIM, top = 8)
         }
+        if (f != null) {
+            val k = RaceCourse.toSplit(st.plan, climbs)
+            val r = line(box)
+            if (k != null) pill(r, "Split at the climb", true) { split(k) }
+            pill(r, "Change course ›", false) { pickCourse() }
+            val t = if (k != null) "“Split at the climb” adds an empty segment for ${k.miles.replaceFirst("Mile", "miles")}. You type the watts. The app never suggests them." else ""
+            ui.text(box, t, 12.5f, GymColors.DIM).setPadding(dp(6), dp(6), dp(6), dp(12))
+        }
+    }
+
+    // ---------------------------------------------------------------- the course
+
+    private fun course(f: File, loaded: RaceCourseStore.Loaded?) {
+        val c = ui.card(box)
+        val r = line(c)
+        r.addView(tv("Course", Ui.LEAD, GymColors.TEXT, true))
+        if (loaded == null) {
+            ui.text(c, "Reading the course…", 13f, GymColors.DIM, top = 6)
+            RaceCourseStore.load(a, f) { RaceWeekUi.live?.get()?.invoke() }
+            return
+        }
+        val p = loaded.profile
+        if (p == null) { ui.text(c, "This course has no route line the app can read. Pick another.", 13f, GymColors.WARN, top = 6); return }
+        val has = p.heights != RaceCourse.Heights.NONE
+        if (has) {
+            val note = tv(RaceCourse.note(p.heights), 12.5f, GymColors.DIM).apply { setPadding(0, dp(6), 0, 0); visibility = View.GONE }
+            r.addView(tv("ⓘ", 15f, GymColors.FAINT).apply {
+                setPadding(dp(8), dp(2), dp(8), dp(2)); contentDescription = "Explain"
+                setOnClickListener { note.visibility = if (note.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+            })
+            c.addView(note)
+        }
+        r.addView(tv(RaceCourse.sizeText(p.totalM, st.course?.climbM ?: p.upM), 12.5f, GymColors.DIM).apply { gravity = Gravity.END }, wide())
+        RaceCourse.mismatch(p.totalM, RaceCourse.raceM(race))?.let { ui.text(c, it, 13f, GymColors.WARN, top = 6) }
+        if (!has) {
+            ui.text(c, "This course has no height data", 13f, GymColors.DIM, top = 6)
+            link(c, "Look for map heights again ›", top = 2) { RaceCourseStore.forget(f); redraw() }
+            return
+        }
+        val v = RaceCourseView(a, p, st.plan)
+        ui.addView(c, v, dp(190), top = 6)
+        Scrubber.attach(v) { x, _ ->
+            val i = v.indexAt(x)
+            val lines = RaceCourse.scrub(p, st.plan, i).mapIndexed { n, (t, w) -> Scrubber.Line(t, if (w) GymColors.GOOD else if (n == 0) Scrubber.WHITE else GymColors.LINK) }
+            val k = p.climbAt(p.pts[i].d)
+            Scrubber.Info(v.xAt(i), listOf(Scrubber.Dot(v.yAt(i), GymColors.LINK)), lines, k?.let { { climbSheet(it) } })
+        }
+        ui.text(c, if (RaceCourse.changes(st.plan, p.totalMi).isEmpty()) "Slide for details." else "Green lines: where your plan changes. Slide for details.", 12.5f, GymColors.DIM, top = 4)
+    }
+
+    /** One climb: where, how much, how steep, and your own plan there. */
+    private fun climbSheet(k: RaceCourse.Climb) {
+        val f = form()
+        for ((label, value) in listOf("Where" to k.where, "Climb" to RouteProfile.ftM(k.gainM), "Average slope" to k.slope, "Your plan here" to RaceCourse.planHere(st.plan, k))) {
+            val r = line(f, 10)
+            r.addView(tv(label, 14f, GymColors.DIM).apply { setPadding(0, 0, dp(10), 0) })
+            r.addView(tv(value, 14f, GymColors.TEXT, true).apply { gravity = Gravity.END }, wide())
+        }
+        val b = AlertDialog.Builder(a).setTitle(k.miles).setView(ScrollView(a).apply { addView(f) }).setNegativeButton("Close", null)
+        val here = RaceCourse.partsOf(st.plan, k).firstOrNull { !it.filled }
+        if (here != null) b.setPositiveButton("Set watts") { _, _ -> editPart(here) }
+        else if (RaceCourse.split(st.plan, k) != null) b.setPositiveButton("Split at the climb") { _, _ -> split(k) }
+        b.show()
+    }
+
+    private fun split(k: RaceCourse.Climb) {
+        val n = RaceCourse.split(st.plan, k) ?: return
+        changeWith(st.copy(plan = n), RaceWeekUi.Undo(key, RaceWeek.Card.PLAN, "Split at ${k.miles.replaceFirst("Mile", "mile")}", st))
     }
 
     private fun changePlan() {
@@ -440,7 +556,7 @@ private class RaceWeekSection(private val a: Activity, private val box: LinearLa
         val others = st.plan.filter { it != old }
         ask(if (old == null) "Add a part" else "Change this part", f, if (old != null) "Remove" else null,
             { change(st.copy(plan = others), RaceWeek.Card.PLAN to (old?.miles ?: "")) }) {
-            val r = RaceWeek.check(from.text.toString(), to.text.toString(), lo.text.toString(), hi.text.toString(), hr.text.toString(), note.text.toString(), others)
+            val r = RaceWeek.check(from.text.toString(), to.text.toString(), lo.text.toString(), hi.text.toString(), hr.text.toString(), note.text.toString(), others, emptyOk = old != null && !old.filled)
             r.segment?.let { change(st.copy(plan = (others + it).sortedBy { s -> s.fromMi })) }
             r.error
         }
@@ -503,22 +619,60 @@ private class RaceWeekSection(private val a: Activity, private val box: LinearLa
         if (has) below.addView(tv("${st.course?.title.orEmpty().take(24)} · Change", 12.5f, GymColors.LINK).apply { setPadding(dp(8), 0, 0, 0); setOnClickListener { pickCourse() } })
     }
 
-    /** With routes on the phone: pick one of them; always: the Routes screen. */
+    /** A route on this phone, one of your Strava routes, a GPX file, or the Routes screen. */
     private fun pickCourse() {
         val app = a.applicationContext
-        fun routes() = a.startActivity(RoutesActivity.intent(a).putExtra(RoutesActivity.EXTRA_LIVE, true))
         Thread {
             val l = runCatching { RaceWeekStore.courses(app) }.getOrDefault(emptyList())
             a.runOnUiThread {
                 if (a.isFinishing) return@runOnUiThread
-                if (l.isEmpty()) { routes(); return@runOnUiThread }
+                val more = listOf<Pair<String, () -> Unit>>(
+                    "My Strava routes ›" to { pickStrava() }, "A GPX file ›" to { RaceCourseStore.pickFile(a, race) },
+                    "Open Routes ›" to { a.startActivity(RoutesActivity.intent(a).putExtra(RoutesActivity.EXTRA_LIVE, true)) })
                 AlertDialog.Builder(a).setTitle("Course for ${RacePhases.short(race.name, 30)}")
-                    .setItems((l.map { it.first } + "Open Routes ›").toTypedArray()) { _, i ->
+                    .setItems((l.map { it.first } + more.map { it.first }).toTypedArray()) { _, i ->
                         val p = l.getOrNull(i)
-                        if (p == null) routes()
-                        else runCatching { RaceWeekStore.keepCourse(a, race, p.first, p.second) }
-                            .onSuccess { change(st.copy(course = it)) }.onFailure { ui.toast("Couldn't keep that route: ${ErrText.shown("race week course", it)}") }
+                        if (p == null) more[i - l.size].second() else keep(p.first, null) { p.second }
                     }.setNegativeButton("Cancel", null).show()
+            }
+        }.start()
+    }
+
+    /** Your own Strava routes (read only); the one you pick is downloaded and kept with the climb Strava lists for it. */
+    private fun pickStrava() {
+        val app = a.applicationContext
+        if (!RouteApis.stravaConfigured(app) || !RouteApis.stravaConnected(app)) { StravaRoutesActivity.open(a); return }
+        ui.toast("Loading your Strava routes…")
+        Thread {
+            val res = runCatching { StravaRoutes.routes(app) }.getOrElse { StravaRoutes.Res.Err("Couldn't load your routes: ${ErrText.shown("race week strava routes", it)}") }
+            a.runOnUiThread {
+                if (a.isFinishing) return@runOnUiThread
+                when (res) {
+                    is StravaRoutes.Res.Err -> { ui.toast(res.msg); if (res.reconnect) StravaRoutesActivity.open(a) }
+                    is StravaRoutes.Res.Ok -> {
+                        val l = res.v
+                        if (l.isEmpty()) ui.toast("No routes on your Strava account yet")
+                        else AlertDialog.Builder(a).setTitle("My Strava routes").setItems(l.map { "${it.name}\n${StravaCore.line(it)}" }.toTypedArray()) { _, i ->
+                            ui.toast("Downloading the route…")
+                            keep(l[i].name, l[i].climbM) {
+                                when (val g = StravaRoutes.downloadGpx(app, l[i].id)) { is StravaRoutes.Res.Ok -> g.v; is StravaRoutes.Res.Err -> throw RaceGpx.Bad(g.msg) }
+                            }
+                        }.setNegativeButton("Cancel", null).show()
+                    }
+                }
+            }
+        }.start()
+    }
+
+    /** Copies the route [file] gives (off the main thread) as this race's course. */
+    private fun keep(title: String, climbM: Double?, file: () -> File) {
+        val app = a.applicationContext
+        Thread {
+            val r = runCatching { RaceWeekStore.keepCourse(app, race, title, file(), climbM) }
+            a.runOnUiThread {
+                r.onSuccess { RaceWeekUi.setCourse(app, race, it) }.onFailure { e ->
+                    if (!a.isFinishing) ui.toast(if (e is RaceGpx.Bad) e.message.orEmpty() else "Couldn't keep that route: ${ErrText.shown("race week course", e)}")
+                }
             }
         }.start()
     }
