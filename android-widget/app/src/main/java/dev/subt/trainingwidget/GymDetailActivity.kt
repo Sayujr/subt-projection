@@ -36,7 +36,7 @@ class GymDetailActivity : Activity() {
                 .setMessage("Fill your Hevy routine \"$title\" with today's target weights first?\n\nThis updates only a routine this app created. Your logged workouts and your own routines are never changed.")
                 .setPositiveButton("Fill and open") { _, _ ->
                     Thread {
-                        val msg = try { GymHevy.updateRoutine(a.applicationContext, key, b, s); null } catch (e: Exception) { "Couldn't update the routine: ${e.message ?: e.javaClass.simpleName}" }
+                        val msg = try { GymHevy.updateRoutine(a.applicationContext, key, b, s); null } catch (e: Exception) { "Couldn't update the routine: ${ErrText.shown("GymDetailActivity", e)}" }
                         a.runOnUiThread { if (msg != null) ui.toast(msg); a.startActivity(GymHevy.startIntent(a, id)) }
                     }.start()
                 }
@@ -191,7 +191,7 @@ class GymDetailActivity : Activity() {
             .setPositiveButton("Log it") { _, _ ->
                 busy = true; render()
                 Thread {
-                    val msg = try { GymHevy.markDone(applicationContext, key, b, s) } catch (e: Exception) { "Couldn't log it: ${e.message ?: e.javaClass.simpleName}" }
+                    val msg = try { GymHevy.markDone(applicationContext, key, b, s) } catch (e: Exception) { "Couldn't log it: ${ErrText.shown("GymDetailActivity", e)}" }
                     GymSync.refreshAsync(applicationContext) { runOnUiThread { busy = false; if (!isFinishing) render() } }
                     runOnUiThread { ui.toast(msg) }
                 }.start()

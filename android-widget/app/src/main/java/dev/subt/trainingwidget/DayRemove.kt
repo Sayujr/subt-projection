@@ -26,7 +26,7 @@ object DayRemove {
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Remove") { _, _ ->
                 Thread {
-                    val msg = runCatching { remove(a, id) }.fold({ "Removed “${w.name}”" }, { "Couldn't remove it: ${it.message}" })
+                    val msg = runCatching { remove(a, id) }.fold({ "Removed “${w.name}”" }, { "Couldn't remove it: ${ErrText.shown("DayRemove", it)}" })
                     val ok = msg.startsWith("Removed")
                     a.runOnUiThread {
                         // the screen may be gone by now: no dialog on a finished activity, but the list still refreshes

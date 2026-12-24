@@ -29,7 +29,7 @@ object CoachSync {
 
     /** Why the ask / add actions can't run right now, or null when they can. */
     fun blocker(ctx: Context): String? = when {
-        !Prefs.coachSync(ctx) -> "Coach notes are off. Turn on 'Keep coach notes in intervals.icu' in Settings → Coach."
+        !Prefs.coachSync(ctx) -> "Coach notes are off. Turn on 'Keep coach notes in intervals.icu' in Settings → Read-out tone."
         Prefs.credentials(ctx) == null -> "Connect intervals.icu in Settings first."
         else -> null
     }

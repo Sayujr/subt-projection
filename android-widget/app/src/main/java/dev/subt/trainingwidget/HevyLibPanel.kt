@@ -63,7 +63,7 @@ class HevyLibPanel(
             val r = runCatching { HevyLib.fetch(app, key) }
             a.runOnUiThread {
                 loading = false
-                r.onSuccess { lib = it; status = "" }.onFailure { e -> if (lib == null) status = "Couldn't load from Hevy: ${e.message ?: e.javaClass.simpleName}" }
+                r.onSuccess { lib = it; status = "" }.onFailure { e -> if (lib == null) status = "Couldn't load from Hevy: ${ErrText.shown("HevyLibPanel", e)}" }
                 estimates()
                 draw()
             }

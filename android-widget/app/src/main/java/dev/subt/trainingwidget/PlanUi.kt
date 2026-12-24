@@ -96,7 +96,7 @@ class PlanUi(
         if (snap == null) {
             tv(card(col), "Nothing loaded yet. Pull a refresh from Today first.", Ui.BODY_S, DIM)
         } else {
-            runCatching { weekCard(col, snap) }.onFailure { tv(card(col), "Couldn't draw this week: ${it.message}", Ui.BODY_S, DIM) }
+            runCatching { weekCard(col, snap) }.onFailure { tv(card(col), "Couldn't draw this week · try again", Ui.BODY_S, DIM).also { _ -> ErrText.log("plan week card", it) } }
         }
         runCatching { buildCard(col) }
         runCatching { whatIfCard(col) }
@@ -244,7 +244,7 @@ class PlanUi(
         if (ch.action == "Open") { run(); return }
         Toast.makeText(a, "Working…", Toast.LENGTH_SHORT).show()
         Thread {
-            val msg = runCatching { run() }.getOrElse { "Couldn't ${ch.action.lowercase(Locale.ROOT)}: ${it.message ?: it.javaClass.simpleName}" }
+            val msg = runCatching { run() }.getOrElse { "Couldn't ${ch.action.lowercase(Locale.ROOT)}: ${ErrText.shown("PlanUi", it)}" }
             a.runOnUiThread {
                 if (a.isFinishing || a.isDestroyed) return@runOnUiThread
                 Toast.makeText(a, msg, Toast.LENGTH_LONG).show(); redraw()

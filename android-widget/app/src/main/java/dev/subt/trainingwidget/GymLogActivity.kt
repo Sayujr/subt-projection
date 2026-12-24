@@ -678,19 +678,19 @@ class GymLogActivity : Activity() {
             if (s.routineState == "pending" && newPlan != null) {
                 runCatching { GymLogSend.saveRoutine(app, s, newPlan, texts) }
                     .onSuccess { r -> s.routineState = "done"; s.routineRecId = r.id; errors.remove("routine") }
-                    .onFailure { e -> s.routineState = "failed"; errors["routine"] = e.message ?: e.javaClass.simpleName }
+                    .onFailure { e -> s.routineState = "failed"; errors["routine"] = ErrText.shown("GymLogActivity", e) }
                 GymLogStore.save(app, s); runOnUiThread { showDone() }
             }
             if (doHevy) {
                 runCatching { GymLogSend.postHevy(app, s) }
                     .onSuccess { id -> s.hevyState = "done"; s.hevyId = id; errors.remove("hevy") }
-                    .onFailure { e -> s.hevyState = outcome(e); errors["hevy"] = e.message ?: e.javaClass.simpleName }
+                    .onFailure { e -> s.hevyState = outcome(e); errors["hevy"] = ErrText.shown("GymLogActivity", e) }
                 GymLogStore.save(app, s); runOnUiThread { showDone() }
             }
             if (doIcu) {
                 runCatching { GymLogSend.uploadIcu(app, s, icuRetry) }
                     .onSuccess { r -> s.icuState = "done"; s.icuId = r.target; s.icuRecId = r.id; errors.remove("icu") }
-                    .onFailure { e -> s.icuState = outcome(e); errors["icu"] = e.message ?: e.javaClass.simpleName }
+                    .onFailure { e -> s.icuState = outcome(e); errors["icu"] = ErrText.shown("GymLogActivity", e) }
                 GymLogStore.save(app, s); runOnUiThread { showDone() }
             }
             val end = s.endMs ?: System.currentTimeMillis()
@@ -734,7 +734,7 @@ class GymLogActivity : Activity() {
                     val r = runCatching { IcuWriteLock.hold { FixLog.undo(app, rec) } }
                     runOnUiThread {
                         r.onSuccess { then(); GymLogStore.save(app, s); Toast.makeText(this, "Put back", Toast.LENGTH_LONG).show() }
-                            .onFailure { e -> Toast.makeText(this, "Undo failed: ${e.message}", Toast.LENGTH_LONG).show() }
+                            .onFailure { e -> Toast.makeText(this, "Undo failed: ${ErrText.shown("GymLogActivity", e)}", Toast.LENGTH_LONG).show() }
                         showDone()
                     }
                 }.start()

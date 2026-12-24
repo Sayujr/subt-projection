@@ -57,7 +57,7 @@ class StravaRoutesActivity : Activity() {
         setIntent(Intent(this, StravaRoutesActivity::class.java))
         loading = true; error = null; render()
         Thread {
-            val msg = runCatching { StravaRoutes.finish(applicationContext, code, state, err, scope) }.getOrElse { "Strava: couldn't connect (${it.javaClass.simpleName})" }
+            val msg = runCatching { StravaRoutes.finish(applicationContext, code, state, err, scope) }.getOrElse { "Strava: ${ErrText.shown("StravaRoutesActivity connect", it, "couldn't connect · try again")}" }
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
                 ui.toast(msg)
@@ -74,7 +74,7 @@ class StravaRoutesActivity : Activity() {
         loading = true; error = null; reconnect = false
         render()
         Thread {
-            val r = runCatching { StravaRoutes.routes(applicationContext) }.getOrElse { StravaRoutes.Res.Err("Couldn't load your routes (${it.javaClass.simpleName})") }
+            val r = runCatching { StravaRoutes.routes(applicationContext) }.getOrElse { StravaRoutes.Res.Err("Couldn't load your routes: ${ErrText.shown("StravaRoutesActivity routes", it)}") }
             runOnUiThread {
                 if (my != gen || isFinishing) return@runOnUiThread
                 loading = false
@@ -101,7 +101,7 @@ class StravaRoutesActivity : Activity() {
         if (busyId != null) return
         busyId = r.id; render()
         Thread {
-            val res = runCatching { StravaRoutes.downloadGpx(applicationContext, r.id) }.getOrElse { StravaRoutes.Res.Err("Couldn't download the route (${it.javaClass.simpleName})") }
+            val res = runCatching { StravaRoutes.downloadGpx(applicationContext, r.id) }.getOrElse { StravaRoutes.Res.Err("Couldn't download the route: ${ErrText.shown("StravaRoutesActivity gpx", it)}") }
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
                 busyId = null
@@ -217,7 +217,7 @@ object StravaUi {
         out += button("Disconnect") { StravaRoutes.disconnect(a); label(); say("Strava disconnected on this phone.") }
         out += button("My Strava routes ›") { StravaRoutesActivity.open(a) }
         out += note("Read only: the app lists your routes and downloads their GPX; it never writes to Strava. The keys and sign-in are " +
-            "encrypted on this phone and never logged. The same Strava app is used by Where to run (Settings › Routes).")
+            "encrypted on this phone and never logged. The same Strava app is used by Routes (Settings › Routes).")
         return out
     }
 }

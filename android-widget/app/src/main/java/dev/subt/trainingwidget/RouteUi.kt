@@ -130,7 +130,7 @@ object RouteUi {
                 }
             }.onFailure { e ->
                 DebugLog.error("routes: background", e)
-                synchronized(running) { failed[place.key] = e.message ?: e.javaClass.simpleName }
+                synchronized(running) { failed[place.key] = ErrText.plain(e) }
             }
             synchronized(running) { running.remove(place.key) }
             a.runOnUiThread { if (!a.isFinishing) after() }
@@ -167,7 +167,7 @@ object RouteUi {
         val place = RouteInputs.today(a) ?: return
         val ui = GymUi(a)
         val c = ui.card(col)
-        ui.label(c, "Where to run near you", "From OpenStreetMap paths, parks, creeks and lights around your stay (set it on the Where to run page; " +
+        ui.label(c, "Routes near you", "From OpenStreetMap paths, parks, creeks and lights around your stay (set it on the Routes page; " +
             "the exact spot stays on this phone). Ranked by shade, nature, out & back and few crossings by day; lit, popular, crossings and traffic at night.",
             right = "See all ›", rightColor = GymColors.LINK)
         c.getChildAt(0).setOnClickListener { open(a, place.key) }
@@ -205,7 +205,7 @@ object RouteUi {
         sum.nightLine?.let { ui.text(c, it, 12f, RouteColors.PURPLE, top = 8) }
     }
 
-    private const val NEAR_NOTE = "From OpenStreetMap paths, parks, creeks and lights around your stay (set it on the Where to run page; " +
+    private const val NEAR_NOTE = "From OpenStreetMap paths, parks, creeks and lights around your stay (set it on the Routes page; " +
         "the exact spot stays on this phone). Ranked by shade, nature, out & back and few crossings by day; lit, popular, crossings and traffic at night."
 
     /**
@@ -217,7 +217,7 @@ object RouteUi {
         val place = RouteInputs.today(a) ?: return
         val ui = GymUi(a)
         val c = ui.card(col)
-        ui.label(c, "Where to run near you", NEAR_NOTE, right = "See all ›", rightColor = GymColors.LINK)
+        ui.label(c, "Routes near you", NEAR_NOTE, right = "See all ›", rightColor = GymColors.LINK)
         c.getChildAt(0).setOnClickListener { open(a, place.key) }
         val sum = RouteStore.summary(a, place.key)?.takeIf { it.date == place.date }
         if (sum == null) {
@@ -369,8 +369,8 @@ object RouteUi {
 
     fun settingsSub(ctx: Context): String = runCatching {
         val l = RouteStore.limits(ctx, LocalDate.of(2000, 1, 1))
-        "Where to run · run in ${l.runIn ?: "off"}, walk ${l.walk ?: "off"}, drive ${l.drive ?: "off"}" + if (RouteApis.stravaConnected(ctx)) " · Strava ✓" else ""
-    }.getOrDefault("Where to run while travelling")
+        "Routes · run in ${l.runIn ?: "off"}, walk ${l.walk ?: "off"}, drive ${l.drive ?: "off"}" + if (RouteApis.stravaConnected(ctx)) " · Strava ✓" else ""
+    }.getOrDefault("Routes while travelling")
 
     /** Settings → Routes: getting-there limits, the day and night ranking orders, Strava and OpenRouteService. */
     fun settingsViews(a: Activity, note: (String) -> TextView, button: (String, () -> Unit) -> View, say: (String) -> Unit): List<View> {
@@ -415,7 +415,7 @@ object RouteUi {
                 RouteStore.setDefaultLimit(a, l, if (i == 0) null else ch[i - 1])
             }
         }
-        out += note("Default: walk ≤ 10 min; run in and drive are off until you switch them on. Change them for one day on the Where to run page. Without an OpenRouteService key, driving time is the road distance at 35 km/h.")
+        out += note("Default: walk ≤ 10 min; run in and drive are off until you switch them on. Change them for one day on the Routes page. Without an OpenRouteService key, driving time is the road distance at 35 km/h.")
 
         // ---- ranking orders
         for (night in listOf(false, true)) {

@@ -51,7 +51,7 @@ internal object CalSheet {
         Thread {
             val r = runCatching { work() }
             a.runOnUiThread {
-                Toast.makeText(a, r.exceptionOrNull()?.let { e -> "Not written: ${e.message ?: e.javaClass.simpleName}" } ?: ok, Toast.LENGTH_LONG).show()
+                Toast.makeText(a, r.exceptionOrNull()?.let { e -> "Not written: ${ErrText.shown("WorkoutEditor", e)}" } ?: ok, Toast.LENGTH_LONG).show()
                 if (r.isSuccess) { Refresh.now(a.applicationContext, replace = false); done() }
             }
         }.start()
@@ -242,7 +242,7 @@ object LibraryPane {
         Thread {
             val r = runCatching { Library.fetch(a, creds).second }
             a.runOnUiThread {
-                r.onSuccess { items = it; status = "" }.onFailure { e -> if (items.isEmpty()) status = "Couldn't load: ${e.message ?: e.javaClass.simpleName}" }
+                r.onSuccess { items = it; status = "" }.onFailure { e -> if (items.isEmpty()) status = "Couldn't load: ${ErrText.shown("WorkoutEditor", e)}" }
                 if (dlg.isShowing) draw()
             }
         }.start()

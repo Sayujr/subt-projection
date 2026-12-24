@@ -168,7 +168,7 @@ object FoodCheckRun {
         busy = true
         val app = a.applicationContext
         Thread {
-            try { days = load(app); error = null } catch (e: Exception) { error = e.message ?: e.javaClass.simpleName } finally { busy = false; loadedAt = System.currentTimeMillis() }
+            try { days = load(app); error = null } catch (e: Exception) { error = ErrText.shown("FoodCheck", e) } finally { busy = false; loadedAt = System.currentTimeMillis() }
             a.runOnUiThread { if (!a.isFinishing) done() }
         }.start()
     }
@@ -342,7 +342,7 @@ object FoodCheckUi {
         Thread {
             val r = runCatching { FoodCheckRun.undo(a, rec) }
             a.runOnUiThread {
-                ui.toast(r.exceptionOrNull()?.let { "Not undone: ${it.message}" } ?: "Old numbers put back")
+                ui.toast(r.exceptionOrNull()?.let { "Not undone: ${ErrText.shown("FoodCheck", it)}" } ?: "Old numbers put back")
                 FoodCheckRun.refreshAsync(a, force = true) { onChange() }; onChange()
             }
         }.start()
@@ -352,7 +352,7 @@ object FoodCheckUi {
         Thread {
             val r = runCatching { work() }
             a.runOnUiThread {
-                ui.toast(r.exceptionOrNull()?.let { "Not written: ${it.message ?: it.javaClass.simpleName}" }
+                ui.toast(r.exceptionOrNull()?.let { "Not written: ${ErrText.shown("FoodCheck", it)}" }
                     ?: if (r.getOrDefault(false)) "Written to intervals.icu and Health Connect · Undo any time" else "Written to intervals.icu · Undo any time")
                 FoodCheckRun.refreshAsync(a, force = true) { onChange() }; onChange()
             }

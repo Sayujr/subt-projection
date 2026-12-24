@@ -60,7 +60,7 @@ object CoachSheet {
         }
         val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(18), dp(18), dp(14)) }
         col.addView(TextView(a).apply {
-            text = "Coach · ${r.title}"; setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            text = "Read-out · ${r.title}"; setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         })
         for (line in r.lines) {
@@ -129,7 +129,7 @@ object CoachSheet {
             val res = runCatching { CoachSync.sendQuestion(a, creds, java.time.LocalDate.now().toString(), r.title, question, ctxLine) }
             a.runOnUiThread {
                 res.onSuccess { Toast.makeText(a, "Sent to your coach notes", Toast.LENGTH_SHORT).show(); done() }
-                    .onFailure { Toast.makeText(a, "Couldn't send: ${it.message ?: it.javaClass.simpleName}", Toast.LENGTH_LONG).show() }
+                    .onFailure { Toast.makeText(a, "Couldn't send: ${ErrText.shown("CoachSheet", it)}", Toast.LENGTH_LONG).show() }
             }
         }.start()
     }
@@ -151,9 +151,9 @@ object CoachSheet {
 
     // ---------------------------------------------------------------- entry points
 
-    /** The small right-aligned "Coach ›" text link. */
+    /** The small right-aligned "Read-out ›" text link. */
     fun link(a: Activity, readout: () -> Coach.Readout?): TextView = TextView(a).apply {
-        text = "Coach ›"; setTextColor(LINK); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f); gravity = Gravity.END
+        text = "Read-out ›"; setTextColor(LINK); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f); gravity = Gravity.END
         setPadding(px(a, 12), px(a, 8), 0, px(a, 4))
         setOnClickListener { show(a, readout()) }
     }

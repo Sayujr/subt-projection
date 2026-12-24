@@ -94,7 +94,7 @@ object FoodIcu {
             DebugLog.decision(ctx, "food icu $date: wrote ${p.write.keys().asSequence().toList()}")
             Outcome(date, rec, p.kept)
         }
-    }.getOrElse { e -> DebugLog.error("food icu $date", e); Outcome(date, null, emptyMap(), error = e.message ?: e.javaClass.simpleName) }
+    }.getOrElse { e -> DebugLog.error("food icu $date", e); Outcome(date, null, emptyMap(), error = ErrText.plain(e)) }
 
     /** Every received day; one batch so Undo all takes the run back. */
     fun syncAll(ctx: Context): Pair<String, List<Outcome>> {

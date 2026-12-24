@@ -262,7 +262,7 @@ class FitnessActivity : Activity() {
         render()
         Thread {
             val msg = try { FitnessFlow.apply(applicationContext, sg) }
-            catch (e: Exception) { "Couldn't apply: ${e.message ?: e.javaClass.simpleName}. Anything already done was put back." }
+            catch (e: Exception) { "Couldn't apply: ${ErrText.shown("FitnessActivity", e)}. Anything already done was put back." }
             runOnUiThread {
                 busy = false; status = msg
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
@@ -275,7 +275,7 @@ class FitnessActivity : Activity() {
         busy = true; status = "Undoing…"
         render()
         Thread {
-            val msg = try { FitnessFlow.undo(applicationContext) } catch (e: Exception) { "Couldn't undo: ${e.message ?: e.javaClass.simpleName}" }
+            val msg = try { FitnessFlow.undo(applicationContext) } catch (e: Exception) { "Couldn't undo: ${ErrText.shown("FitnessActivity", e)}" }
             runOnUiThread {
                 busy = false; status = msg
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()

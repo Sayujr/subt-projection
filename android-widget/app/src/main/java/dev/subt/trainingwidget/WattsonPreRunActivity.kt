@@ -105,7 +105,7 @@ class WattsonPreRunActivity : Activity() {
         val t = TtTargets.fromFields(targetA, targetW)
         val app = applicationContext
         Thread {
-            val r = runCatching { TtNotes.save(app, ev, t) }.getOrElse { TtNotes.Saved("Couldn't save to the workout notes: ${it.message ?: it.javaClass.simpleName}", null, null) }
+            val r = runCatching { TtNotes.save(app, ev, t) }.getOrElse { TtNotes.Saved("Couldn't save to the workout notes: ${ErrText.shown("WattsonPreRunActivity", it)}", null, null) }
             runOnUiThread {
                 if (r.recId != null) notesTargets = TtTargets.parse(r.notes)
                 if (then != null) then(r) else android.widget.Toast.makeText(app, r.message + if (r.recId != null) " · Undo in the change log" else "", android.widget.Toast.LENGTH_LONG).show()
@@ -148,7 +148,7 @@ class WattsonPreRunActivity : Activity() {
                 val work = p.steps.filter { it.kind.isWork }
                 val band = work.firstOrNull { it.loW != null }?.let { "${it.loW!!.roundToInt()}–${it.hiW?.roundToInt()} W" }
                 ui.text(c, listOfNotNull("${p.steps.size} steps", if (work.size > 1) "${work.size} reps" else null, band).joinToString(" · "), 13f, GymColors.DIM, top = 6)
-                if (p.steps.none { it.loW != null }) ui.text(c, "No power targets in this plan: the coach only times the steps.", 12.5f, GymColors.WARN, top = 4)
+                if (p.steps.none { it.loW != null }) ui.text(c, "No power targets in this plan: Wattson only times the steps.", 12.5f, GymColors.WARN, top = 4)
             }
         }
 
@@ -275,7 +275,7 @@ class WattsonPreRunActivity : Activity() {
             if (id != null) b.setNegativeButton("Undo") { _, _ ->
                 val app = applicationContext
                 Thread {
-                    val msg = runCatching { IcuUndo.run(app, IcuUndo.fix(listOf(id))) }.getOrElse { "Couldn't undo: ${it.message ?: "network error"}" }
+                    val msg = runCatching { IcuUndo.run(app, IcuUndo.fix(listOf(id))) }.getOrElse { "Couldn't undo: ${ErrText.shown("WattsonPreRunActivity", it)}" }
                     runOnUiThread { android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_LONG).show(); notesState = "idle"; loadNotes() }
                 }.start()
             }
@@ -302,7 +302,7 @@ class WattsonPreRunActivity : Activity() {
         // typed targets that differ from the notes go into the workout notes (Undo in the change log)
         if (raceLoaded && targetsChanged()) saveNotes()
         runCatching { WattsonLink.send(this, WattsonLink.ACTION_START, st.toBundle()) }
-            .onFailure { ui.toast("Couldn't start the coach: ${it.message ?: it.javaClass.simpleName}"); return }
+            .onFailure { ui.toast("Couldn't start Wattson: ${ErrText.shown("WattsonPreRunActivity", it)}"); return }
         WattsonLiveActivity.open(this)
         finish()
     }

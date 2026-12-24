@@ -310,7 +310,7 @@ class SwapActivity : Activity() {
         Thread {
             var ok = true
             val msg = try { SwapFlow.apply(applicationContext, o, m.workout.name, m.workout.eventId) }
-            catch (e: Exception) { ok = false; if (e is PartialApply) e.message ?: "Stopped part-way" else "Couldn't apply: ${e.message ?: e.javaClass.simpleName}" }
+            catch (e: Exception) { ok = false; if (e is PartialApply) e.message ?: "Stopped part-way" else "Couldn't apply: ${ErrText.shown("SwapActivity", e)}" }
             runOnUiThread {
                 busy = false
                 status = msg
@@ -325,7 +325,7 @@ class SwapActivity : Activity() {
         busy = true; status = "Undoing…"
         render()
         Thread {
-            val msg = try { SwapFlow.undo(applicationContext) } catch (e: Exception) { "Couldn't undo: ${e.message ?: e.javaClass.simpleName}" }
+            val msg = try { SwapFlow.undo(applicationContext) } catch (e: Exception) { "Couldn't undo: ${ErrText.shown("SwapActivity", e)}" }
             runOnUiThread {
                 busy = false
                 status = msg

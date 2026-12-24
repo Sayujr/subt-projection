@@ -28,7 +28,7 @@ class WattsonSettingsActivity : Activity() {
 
     private fun render() {
         col.removeAllViews()
-        ui.header(col, "Coach settings", "Wattson, your live run coach")
+        ui.header(col, "Wattson settings", "Your live run coach")
         CoachUi.settings(this, col) { render() }
     }
 

@@ -154,7 +154,7 @@ object Pacing {
 
     fun reason(e: Throwable): String = when (e) {
         is RateLimitException, is TooManyRequests -> "intervals.icu asked us to slow down (HTTP 429)"
-        else -> e.message ?: e.javaClass.simpleName
+        else -> ErrText.plain(e)
     }
 }
 

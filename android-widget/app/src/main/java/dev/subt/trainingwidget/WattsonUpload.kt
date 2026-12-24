@@ -127,7 +127,7 @@ object WattsonUpload {
         } catch (e: Exception) {
             val permanent = e is IOException && e.message?.let { m -> Regex("HTTP 4\\d\\d").containsMatchIn(m) && !m.contains("429") } == true
             if (!permanent && !waitedTooLong) return false
-            note(ctx, creds, o, secs, "intervals.icu did not take the streams (${e.message ?: e.javaClass.simpleName})")
+            note(ctx, creds, o, secs, "intervals.icu did not take the streams (${ErrText.shown("WattsonUpload", e)})")
         }
         backupAndDelete(ctx, f, o)
         return true

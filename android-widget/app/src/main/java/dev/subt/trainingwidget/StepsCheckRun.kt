@@ -224,7 +224,7 @@ object StepsCheckRun {
             DebugLog.decision(ctx, "steps check: $date steps ${cur} → $steps (tap)")
             runCatching { StepsHcWrite.write(ctx, date, steps, rec.id) }
                 .onSuccess { if (it) hcWritten++ else hcOff++ }
-                .onFailure { hcFailed++; hcErr = it.message ?: it.javaClass.simpleName; DebugLog.error("steps check: Health Connect write $date", it) }
+                .onFailure { hcFailed++; hcErr = ErrText.plain(it); DebugLog.error("steps check: Health Connect write $date", it) }
             rec
         }
     }

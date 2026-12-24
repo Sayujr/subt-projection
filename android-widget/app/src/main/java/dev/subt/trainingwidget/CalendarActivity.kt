@@ -120,7 +120,7 @@ class CalendarActivity : Activity() {
             runOnUiThread {
                 loading = false
                 r.onSuccess { w -> if (reload) weeks.clear(); weeks += w; oldest = from; error = null }
-                    .onFailure { error = it.message ?: it.javaClass.simpleName }
+                    .onFailure { error = ErrText.shown("CalendarActivity", it) }
                 if (!isFinishing) render()
             }
         }.start()
@@ -480,7 +480,7 @@ class CalendarActivity : Activity() {
         Thread {
             val r = runCatching { work() }
             runOnUiThread {
-                Toast.makeText(this, r.exceptionOrNull()?.let { e -> "Not written: ${e.message ?: e.javaClass.simpleName}" } ?: ok, Toast.LENGTH_LONG).show()
+                Toast.makeText(this, r.exceptionOrNull()?.let { e -> "Not written: ${ErrText.shown("CalendarActivity", e)}" } ?: ok, Toast.LENGTH_LONG).show()
                 if (r.isSuccess) { Refresh.now(applicationContext, replace = false); reload() }
             }
         }.start()
@@ -631,7 +631,7 @@ class CalendarActivity : Activity() {
                         DayRemove.remove(ctx, id)
                     }
                     runOnUiThread {
-                        r.onFailure { e -> Toast.makeText(this, "Not removed: ${e.message}", Toast.LENGTH_LONG).show() }
+                        r.onFailure { e -> Toast.makeText(this, "Not removed: ${ErrText.shown("CalendarActivity", e)}", Toast.LENGTH_LONG).show() }
                         r.onSuccess { _ ->
                             Refresh.now(ctx, replace = false); reload(); panel.reload()
                             undoBar("Removed ${it.name} · copy in Trash") { DayRemove.restore(ctx) }
@@ -648,7 +648,7 @@ class CalendarActivity : Activity() {
         Thread {
             val r = runCatching { work() }
             runOnUiThread {
-                r.onFailure { e -> Toast.makeText(this, "Not written: ${e.message ?: e.javaClass.simpleName}", Toast.LENGTH_LONG).show() }
+                r.onFailure { e -> Toast.makeText(this, "Not written: ${ErrText.shown("CalendarActivity", e)}", Toast.LENGTH_LONG).show() }
                 r.onSuccess { rec ->
                     Refresh.now(ctx, replace = false); reload(); after(rec)
                     undoBar(ok, if (rec == null) null else { -> IcuWriteLock.hold { FixLog.undo(ctx, rec) }; "Put back" })
@@ -673,7 +673,7 @@ class CalendarActivity : Activity() {
                 root.removeView(bar); undoView = null
                 val ctx = applicationContext
                 Thread {
-                    val m = runCatching { undo() }.fold({ it }, { e -> "Undo failed: ${e.message}" })
+                    val m = runCatching { undo() }.fold({ it }, { e -> "Undo failed: ${ErrText.shown("CalendarActivity", e)}" })
                     runOnUiThread { Toast.makeText(this@CalendarActivity, m.toString(), Toast.LENGTH_LONG).show(); Refresh.now(ctx, replace = false); reload(); panel.reload() }
                 }.start()
             }
