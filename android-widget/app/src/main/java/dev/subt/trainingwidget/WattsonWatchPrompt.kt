@@ -22,7 +22,8 @@ import android.os.Build
 class WattsonWatchPrompt(private val ctx: Context) {
     companion object {
         const val ID = 141
-        const val CHANNEL = "wattson_watch"
+        /** The "Wattson run ended" channel ([WattsonService.END_CHANNEL]); the old "wattson_watch" channel is gone ([NotifyChannels]). */
+        const val CHANNEL = WattsonService.END_CHANNEL
         const val ACCEPT_MS = 15_000L
         const val GUESS_MS = 60_000L
         const val BUZZ_MS = 3_000L
@@ -83,7 +84,8 @@ class WattsonWatchPrompt(private val ctx: Context) {
         if (!keepShownAt || shownAt == 0L) shownAt = now
         if (!allowed()) return
         runCatching {
-            nm()?.createNotificationChannel(NotificationChannel(CHANNEL, "Wattson watch prompts", NotificationManager.IMPORTANCE_HIGH))
+            // the watch prompts share the "Wattson run ended" channel (one of the 15 categories); same id, name and importance as there
+            nm()?.createNotificationChannel(NotificationChannel(CHANNEL, "Wattson run ended", NotificationManager.IMPORTANCE_HIGH))
             val n = Notification.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notify)
                 .setContentTitle("Wattson: $text")

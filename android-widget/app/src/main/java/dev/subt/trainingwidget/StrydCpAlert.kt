@@ -1,6 +1,5 @@
 package dev.subt.trainingwidget
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -91,9 +90,8 @@ object StrydCpAlert {
         if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         if (!runCatching { PhaseStore.notifyAllowed(ctx, NOTIFY_ID) }.getOrDefault(true)) return false
         val nm: NotificationManager = ctx.getSystemService(NotificationManager::class.java) ?: return false
+        Notifier.ensureChannels(ctx)
         val ch = Notifier.channelFor(NOTIFY_ID)
-        val chName = Notifier.GROUP_CHANNELS.firstOrNull { it.second.first == ch }?.second?.second ?: "Other"
-        nm.createNotificationChannel(NotificationChannel(ch, chName, NotificationManager.IMPORTANCE_DEFAULT))
         val fitness = Intent(ctx, FitnessActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val open = PendingIntent.getActivity(ctx, NOTIFY_ID * 10, fitness, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = android.app.Notification.Builder(ctx, ch)

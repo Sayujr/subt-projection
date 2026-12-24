@@ -1,7 +1,6 @@
 package dev.subt.trainingwidget
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.RemoteInput
@@ -127,11 +126,8 @@ object LoadPickNotify {
     }
 
     private fun channel(ctx: Context, nid: Int): String {
-        val nm = ctx.getSystemService(NotificationManager::class.java)
-        val ch = Notifier.channelFor(nid)
-        val chName = Notifier.GROUP_CHANNELS.firstOrNull { it.second.first == ch }?.second?.second ?: "Running load"
-        nm.createNotificationChannel(NotificationChannel(ch, chName, NotificationManager.IMPORTANCE_DEFAULT))
-        return ch
+        Notifier.ensureChannels(ctx)
+        return Notifier.channelFor(nid)
     }
 
     /** Opens the run's workout page, scrolled to the load card. */

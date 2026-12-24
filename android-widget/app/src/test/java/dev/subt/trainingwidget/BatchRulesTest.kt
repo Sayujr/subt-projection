@@ -90,19 +90,19 @@ class BatchRulesTest {
     }
 
     // ---- notification channels
-    @Test fun everyNotificationIdHasItsGroupChannel() {
-        assertEquals("n_rw", Notifier.channelFor(20))
-        assertEquals("n_rw", Notifier.channelFor(25))
-        assertEquals("n_gym", Notifier.channelFor(61))
-        assertEquals("n_gym", Notifier.channelFor(66))
-        assertEquals("n_load", Notifier.channelFor(71))
-        assertEquals("n_mot", Notifier.channelFor(82))
-        assertEquals("n_mot", Notifier.channelFor(88))
-        assertEquals("n_other", Notifier.channelFor(1))
-        assertEquals("n_other", Notifier.channelFor(40))
-        assertEquals("n_other", Notifier.channelFor(IcuUndo.CHANGES_ID))
-        assertEquals(NotifySettings.GROUPS.map { it.first }.sorted(), Notifier.GROUP_CHANNELS.map { it.first }.sorted())
-        assertEquals(Notifier.GROUP_CHANNELS.size, Notifier.GROUP_CHANNELS.map { it.second.first }.toSet().size)
+    @Test fun everyNotificationIdHasItsCategoryChannel() {
+        assertEquals(NotifyChannels.RW_AHEAD, Notifier.channelFor(20))
+        assertEquals(NotifyChannels.RW_TODAY, Notifier.channelFor(25))
+        assertEquals(NotifyChannels.GYM, Notifier.channelFor(61))
+        assertEquals(NotifyChannels.WATCH, Notifier.channelFor(66))
+        assertEquals(NotifyChannels.LOAD, Notifier.channelFor(71))
+        assertEquals(NotifyChannels.MOTIVATION, Notifier.channelFor(82))
+        assertEquals(NotifyChannels.REPORTS, Notifier.channelFor(88))
+        assertEquals(NotifyChannels.RECOVERY, Notifier.channelFor(1))
+        assertEquals(NotifyChannels.APP, Notifier.channelFor(40))
+        assertEquals(NotifyChannels.CHANGES, Notifier.channelFor(IcuUndo.CHANGES_ID))
+        assertEquals(15, Notifier.GROUP_CHANNELS.size)
+        assertEquals(Notifier.GROUP_CHANNELS.size, Notifier.GROUP_CHANNELS.map { it.first }.toSet().size)
     }
 
     // ---- the Plan tab's week

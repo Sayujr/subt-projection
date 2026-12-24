@@ -156,6 +156,7 @@ object SleepNudge {
 
     private fun post(ctx: Context, title: String, text: String) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        runCatching { Notifier.ensureChannels(ctx) }   // the 15 categories (this one keeps its id)
         if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(CHANNEL, "Bedtime before an early run", NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(ctx, REQ + 3, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
         val b = (if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(ctx))

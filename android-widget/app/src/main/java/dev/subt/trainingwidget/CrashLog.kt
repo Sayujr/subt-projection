@@ -46,5 +46,7 @@ class App : Application() {
             override fun load(key: String): String? = sp.getString(key, null)
             override fun save(key: String, value: String) { sp.edit().putString(key, value).apply() }
         }
+        // the 15 notification categories (one-time move from the old channels); not in Wattson's own process
+        if (Build.VERSION.SDK_INT < 28 || Application.getProcessName() == packageName) runCatching { Notifier.ensureChannels(this) }
     }
 }

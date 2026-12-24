@@ -1,6 +1,5 @@
 package dev.subt.trainingwidget
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -347,8 +346,7 @@ object LongRunNotify {
         if (!runCatching { PhaseStore.notifyAllowed(ctx, id) }.getOrDefault(true)) return
         val ch = Notifier.channelFor(id)
         val nm: NotificationManager = ctx.getSystemService(NotificationManager::class.java) ?: return
-        val chName = Notifier.GROUP_CHANNELS.firstOrNull { it.second.first == ch }?.second?.second ?: "Other"
-        nm.createNotificationChannel(NotificationChannel(ch, chName, NotificationManager.IMPORTANCE_DEFAULT))
+        Notifier.ensureChannels(ctx)
         fun pi(req: Int, i: Intent) = PendingIntent.getActivity(ctx, req, i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val workout = Intent(ctx, WorkoutActivity::class.java).putExtra(WorkoutActivity.EXTRA_ID, r.id).putExtra(WorkoutActivity.EXTRA_NAME, r.name)
         val log = LongRunActivity.intent(ctx, LongRunActivity.PAGE_LOG, r.id)

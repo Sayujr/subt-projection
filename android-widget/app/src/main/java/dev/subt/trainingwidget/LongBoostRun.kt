@@ -2,7 +2,6 @@ package dev.subt.trainingwidget
 
 import android.app.Activity
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -238,9 +237,8 @@ object LongBoostNotify {
     private fun show(ctx: Context, title: String, text: String, day: LocalDate) {
         if (!allowed(ctx)) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
+        Notifier.ensureChannels(ctx)
         val channel = Notifier.channelFor(ASK_ID)
-        val chName = Notifier.GROUP_CHANNELS.firstOrNull { it.second.first == channel }?.second?.second ?: "Running load"
-        nm.createNotificationChannel(NotificationChannel(channel, chName, NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(ctx, ASK_ID,
             Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "HOME").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

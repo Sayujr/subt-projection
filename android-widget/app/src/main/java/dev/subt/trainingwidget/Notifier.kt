@@ -16,16 +16,10 @@ object Notifier {
     internal const val DAILY = "daily"
     internal const val ALERTS = "alerts"
 
-    /** One Android channel per Settings group (so each can be muted in Android's notification settings), all at the same importance as before. */
-    internal val GROUP_CHANNELS = listOf(
-        NotifySettings.G_RW to Pair("n_rw", "Run windows"),
-        NotifySettings.G_LOAD to Pair("n_load", "Running load"),
-        NotifySettings.G_GYM to Pair("n_gym", "Gym"),
-        NotifySettings.G_MOT to Pair("n_mot", "Motivation"),
-        NotifySettings.G_OTHER to Pair("n_other", "Other"),
-    )
+    /** The Android channels (15 categories, in order: see [NotifyChannels.CHANNELS]) as id → name. */
+    internal val GROUP_CHANNELS: List<Pair<String, String>> = NotifyChannels.CHANNELS.map { it.id to it.name }
 
-    /** The Settings group a notification belongs to, from its id (see the ids used in each notifier). */
+    /** The in-app Settings group (section with a master switch) a notification belongs to, from its id. Not its Android channel: see [channelFor]. */
     internal fun groupOf(id: Int): String = when (id) {
         20, 21, 22, 23, 24, 25 -> NotifySettings.G_RW
         60, 61, 62, 63, 64, 65, 66, 67 -> NotifySettings.G_GYM
@@ -36,15 +30,39 @@ object Notifier {
         else -> NotifySettings.G_OTHER
     }
 
-    /** The channel id a notification goes out on. */
-    internal fun channelFor(id: Int): String = GROUP_CHANNELS.first { it.first == groupOf(id) }.second.first
+    /** The Android channel a notification goes out on (one of the 15 categories; see [NotifyChannels.channelOrNull]). */
+    internal fun channelFor(id: Int): String = NotifyChannels.channelFor(id)
 
-    private fun channels(ctx: Context) {
-        val nm = ctx.getSystemService(NotificationManager::class.java)
-        for ((_, ch) in GROUP_CHANNELS) nm.createNotificationChannel(NotificationChannel(ch.first, ch.second, NotificationManager.IMPORTANCE_DEFAULT))
-        // the two shared channels of earlier versions are replaced by the per-group ones above
+    private const val PREF_MIGRATED = "notify_channels_v15"
+
+    /**
+     * Creates the 15 category channels. The first time (pref flag), before anything else: reads each old channel's importance, starts
+     * each new channel blocked / silent when the old channels its types came from were, else at the recommended importance, then
+     * deletes the old channels. Android only takes an importance when a channel is created, so this runs once. Safe to call often.
+     */
+    internal fun ensureChannels(ctx: Context) {
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        val sp = ctx.getSharedPreferences("training_widget", Context.MODE_PRIVATE)
+        if (!sp.getBoolean(PREF_MIGRATED, false)) {
+            val old = NotifyChannels.OLD_CHANNELS.associateWith { id -> runCatching { nm.getNotificationChannel(id)?.importance }.getOrNull() }
+            for (c in NotifyChannels.CHANNELS) {
+                if (runCatching { nm.getNotificationChannel(c.id) }.getOrNull() != null) continue   // exists: Android keeps its settings
+                val imp = NotifyChannels.startImportance(c.importance, NotifyChannels.sourcesOf(c.id).map { old[it] })
+                runCatching { nm.createNotificationChannel(NotificationChannel(c.id, c.name, imp).apply { description = c.description }) }
+            }
+            for (id in NotifyChannels.OLD_CHANNELS) runCatching { nm.deleteNotificationChannel(id) }
+            sp.edit().putBoolean(PREF_MIGRATED, true).apply()
+            runCatching { DebugLog.decision(ctx, "notification channels: moved to 15 categories (old: ${old.entries.joinToString { "${it.key}=${it.value}" }})") }
+        }
+        // creating an existing channel only refreshes its name and description; its importance stays as the user set it
+        for (c in NotifyChannels.CHANNELS) runCatching {
+            nm.createNotificationChannel(NotificationChannel(c.id, c.name, c.importance).apply { description = c.description })
+        }
+        // the two shared channels of even earlier versions
         runCatching { nm.deleteNotificationChannel(DAILY); nm.deleteNotificationChannel(ALERTS) }
     }
+
+    private fun channels(ctx: Context) = ensureChannels(ctx)
 
     private fun allowed(ctx: Context) = Build.VERSION.SDK_INT < 33 ||
         ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
