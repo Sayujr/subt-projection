@@ -6,19 +6,19 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The 15 notification categories: id → channel mapping and the one-time migration decision (pure). */
+/** The 17 notification categories: id → channel mapping and the one-time migration decision (pure). */
 class NotifyChannelsTest {
     private val N = NotifyChannels
 
-    @Test fun fifteenCategoriesInOrder() {
+    @Test fun seventeenCategoriesInOrder() {
         assertEquals(listOf("Running load", "Run windows", "Run windows · ahead", "Gym", "Answer from watch", "Health alerts",
-            "Bedtime before an early run", "Wattson run ended", "Wattson live run", "Recovery & daily checks", "Changes & data fixes",
+            "Bedtime before an early run", "Wattson run ended", "Wattson live run", "Navigation", "Navigation alerts", "Recovery & daily checks", "Changes & data fixes",
             "Reports & insights", "Motivation", "Travel", "App"), N.CHANNELS.map { it.name })
-        assertEquals(15, N.CHANNELS.map { it.id }.toSet().size)
+        assertEquals(17, N.CHANNELS.map { it.id }.toSet().size)
     }
 
     @Test fun alertAndSilentAsApproved() {
-        val alert = setOf(N.RW_TODAY, N.GYM, N.WATCH, N.HEALTH, N.BEDTIME, N.WATTSON_END)
+        val alert = setOf(N.RW_TODAY, N.GYM, N.WATCH, N.HEALTH, N.BEDTIME, N.WATTSON_END, N.NAV_ALERT)
         for (c in N.CHANNELS) {
             if (c.id in alert) assertTrue(c.name, c.importance >= N.IMP_DEFAULT)
             else assertEquals(c.name, N.IMP_LOW, c.importance)
@@ -32,6 +32,9 @@ class NotifyChannelsTest {
         assertEquals(WattsonService.END_CHANNEL, WattsonWatchPrompt.CHANNEL)
         // no new channel reuses an old id (Android would bring back the old importance)
         for (c in N.CHANNELS) assertFalse(c.id, c.id in N.OLD_CHANNELS)
+        // the old "navigation" channel could alert; the silent live card needs a new id
+        assertEquals("navigation", N.OLD_NAV)
+        for (c in N.CHANNELS) assertFalse(c.id, c.id == N.OLD_NAV)
     }
 
     @Test fun everyIdThatExistsMapsToAChannel() {
@@ -39,7 +42,8 @@ class NotifyChannelsTest {
             StrydCpAlert.NOTIFY_ID, MechMonthlyNotify.NOTIFY_ID, WattsonService.NOTE_ID, WattsonService.END_NOTE_ID, WattsonWatchPrompt.ID,
             PastWalksRun.NOTICE_ID, GymRollRun.NOTIFY_ID, TravelNotify.PLAN_ID, TravelNotify.LONG_ID, TravelNotify.STEPS_ID, TravelNotify.HOME_ID,
             TravelNotify.UPNEXT_ID, TravelNotify.PROXY_ID, TravelNotify.STEPS_RISK_ID, LongBoostNotify.ASK_ID, LongBoostNotify.RESULT_ID,
-            LongRunNotify.REPORT_ID, LongRunNotify.ASK_ID, PhaseNotify.RACE_MORNING_ID, PhaseNotify.MORNING_CHECK_ID, PhaseNotify.LOAD_ADD_RESULT_ID) +
+            LongRunNotify.REPORT_ID, LongRunNotify.ASK_ID, PhaseNotify.RACE_MORNING_ID, PhaseNotify.MORNING_CHECK_ID, PhaseNotify.LOAD_ADD_RESULT_ID,
+            NavService.NOTE_ID, NavService.STOPPED_ID, NavService.CUE_ID, NavCheckIn.NOTE_ID) +
             LoadPickNotify.IDS + NotifyQueue.URGENT + PhaseNotify.WRITE_NOTICES + PhaseNotify.MORE_LOAD
         for (id in (fromCode + N.KNOWN_IDS).distinct()) {
             val ch = N.channelOrNull(id)
@@ -69,6 +73,12 @@ class NotifyChannelsTest {
         assertEquals(N.MOTIVATION, N.channelFor(82)); assertEquals(N.MOTIVATION, N.channelFor(81)); assertEquals(N.MOTIVATION, N.channelFor(89)); assertEquals(N.MOTIVATION, N.channelFor(64))
         assertEquals(N.TRAVEL, N.channelFor(TravelNotify.PLAN_ID)); assertEquals(N.TRAVEL, N.channelFor(TravelNotify.HOME_ID))
         assertEquals(N.APP, N.channelFor(40)); assertEquals(N.APP, N.channelFor(WidgetNudge.TRAVEL_ID))
+        // navigation: the live card and "stopped" are silent; the check-in reminder alerts (Health alerts), apart from the live card
+        assertEquals(N.NAV, N.channelFor(NavService.NOTE_ID)); assertEquals(N.NAV, N.channelFor(NavService.STOPPED_ID))
+        assertEquals(N.NAV_ALERT, N.channelFor(NavService.CUE_ID))
+        assertEquals(N.HEALTH, N.channelFor(NavCheckIn.NOTE_ID))
+        assertEquals(N.IMP_LOW, N.channel(N.NAV)!!.importance)
+        assertTrue(N.sourcesOf(N.NAV).isEmpty())
     }
 
     @Test fun oldChannelsFeedTheRightNewOnes() {

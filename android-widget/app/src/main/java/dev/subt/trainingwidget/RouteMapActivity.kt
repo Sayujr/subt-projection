@@ -7,7 +7,6 @@ import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.TimePickerDialog
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -52,8 +51,6 @@ class RouteMapActivity : Activity() {
         const val EXTRA_START = "startMs"
         /** Start the flyover as soon as the route is drawn. */
         const val EXTRA_FLYOVER = "flyover"
-        /** Built by another part of the app; launched by name so this screen doesn't depend on it. */
-        const val NAV_CLASS = "dev.subt.trainingwidget.NavRunActivity"
         private const val REQ_LOC = 0x5252
         private const val PREFS = "routemap"
 
@@ -129,7 +126,11 @@ class RouteMapActivity : Activity() {
     private var fly: ValueAnimator? = null
     private var marks = Marks(null, emptyList(), emptyList())
     private var marksKey = ""
-    private var gen = 0
+    /** Bumped by each load and by onDestroy: a background result for an older value is dropped. */
+    @Volatile private var gen = 0
+    @Volatile private var destroyed = false
+    /** The locate-me one-fix request while it waits (removed in onDestroy, so it can't outlive the screen). */
+    private var fixListener: LocationListener? = null
 
     /** Your marks on this route (distances along it only, on this phone): turnaround, bail-outs, notes. */
     private class Marks(val turnM: Double?, val bail: List<Double>, val notes: List<Pair<Double, String>>)
@@ -150,7 +151,17 @@ class RouteMapActivity : Activity() {
         load()
     }
 
-    override fun onDestroy() { fly?.cancel(); handler.removeCallbacksAndMessages(null); super.onDestroy() }
+    override fun onDestroy() {
+        destroyed = true
+        gen++   // background work still running finds its result no longer wanted
+        fly?.cancel(); handler.removeCallbacksAndMessages(null)
+        fixListener?.let { l -> runCatching { getSystemService(LocationManager::class.java)?.removeUpdates(l) } }
+        fixListener = null
+        super.onDestroy()
+    }
+
+    /** Runs [block] on the UI thread if the load [my] is still the current one and the screen is still here. */
+    private fun onUi(my: Int, block: () -> Unit) = runOnUiThread { if (my == gen && !destroyed && !isFinishing) block() }
 
     private fun nextQuarter(): Long { val q = 15 * 60_000L; return (System.currentTimeMillis() / q + 1) * q }
 
@@ -274,17 +285,28 @@ class RouteMapActivity : Activity() {
         val path = intent?.getStringExtra(EXTRA_GPX)
         if (path.isNullOrBlank()) { subT.text = "No route given"; return }
         val my = ++gen
+        val layers = map.layers
         Thread {
+            // nothing in the background may crash the app (a big route can run out of memory): say so plainly instead
+            try { loadWork(path, my, layers) } catch (t: Throwable) {
+                DebugLog.error("route map: build", t)
+                onUi(my) { subT.text = "Couldn't build this map"; statusT.text = "" }
+            }
+        }.start()
+    }
+
+    /** The background part of [load]: everything it needs comes in as locals; screen state is only touched on the UI thread. */
+    private fun loadWork(path: String, my: Int, layers: Set<MapLayer>) {
+        run {
             val parsed = runCatching { RouteGpx.parse(File(path).readText()) }.getOrNull()
-            if (parsed == null || parsed.pts.size < 2) { runOnUiThread { subT.text = "Couldn't read this route file" }; return@Thread }
+            if (parsed == null || parsed.pts.size < 2) { onUi(my) { subT.text = "Couldn't read this route file" }; return }
             val s = parsed.pts
             val base = RouteMatch.points(s, parsed.ele)
             val autoIdx = RouteProfile.turnaround(s)
             val autoM = autoIdx?.let { RouteProfile.length(s.subList(0, it + 1)) }
             val b = RGeo.BBox.of(s.map { it.lat to it.lon })!!.pad(400.0).outward(3)
             val z = Terrain.zoomToFit(b.s, b.w, b.n, b.e, 1200).coerceIn(10, Terrain.MAX_Z)
-            runOnUiThread {
-                if (my != gen || isFinishing) return@runOnUiThread
+            onUi(my) {
                 map.z = z; map.ox = Math.floor(Terrain.px(b.w, z)); map.oy = Math.floor(Terrain.py(b.n, z))
                 src = s; pts = base; autoTurnM = autoM
                 marksKey = "marks_" + sha1(title + "|" + s.size + "|" + RGeo.fmt3(s.first().lat) + RGeo.fmt3(s.last().lon))
@@ -295,39 +317,42 @@ class RouteMapActivity : Activity() {
             }
             val ctx = applicationContext
             // heights: the file's own, else terrain tiles at zoom 14 (about 7 m), else the map's grid
+            if (destroyed) return
             val g = runCatching { TerrainTiles.grid(ctx, b, z, allowNet = true, maxTiles = 49) }.getOrNull()
-            grid = g
+            onUi(my) { grid = g }
+            if (destroyed) return
             val ll = base.map { LL(it.lat, it.lon) }
             val haveEle = base.count { it.ele != null } >= base.size * 0.8
             if (!haveEle) {
                 var hs = runCatching { TerrainTiles.heights(ctx, ll, 14, true) }.getOrDefault(ll.map { null })
                 if (hs.none { it != null } && g != null) hs = ll.map { g.at(it.lat, it.lon) }
                 val sm = RouteProfile.smooth(hs, 2)
-                runOnUiThread { if (my == gen) { pts.forEachIndexed { k, p -> p.ele = sm.getOrNull(k) }; refreshModel() } }
+                onUi(my) { pts.forEachIndexed { k, p -> p.ele = sm.getOrNull(k) }; refreshModel() }
             } else {
                 val sm = RouteProfile.smooth(base.map { it.ele }, 1)
-                runOnUiThread { if (my == gen) { pts.forEachIndexed { k, p -> p.ele = sm.getOrNull(k) }; refreshModel() } }
+                onUi(my) { pts.forEachIndexed { k, p -> p.ele = sm.getOrNull(k) }; refreshModel() }
             }
-            if (g != null) paintRelief(g, my) else runOnUiThread { statusT.text = "Relief: terrain tiles couldn't be loaded (offline?)" }
+            if (destroyed) return
+            if (g != null) paintRelief(g, my, s.first().lat, layers) else onUi(my) { statusT.text = "Relief: terrain tiles couldn't be loaded (offline?)" }
             // the OSM data around the route (cached 14 days)
-            runOnUiThread { statusT.text = "Loading streets, paths and surfaces…" }
+            onUi(my) { statusT.text = "Loading streets, paths and surfaces…" }
             val osm = runCatching {
                 val key = "rmap|" + b.key
                 val text = RouteStore.cacheGet(ctx, key) ?: RouteApis.overpass(RouteMapReq.query(b), deadlineMs = 60_000L).also { RouteStore.cachePut(ctx, key, it) }
                 RouteApis.parse(text)
             }
-            osm.onFailure { e -> DebugLog.error("route map: map data", e); runOnUiThread { statusT.text = "Streets and surfaces couldn't load: ${e.message ?: e.javaClass.simpleName}" } }
-            val od = osm.getOrNull() ?: return@Thread
+            osm.onFailure { e -> DebugLog.error("route map: map data", e); onUi(my) { statusT.text = "Streets and surfaces couldn't load: ${e.message ?: e.javaClass.simpleName}" } }
+            val od = osm.getOrNull() ?: return
+            if (destroyed) return
             val res = RouteMatch.match(base, od)
             val sm = buildShade(od, base)
-            runOnUiThread {
-                if (my != gen || isFinishing) return@runOnUiThread
+            onUi(my) {
                 data = od; hours = res.hours; shadeModel = sm
                 along = (res.along + res.peaks + RouteProfile.turns(pts)).sortedBy { it.d }
                 statusT.text = ""
                 refreshModel(); computeSun()
             }
-        }.start()
+        }
     }
 
     /** Shade from woods, tree rows, trees and buildings (in the route's own metre projection). */
@@ -364,19 +389,22 @@ class RouteMapActivity : Activity() {
                     else if (m.shaded(m.proj.x(q.lon), m.proj.y(q.lat), pos.azimuth, pos.elevation)) RouteProfile.Sun.SHADE else RouteProfile.Sun.SUN
                 }
             }.onFailure { DebugLog.error("route map: shade", it) }
-            runOnUiThread { if (my == gen && !isFinishing) { sun = out; refreshModel(); cursor?.let { setCursor(it) } } }
+            onUi(my) { sun = out; refreshModel(); cursor?.let { setCursor(it) } }
         }.start()
     }
 
-    private fun paintRelief(g: ElevGrid, my: Int) {
-        val lat = pts.firstOrNull()?.lat ?: 0.0
-        val l = map.layers
-        val px = runCatching { ReliefPaint.pixels(g, lat, MapLayer.RELIEF in l, MapLayer.CONTOURS in l) }.getOrNull() ?: return
+    /** Background: the relief bitmap for [layers] (read on the UI thread by the caller); a layer change meanwhile paints again. */
+    private fun paintRelief(g: ElevGrid, my: Int, lat: Double, layers: Set<MapLayer>) {
+        val px = runCatching { ReliefPaint.pixels(g, lat, MapLayer.RELIEF in layers, MapLayer.CONTOURS in layers) }.getOrNull() ?: return
         val bm = runCatching { Bitmap.createBitmap(px, g.w, g.h, Bitmap.Config.ARGB_8888) }.getOrNull() ?: return
-        runOnUiThread { if (my == gen && !isFinishing) map.relief = bm }
+        onUi(my) { map.relief = bm; if (map.layers != layers) repaintRelief() }
     }
 
-    private fun repaintRelief() { val g = grid ?: return; val my = gen; Thread { paintRelief(g, my) }.start() }
+    private fun repaintRelief() {
+        val g = grid ?: return
+        val my = gen; val lat = pts.firstOrNull()?.lat ?: 0.0; val layers = map.layers
+        Thread { try { paintRelief(g, my, lat, layers) } catch (t: Throwable) { DebugLog.error("route map: relief", t) } }.start()
+    }
 
     // ================================================================ model and screen
 
@@ -604,12 +632,8 @@ class RouteMapActivity : Activity() {
         val (c, e) = courseWithHeights()
         runCatching {
             val f = writeRouteFile(this, title, c, e, prefix = "nav-")
-            val i = Intent().setClassName(packageName, NAV_CLASS).putExtra(EXTRA_GPX, f.path).putExtra(EXTRA_TITLE, title)
-            startActivity(i)
-        }.onFailure {
-            if (it is ActivityNotFoundException) ui.toast("Navigation isn't in this version of the app yet. Send to watch works now.")
-            else { DebugLog.error("route map: start navigation", it); ui.toast("Couldn't start navigation: ${it.message}") }
-        }
+            startActivity(NavRunActivity.intent(this, f.path, title))
+        }.onFailure { DebugLog.error("route map: start navigation", it); ui.toast("Couldn't start navigation: ${it.message}") }
     }
 
     private fun sendCourse() {
@@ -647,15 +671,19 @@ class RouteMapActivity : Activity() {
         val recent = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
             .filter { System.currentTimeMillis() - it.time < 60_000L && it.accuracy < 50 }.minByOrNull { it.accuracy }
         if (recent != null) { cb(LL(recent.latitude, recent.longitude)); return }
+        fixListener?.let { old -> runCatching { lm.removeUpdates(old) } }
         var done = false
         val listener = object : LocationListener {
-            override fun onLocationChanged(location: Location) { if (!done) { done = true; runCatching { lm.removeUpdates(this) }; cb(LL(location.latitude, location.longitude)) } }
+            override fun onLocationChanged(location: Location) {
+                if (!done) { done = true; runCatching { lm.removeUpdates(this) }; if (fixListener === this) fixListener = null; cb(LL(location.latitude, location.longitude)) }
+            }
             override fun onProviderEnabled(provider: String) {}
             override fun onProviderDisabled(provider: String) {}
             @Deprecated("Deprecated in Java") override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
         }
         val provider = if (runCatching { lm.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)) LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER
         if (runCatching { lm.requestSingleUpdate(provider, listener, Looper.getMainLooper()) }.isFailure) { cb(null); return }
-        handler.postDelayed({ if (!done) { done = true; runCatching { lm.removeUpdates(listener) }; cb(null) } }, 20_000L)
+        fixListener = listener
+        handler.postDelayed({ if (!done) { done = true; runCatching { lm.removeUpdates(listener) }; if (fixListener === listener) fixListener = null; cb(null) } }, 20_000L)
     }
 }

@@ -94,6 +94,8 @@ class NavRunActivity : Activity(), LocationListener {
     private var offCard: LinearLayout? = null
     private var offTitle: TextView? = null
     private var offBody: TextView? = null
+    private var gpsWarn: TextView? = null
+    private var ciLine: TextView? = null
 
     private val tick = object : Runnable {
         override fun run() { if (mode == Mode.LIVE) updateTime(); main.postDelayed(this, 1000) }
@@ -144,7 +146,11 @@ class NavRunActivity : Activity(), LocationListener {
         super.onResume()
         NavService.listener = { runOnUiThread { onNavChanged() } }
         if (NavService.running && mode != Mode.LIVE) { plan = NavService.plan ?: plan; mode = Mode.LIVE; render() }
+        // navigation stopped by itself while this screen was away (screen off): say so now
+        else if (!NavService.running && mode == Mode.LIVE) onNavChanged()
         if (mode == Mode.TO_START) startGps()
+        // back on the GPS check with no fix (the GPS went off when the screen was left): get the one fix again
+        if (mode == Mode.CHECK && fix == null) { fixTimedOut = false; render(); startGps(oneFix = true) }
         main.removeCallbacks(tick); main.post(tick)
     }
 
@@ -168,7 +174,7 @@ class NavRunActivity : Activity(), LocationListener {
     private fun onNavChanged() {
         if (mode == Mode.LIVE && !NavService.running) {
             mode = if (plan != null) Mode.CHOOSE else Mode.PICK
-            render(); ui.toast("Navigation stopped · GPS off")
+            render(); ui.toast(NavService.stopReason?.let { "Navigation stopped: $it · GPS off" } ?: "Navigation stopped · GPS off")
             return
         }
         if (NavService.running && mode != Mode.LIVE) { plan = NavService.plan ?: plan; mode = Mode.LIVE; render(); return }
@@ -205,7 +211,7 @@ class NavRunActivity : Activity(), LocationListener {
 
     private fun render() {
         col.removeAllViews()
-        map = null; arrow = null; arrowText = null; arrowSub = null
+        map = null; arrow = null; arrowText = null; arrowSub = null; gpsWarn = null; ciLine = null
         when (mode) {
             Mode.LOADING -> { ui.header(col, titleIn ?: "Navigation", "Reading the route…"); return }
             Mode.PICK -> renderPick()
@@ -277,7 +283,9 @@ class NavRunActivity : Activity(), LocationListener {
         ui.text(b, "If you're not back by the finish + ${NavCheckIn.LATE_MIN} min, a reminder to send them a check-in.", 12f, GymColors.DIM, top = 4)
         val at = NavCheckIn.armedAt(this)
         if (at > 0) {
-            ui.text(b, "Check-in reminder set for ${clock(at)}", 13f, GymColors.GOOD, top = 8)
+            val went = NavCheckIn.fired(this) || at <= System.currentTimeMillis()
+            ui.text(b, if (went) "Check-in reminder went off at ${clock(at)}" else "Check-in reminder set for ${clock(at)} (timed again from your start when phone navigation starts)",
+                13f, if (went) GymColors.WARN else GymColors.GOOD, top = 8)
             ui.smallButtons(b, listOf(Triple("I'm back", false) { NavCheckIn.cancel(this); render() }))
         }
         val offOn = NavStore.prefs(this).getBoolean(K_OFFLINE, true)
@@ -368,6 +376,8 @@ class NavRunActivity : Activity(), LocationListener {
         bt.addView(b1); bt.addView(b2); bt.addView(b3)
         ban.addView(bt, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         col.addView(ban)
+        // "Weak GPS · last fix 40 s ago" / "GPS is off": the banner keeps the last cue, this says why it isn't moving
+        gpsWarn = ui.text(col, "", 14f, GymColors.WARN, bold = true, top = 8).apply { visibility = View.GONE }
 
         val t = NavService.tracker
         val m = NavMapView(this).apply {
@@ -413,8 +423,10 @@ class NavRunActivity : Activity(), LocationListener {
             if (tr != null) { tr.setTurnaround(tr.currentAlong()); map?.turnaround = tr.turnaround; map?.invalidate(); ui.toast("Turnaround set here") }
         }
         btns += Triple("Stop navigation", true) { confirmStop() }
-        if (NavCheckIn.armedAt(this) > 0) btns += Triple("I'm back", false) { NavCheckIn.cancel(this); ui.toast("Check-in reminder off") }
+        val ci = NavCheckIn.armedAt(this)
+        if (ci > 0) btns += Triple("I'm back", false) { NavCheckIn.cancel(this); ui.toast("Check-in reminder off"); render() }
         ui.smallButtons(col, btns)
+        ciLine = ui.text(col, "", 12f, GymColors.DIM, top = 6)
         updateLive()
     }
 
@@ -424,8 +436,16 @@ class NavRunActivity : Activity(), LocationListener {
             .setNegativeButton("Keep going", null).show()
     }
 
+    /** The check-in reminder's real time (navigation times it again from its start, after this screen was drawn). */
+    private fun checkInLine(): String? {
+        val at = NavCheckIn.armedAt(this).takeIf { it > 0 } ?: return null
+        return (if (NavCheckIn.fired(this) || at <= System.currentTimeMillis()) "Check-in reminder went off at " else "Check-in reminder at ") + clock(at)
+    }
+
     private fun updateLive() {
-        val st = NavService.state ?: run { updateTime(); return }
+        ciLine?.let { v -> val c = checkInLine(); v.text = c ?: ""; v.visibility = if (c != null) View.VISIBLE else View.GONE }
+        gpsWarn?.let { v -> val g = NavService.gpsLine; v.text = g ?: ""; v.visibility = if (g != null && NavService.state != null) View.VISIBLE else View.GONE }
+        val st = NavService.state ?: run { NavService.gpsLine?.let { b1?.text = it }; updateTime(); return }
         bGlyph?.text = st.glyph
         b1?.text = st.banner.first
         b2?.text = st.banner.second
@@ -495,7 +515,7 @@ class NavRunActivity : Activity(), LocationListener {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTE)
         stopGps()
         val planS = if (ta == Ta.TIME && p.outAndBack) (planMin ?: routeMin(p)) * 60 else null
-        NavService.start(this, p.file.absolutePath, p.title, turnM(p), planS)
+        NavService.start(this, p.file.absolutePath, p.title, turnM(p), planS, planMin ?: routeMin(p))
         mode = Mode.LIVE; render()
     }
 

@@ -1,7 +1,7 @@
 package dev.subt.trainingwidget
 
 /**
- * The 15 Android notification categories (channels) and which notification id goes out on which. Pure: no Android calls here, so the
+ * The 17 Android notification categories (channels) and which notification id goes out on which. Pure: no Android calls here, so the
  * mapping and the one-time migration decision are unit tested. [Notifier.ensureChannels] does the Android side.
  *
  * "Alert" = sound (IMPORTANCE_DEFAULT or higher; normally shows on the watch). "Silent" = shade only (IMPORTANCE_LOW).
@@ -35,18 +35,26 @@ object NotifyChannels {
     const val MOTIVATION = "c_motivation"
     const val TRAVEL = "c_travel"
     const val APP = "c_app"
+    /** Phone navigation's live card and its "Navigation stopped" notice: silent. Not the old "navigation" id, which could alert. */
+    const val NAV = "c_nav"
+    /** A turn / off-route / turnaround cue that couldn't be spoken (the book didn't pause): alert, with a vibration per cue type. */
+    const val NAV_ALERT = "c_nav_alert"
+    /** The channel phone navigation used before it joined this table (could alert); deleted by [NavService.ensureChannel]. */
+    const val OLD_NAV = "navigation"
 
-    /** The 15 categories, in order. */
+    /** The 17 categories, in order. */
     val CHANNELS = listOf(
         Channel(LOAD, "Running load", IMP_LOW, "Wed load pace · load gap by Fri · fitness trend · week outlook · taper"),
         Channel(RW_TODAY, "Run windows", IMP_DEFAULT, "Today's workout + windows · 1h30 left · too tight · missed · night/treadmill · not done · streak at stake"),
         Channel(RW_AHEAD, "Run windows · ahead", IMP_LOW, "Tomorrow's windows · window changed · at-risk days · missed-session options"),
         Channel(GYM, "Gym", IMP_DEFAULT, "After your run · closing · last call · special hours · missed gym moved"),
         Channel(WATCH, "Answer from watch", IMP_DEFAULT, "Yesterday's load pick · long-run boost · carbs/RPE · 7pm bike check"),
-        Channel(HEALTH, "Health alerts", IMP_DEFAULT, "Resting HR spike · race morning"),
+        Channel(HEALTH, "Health alerts", IMP_DEFAULT, "Resting HR spike · race morning · not back from a run (check-in)"),
         Channel(BEDTIME, "Bedtime before an early run", IMP_DEFAULT, "When tomorrow's run needs an early night"),
         Channel(WATTSON_END, "Wattson run ended", IMP_HIGH, "Run ended · Undo (60 s) · watch prompts"),
         Channel(WATTSON_LIVE, "Wattson live run", IMP_LOW, "The live coach while you run"),
+        Channel(NAV, "Navigation", IMP_LOW, "Next-turn card while the phone navigates · navigation stopped"),
+        Channel(NAV_ALERT, "Navigation alerts", IMP_DEFAULT, "Turn, off route or turnaround when the voice can't speak over your book"),
         Channel(RECOVERY, "Recovery & daily checks", IMP_LOW, "Morning check · steps week at risk · food check"),
         Channel(CHANGES, "Changes & data fixes", IMP_LOW, "Numbers differ · notices of the app's own changes (Undo)"),
         Channel(REPORTS, "Reports & insights", IMP_LOW, "Long-run report · eFTP high · Stryd CP · weekly streak · wins · monthly recap · mechanics report"),
@@ -81,6 +89,10 @@ object NotifyChannels {
         // Health alerts
         2 -> HEALTH                               // resting HR spike
         120 -> HEALTH                             // race morning ([PhaseNotify.RACE_MORNING_ID])
+        0x4E51 -> HEALTH                          // not back yet? check-in reminder ([NavCheckIn.NOTE_ID])
+        // Navigation
+        0x4E41, 0x4E44 -> NAV                     // live next-turn card ([NavService.NOTE_ID]), navigation stopped ([NavService.STOPPED_ID])
+        0x4E45 -> NAV_ALERT                       // cue that couldn't be spoken ([NavService.CUE_ID])
         // Bedtime, Wattson
         150 -> BEDTIME                            // [SleepNudge]
         141 -> WATTSON_END                        // run ended with Undo ([WattsonService.END_NOTE_ID]) and watch prompts ([WattsonWatchPrompt.ID])
@@ -125,6 +137,7 @@ object NotifyChannels {
     /** The channel an id went out on before this version (null: its channel id is kept, so nothing to carry over). */
     fun oldChannelOf(id: Int): String? = when (id) {
         140, 150 -> null
+        0x4E41, 0x4E44, 0x4E45, 0x4E51 -> null   // navigation had its own channel ([OLD_NAV]), never a group one
         141 -> OLD_WATCH_PROMPTS   // the run-ended notice already used [WATTSON_END]; the watch prompts move into it
         20, 21, 22, 23, 24, 25 -> "n_rw"
         60, 61, 62, 63, 64, 65, 66, 67 -> "n_gym"
@@ -136,7 +149,7 @@ object NotifyChannels {
     /** Every notification id the app posts today (see [channelOrNull]). */
     val KNOWN_IDS: List<Int> = listOf(1, 2, 3, 4, 5, 6, 7, 8, 20, 21, 22, 23, 24, 25, 40, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69,
         70, 71, 72, 73, 74, 75, 76, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121,
-        130, 131, 140, 141, 150, 160, 161, 177, 178, 191, 192)
+        130, 131, 140, 141, 150, 160, 161, 177, 178, 191, 192, 0x4E41, 0x4E44, 0x4E45, 0x4E51)
 
     /** The old channels whose types now go out on [newChannel]. */
     fun sourcesOf(newChannel: String): List<String> =

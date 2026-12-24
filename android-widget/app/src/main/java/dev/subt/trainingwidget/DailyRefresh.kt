@@ -59,5 +59,7 @@ class DailyRefreshReceiver : BroadcastReceiver() {
         runCatching { WidgetRenderer.renderAll(ctx) }
         if (Prefs.credentials(ctx) != null) Refresh.now(ctx, replace = false, background = true)
         DailyRefresh.ensure(ctx)
+        // alarms don't survive a reboot: set the run check-in reminder again (or post it, if it fell due while the phone was off)
+        runCatching { NavCheckIn.rearm(ctx) }
     }
 }
