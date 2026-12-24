@@ -155,6 +155,7 @@ object BackupStores {
         "library_cache.json" to "copy of the intervals.icu library",
         "years_cache.json" to "copy of intervals.icu history",
         "cadence_trend.json" to "worked out again from intervals.icu",
+        "compare_list.json" to "names and dates of your intervals.icu workouts, read again",
         "crashes.txt" to "crash reports of this phone",
         "debug.log" to "debug log of this phone",
     )
