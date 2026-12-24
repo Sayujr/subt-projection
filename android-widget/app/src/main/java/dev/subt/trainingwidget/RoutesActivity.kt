@@ -191,6 +191,7 @@ class RoutesActivity : Activity() {
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = ui.dp(6) })
         row.addView(ui.chip("Live ◎", sel == RouteInputs.LIVE) { useLive() })
         col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row); setPadding(0, 0, 0, ui.dp(6)) })
+        ui.text(col, "My Strava routes ›", 13.5f, GymColors.LINK).apply { setPadding(ui.dp(4), 0, 0, ui.dp(8)); setOnClickListener { StravaRoutesActivity.open(this@RoutesActivity) } }
 
         if (p == null) {
             ui.text(ui.card(col), if (places.isEmpty()) "No trip stop with a place yet. Tap Live ◎ to use where you are now." else "Pick a stop above.", 14f, GymColors.DIM)

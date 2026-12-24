@@ -86,6 +86,19 @@
             </intent-filter>
         </activity>
 
+        <!-- My Strava routes (read only). Also receives the sign-in answer from Settings › Strava: trainingtoday://localhost/strava-routes -->
+        <activity
+            android:name=".StravaRoutesActivity"
+            android:exported="true"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="trainingtoday" android:host="localhost" android:path="/strava-routes" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".WorkoutActivity"
             android:exported="false" />
