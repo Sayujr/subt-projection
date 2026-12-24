@@ -269,10 +269,10 @@ object GymHours {
         private fun sp(ctx: Context) = ctx.getSharedPreferences("training_widget", Context.MODE_PRIVATE)
 
         fun exceptionsText(ctx: Context): String = sp(ctx).getString("gymh_exceptions", null) ?: DEFAULT_EXCEPTIONS
-        fun setExceptionsText(ctx: Context, text: String) = sp(ctx).edit().putString("gymh_exceptions", text).apply()
+        fun setExceptionsText(ctx: Context, text: String) { sp(ctx).edit().putString("gymh_exceptions", text).apply(); runCatching { freezeForNextRelease(ctx) } }
 
         fun travel(ctx: Context, gym: String): Int = sp(ctx).getInt("gymh_travel_$gym", TRAVEL_DEFAULT)
-        fun setTravel(ctx: Context, gym: String, min: Int) = sp(ctx).edit().putInt("gymh_travel_$gym", min.coerceIn(0, 120)).apply()
+        fun setTravel(ctx: Context, gym: String, min: Int) { sp(ctx).edit().putInt("gymh_travel_$gym", min.coerceIn(0, 120)).apply(); runCatching { freezeForNextRelease(ctx) } }
 
         /** Saved hours for one gym weekday (0 = Monday): "06:00-23:30" or "closed"; the built-in value when nothing is saved. */
         fun day(ctx: Context, gym: String, dow: Int): Day {
@@ -283,13 +283,41 @@ object GymHours {
             val c = p.getOrNull(1)?.let { parseTime(it) }
             return if (o != null && c != null && c > o) Day(Kind.REGULAR, o, c) else regularFor(gym)[dow]
         }
-        fun setDay(ctx: Context, gym: String, dow: Int, d: Day) =
+        fun setDay(ctx: Context, gym: String, dow: Int, d: Day) {
             sp(ctx).edit().putString("gymh_${gym}_$dow", if (d.isClosed) "closed" else "${hhmm(d.open)}-${hhmm(d.close)}").apply()
+            runCatching { freezeForNextRelease(ctx) }
+        }
 
         fun resetHours(ctx: Context) {
             val e = sp(ctx).edit()
             for (g in GYMS) for (i in 0..6) e.remove("gymh_${g}_$i")
             e.remove("gymh_exceptions").apply()
+            runCatching { freezeForNextRelease(ctx) }
+        }
+
+        private fun enc(d: Day) = if (d.isClosed) "closed" else "${hhmm(d.open)}-${hhmm(d.close)}"
+
+        /**
+         * Bridge for the next release, which keeps gym names and hours only on the phone (slots gym1 / gym2): copies what
+         * this phone uses today (names, weekly / break / holiday hours, travel, dates, default gym) into that format, so the
+         * next release needs no re-entry. Runs at each app start and after each gym setting change, so later edits carry over.
+         */
+        fun freezeForNextRelease(ctx: Context) {
+            val cfg = config(ctx)
+            val e = sp(ctx).edit()
+            for ((i, g) in GYMS.withIndex()) {
+                val s = "gym${i + 1}"
+                e.putString("gym_name_$s", g).putString("gym_title_$s", title(g))
+                for (dow in 0..6) {
+                    e.putString("gymh_${s}_$dow", enc(cfg.weekly[g]?.getOrNull(dow) ?: regularFor(g)[dow]))
+                    e.putString("gymh_brk_${s}_$dow", enc(if (g == FOX) FOX_BREAK[dow] else BREAK[dow]))
+                }
+                e.putString("gymh_hol_$s", enc(if (g == FOX) Day(Kind.CLOSED) else HOLIDAY))
+                e.putInt("gymh_travel_$s", cfg.travelMin(g))
+            }
+            e.putString("gymh_exceptions_v2", exceptionsText(ctx))
+            e.putString("gym_default_slot", if (GymStore.defaultGym(ctx) == FOX) "gym2" else "gym1")
+            e.putBoolean("gyms_v2", true).putBoolean("gyms_confirmed", true).apply()
         }
 
         fun config(ctx: Context) = Config(
