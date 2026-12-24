@@ -536,7 +536,7 @@ object GymCards {
         if (Prefs.credentials(a) == null) return
         val b = runCatching { GymPlan.build(a) }.getOrNull() ?: return
         val s = GymPlan.calendarSession(b, b.today)
-        if (GymSync.stale(a)) GymSync.refreshAsync(a) { a.runOnUiThread { onChange() } }
+        GymSync.autoRefresh(a) { a.runOnUiThread { if (!a.isFinishing) onChange() } }
         val c = ui.card(col)
         val open = { GymDetailActivity.open(a, b.today) }
         c.setOnClickListener { open() }

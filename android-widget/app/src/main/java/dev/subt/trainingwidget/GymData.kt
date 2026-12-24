@@ -605,6 +605,23 @@ object GymSync {
     fun stale(ctx: Context, maxAgeMin: Long = 30): Boolean =
         System.currentTimeMillis() - GymStore.itemsAt(ctx) > maxAgeMin * 60_000 || (SecureKey.hasHevy(ctx) && System.currentTimeMillis() - GymStore.hevyAt(ctx) > maxAgeMin * 60_000)
 
+    @Volatile private var lastAuto = 0L
+    private const val AUTO_GAP_MS = 2 * 60_000L
+
+    /** Whether a screen may start a refresh by itself: stale data, and no try of its own in the last [AUTO_GAP_MS]. */
+    fun autoDue(stale: Boolean, lastTry: Long, now: Long): Boolean = stale && (now < lastTry || now - lastTry >= AUTO_GAP_MS)
+
+    /**
+     * For a card that redraws when the refresh is done. A failed refresh (no signal, Hevy down) leaves the data stale, so without the
+     * pause the redraw would start the next refresh at once, for as long as it keeps failing.
+     */
+    fun autoRefresh(ctx: Context, onDone: () -> Unit) {
+        val now = System.currentTimeMillis()
+        if (!autoDue(stale(ctx), lastAuto, now)) return
+        lastAuto = now
+        refreshAsync(ctx) { onDone() }
+    }
+
     /** Runs on a background thread; [onDone] gets an error text (or null) on the main thread's behalf of the caller (call runOnUiThread). */
     private val again = java.util.concurrent.atomic.AtomicBoolean(false)
     private val waiting = java.util.concurrent.ConcurrentLinkedQueue<(String?) -> Unit>()
