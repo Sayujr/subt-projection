@@ -1295,6 +1295,7 @@ class MainActivity : Activity() {
                     val groups = LinkedHashMap<String, IntRange>()
                     if (!focus) for (key in HomeOrder.load(this)) { val from = col.childCount; when (key) {
                         "verdict" -> screens.verdictCard(col)
+                        "habits" -> runCatching { HabitsUi.todayCard(this, col) { content.post { drawContent() } } }.onFailure { DebugLog.error("habits card", it) }
                         "window" -> runCatching { screens.runWindowCard(col) }
                         "busy" -> runCatching { BusyUi.todayCard(this, col) }.onFailure { DebugLog.error("busy today card", it) }
                         "coach" -> screens.coachRepliedCard(col)

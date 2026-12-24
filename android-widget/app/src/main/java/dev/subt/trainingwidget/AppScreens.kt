@@ -569,6 +569,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
 
         // Summary first (filled after computing signals)
         val summary = card(col)
+        HabitsUi.recoveryLink(a, col)   // only while Daily habits is on
 
         fun dailyCard(
             title: String, color: Int, values: List<Pair<LocalDate, Double>>, unit: String, higherIsBetter: Boolean,

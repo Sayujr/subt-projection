@@ -84,7 +84,7 @@ class BackupActivity : Activity() {
 
         ui.card(col).let { c ->
             ui.label(c, "What's saved")
-            for (t in listOf("Settings, numbers, rules, PBs", "Exact stays and trips", "Gym names and hours", "Step marks", "Busy times, phases, long-run answers", "Wattson settings", "Race week: carbs, checklist, plan, course", "Change log with Undo, offline routes"))
+            for (t in listOf("Settings, numbers, rules, PBs", "Exact stays and trips", "Gym names and hours", "Step marks", "Busy times, phases, long-run answers", "Wattson settings", "Race week: carbs, checklist, plan, course", "Change log with Undo, offline routes") + (if (HabitsStore.on(this)) listOf("Daily habits") else emptyList()))
                 ui.text(c, "✓ $t", 14f, top = 5)
             ui.text(c, "Not locked: it holds your exact stays, so keep it private.", 13f, GymColors.WARN, top = 10)
         }

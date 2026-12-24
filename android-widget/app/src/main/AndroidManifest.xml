@@ -183,6 +183,11 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- Recovery › Habits: yes / no days against sleep, HRV and resting HR (on this phone only) -->
+        <activity
+            android:name=".HabitsActivity"
+            android:exported="false" />
+
         <!-- Travel mode: trip, changes, plan ahead; itinerary text can be shared here from any app -->
         <activity
             android:name=".TravelActivity"

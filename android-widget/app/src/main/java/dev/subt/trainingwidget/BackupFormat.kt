@@ -246,9 +246,10 @@ object BackupFormat {
         val trip = if (d.stores["travel"].orEmpty().containsKey("trip")) 1 else 0
         val all = d.stores.values.sumOf { it.size }
         val races = d.stores["race_week"].orEmpty().size
-        val other = all - races - gymKeys - stays - wattson - trip - (if ("step_marks_v1" in main) 1 else 0) - (if (d.stores["busy_times"].orEmpty().containsKey("state")) 1 else 0)
+        val habits = d.stores["habits"].orEmpty().keys.count { it.startsWith(HabitsStore.DAY) }
+        val other = all - races - habits - gymKeys - stays - wattson - trip - (if ("step_marks_v1" in main) 1 else 0) - (if (d.stores["busy_times"].orEmpty().containsKey("state")) 1 else 0)
         return listOf("Settings and numbers" to other, "Stays" to stays, "Gyms" to gyms.size, "Step marks" to marks, "Busy times" to busy, "Wattson settings" to wattson) +
-            listOf("Race week" to races, "Trip" to trip, "Changes with Undo" to d.fixes.length(), "Offline routes" to d.nav.keys.count { it.endsWith(".gpx") && !it.startsWith(RACE) }).filter { it.second > 0 }
+            listOf("Race week" to races, "Habits" to habits, "Trip" to trip, "Changes with Undo" to d.fixes.length(), "Offline routes" to d.nav.keys.count { it.endsWith(".gpx") && !it.startsWith(RACE) }).filter { it.second > 0 }
     }
 
     private val DAY_TIME = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", Locale.ENGLISH)
