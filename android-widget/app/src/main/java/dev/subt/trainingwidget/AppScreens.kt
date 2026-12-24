@@ -249,6 +249,9 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
                 .setNegativeButton("Cancel", null).show()
         }
 
+        // The last 7 days before the race: race week cards right under the header
+        RaceWeekUi.add(a, col, race)
+
         // Series: history + projection, from 90 days before the race to race eve
         val series = (s.days + s.proj).distinctBy { it.date }.sortedBy { it.date }
         val start = rd.minusDays(90).toString()

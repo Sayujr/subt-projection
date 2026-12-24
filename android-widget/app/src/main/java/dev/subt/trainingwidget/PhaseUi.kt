@@ -23,7 +23,16 @@ object PhaseUi {
     fun raceTicker(a: Activity, ui: GymUi, col: LinearLayout, ri: RacePhases.Info? = PhaseStore.raceInfo(a)): Boolean {
         ri ?: return false
         val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(ui.dp(4), ui.dp(2), ui.dp(4), ui.dp(8)) }
-        r.addView(TextView(a).apply { text = RacePhases.ticker(ri); textSize = 13f; setTextColor(GymColors.DIM) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        r.addView(TextView(a).apply {
+            text = RacePhases.ticker(ri); textSize = 13f; setTextColor(GymColors.DIM)
+            // before the race and on race day the line opens the Race page (race week, taper targets)
+            if (!ri.buildOut) {
+                append(" ›"); setPadding(0, ui.dp(4), 0, ui.dp(4))
+                setOnClickListener {
+                    a.startActivity(android.content.Intent(a, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "RACE").putExtra(MainActivity.EXTRA_RACE, ri.race.date.toString()))
+                }
+            }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         r.addView(TextView(a).apply {
             text = "Changes ›"; textSize = 13f; setTextColor(GymColors.LINK); setPadding(ui.dp(8), ui.dp(4), 0, ui.dp(4))
             setOnClickListener { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_CHANGES)) }

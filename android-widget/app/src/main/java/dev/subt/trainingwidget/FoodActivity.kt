@@ -32,6 +32,10 @@ class FoodActivity : Activity() {
         fun open(ctx: Context) = ctx.startActivity(Intent(ctx, FoodActivity::class.java).apply { if (ctx !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
         fun openWith(ctx: Context, text: String) = ctx.startActivity(Intent(ctx, FoodActivity::class.java).putExtra(EXTRA_TEXT_IN, text)
             .apply { if (ctx !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+        private const val EXTRA_DAY = "food_day"
+        /** Opens with [date]'s foods showing. */
+        fun openDay(ctx: Context, date: LocalDate) = ctx.startActivity(Intent(ctx, FoodActivity::class.java).putExtra(EXTRA_DAY, date.toString())
+            .apply { if (ctx !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
     }
 
     private lateinit var col: LinearLayout
@@ -53,6 +57,7 @@ class FoodActivity : Activity() {
         setContentView(sv)
         handle(intent)
         render()
+        if (savedInstanceState == null) intent?.getStringExtra(EXTRA_DAY)?.let { d -> runCatching { showDay(LocalDate.parse(d)) } }
         val app = applicationContext
         Thread { val o = if (FoodHc.available(app) && FoodHc.granted(app)) FoodHc.otherWriters(app) else emptySet(); runOnUiThread { others = o; if (!isFinishing) render() } }.start()
     }
