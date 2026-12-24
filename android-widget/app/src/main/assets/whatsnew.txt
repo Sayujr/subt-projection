@@ -1,3 +1,9 @@
+- Routes near your stay: Trail, Hilly, Shady, Flat, Loop or Night-safe, sized to today's run, with off-road %, climb, shade and sidewalks. New route map with altitude relief (height colours, switch in Layers), route coloured by surface, scrubbable elevation profile, two-finger stretch stats, flyover.
+- Navigate a route: your Garmin navigates it as a course (phone GPS off), or the phone speaks turns, off-route alerts and the turnaround (book paused first). Share your run with a check-in reminder. My Strava routes in Settings › Strava (read only).
+- Travel: exact stay per stop (search, where I am now, or a pin; phone only), reused for the same city. "Use live location now". ✈ Travel in More. Move days: windows before you leave are for where you are, after you land for where you arrive.
+- Steps: non-running steps with a 7k streak; travel targets count non-running steps unless you tap "Count running steps today". Check steps names the app adding steps.
+- Notifications in 15 categories (alerts vs silent); your off/silent choices carry over.
+- Test steps (TT, race, CP) get their own HR colours and count as tests automatically. Merge with next lap (Undo). Step cadence ignores walking. Answered cards shrink or go away.
 - Load chooser on runs with power: pick HR, Power, Pace, Typical (your usual pick, learned from your edits) or your own number. Next morning, one reminder if the load is still the HR load; type a number right in the notice. Undo in Changes.
 - Mechanics: fatigue signature overlays your last 6 steady long runs (power-adjusted, no gaps, interval sessions left out); 8-week stiffness × form power trail and runs per quadrant by month; every time chart scrubs and opens the run.
 - Mechanics: real shoe names; strides only from marked steps of 30 s or less; new hill sprints vs normal runs; impact card says when recording started; grades now read "research strength"; clearer watts lost to form.
