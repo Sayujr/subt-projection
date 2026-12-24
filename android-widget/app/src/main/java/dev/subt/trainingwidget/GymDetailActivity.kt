@@ -20,8 +20,10 @@ import kotlin.math.min
 class GymDetailActivity : Activity() {
     companion object {
         const val EXTRA_DATE = "date"
-        fun open(ctx: Context, date: LocalDate) {
-            ctx.startActivity(Intent(ctx, GymDetailActivity::class.java).putExtra(EXTRA_DATE, date.toString()).apply { if (ctx !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+        const val EXTRA_EVENT = "event"
+        /** [eventId]: the planned session meant, when the day has more than one (its warm-up sets are shown). */
+        fun open(ctx: Context, date: LocalDate, eventId: Long? = null) {
+            ctx.startActivity(Intent(ctx, GymDetailActivity::class.java).putExtra(EXTRA_DATE, date.toString()).apply { if (eventId != null) putExtra(EXTRA_EVENT, eventId) }.apply { if (ctx !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
         }
 
         /** Start in Hevy: offers to fill the routine with today's targets first (a routine this app created), then opens Hevy. */
@@ -57,6 +59,15 @@ class GymDetailActivity : Activity() {
     private var hr: GymHr.Result? = null
     private var hrLoading = false
     private var busy = false
+    private var warmups: WarmupCards? = null
+
+    /** The warm-up sets of a planned session (today or later): kept across redraws, so what you are typing isn't lost. */
+    private fun warmupCards(b: GymPlan.Built) {
+        if (date.isBefore(b.today) || !SecureKey.hasHevy(this) || GymStore.isDone(this, date)) return
+        val eventId = intent?.getLongExtra(EXTRA_EVENT, 0L)?.takeIf { it > 0 } ?: b.plannedGym(date)?.eventId
+        val w = warmups?.takeIf { it.eventId == eventId } ?: WarmupCards(ui, date, eventId, b).also { warmups = it }
+        w.addTo(col)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -122,6 +133,8 @@ class GymDetailActivity : Activity() {
             ui.text(c, "No gym session this day", 15f)
             GymPlan.nextCompound(b)?.let { ui.text(c, it, 13f, GymColors.DIM, top = 4) }
             if (!date.isBefore(b.today) && b.byDate[date]?.run?.hard == true) ui.button(c, "Make it a compound day…") { chooseLift(b, s) }
+            // a session planned in the calendar that isn't one of the app's own (a routine from the library)
+            if (b.plannedGym(date) != null || intent?.hasExtra(EXTRA_EVENT) == true) warmupCards(b)
             return
         }
         val done = GymStore.isDone(this, date)
@@ -145,6 +158,7 @@ class GymDetailActivity : Activity() {
             ui.button(c, "▶  Start in Hevy", primary = true) { startInHevy(ui, b, s) }
             ui.button(c, if (busy) "Working…" else "Mark done (log planned sets in Hevy)", enabled = !busy) { markDone(b, s) }
         }
+        warmupCards(b)
         if (!date.isBefore(b.today)) {
             val m = ui.card(col)
             ui.label(m, "Move or swap", "Moving puts the compound lift on the next SubT / TT / Long day and makes this day isometric. Nothing is written until you confirm; events are renamed or added, never deleted.")

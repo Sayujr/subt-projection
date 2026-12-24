@@ -225,7 +225,7 @@ object GymLogCalc {
 
     // ---------------------------------------------------------------- changes at the end
 
-    enum class Kind { ORDER, SETS, REPS, WEIGHT, ADDED, SKIPPED }
+    enum class Kind { ORDER, SETS, REPS, WEIGHT, ADDED, SKIPPED, WARMUP }
 
     /** One change to offer: [tickable] ones get a tick (on by default); skipped exercises are listed but always kept. */
     class Change(val kind: Kind, val key: String, val text: String, val tickable: Boolean, var ticked: Boolean = tickable,
@@ -291,6 +291,9 @@ object GymLogCalc {
             val sets = e.sets.filter { it.done }.map { PSet(it.type, it.kg, if (e.timed) null else it.reps, if (e.timed) it.secs ?: it.reps else it.secs) }
             out += Change(Kind.ADDED, e.key, "Added exercise: ${e.title} · ${setsText(sets, e.timed)}", true)
         }
+        // warm-up sets you added: asked as "Keep them in the routine?", off unless you choose Keep
+        for (e in st.exercises) if (WarmupPlan.askKeep(e, st.plan.firstOrNull { it.key == e.key }))
+            out += Change(Kind.WARMUP, e.key, WarmupPlan.keepText(e), true, ticked = false)
         return out
     }
 
@@ -324,6 +327,10 @@ object GymLogCalc {
                 else -> {}
             }
         }
+        for (c in on.filter { it.kind == Kind.WARMUP }) {
+            val p = byKey[c.key] ?: continue; val e = st.ex(c.key) ?: continue
+            byKey[c.key] = WarmupPlan.keep(p, e)
+        }
         val result = ArrayList<PEx>()
         if (on.any { it.kind == Kind.ORDER }) {
             val inPlan = st.plan.map { it.key }.toSet()
@@ -333,7 +340,11 @@ object GymLogCalc {
         } else result += st.plan.map { byKey.getValue(it.key) }
         for (c in on.filter { it.kind == Kind.ADDED }) {
             val e = st.ex(c.key) ?: continue
-            val sets = e.sets.filter { it.done }.map { PSet(it.type, it.kg, if (e.timed) null else it.reps, if (e.timed) it.secs ?: it.reps else null) }
+            // its warm-up sets go into the routine only with Keep (all of them warm-ups: kept, an exercise can't be empty)
+            val asked = changes.any { it.kind == Kind.WARMUP && it.key == e.key }
+            val keepWarm = !asked || on.any { it.kind == Kind.WARMUP && it.key == e.key }
+            val did = e.sets.filter { it.done }.let { d -> if (keepWarm) d else d.filter { !it.warmup }.ifEmpty { d } }
+            val sets = did.map { PSet(it.type, it.kg, if (e.timed) null else it.reps, if (e.timed) it.secs ?: it.reps else null) }
             val px = PEx("n${result.size}", e.templateId, e.title, e.rest, e.notes, sets)
             // after the exercise you did just before it, else at the end
             val i = st.order.indexOf(e.key)

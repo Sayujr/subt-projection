@@ -104,6 +104,7 @@ object GymFlow {
         if (renames.isNotEmpty() || created.isNotEmpty()) {
             GymStore.saveUndoStack(ctx, GymStore.undoStack(ctx) + GymStore.Undo(label, LocalDate.now().toString(), renames, created))
             FixLog.addAll(ctx, planLog)
+            WarmupStore.follow(ctx, changes.take(done))
         }
         if (stopped != null) {
             DebugLog.error("gym apply stopped after $done of ${changes.size}", stopped)
@@ -125,6 +126,7 @@ object GymFlow {
         for (id in u.created) try { IcuApi(creds).deleteEvent(id) } catch (e: Exception) { failed++ }
         if (failed > 0) throw IOException("$failed change(s) couldn't be undone; try again (the rest went back)")
         GymStore.saveUndoStack(ctx, stack.dropLast(1))
+        WarmupStore.unfollow(ctx, u.renames.map { it.id }.toSet() + u.created)
         if (u.label.startsWith("Lighter gym week")) GymStore.setLightWeek(ctx, null, null)
         FixLog.markUndone(ctx, FixLog.all(ctx).filter { r -> r.why == FixLog.Why.PLAN_CHANGE && !r.undone && (u.renames.any { it.id.toString() == r.target } || r.target.toLongOrNull() in u.created) }.map { it.id }.toSet())
         return "Undone: ${u.label}"

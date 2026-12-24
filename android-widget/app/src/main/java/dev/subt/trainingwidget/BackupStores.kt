@@ -94,6 +94,7 @@ object BackupStores {
         Store("steps_check", default = Keep.SKIP, rules = rules(Keep.SET to listOf("use_lower", "daily"))),
         Store("food", rules = rules(Keep.GUARD to listOf("d_*", "ever", "cleanup"), Keep.SKIP to listOf("reminded", "cleanup_on"))),
         Store("hevy_lib"),
+        Store("gym_warmup", rules = rules(Keep.ADD to listOf("w_*"))),                    // warm-up steps, bar and plates; the sets you saved for a day
         Store("hevy_send", default = Keep.GUARD, rules = rules(Keep.SET to listOf("mem"))),
         Store("bike_drop", default = Keep.GUARD, rules = rules(Keep.SKIP to listOf("checked", "claim"))),   // rides taken off, for Undo
         Store("day_remove", default = Keep.GUARD),                                        // the last session you removed, for Undo
