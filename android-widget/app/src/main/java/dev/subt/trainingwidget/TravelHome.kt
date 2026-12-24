@@ -456,7 +456,7 @@ object TravelHome {
     private fun miniRings(a: Activity, parent: LinearLayout, c: TravelPlan.Ctx?, lands: Double?, today: LocalDate): Boolean {
         val ui = GymUi(a)
         val items = ArrayList<Pair<FocusRings.Ring, String>>()
-        StepsStore.view(a)?.let { v -> items += FocusRings.steps(v.steps[today] ?: 0, v.pace.avg.toInt()) to "steps" }
+        StepsStore.view(a)?.let { v -> items += NonRunUi.ring(a, v) to "steps" }
         if (c != null && lands != null) {
             items += FocusRings.load(c.weekDone, lands, c.floor) to "load"
             val nx = FocusRings.nextLong(c.planned, today)
@@ -635,7 +635,7 @@ object TravelHome {
 
         // move a lot: steps against 20k, per hour to 21:00, a bar
         StepsStore.view(a)?.let { v ->
-            val st = v.steps[today] ?: 0
+            val st = StepsStore.targetToday(a) ?: 0   // travel: non-running steps unless "Count running steps today"
             val met = st >= Steps.TRAVEL_LINE
             panelText(a, panel, MoveHero.steps(st, Steps.TRAVEL_LINE, nowMin), 13.5f, if (met) GymColors.GOOD else RouteColors.WATER, topDp = 10)
             GymUi(a).addView(panel, TravelUi.ProgressView(a, st / Steps.TRAVEL_LINE.toDouble(), if (met) GymColors.GOOD else RouteColors.WATER), GymUi(a).dp(7), 6)
@@ -691,7 +691,7 @@ object TravelHome {
         if (c == null && v == null) return
         val card = ui.card(col)
         card.tag = WEEK_TAG
-        ui.label(card, "This week", "Week load — $LOAD_NOTE\n\nLong run — $LONG_NOTE\n\nSteps — travel target 20,000 a day; the week average is over the days with a count.\n\nTap a ring for more.")
+        ui.label(card, "This week", "Week load — $LOAD_NOTE\n\nLong run — $LONG_NOTE\n\nSteps — travel target 20,000 a day, non-running steps only (unless you switch on \"Count running steps today\"); the week average is over the days with a count.\n\nTap a ring for more.")
         val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(10), 0, 0) }
         fun column(r: FocusRings.Ring, label: String, onTap: () -> Unit) {
             val cl = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(ui.dp(2), 0, ui.dp(2), 0); setOnClickListener { onTap() } }
@@ -704,7 +704,7 @@ object TravelHome {
             })
             row.addView(cl, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
-        if (v != null) column(FocusRings.steps(v.steps[today] ?: 0, v.pace.avg.toInt()), "Steps") { openSteps(a) }
+        if (v != null) column(NonRunUi.ring(a, v), "Steps") { openSteps(a) }
         if (c != null && lands != null) {
             column(FocusRings.load(c.weekDone, lands, c.floor), "Week load") { loadDetail(a, c, lands) }
             val nx = FocusRings.nextLong(c.planned, today)
@@ -724,6 +724,8 @@ object TravelHome {
             ui.addView(card, TravelUi.ProgressView(a, if (c.subtPlanned == 0) 1.0 else c.subtDone / c.subtPlanned.toDouble(), if (subtCol == GymColors.GOOD) GymColors.GOOD else BLUE), ui.dp(6), 6)
             ui.text(card, TravelPlan.whereText(c), 12f, GymColors.DIM, top = 8)
         } else card.addView(row)
+        // travel days: "Count running steps today" (the step targets count non-running steps otherwise)
+        if (v != null) runCatching { NonRunUi.toggleRow(a, card, onChange, 12) }.onFailure { DebugLog.error("count running steps switch", it) }
     }
 
     private fun openSteps(a: Activity) = a.startActivity(android.content.Intent(a, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "STREAKS")

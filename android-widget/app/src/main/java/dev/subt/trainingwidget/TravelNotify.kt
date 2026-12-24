@@ -96,10 +96,12 @@ object TravelNotify {
                     (if (since == null) "No run of 90 min or more lately." else "No run of 90 min or more in $since days.") + " An easy long run (1h30, at most 2h20) keeps the base. Plan it?", "TRAVEL:plan")
             }
         }
-        val steps = StepsStore.all(ctx)[today]
+        // non-running steps only, unless "Count running steps today" was switched on
+        val steps = StepsStore.targetToday(ctx, ui = false)
+        val nonRun = StepsStore.nonRunTargetsToday(ctx, ui = false) && StepsStore.runDays(ctx)[today] != null
         if (steps != null && steps < Steps.TRAVEL_LINE && due("travel_steps", 3)) Notifier.once(ctx, "travel_steps", today.toString()) {
             Notifier.post(ctx, Notifier.DAILY, STEPS_ID, "${Steps.fmt(Steps.TRAVEL_LINE - steps)} steps to 20k",
-                "${Steps.fmt(steps)} so far today. About ${Fmt.dur((Steps.TRAVEL_LINE - steps) / ProxyWalk.STEPS_PER_MIN)} of walking.", "STEPS")
+                "${Steps.fmt(steps)}${if (nonRun) " non-running steps" else ""} so far today. About ${Fmt.dur((Steps.TRAVEL_LINE - steps) / ProxyWalk.STEPS_PER_MIN)} of walking.", "STEPS")
         }
         // "Up next": a saved plan pick starting within the next hour (the exact alarm usually sends it first; each goes out once)
         if (on("travel_upnext")) upNext(ctx, today, now.hour * 60 + now.minute, 60)

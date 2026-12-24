@@ -112,7 +112,9 @@ object TravelUi {
             StepsCheck.rows(v.steps, StepsCheckRun.days(a), v.today, LocalTime.now().hour, 7)
                 .filter { it.state == StepsCheck.State.MISMATCH }.associate { it.date to it.hc.count }
         }.getOrDefault(emptyMap())
-        val steps = Steps.lowered(v.steps, lower)
+        // travel days: the targets count non-running steps (unless "Count running steps today"); all steps at home
+        val steps = StepsStore.forTargets(a, Steps.lowered(v.steps, lower))
+        val nonRunToday = StepsStore.nonRunTargetsToday(a) && v.runs[v.today] != null
         val t = Steps.weekTarget(steps, v.today)
         val now = LocalTime.now()
         val tp = Steps.todayPace(steps, v.today, t.line, now.hour * 60 + now.minute)
@@ -120,7 +122,7 @@ object TravelUi {
         val todayColor = if (tp.met || tp.diff >= 0) GymColors.GOOD else 0xFF5EC8FF.toInt()
         val check = StepsCheckRun.needsAttention(a)
         val weekLabel = Steps.weekShort(t)
-        val todayLabel = Steps.todayText(tp)
+        val todayLabel = Steps.todayText(tp).let { if (nonRunToday) it.replaceFirst("today", "today ex-run") else it }
         fun ringView(frac: Float, color: Int, pace: Float?) = android.view.View(a).apply {
             background = RingDrawable(frac, color, GymColors.TRACK, ui.dpf(2.5f), pace)
             layoutParams = LinearLayout.LayoutParams(ui.dp(18), ui.dp(18)).apply { marginEnd = ui.dp(6) }
@@ -619,6 +621,9 @@ object StepsUi {
             tiles.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, if (big) 1.25f else 1f).apply { marginEnd = ui.dp(6) })
         }
         col.addView(tiles, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = ui.dp(10) })
+
+        // non-running steps: the 7k streak, today's split and (travel days) "Count running steps today"
+        runCatching { NonRunUi.card(a, col, v, onChange) }.onFailure { DebugLog.error("non-running steps card", it) }
 
         // 12-week weekly-average bars with the 5k / 10k / 20k lines
         val wc = ui.card(col)

@@ -224,6 +224,7 @@ object PlanWidgets {
         val tctx by lazy { snap?.let { s -> runCatching { TravelWrites.ctx(ctx, s, today) }.getOrNull() } }
         val lands by lazy { tctx?.let { c -> runCatching { TravelPlan.weekLands(c, TravelWrites.savedPlan(ctx).filter { !it.date.isBefore(today) }) }.getOrNull() } }
         val steps by lazy { runCatching { StepsStore.view(ctx) }.getOrNull() }
+        val stepsTarget: Int? by lazy { runCatching { StepsStore.targetToday(ctx) }.getOrNull() }
         val coords: Pair<Double, Double>? by lazy {
             val s = runCatching { TravelStore.uiStop(ctx) }.getOrNull()
             val la = s?.lat; val lo = s?.lon
@@ -879,7 +880,8 @@ object PlanWidgets {
         return Triple("${c.weekDone.roundToInt()} / ${c.floor.roundToInt()}", sub, if (ok) GREEN else AMBER)
     }
 
-    private fun stepsToday(d: Data): Int? = d.steps?.steps?.get(d.today)
+    /** Today's steps for the targets: on travel days non-running steps only, unless "Count running steps today" ([StepsStore.forTargets]). */
+    private fun stepsToday(d: Data): Int? = d.steps?.steps?.get(d.today)?.let { n -> if (d.travelling) d.stepsTarget ?: n else n }
 
     private fun longRun(d: Data): Pair<String, String>? {
         val snap = d.snap ?: return null

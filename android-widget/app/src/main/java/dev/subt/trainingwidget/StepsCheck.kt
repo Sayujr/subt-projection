@@ -42,7 +42,19 @@ object StepsCheck {
     /** The sources add up to at least this many times the deduped total: Health Connect probably counts steps twice. */
     const val DOUBLED_RATIO = 1.7
     const val NOTICE_DAYS = 7
-    const val DOUBLE_HINT = "Health Connect may count steps twice: Health Connect → Data and access → Steps → App priority: put Garmin Connect first, turn off other step sources."
+    const val DOUBLE_HINT = "Health Connect may count steps twice: another app writes steps too. Tap Garmin's number to keep the right count."
+
+    /** The apps adding steps besides Garmin (this app's own records are never read), biggest first: (package, steps). */
+    fun adders(origins: Map<String, Int>): List<Pair<String, Int>> =
+        origins.entries.filter { it.key != GARMIN_PKG && it.value > 0 }.sortedByDescending { it.value }.map { it.key to it.value }
+
+    /** "Google Fit adds 15,805" (", Samsung Health adds 2,100" …), or null when no other app wrote steps that day. [label]: an app's name. */
+    fun addersText(origins: Map<String, Int>, label: (String) -> String): String? =
+        adders(origins).takeIf { it.isNotEmpty() }?.joinToString(", ") { (pkg, n) -> "${label(pkg)} adds ${Steps.fmt(n)}" }
+
+    /** "Health Connect shows 33,043: Google Fit adds 15,805 on top", or "…: another app is adding on top" when none is named. */
+    fun addingOnTop(hcN: Int, origins: Map<String, Int>, label: (String) -> String): String =
+        "Health Connect shows ${Steps.fmt(hcN)}: " + (addersText(origins, label)?.let { "$it on top" } ?: "another app is adding on top")
 
     // ---------------------------------------------------------------- dedupe and merge
 
