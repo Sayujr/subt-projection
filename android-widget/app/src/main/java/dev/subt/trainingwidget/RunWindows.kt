@@ -199,7 +199,7 @@ object RunWindows {
 
     private fun moveParts(ctx: Context, trip: Travel.Trip, date: LocalDate): MoveParts? {
         val dest = moveDest(ctx, date) ?: return null
-        val sp = MoveSplit.of(trip, date, ZoneId.systemDefault()) ?: return null
+        val sp = MoveSplit.of(trip, date, TravelStore.homeZone(ctx)) ?: return null
         return MoveParts(sp, TravelStore.overlayStop(RwStore.loadHome(ctx), dest))
     }
 
@@ -232,7 +232,7 @@ object RunWindows {
     }
 
     /**
-     * A move day's windows with their places, "Philadelphia 07:00–09:00 · Cupertino 17:00–20:00 (local)" (today: those still ahead);
+     * A move day's windows with their places, "Town A 07:00–09:00 · Town B 17:00–20:00 (local)" (today: those still ahead);
      * null on any other day.
      */
     fun moveLine(ctx: Context, date: LocalDate): String? = runCatching {

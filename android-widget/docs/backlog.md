@@ -294,7 +294,7 @@ Replaces the weight-vs-range bars on the gym detail page (built 4 Dec).
 4. Muscle groups card (monthly): work sets per week per group vs an aim (editable in Settings → Gym, sensible defaults), lagging group in
    red with a concrete fix. Exercise → muscle group mapping from Hevy exercise templates (primary muscle), else a built-in table.
 5. HR fix: the watch-activity fallback must only use strength/gym-type activities overlapping ≥ 50% of the Hevy window — never walks/runs
-   (it took "Philadelphia Walking" 20:22–20:28 after the 19:47–20:11 gym on 3 Dec).
+   (it took "Town A Walking" 20:22–20:28 after the 19:47–20:11 gym on 3 Dec).
 
 ### Built notes (gym, 5 Dec)
 - Logic in `GymOverload` (pure, tested in `GymOverloadTest`), views in `GymOverloadViews` (Canvas views + `GymOverloadUi`); the old weight-vs-range bars on the gym detail page are gone.
@@ -401,21 +401,21 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - Week 1 after the race (7-day A-race recovery window): unchanged — a fail doesn't count and doesn't break the streak.
 - Week 2 (days 8–14 after an A race): judged, and a pass counts, but with relaxed limits:
   - (user: "not that relaxed — I want to be building fitness after a race, but I'm also fresh, so account for that")
-  - calibrated on 30 Nov – 6 Dec (after Philadelphia HM) as the borderline pass — the user's exemplar of "just enough":
+  - calibrated on 30 Nov – 6 Dec (after an A race) as the borderline pass — the user's exemplar of "just enough":
   - average Form at most +12% (that week +11%); lower limit unchanged (−10%)
   - average Fatigue ÷ Fitness at least 87% (that week 88%)
   - a pass within 2 points of any limit is labelled "Pass, borderline" with the margins, e.g. "Form +11% (limit +12%) · Fatigue 88% (limit 87%)"
   - NEW, building: Fitness must rise over the week (Sunday's Fitness above the previous Sunday's)
   - exit Fitness floor and exit Form in the Grey zone unchanged: by Sunday back in normal training
 - Labelled "2nd week after <race> (relaxed)" with the relaxed limits in the reasons.
-- Check: 30 Nov – 6 Dec after Philadelphia HM: avg Form +11%, Fatigue 88% of Fitness, Fitness 56.6 → 57.1, exit −1% → passes; streak 12 Oct → 6 Dec = 7.
+- Check: 30 Nov – 6 Dec after an A race: avg Form +11%, Fatigue 88% of Fitness, Fitness up slightly, exit −1% → passes; streak 12 Oct → 6 Dec = 7.
 - Reason wording everywhere: the value and the zone, e.g. "Average Form +11% (Grey zone is −10% to +5%)", not "11% outside Grey".
 - All past weeks re-judged with this rule.
 
 ## Queued 7 Dec: notifications follow the same rules (built in 1.233)
 
 - **Hold / today's call notification:** use yesterday's end-of-day Form from intervals (the same rule as the Today's call card), shown the way intervals shows it (Sun 6 Dec: −2%, not today's +4%). Same for widgets.
-- **Fitness trend notification:** the 28-day change must apply the race rules used by streaks. When the window covers an A/B/C race's taper or recovery, don't call it "slipping": say the window includes the race (e.g. "Fitness −3.8 since 9 Nov, through the Philadelphia Half taper and recovery: expected") or measure from the end of recovery. Numbers stay intervals' own (wellness ctl).
+- **Fitness trend notification:** the 28-day change must apply the race rules used by streaks. When the window covers an A/B/C race's taper or recovery, don't call it "slipping": say the window includes the race (e.g. "Fitness −3.8 since 9 Nov, through the Town A Half taper and recovery: expected") or measure from the end of recovery. Numbers stay intervals' own (wellness ctl).
 - Every notification text uses the same rules, zones and numbers as the app cards; nothing computed separately.
 
 ## Built 8 Dec — Build page: mileage steps (miles or %), suggested ramp, push adds only, review then remove
@@ -460,7 +460,7 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - Build 9 Dec: runs options and Fitness view.
 
 ## Ready 9 Dec — Build: start date; suggestions keep Form in the grey zone (code committed, not built)
-- New "Start" row on the Build setup card: step 1 can start on any Monday from the week after the week now up to 16 weeks later (e.g. Mon 4 Jan for the 21–31 Dec trip). "Now" (the week as written) lasts until then; the steps, lighter weeks, chart bars, step markers, Fitness simulation, push dates and advice all follow. A saved start that is in the past or earlier than that falls back to the default; older saved setups load as before.
+- New "Start" row on the Build setup card: step 1 can start on any Monday from the week after the week now up to 16 weeks later (e.g. Mon 4 Jan for a 3–13 Mar trip). "Now" (the week as written) lasts until then; the steps, lighter weeks, chart bars, step markers, Fitness simulation, push dates and advice all follow. A saved start that is in the past or earlier than that falls back to the default; older saved setups load as before.
 - "Fastest that keeps Fitness within +2…+4 per 28 days and Form in the grey zone": a hold now also has to keep shown Form (whole-number rule) within −10…+5 on every day from step 1 through the ramp's last day (the four weeks after are not counted; days before the start are the plan as written). If no hold up to 8 weeks does, the line says so and suggests smaller steps.
 - Your own setup: an amber "⚠ Form leaves the grey zone: −14% on Sun 17 Jan" warning (first date and value) in the Suggested ramp card; in Compare runs the Form value turns amber with the same warning under that row.
 - Build 9 Dec: start date and grey-zone check.

@@ -74,7 +74,7 @@ object StayFix {
 }
 
 /**
- * The Travel page's "Trip stops" card: each stop with its exact stay ("Set exact stay ›", "Exact: your stay (pin)", or "Same as 21–23 Dec ✓
+ * The Travel page's "Trip stops" card: each stop with its exact stay ("Set exact stay ›", "Exact: your stay (pin)", or "Same as 3–5 Mar ✓
  * (reused)"), and the "Set exact stay" panel: Search address (phone, then OpenStreetMap), Where I am now (one fix), Drop a pin. Plus
  * "Use live location now". Stays are kept on this phone only.
  */
@@ -127,7 +127,7 @@ object StayUi {
         liveButton(a, ui, c, onChange)
     }
 
-    /** "Set exact stay · City": the three ways, what uses it, and "Use city centre" when one is set. */
+    /** "Set exact stay · City": the three ways, what uses it, and "Use city centre" when one is set or reused. */
     private fun panel(a: Activity, ui: GymUi, c: LinearLayout, s: Travel.Stop, onChange: () -> Unit) {
         val city = Travel.splitCity(s.city).first
         ui.text(c, "Set exact stay · $city", 15f, GymColors.TEXT, bold = true, top = 14)
@@ -138,8 +138,11 @@ object StayUi {
         ))
         ui.text(c, "Used by: run windows · weather · routes · gym", 12.5f, GymColors.DIM, top = 8)
         ui.text(c, "Address search: 2nd lookup if the first misses", 12f, GymColors.FAINT, top = 2)
-        val own = RouteStore.stay(a, RouteStore.stopKey(s)) != null
-        if (own) ui.button(c, "Use city centre") { Stays.clear(a, s); ui.toast("$city: city centre"); onChange() }
+        // its own stay, or an earlier one in the same city reused for it: either can go back to the city centre
+        val cur = runCatching { Stays.saved(a, s) }.getOrNull()
+        if (cur != null) ui.button(c, if (cur.source == Stay.Source.REUSED) "Use city centre (don't reuse)" else "Use city centre") {
+            Stays.clear(a, s); ui.toast("$city: city centre"); onChange()
+        }
     }
 
     private fun saved(a: Activity, s: Travel.Stop, ll: LL, how: String, onChange: () -> Unit) {
@@ -229,7 +232,7 @@ object StayUi {
 
 /** "Use live location now" (Settings › Run windows and the Travel page): a temporary override, see [Stays.Live]. */
 object LiveLocUi {
-    /** "Live location on · until Solvang starts (24 Dec)". */
+    /** "Live location on · until Town B starts (6 Mar)". */
     fun status(a: Activity, live: Stays.Live): String {
         val trip = runCatching { TravelStore.trip(a) }.getOrNull()
         return "Live location on · " + Stays.liveUntil(live, trip)

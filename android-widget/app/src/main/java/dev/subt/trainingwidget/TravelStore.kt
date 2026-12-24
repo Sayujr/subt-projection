@@ -23,6 +23,7 @@ object TravelStore {
     private const val K_IGNORED = "ignored_notes"
     private const val K_OFFER = "note_offer"
     private const val K_NORMAL = "normal_loads"
+    private const val K_HOME_ZONE = "home_zone"
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences("travel", Context.MODE_PRIVATE)
 
@@ -160,7 +161,11 @@ object TravelStore {
         val p = Travel.parse(text)
         if (p.stops.isNotEmpty()) {
             val old = trip(ctx)?.stops.orEmpty()
-            saveTrip(ctx, Travel.Trip(Travel.carryLocations(p.stops, old), source, text))
+            runCatching { homeZone(ctx) }   // remember home's time zone while still at home
+            val stops = Travel.carryLocations(p.stops, old)
+            // exact stays follow a stop whose dates shifted; stays of stops no longer in the trip are deleted
+            runCatching { StayCarry.apply(ctx, old, stops) }.onFailure { DebugLog.error("travel: stays not carried over", it) }
+            saveTrip(ctx, Travel.Trip(stops, source, text))
         }
         return p
     }
@@ -185,6 +190,7 @@ object TravelStore {
      * offered ([offer]). Read-only on intervals.icu.
      */
     fun sync(ctx: Context, creds: Credentials?, force: Boolean = false, takeNote: Boolean = false) {
+        runCatching { homeZone(ctx) }   // remember home's time zone while at home
         if (creds != null) {
             val last = sp(ctx).getLong(K_NOTE_AT, 0L)
             if (force || System.currentTimeMillis() - last > 3 * 3600_000L) {
@@ -341,6 +347,18 @@ object TravelStore {
         sp(ctx).edit().remove(K_TRIP).remove(K_HOME).remove(K_NOTE_ID).remove(K_NOTE_VER).remove(K_FOCUS_OFF).remove(K_OFFER).apply()
         widgets(ctx)
         syncLocation(ctx)
+    }
+
+    /**
+     * Home's time zone, for a move day that starts or ends at home: the phone's zone, remembered while you're at home (not a travel
+     * day), so a phone that already switched to the trip's zone doesn't move home with it. Without a remembered one, the phone's zone.
+     */
+    fun homeZone(ctx: Context): ZoneId {
+        val sys = ZoneId.systemDefault()
+        val atHome = runCatching { !isTravelDay(ctx) && !awaitingHome(ctx) }.getOrDefault(false)
+        val stored = sp(ctx).getString(K_HOME_ZONE, null)
+        if (atHome && stored != sys.id) sp(ctx).edit().putString(K_HOME_ZONE, sys.id).apply()
+        return MoveSplit.homeZone(stored, atHome, sys)
     }
 
     /** Local time at the stop: the phone's own zone (it follows the place you're in), named for the header. */

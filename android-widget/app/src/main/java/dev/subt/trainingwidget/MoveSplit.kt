@@ -19,6 +19,10 @@ object MoveSplit {
 
     data class Split(val date: LocalDate, val origin: Part, val dest: Part, val departSec: Long, val arriveSec: Long)
 
+    /** Home's zone: the phone's ([system]) while at home, else the one remembered at home ([stored]), else the phone's. */
+    fun homeZone(stored: String?, atHome: Boolean, system: ZoneId): ZoneId =
+        if (atHome) system else stored?.let { z -> runCatching { ZoneId.of(z) }.getOrNull() } ?: system
+
     fun zoneOf(s: Travel.Stop?, fallback: ZoneId): ZoneId =
         s?.zone?.let { z -> runCatching { ZoneId.of(z) }.getOrNull() } ?: fallback
 
@@ -60,7 +64,7 @@ object MoveSplit {
     }
 
     /**
-     * "Philadelphia 07:00–09:00 · Cupertino 17:00–20:00 (local)": each side's windows (at most two) in its own time. A side with none
+     * "Town A 07:00–09:00 · Town B 17:00–20:00 (local)": each side's windows (at most two) in its own time. A side with none
      * reads "no window"; the destination is marked "(local)" when its clock differs from the origin's.
      */
     fun label(originName: String, originWins: List<Pair<Long, Long>>, originZone: ZoneId,

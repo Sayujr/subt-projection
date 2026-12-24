@@ -32,10 +32,10 @@ class IcuConventionsTest {
     // ---- Form as a percentage of Fitness (athlete setting icu_form_as_percent)
 
     @Test fun formPercentIsFitnessMinusFatigueOverFitness() {
-        // intervals.icu's 6 Dec: Fitness 57.07, Fatigue 57.68 -> about -1 % (-0.6 points)
-        assertEquals(-1.0726, FormCalc.of(57.067978, 57.680073, true), 1e-3)
-        assertEquals(-0.612, FormCalc.of(57.067978, 57.680073, false), 1e-3)
-        assertEquals(4.26, FormCalc.of(56.466408, 54.061806, true), 1e-2)
+        // invented numbers: Fitness 50, Fatigue 50.5 -> -1 % (-0.5 points)
+        assertEquals(-1.0, FormCalc.of(50.0, 50.5, true), 1e-9)
+        assertEquals(-0.5, FormCalc.of(50.0, 50.5, false), 1e-9)
+        assertEquals(4.17, FormCalc.of(48.0, 46.0, true), 1e-2)
         assertEquals("no Fitness, no percentage", 0.0, FormCalc.of(0.0, 5.0, true), 0.0)
     }
 
@@ -73,7 +73,7 @@ class IcuConventionsTest {
         assertEquals(-20.0, d.form, 1e-9)
         assertEquals(-20.0, Race("2026-12-20", "r", "Run", "RACE_A", 50.0, 60.0).projForm!!, 1e-9)
         // the readout shows today the way intervals.icu's page does: whole numbers 58 and 60 give −3 %, not −4 %
-        val today = Day("2026-12-08", 57.580444, 60.145626)
+        val today = Day("2027-03-08", 57.6, 60.1)
         assertEquals("−3%", FormCalc.fmt(today.shownForm))
         assertEquals("−4%", FormCalc.fmt(today.form))
         FormCalc.percent = false
@@ -81,7 +81,7 @@ class IcuConventionsTest {
 
     @Test fun snapshotKeepsTheSettingTheWeekLoadsAndIntervalsRampAndEftp() {
         val t = LocalDate.now()
-        val days = listOf(Day(t.minusDays(1).toString(), 56.0, 57.0), Day(t.toString(), 56.47, 54.06, load = 31.5, rampRate = 1.2244, runEftp = 341.789))
+        val days = listOf(Day(t.minusDays(1).toString(), 56.0, 57.0), Day(t.toString(), 50.0, 48.0, load = 31.5, rampRate = 1.2244, runEftp = 341.789))
         val s = Snapshot(1L, t.toString(), days, emptyList(), formPercent = true, weekLoads = mapOf("2026-11-30" to 415))
         val back = Snapshot.fromJson(s.toJson())!!
         assertTrue(back.formPercent); assertEquals(mapOf("2026-11-30" to 415), back.weekLoads)

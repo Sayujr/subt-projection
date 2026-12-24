@@ -191,8 +191,8 @@ object StravaUi {
         val status = line("", GymColors.TEXT)
         fun label() {
             status.text = when {
-                RouteApis.stravaConnected(a) -> "✓ Connected (read only) · Client ID ${RouteKeys.masked(a, RouteKeys.STRAVA_ID) ?: ""}" +
-                    if (StravaRoutes.hasPrivate(a)) " · private routes included" else ""
+                RouteApis.stravaConnected(a) -> "✓ Connected (read only) · Client ID ${RouteKeys.masked(a, RouteKeys.STRAVA_ID) ?: ""} · " +
+                    StravaCore.scopeStatus(StravaRoutes.scope(a))
                 RouteApis.stravaConfigured(a) -> "Client ID and Secret saved · not connected yet"
                 else -> "Not set up"
             }
@@ -215,9 +215,10 @@ object StravaUi {
             runCatching { a.startActivity(WidgetRenderer.browserIntent(a, u)) }.onFailure { say("No browser to open Strava") }
         }
         out += button("Disconnect") { StravaRoutes.disconnect(a); label(); say("Strava disconnected on this phone.") }
+        out += button("Remove keys") { StravaRoutes.removeKeys(a); label(); say("Strava keys removed from this phone.") }
         out += button("My Strava routes ›") { StravaRoutesActivity.open(a) }
         out += note("Read only: the app lists your routes and downloads their GPX; it never writes to Strava. The keys and sign-in are " +
-            "encrypted on this phone and never logged. The same Strava app is used by Routes (Settings › Routes).")
+            "encrypted on this phone and never logged. The same sign-in gives Routes its running popularity (Settings › Routes).")
         return out
     }
 }

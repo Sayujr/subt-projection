@@ -10,7 +10,11 @@ import java.util.Locale
  * route-list parsing, the expiry check, request URLs, file names and the text shown per route. No Android, no network, no keys kept.
  */
 object StravaCore {
-    /** Strava only checks the domain against the API app's "Authorization Callback Domain" (localhost); the path picks this screen. */
+    /**
+     * Strava only checks the domain against the API app's "Authorization Callback Domain" (localhost); the path picks the screen that
+     * gets the answer. Every sign-in starts here now; the older Where to run path ([RGeo.STRAVA_REDIRECT]) still works for a sign-in
+     * started before the update.
+     */
     const val REDIRECT = "trainingtoday://localhost/strava-routes"
     const val CALLBACK_DOMAIN = "localhost"
     /** Read only: public data plus private routes. Nothing that can write. */
@@ -48,6 +52,16 @@ object StravaCore {
 
     /** Whether the granted scopes (the callback's "scope" parameter) include private routes. */
     fun hasPrivate(granted: String?): Boolean = granted?.split(',')?.any { it.trim() == "read_all" } == true
+
+    /** Settings › Routes: the one Strava line (setup lives in Settings › Strava). */
+    fun routesStatus(connected: Boolean): String = if (connected) "Strava ✓ connected · manage ›" else "Strava: not connected · set up ›"
+
+    /** Settings › Strava: what the last sign-in allows ([granted]: the scopes Strava sent back, null when not known). */
+    fun scopeStatus(granted: String?): String = when {
+        hasPrivate(granted) -> "private routes included"
+        granted.isNullOrBlank() -> "reconnect to include private routes"
+        else -> "public routes only · reconnect to include private ones"
+    }
 
     class Route(val id: String, val name: String, val distanceM: Double, val climbM: Double, val isPrivate: Boolean, val run: Boolean?)
 

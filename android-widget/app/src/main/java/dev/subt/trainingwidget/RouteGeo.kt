@@ -1,6 +1,5 @@
 package dev.subt.trainingwidget
 
-import java.net.URLEncoder
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -130,14 +129,13 @@ object RGeo {
     fun mapsWebUrl(lat: Double, lon: Double, drive: Boolean): String =
         String.format(Locale.US, "https://www.google.com/maps/dir/?api=1&destination=%.6f,%.6f&travelmode=%s", lat, lon, if (drive) "driving" else "walking")
 
+    /** The older Where to run callback path; still received (a sign-in started before the update), new sign-ins use [StravaCore.REDIRECT]. */
     const val STRAVA_REDIRECT = "trainingtoday://localhost/strava"
 
-    /** Strava's mobile OAuth page: read-only scope, the app's own localhost callback. No secret in it. */
+    /** Strava's mobile OAuth page: the app's one read-only scope (read + read_all, [StravaCore.SCOPE]). No secret in it. */
     fun stravaAuthUrl(clientId: String, state: String, redirect: String = STRAVA_REDIRECT): String =
-        "https://www.strava.com/oauth/mobile/authorize?client_id=${enc(clientId)}&redirect_uri=${enc(redirect)}" +
-            "&response_type=code&approval_prompt=auto&scope=read&state=${enc(state)}"
+        StravaCore.authUrl(clientId, state, redirect, StravaCore.SCOPE)
 
-    private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
 
     // ---------------------------------------------------------------- Strava's encoded polyline
 

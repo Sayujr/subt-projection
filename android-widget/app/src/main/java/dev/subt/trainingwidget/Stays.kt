@@ -26,15 +26,19 @@ object Stays {
 
     // ================================================================ pure
 
-    /** "Cupertino, CA" and "cupertino" are the same city. */
+    /** "Town A, CA" and "town a" are the same city. */
     fun sameCity(a: String, b: String): Boolean =
         Travel.splitCity(a).first.trim().equals(Travel.splitCity(b).first.trim(), ignoreCase = true)
 
     /**
      * The stay for [stop]: its own saved stay, else the nearest EARLIER stop of [trip] in the same city that has one (reused), else null
-     * (the city centre is used). [saved] reads a stop's own saved stay (place, label).
+     * (the city centre is used). [saved] reads a stop's own saved stay (place, label). [centre]: you chose "Use city centre" for that
+     * stop, so nothing is reused for it.
      */
-    fun resolve(trip: Travel.Trip?, stop: Travel.Stop, saved: (Travel.Stop) -> Pair<LL, String>?): Stay? {
+    fun resolve(trip: Travel.Trip?, stop: Travel.Stop, saved: (Travel.Stop) -> Pair<LL, String>?): Stay? = resolve(trip, stop, { false }, saved)
+
+    fun resolve(trip: Travel.Trip?, stop: Travel.Stop, centre: (Travel.Stop) -> Boolean, saved: (Travel.Stop) -> Pair<LL, String>?): Stay? {
+        if (centre(stop)) return null
         saved(stop)?.let { (ll, label) -> return Stay(ll.lat, ll.lon, label, Stay.Source.SAVED) }
         val earlier = trip?.stops.orEmpty()
             .filter { it.from.isBefore(stop.from) && sameCity(it.city, stop.city) }
@@ -46,7 +50,7 @@ object Stays {
         return null
     }
 
-    /** "21–23 Dec", "28 Dec", "30 Dec–2 Jan". */
+    /** "3–5 Mar", "8 Mar", "27 Feb–2 Mar". */
     fun rangeLabel(from: LocalDate, to: LocalDate): String {
         fun mon(d: LocalDate) = d.month.getDisplayName(TextStyle.SHORT, Locale.UK).take(3)
         return when {
@@ -89,7 +93,7 @@ object Stays {
     fun liveApplies(live: Live?, date: LocalDate, anchorOnDate: String): Boolean =
         live != null && !date.isBefore(live.setOn) && live.anchor == anchorOnDate
 
-    /** "until Solvang starts (24 Dec)", "until your trip starts (21 Dec)", "until you switch it off". */
+    /** "until Town B starts (6 Mar)", "until your trip starts (3 Mar)", "until you switch it off". */
     fun liveUntil(live: Live, trip: Travel.Trip?): String {
         if (live.anchor == HOME) {
             val first = trip?.stops?.minByOrNull { it.from }?.takeIf { it.from.isAfter(live.setOn) }
@@ -104,6 +108,24 @@ object Stays {
     /** Expired: it no longer applies today and never will again (the place it was tied to is over). */
     fun liveExpired(live: Live?, today: LocalDate, anchorToday: String): Boolean = live != null && !liveApplies(live, today, anchorToday)
 
+    /** [liveExpired] when more than one place is in effect today (a move day: the origin and the destination). */
+    fun liveExpired(live: Live?, today: LocalDate, anchorsToday: Set<String>): Boolean =
+        live != null && anchorsToday.none { liveApplies(live, today, it) }
+
+    /**
+     * The place "Use live location now" is tied to when switched on at [nowSec]: on a move day the destination once you've left
+     * ([MoveSplit.destNow]; also on the first leg from home), else [rawStop] (the stop run windows follow that day, null = home).
+     */
+    fun liveAnchor(rawStop: Travel.Stop?, split: MoveSplit.Split?, nowSec: Long): String =
+        if (split != null && MoveSplit.destNow(split, nowSec)) anchorOf(split.dest.stop) else anchorOf(rawStop)
+
+    /** The places in effect on a day: the day's stop ([rawStop], null = home) and, on a move day, the destination too. */
+    fun anchorsOn(rawStop: Travel.Stop?, split: MoveSplit.Split?): Set<String> =
+        setOfNotNull(anchorOf(rawStop), split?.let { anchorOf(it.dest.stop) })
+
+    /** The override after a re-read itinerary moved its stop to a new key ([moves]: old key → new key); unchanged otherwise. */
+    fun remapLive(live: Live, moves: Map<String, String>): Live = moves[live.anchor]?.let { live.copy(anchor = it) } ?: live
+
     // ================================================================ on the phone
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences("stays", Context.MODE_PRIVATE)
@@ -114,33 +136,43 @@ object Stays {
 
     /** The saved or reused stay for [stop] (never the live location). */
     fun saved(ctx: Context, stop: Travel.Stop): Stay? =
-        runCatching { resolve(TravelStore.trip(ctx), stop) { savedOf(ctx, it) } }.getOrNull()
+        runCatching { resolve(TravelStore.trip(ctx), stop, { RouteStore.isCentre(ctx, RouteStore.stopKey(it)) }) { savedOf(ctx, it) } }.getOrNull()
 
     fun save(ctx: Context, stop: Travel.Stop, ll: LL, label: String) {
         RouteStore.saveStay(ctx, RouteStore.stopKey(stop), ll, label)
         changed(ctx)
     }
 
+    /** "Use city centre": the stop's own stay goes, and an earlier stay in the same city is no longer reused for it. */
     fun clear(ctx: Context, stop: Travel.Stop) {
-        RouteStore.clearStay(ctx, RouteStore.stopKey(stop))
+        RouteStore.useCentre(ctx, RouteStore.stopKey(stop))
         changed(ctx)
     }
+
+    /** The move day split for [date] (the home zone as stored), or null when it isn't a move day. */
+    private fun splitOn(ctx: Context, date: LocalDate): MoveSplit.Split? = runCatching {
+        val t = TravelStore.trip(ctx) ?: return null
+        if (!TravelStore.isTravelDay(ctx, date)) return null
+        MoveSplit.of(t, date, TravelStore.homeZone(ctx))
+    }.getOrNull()
+
+    private fun rawStop(ctx: Context, date: LocalDate): Travel.Stop? = runCatching { TravelStore.rawStopFor(ctx, date) }.getOrNull()
 
     /** The live override, or null; an expired one is removed. */
     fun live(ctx: Context): Live? {
         val l = Live.fromJson(sp(ctx).getString(K_LIVE, null)) ?: return null
         val today = LocalDate.now()
-        if (liveExpired(l, today, anchorOf(runCatching { TravelStore.rawStopFor(ctx, today) }.getOrNull()))) {
+        if (liveExpired(l, today, anchorsOn(rawStop(ctx, today), splitOn(ctx, today)))) {
             sp(ctx).edit().remove(K_LIVE).apply()
             return null
         }
         return l
     }
 
-    /** Switches the override on at [ll] for the place in effect today. */
+    /** Switches the override on at [ll] for the place in effect now (on a move day, the destination once you've left). */
     fun setLive(ctx: Context, ll: LL) {
         val today = LocalDate.now()
-        val anchor = anchorOf(runCatching { TravelStore.rawStopFor(ctx, today) }.getOrNull())
+        val anchor = liveAnchor(rawStop(ctx, today), splitOn(ctx, today), System.currentTimeMillis() / 1000)
         sp(ctx).edit().putString(K_LIVE, Live(ll.lat, ll.lon, today, anchor).toJson()).apply()
         changed(ctx)
     }
@@ -148,6 +180,14 @@ object Stays {
     fun clearLive(ctx: Context) {
         sp(ctx).edit().remove(K_LIVE).apply()
         changed(ctx)
+    }
+
+    /** After a re-read itinerary moved stops to new keys: the override follows its stop. */
+    fun remapLive(ctx: Context, moves: Map<String, String>) {
+        if (moves.isEmpty()) return
+        val l = Live.fromJson(sp(ctx).getString(K_LIVE, null)) ?: return
+        val n = remapLive(l, moves)
+        if (n != l) sp(ctx).edit().putString(K_LIVE, n.toJson()).apply()
     }
 
     /** The live override as a stay on [date] for the place [stop] (null = home), when it applies. */

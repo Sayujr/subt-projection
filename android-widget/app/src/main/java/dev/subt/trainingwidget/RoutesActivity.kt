@@ -93,8 +93,11 @@ class RoutesActivity : Activity() {
         val u = i?.data ?: return
         if (u.scheme != "trainingtoday" || u.host != "localhost" || u.path != "/strava") return
         val code = u.getQueryParameter("code"); val state = u.getQueryParameter("state"); val err = u.getQueryParameter("error")
+        val scope = u.getQueryParameter("scope")
+        // the code is used once: don't run it again on rotation
+        setIntent(Intent(this, RoutesActivity::class.java))
         Thread {
-            val msg = runCatching { RouteApis.stravaFinish(this, code, state, err) }.getOrElse { "Strava: ${ErrText.shown("RoutesActivity strava", it, "couldn't connect · try again")}" }
+            val msg = runCatching { StravaRoutes.finish(applicationContext, code, state, err, scope) }.getOrElse { "Strava: ${ErrText.shown("RoutesActivity strava", it, "couldn't connect · try again")}" }
             runOnUiThread { ui.toast(msg); if (sel != null) compute() }
         }.start()
     }
@@ -501,7 +504,13 @@ class RoutesActivity : Activity() {
         val b = AlertDialog.Builder(this).setTitle("Where you stay in ${p.label}").setView(box)
             .setPositiveButton("Search") { _, _ -> search(p, et.text.toString().trim()) }
             .setNeutralButton("Where I am now") { _, _ -> withFix { ll -> if (ll == null) ui.toast("No location fix") else { RouteStore.saveStay(this, p.key, ll, "Saved spot"); compute() } } }
-        if (RouteStore.stay(this, p.key) != null) b.setNegativeButton("Use city centre") { _, _ -> RouteStore.clearStay(this, p.key); compute() }
+        // its own stay or one reused from an earlier stop in the same city: either can go back to the city centre
+        val stop = p.stop
+        val hasStay = RouteStore.stay(this, p.key) != null || (stop != null && runCatching { Stays.saved(this, stop) }.getOrNull() != null)
+        if (hasStay) b.setNegativeButton("Use city centre") { _, _ ->
+            if (stop != null) Stays.clear(this, stop) else RouteStore.clearStay(this, p.key)
+            compute()
+        }
         b.show()
     }
 

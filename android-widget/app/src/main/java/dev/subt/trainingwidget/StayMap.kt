@@ -11,6 +11,7 @@ import android.os.Looper
 import android.util.LruCache
 import android.view.MotionEvent
 import android.view.View
+import java.io.File
 import java.net.URL
 import java.util.concurrent.Executors
 import kotlin.math.PI
@@ -43,8 +44,67 @@ object TileMath {
 }
 
 /**
+ * OpenStreetMap tiles on the phone (filesDir/osmtiles): kept 30 days and at most [MAX_BYTES], the oldest deleted first, so the pin map
+ * doesn't download the same tiles every time it opens. Only tile numbers ever leave the phone.
+ */
+object OsmTileDisk {
+    const val MAX_BYTES = 30L * 1024 * 1024
+    const val MAX_AGE_MS = 30L * 86_400_000L
+
+    /** One cached file: name, size, when it was downloaded. */
+    data class Entry(val name: String, val bytes: Long, val at: Long)
+
+    fun fileName(z: Int, x: Int, y: Int) = "$z-$x-$y.png"
+
+    /** Fresh enough to use: downloaded less than [MAX_AGE_MS] ago (a file dated in the future counts as fresh). */
+    fun fresh(at: Long, now: Long, maxAgeMs: Long = MAX_AGE_MS): Boolean = now - at < maxAgeMs
+
+    /** The files to delete: every expired one, then the oldest until the rest fit in [maxBytes]. */
+    fun toDelete(files: List<Entry>, now: Long, maxBytes: Long = MAX_BYTES, maxAgeMs: Long = MAX_AGE_MS): List<String> {
+        val out = ArrayList<String>()
+        val keep = ArrayList<Entry>()
+        for (f in files) if (fresh(f.at, now, maxAgeMs)) keep += f else out += f.name
+        var total = keep.sumOf { it.bytes }
+        for (f in keep.sortedBy { it.at }) {
+            if (total <= maxBytes) break
+            out += f.name; total -= f.bytes
+        }
+        return out
+    }
+
+    private fun dir(ctx: Context) = File(ctx.filesDir, "osmtiles").apply { mkdirs() }
+
+    /** The cached tile, or null when it isn't there, is too old or can't be read. */
+    fun read(ctx: Context, z: Int, x: Int, y: Int): Bitmap? = runCatching {
+        val f = File(dir(ctx), fileName(z, x, y))
+        if (!f.isFile) return null
+        if (!fresh(f.lastModified(), System.currentTimeMillis())) { f.delete(); return null }
+        BitmapFactory.decodeFile(f.path) ?: run { f.delete(); null }
+    }.getOrNull()
+
+    /** Saves a downloaded tile (temp file first, so a failed write never leaves half a tile), then trims the folder. */
+    fun write(ctx: Context, z: Int, x: Int, y: Int, bytes: ByteArray) {
+        runCatching {
+            val d = dir(ctx)
+            val f = File(d, fileName(z, x, y))
+            val tmp = File(d, f.name + ".tmp")
+            tmp.writeBytes(bytes)
+            if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) tmp.delete() }
+            trim(d)
+        }
+    }
+
+    private fun trim(d: File) = runCatching {
+        val files = d.listFiles()?.filter { it.isFile && it.name.endsWith(".png") } ?: return@runCatching
+        val gone = toDelete(files.map { Entry(it.name, it.length(), it.lastModified()) }, System.currentTimeMillis()).toSet()
+        for (f in files) if (f.name in gone) f.delete()
+    }
+}
+
+/**
  * "Drop a pin": a plain OpenStreetMap map. Drag to move it, tap to put the pin there, + / − to zoom; the pin is always the centre
- * ([center]). Tiles come from tile.openstreetmap.org with a generic app name (light use, kept in memory, never logged); the
+ * ([center]). Tiles come from tile.openstreetmap.org with a generic app name (light use, kept in memory and on disk for 30 days
+ * ([OsmTileDisk]), never logged); the
  * attribution is drawn on the map.
  */
 class PinMapView(ctx: Context, lat: Double, lon: Double, var zoom: Int) : View(ctx) {
@@ -134,15 +194,19 @@ class PinMapView(ctx: Context, lat: Double, lon: Double, var zoom: Int) : View(c
     private fun tile(z: Int, x: Int, y: Int): Bitmap? {
         val key = "$z/$x/$y"
         cache.get(key)?.let { return it }
-        if (Net.offline) return null
         synchronized(loading) { if (!loading.add(key)) return null }
+        val app = context.applicationContext
         pool.execute {
-            val bmp = runCatching {
+            // the copy on the phone first (also offline), else one download, kept for next time
+            val bmp = OsmTileDisk.read(app, z, x, y) ?: if (Net.offline) null else runCatching {
                 val conn = Net.open(URL("https://tile.openstreetmap.org/$key.png"))
                 try {
                     conn.connectTimeout = 10_000; conn.readTimeout = 15_000
                     conn.setRequestProperty("User-Agent", StaySearch.USER_AGENT)
-                    if (conn.responseCode in 200..299) conn.inputStream.use { BitmapFactory.decodeStream(it) } else null
+                    if (conn.responseCode in 200..299) {
+                        val bytes = conn.inputStream.use { it.readBytes() }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.also { OsmTileDisk.write(app, z, x, y, bytes) }
+                    } else null
                 } finally { conn.disconnect() }
             }.getOrNull()
             if (bmp != null) cache.put(key, bmp)
@@ -153,7 +217,7 @@ class PinMapView(ctx: Context, lat: Double, lon: Double, var zoom: Int) : View(c
     }
 
     companion object {
-        /** A few screens of tiles in memory for this session; nothing is written to disk. */
+        /** A few screens of tiles in memory for this session (the disk copy is [OsmTileDisk]). */
         private val cache = LruCache<String, Bitmap>(48)
         /** Two downloads at a time (OpenStreetMap's tile policy: light use only). */
         private val pool = Executors.newFixedThreadPool(2)

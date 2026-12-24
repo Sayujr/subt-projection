@@ -152,7 +152,7 @@ object Travel {
             ?.let { s.copy(lat = it.lat, lon = it.lon, zone = it.zone) } ?: s
     }
 
-    /** "Los Angeles, CA" → "Los Angeles" (the name part for the place search) and "CA" (the region, or null). */
+    /** "Town A, CA" → "Town A" (the name part for the place search) and "CA" (the region, or null). */
     fun splitCity(city: String): Pair<String, String?> {
         val parts = city.split(',').map { it.trim() }.filter { it.isNotEmpty() }
         return (parts.firstOrNull() ?: city.trim()) to parts.getOrNull(1)
