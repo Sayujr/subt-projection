@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -13,7 +15,7 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 /**
- * The periodic gym check (every 30 minutes, the shortest WorkManager allows is 15): gym after the run, closing heads-up with
+ * The periodic gym check (every 60 minutes; the shortest WorkManager allows is 15): gym after the run, closing heads-up with
  * leave-by, last call, special days, motivation and load notices. It judges from the caches, so it needs no network; Hevy is
  * refreshed (read-only) when its cache is over 20 minutes old and the network is there.
  */
@@ -44,6 +46,8 @@ class GymCheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
             }
             runCatching { NotifyExtras.run(ctx) }
             runCatching { IcuUndo.notifyChanges(ctx) }
+            // the closing heads-up and last call are short windows: one check on time for the next of them today
+            runCatching { GymSchedule.chainClosing(ctx) }.onFailure { DebugLog.error("gym closing check not queued", it) }
         } finally {
             running.set(false)
         }
@@ -56,7 +60,11 @@ class GymCheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
 }
 
 object GymSchedule {
+    /** The job's name is kept from when it ran every 30 minutes, so the existing job is updated, not doubled. */
     private const val PERIODIC = "gym-check-30m"
+    /** Version of the job's rules: raised when they change (2: every 60 minutes), so an existing job is updated once. */
+    private const val PERIODIC_VERSION = 2
+    const val EVERY_MIN = 60L
 
     /** [update] = the [WifiOnly] setting changed: replace the job's network rule (otherwise an existing job is kept). */
     fun ensure(ctx: Context, update: Boolean = false) {
@@ -65,9 +73,35 @@ object GymSchedule {
         if (!any) { wm.cancelUniqueWork(PERIODIC); return }
         val c = Constraints.Builder().setRequiresBatteryNotLow(true)
         if (WifiOnly.on(ctx)) c.setRequiredNetworkType(NetworkType.UNMETERED)
-        val req = PeriodicWorkRequestBuilder<GymCheckWorker>(30, TimeUnit.MINUTES).setConstraints(c.build()).build()
-        wm.enqueueUniquePeriodicWork(PERIODIC, if (update) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP, req)
+        val req = PeriodicWorkRequestBuilder<GymCheckWorker>(EVERY_MIN, TimeUnit.MINUTES).setConstraints(c.build()).build()
+        val outdated = RefreshPrefs.workOutdated(ctx, PERIODIC, PERIODIC_VERSION)
+        wm.enqueueUniquePeriodicWork(PERIODIC, if (update || outdated) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP, req)
+        if (outdated) RefreshPrefs.markWork(ctx, PERIODIC, PERIODIC_VERSION)
     }
 
-    fun cancel(ctx: Context) = WorkManager.getInstance(ctx).cancelUniqueWork(PERIODIC)
+    private const val CLOSING = "gym-closing"
+
+    /**
+     * On a day with a gym session still to do: one check just after the next closing-notice time today ([GymClosing]), so the heads-up and
+     * the last call land on time with the hourly check. Needs no network; a check already waiting for that time is left alone.
+     */
+    fun chainClosing(ctx: Context) {
+        val now = java.time.LocalDateTime.now()
+        val nowMin = now.hour * 60 + now.minute
+        val next = GymClosing.nextAfter(GymClosing.times(ctx), nowMin) ?: return
+        val atMs = now.toLocalDate().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() + next * 60_000L + 30_000L
+        val nowMs = System.currentTimeMillis()
+        val queued = RefreshPrefs.long(ctx, "gym_closing_at")
+        if (queued > nowMs && Math.abs(queued - atMs) < 60_000L) return
+        RefreshPrefs.setLong(ctx, "gym_closing_at", atMs)
+        WorkManager.getInstance(ctx).enqueueUniqueWork(
+            CLOSING, ExistingWorkPolicy.APPEND_OR_REPLACE,
+            OneTimeWorkRequestBuilder<GymCheckWorker>().setInitialDelay((atMs - nowMs).coerceAtLeast(30_000L), TimeUnit.MILLISECONDS).build(),
+        )
+    }
+
+    fun cancel(ctx: Context) {
+        WorkManager.getInstance(ctx).cancelUniqueWork(PERIODIC)
+        WorkManager.getInstance(ctx).cancelUniqueWork(CLOSING)
+    }
 }

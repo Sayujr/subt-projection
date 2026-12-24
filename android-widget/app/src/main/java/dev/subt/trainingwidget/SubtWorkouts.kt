@@ -167,6 +167,30 @@ object SubtWorkouts {
     /** How far back the HR rule is read (the charts show about 18 months). */
     const val HISTORY_DAYS = 560L
 
+    /** After a full scan, the background refresh lists only this many recent days and keeps the reps before them. */
+    const val SCAN_WINDOW_DAYS = 30L
+    /** A full scan (the whole [HISTORY_DAYS]) at least this often, so renamed or deleted old runs drop out; the Analysis refresh is always full. */
+    const val FULL_SCAN_MS = 7 * 24 * 3600_000L
+
+    /**
+     * Whether the refresh lists the whole history: nothing cached or scanned yet, the last full scan is over a week old, or a forced refresh
+     * (the widget's refresh, a change you made) with the last full scan over a day old. The SubT Analysis refresh is always a full scan.
+     */
+    fun fullScanDue(force: Boolean, haveReps: Boolean, haveScanned: Boolean, lastFullAt: Long, nowMs: Long): Boolean {
+        val age = nowMs - lastFullAt
+        return !haveReps || !haveScanned || age !in 0 until FULL_SCAN_MS || (force && age !in 0 until 24 * 3600_000L)
+    }
+
+    /**
+     * The cached reps a scan keeps. Full scan ([windowFrom] null): reps of runs still listed and not read again. Windowed scan: reps before
+     * [windowFrom] (back to [historyFrom]) stay as they are, unless their run was read again; in the window, the full-scan rule.
+     */
+    fun keepCached(cached: List<SubtRep>, listed: Set<String>, readAgain: Set<String>, windowFrom: String?, historyFrom: String): List<SubtRep> =
+        cached.filter { r ->
+            if (windowFrom != null && r.date < windowFrom) r.date >= historyFrom && r.activityId !in readAgain
+            else r.activityId in listed && r.activityId !in readAgain
+        }
+
     /** Pace change per month (negative = faster) over the last six regular months, or null. */
     fun trend(months: List<SubtMonth>): Double? = Charts.subtTrendPerMonth(months)
 }

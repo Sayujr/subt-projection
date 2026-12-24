@@ -69,7 +69,8 @@ object StrydCpAlert {
         val creds = Prefs.credentials(ctx) ?: return
         sp(ctx).edit().putLong("checked", now).apply()
         val today = LocalDate.now()
-        val runs = IcuApi(creds).fetchActivitiesRaw(today.minusDays(14), today)
+        // the background refresh's own activity list when it covers these days, else one read
+        val runs = (RefreshShared.activities(ctx, today.minusDays(14), today) ?: IcuApi(creds).fetchActivitiesRaw(today.minusDays(14), today))
             .filter { it.optString("type").contains("Run", ignoreCase = true) }
         val withStryd = runs.map { it.optString("start_date_local") to parse(if (it.has("StrydCP") && !it.isNull("StrydCP")) it.opt("StrydCP") else null) }
         val stryd = latest(withStryd) ?: return

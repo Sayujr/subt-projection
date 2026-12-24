@@ -166,6 +166,56 @@ object StepsCheck {
         return Read(st, out, tl)
     }
 
+    // ---------------------------------------------------------------- reading less (raw records for the last days only)
+
+    /** Raw records are read again for this many days (today and the 7 before: the walks from steps and their split need only those). */
+    const val RAW_DAYS = 8
+
+    /**
+     * First day whose raw records are read: the whole [DAYS] window the first time ([fullDone] false) or with no earlier read; else the
+     * last [RAW_DAYS] days, reaching back to the day of the last read ([lastRead]: read before that day ended, so not final) after a gap.
+     */
+    fun rawFrom(today: LocalDate, lastRead: LocalDate?, fullDone: Boolean): LocalDate {
+        val first = today.minusDays(DAYS.toLong() - 1)
+        if (!fullDone || lastRead == null) return first
+        return maxOf(first, minOf(today.minusDays(RAW_DAYS.toLong() - 1), lastRead))
+    }
+
+    /** A kept day with Health Connect's aggregate read again ([agg]): the count stays the lower of the deduped total and the aggregate. */
+    fun withAggregate(d: Day, agg: Int?): Day {
+        val a = agg?.takeIf { it > 0 } ?: return d
+        val count = lowerOf(d.deduped, a)
+        if (count <= 0) return d
+        val doubled = d.doubled || (d.deduped > 0 && a >= DOUBLED_RATIO * d.deduped)
+        return d.copy(count = count, aggregate = a, doubled = doubled)
+    }
+
+    /**
+     * Like [read], with raw records only from [rawFrom]: older days of [from]..[to] are the [kept] ones (finished, read raw before) with the
+     * aggregate read again, or from the aggregate alone when none was kept. One aggregate read covers the whole window.
+     */
+    fun readSplit(src: HcStepsSource, from: LocalDate, rawFrom: LocalDate, to: LocalDate, kept: Map<LocalDate, Day>, zone: ZoneId = ZoneId.systemDefault()): Read {
+        val st = src.status()
+        if (st != HcStepsSource.Status.OK) return Read(st, emptyMap())
+        val raw = src.records(rawFrom, to)
+        val agg = runCatching { src.aggregate(from, to) }.getOrDefault(emptyMap())
+        val out = sortedMapOf<LocalDate, Day>()
+        var d = from
+        while (!d.isAfter(to)) {
+            val one: Day? = if (d.isBefore(rawFrom)) kept[d]?.let { withAggregate(it, agg[d]) } ?: day(d, emptyList(), agg[d], zone)
+                else day(d, raw, agg[d], zone)
+            one?.let { out[d] = it }
+            d = d.plusDays(1)
+        }
+        val tl = HashMap<LocalDate, WalkSplit.Timeline>()
+        for (k in 0..PastWalks.DAYS_BACK) {
+            val td = to.minusDays(k.toLong())
+            if (td.isBefore(rawFrom)) break
+            runCatching { WalkSplit.timeline(td, raw, zone) }.getOrNull()?.let { tl[td] = it }
+        }
+        return Read(st, out, tl)
+    }
+
     /** "Garmin" when the counts come from Garmin Connect, else "Health Connect". */
     fun sourceName(garmin: Boolean) = if (garmin) "Garmin" else "Health Connect"
 

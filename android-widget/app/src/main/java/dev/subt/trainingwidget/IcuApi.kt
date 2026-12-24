@@ -25,19 +25,63 @@ class IcuApi(private val creds: Credentials) {
         today: LocalDate = LocalDate.now(), historyDays: Long = 42,
         /** Finished days whose intervals.icu Form is already cached (date -> Fitness, Fatigue, Form): not fetched again. */
         knownForms: Map<String, Triple<Double, Double, Double>> = emptyMap(),
-    ): Snapshot {
+    ): Snapshot = fetchSnapshotSplit(today, historyDays, knownForms).snapshot
+
+    /**
+     * A refresh's result: the [snapshot] (always the full structure), the [raw] lists it was built from (kept for the next fast refresh),
+     * whether it was [fast] (only the recent windows read), and whether a [newActivity] appeared since the kept lists.
+     */
+    class SplitResult(val snapshot: Snapshot, val raw: RefreshSplit.Raw, val fast: Boolean, val newActivity: Boolean)
+
+    /**
+     * The snapshot, as [fetchSnapshot]. With [wantFast] and [cached] lists from a full refresh earlier today, only the recent part of the
+     * wellness, activity and calendar lists is read and spliced into them ([RefreshSplit]); the power curve is taken from them. A new
+     * activity, or lists that don't cover what is needed now, make it a full refresh.
+     */
+    fun fetchSnapshotSplit(
+        today: LocalDate = LocalDate.now(), historyDays: Long = 42,
+        knownForms: Map<String, Triple<Double, Double, Double>> = emptyMap(),
+        cached: RefreshSplit.Raw? = null, wantFast: Boolean = false,
+    ): SplitResult {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
         val todayStr = today.toString()
         val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val sunday = monday.plusDays(6)
         val lastMonday = monday.minusDays(7)
+        val startedAt = System.currentTimeMillis()
+
+        // ---- The windows: full lists, and the recent part a fast refresh reads again
+        val wellFrom = today.minusDays(historyDays - 1).toString()
+        val actFrom = minOf(lastMonday, today.minusDays(89)).toString()
+        val actTo = today.plusDays(1).toString()
+        val recentFrom = today.minusDays(RefreshSplit.FAST_DAYS)
+        val recentStr = recentFrom.toString()
+        val idOf = { o: JSONObject -> RefreshSplit.idOf(o) }
+        val dateOf = { o: JSONObject -> date(o) }
+        val wellDateOf = { o: JSONObject -> RefreshSplit.wellDate(o) }
+        val sameAthlete = cached?.takeIf { it.athlete == creds.athleteId }
+        val kept = sameAthlete?.takeIf { wantFast && it.day == todayStr }
+        var fast = kept != null && RefreshSplit.covers(kept.actFrom, kept.actTo, actFrom, actTo) && RefreshSplit.covers(kept.wellFrom, kept.wellTo, wellFrom, todayStr)
+
+        // ---- Activities first: a fast refresh reads the recent ones only, and a new one makes it a full refresh
+        var activityList: List<JSONObject>? = null
+        var newActivity = false
+        if (fast && kept != null) {
+            val fresh = getArray("/athlete/$ath/activities", mapOf("oldest" to recentFrom.minusDays(1).toString(), "newest" to actTo)).objects()
+            newActivity = RefreshSplit.hasNew(kept.activities, fresh, recentStr, dateOf, idOf)
+            if (newActivity) fast = false
+            else activityList = RefreshSplit.splice(kept.activities, fresh, recentStr, actTo, actFrom, actTo, dateOf, idOf)
+        }
 
         // ---- Fitness / fatigue history + wellness
-        val wellness = getArray(
+        val wellnessList: List<JSONObject> = if (fast && kept != null) {
+            val fresh = getArray("/athlete/$ath/wellness", mapOf("oldest" to recentFrom.minusDays(1).toString(), "newest" to todayStr)).objects()
+            RefreshSplit.splice(kept.wellness, fresh, recentStr, todayStr, wellFrom, todayStr, wellDateOf, wellDateOf)
+        } else getArray(
             "/athlete/$ath/wellness",
-            mapOf("oldest" to today.minusDays(historyDays - 1).toString(), "newest" to todayStr),
-        )
-        val rawDays = wellness.objects().mapNotNull { o ->
+            mapOf("oldest" to wellFrom, "newest" to todayStr),
+        ).objects()
+        val rawDays = wellnessList.mapNotNull { o ->
             val ctl = o.optNum("ctl") ?: return@mapNotNull null
             val atl = o.optNum("atl") ?: return@mapNotNull null
             Day(
@@ -90,20 +134,29 @@ class IcuApi(private val creds: Credentials) {
         val nextARace = raceEvents.filter { it.optString("category") == "RACE_A" }
             .mapNotNull { runCatching { LocalDate.parse(date(it)) }.getOrNull() }.filter { !it.isBefore(today) }.minOrNull()
         val fetchTo = PlanHorizon.fetchTo(today, nextARace)
-        val events = getArray(
-            "/athlete/$ath/events",
-            mapOf("oldest" to monday.toString(), "newest" to fetchTo.plusDays(1).toString()),
-        ).objects().filter {
-            val cat = it.optString("category")
-            (cat == "WORKOUT" || cat.startsWith("RACE")) && it.optLong("id") !in BuildPending.hidden
+        // One calendar list for the plan (from Monday) and the doubles history (the last 56 days): workouts and races only
+        val evFrom = today.minusDays(56).toString()
+        val evTo = fetchTo.plusDays(1).toString()
+        val planned = { o: JSONObject -> val cat = o.optString("category"); cat == "WORKOUT" || cat.startsWith("RACE") }
+        val eventList: List<JSONObject> = if (fast && kept != null && RefreshSplit.covers(kept.evFrom, kept.evTo, evFrom, evTo)) {
+            val ahead = today.plusDays(RefreshSplit.FAST_AHEAD)
+            val fresh = getArray("/athlete/$ath/events", mapOf("oldest" to recentFrom.minusDays(1).toString(), "newest" to ahead.plusDays(1).toString()))
+                .objects().filter(planned)
+            RefreshSplit.splice(kept.events, fresh, recentStr, ahead.toString(), evFrom, evTo, dateOf, idOf)
+        } else getArray("/athlete/$ath/events", mapOf("oldest" to evFrom, "newest" to evTo)).objects().filter(planned)
+        val events = eventList.filter {
+            date(it) >= monday.toString() && it.optLong("id") !in BuildPending.hidden
         }.sortedBy { it.optString("start_date_local") }
         val planEnd = PlanHorizon.planEnd(today, events.map { date(it) }, fetchTo)
         val projectTo = PlanHorizon.projectTo(today, sunday, raceDates, planEnd, fetchTo)
 
-        val activities = getArray(
+        val actList: List<JSONObject> = activityList ?: getArray(
             "/athlete/$ath/activities",
-            mapOf("oldest" to minOf(lastMonday, today.minusDays(89)).toString(), "newest" to today.plusDays(1).toString()),
-        ).objects().sortedBy { it.optString("start_date_local") }
+            mapOf("oldest" to actFrom, "newest" to actTo),
+        ).objects()
+        // a full read compared with the lists kept last time (any day): an activity since then refreshes the PBs too
+        if (activityList == null && !newActivity && sameAthlete != null) newActivity = RefreshSplit.hasNew(sameAthlete.activities, actList, recentStr, dateOf, idOf)
+        val activities = actList.sortedBy { it.optString("start_date_local") }
 
         // Run aerobic metrics (HR drift, efficiency) over ~90 days
         val runs = activities.filter { it.optString("type").contains("Run", ignoreCase = true) }.map {
@@ -198,8 +251,9 @@ class IcuApi(private val creds: Credentials) {
 
         val proj = projections.entries.filter { it.key > todayStr }.sortedBy { it.key }
             .map { Day(it.key, it.value.first, it.value.second) }
-        val weight = wellness.objects().sortedBy { it.optString("id") }.mapNotNull { it.optNum("weight")?.takeIf { w -> w > 25 } }.lastOrNull()
-        val curveCp = runCatching { fetchCurveCp(ath) }.getOrNull()
+        val weight = wellnessList.sortedBy { it.optString("id") }.mapNotNull { it.optNum("weight")?.takeIf { w -> w > 25 } }.lastOrNull()
+        // the 90-day power curve changes only with a new activity: a fast refresh keeps the last full one's
+        val curveCp = if (fast && kept != null) kept.curveCp else runCatching { fetchCurveCp(ath) }.getOrNull()
         // Doubles: two planned runs on a day (the later, or lighter, one is the second). Last 8 weeks give "you did N of M".
         val isRun = { e: JSONObject -> e.optString("category") == "WORKOUT" && e.optString("type").contains("Run", ignoreCase = true) }
         val doubles = events.filter(isRun).filter { date(it) >= todayStr }.groupBy { date(it) }
@@ -207,16 +261,23 @@ class IcuApi(private val creds: Credentials) {
             .map { (d, l) -> PlannedDouble(d, l.sortedBy { it.optString("start_date_local") }.drop(1).sumOf { it.optNum("icu_training_load") ?: 0.0 }) }
             .sortedBy { it.date }
         val doubleHistory = runCatching {
-            val pastEvents = getArray("/athlete/$ath/events", mapOf("oldest" to today.minusDays(56).toString(), "newest" to todayStr))
-                .objects().filter(isRun)
+            val pastEvents = eventList.filter { date(it) in evFrom..todayStr }.filter(isRun)
             val pairedAll = activities.mapNotNull { it.optNum("paired_event_id")?.toLong() }.toSet()
             val pastDays = pastEvents.filter { date(it) < todayStr }.groupBy { date(it) }.filter { it.value.size >= 2 }
             pastDays.size.let { planned -> pastDays.count { (_, l) -> l.all { it.optLong("id") in pairedAll } } to planned }
         }.getOrNull()
         FormCalc.percent = formPercent
         LoadFactors.current = factors
-        return Snapshot(System.currentTimeMillis(), todayStr, days, todays, week, lastWeekLoad, races, proj, runs, weight ?: athleteWeight, runFtp, curveCp, ahead, planEnd?.toString(), doubles, doubleHistory,
+        val snapshot = Snapshot(System.currentTimeMillis(), todayStr, days, todays, week, lastWeekLoad, races, proj, runs, weight ?: athleteWeight, runFtp, curveCp, ahead, planEnd?.toString(), doubles, doubleHistory,
             formPercent = formPercent, weekLoads = weekLoads, loadFactors = factors)
+        val raw = RefreshSplit.Raw(
+            day = todayStr, fullAt = if (fast && kept != null) kept.fullAt else startedAt, savedAt = System.currentTimeMillis(), historyDays = historyDays,
+            wellFrom = wellFrom, wellTo = todayStr, wellness = wellnessList,
+            evFrom = evFrom, evTo = evTo, events = eventList,
+            actFrom = actFrom, actTo = actTo, activities = actList,
+            curveCp = curveCp, athlete = creds.athleteId,
+        )
+        return SplitResult(snapshot, raw, fast, newActivity)
     }
 
     /** One activity from the full-history listing: just what the load fill needs. [load] null = missing. */
@@ -238,14 +299,20 @@ class IcuApi(private val creds: Credentials) {
      */
     fun fetchPastDays(start: LocalDate, end: LocalDate): Pair<List<Workout>, List<ActRow>> {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        val eventsRaw = getArray("/athlete/$ath/events", mapOf("oldest" to start.toString(), "newest" to end.plusDays(1).toString())).objects()
+        val actsRaw = getArray("/athlete/$ath/activities", mapOf("oldest" to start.toString(), "newest" to end.plusDays(1).toString())).objects()
+        return pastDaysOf(eventsRaw, actsRaw, start, end)
+    }
+
+    /** [fetchPastDays] from lists already read (the refresh's shared lists, [RefreshShared]); no network. */
+    fun pastDaysOf(eventsRaw: List<JSONObject>, actsRaw: List<JSONObject>, start: LocalDate, end: LocalDate): Pair<List<Workout>, List<ActRow>> {
         val s = start.toString()
         val e = end.toString()
-        val events = getArray("/athlete/$ath/events", mapOf("oldest" to s, "newest" to end.plusDays(1).toString())).objects().filter {
+        val events = eventsRaw.filter {
             val cat = it.optString("category")
             (cat == "WORKOUT" || cat.startsWith("RACE")) && date(it) in s..e && it.optLong("id") !in BuildPending.hidden
         }.sortedBy { it.optString("start_date_local") }
-        val acts = getArray("/athlete/$ath/activities", mapOf("oldest" to s, "newest" to end.plusDays(1).toString()))
-            .objects().filter { date(it) in s..e }.sortedBy { it.optString("start_date_local") }
+        val acts = actsRaw.filter { date(it) in s..e }.sortedBy { it.optString("start_date_local") }
         val rows = acts.filter { it.has("start_date_local") && !it.has("_note") && it.optString("id").isNotBlank() }
             .map { ActRow(it.optString("id"), if (it.isNull("type")) "" else it.optString("type"), if (it.isNull("name")) "" else it.optString("name"),
                 date(it), if (it.isNull("icu_training_load")) null else it.optNum("icu_training_load")?.roundToInt(),
@@ -453,12 +520,19 @@ class IcuApi(private val creds: Credentials) {
      * run that hit 155+ bpm (HR rule); from the switch month, reps from named SubT workouts (3-6-10).
      * Runs already read ([scanned]) aren't fetched again, except the last few days.
      */
-    fun fetchSubtReps(today: LocalDate = LocalDate.now(), cached: List<SubtRep> = emptyList(), scanned: Set<String> = emptySet()): SubtScan {
+    fun fetchSubtReps(
+        today: LocalDate = LocalDate.now(), cached: List<SubtRep> = emptyList(), scanned: Set<String> = emptySet(),
+        /** null: list the whole history (a full scan). Else list only the last this many days and keep the cached reps before them. */
+        windowDays: Long? = null,
+    ): SubtScan {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
         val switch = SubtWorkouts.fetchFrom().toString()
+        val historyFrom = today.minusDays(SubtWorkouts.HISTORY_DAYS)
+        // a windowed scan lists a day more than it replaces, so a run on the first day is never lost to the list's edge
+        val windowFrom = windowDays?.let { maxOf(historyFrom, today.minusDays(it)) }
         val acts = getArray(
             "/athlete/$ath/activities",
-            mapOf("oldest" to today.minusDays(SubtWorkouts.HISTORY_DAYS).toString(), "newest" to today.plusDays(1).toString()),
+            mapOf("oldest" to (windowFrom?.minusDays(1) ?: historyFrom).toString(), "newest" to today.plusDays(1).toString()),
         ).objects().filter { it.optString("type").contains("Run", ignoreCase = true) }
             .filter { a ->
                 if (date(a) < switch) (a.optNum("max_heartrate") ?: 999.0) >= 155   // no lap can average 155+ otherwise
@@ -468,7 +542,7 @@ class IcuApi(private val creds: Credentials) {
         val ids = acts.map { it.optString("id") }.toSet()
         val toFetch = acts.filter { it.optString("id") !in scanned || date(it) >= recent }
         val fetchIds = toFetch.map { it.optString("id") }.toSet()
-        val keep = cached.filter { it.activityId in ids && it.activityId !in fetchIds }
+        val keep = SubtWorkouts.keepCached(cached, ids, fetchIds, windowFrom?.toString(), historyFrom.toString())
         val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
         try {
             val futures = toFetch.map { act ->
@@ -500,7 +574,8 @@ class IcuApi(private val creds: Credentials) {
             }
             val got = futures.mapNotNull { it.get() }
             val reps = (keep + got.flatMap { it.second }).sortedWith(compareBy({ it.date }, { it.activityId }, { it.index }))
-            return SubtScan(reps, (scanned intersect ids) + got.map { it.first })
+            val stillScanned = if (windowFrom == null) scanned intersect ids else scanned
+            return SubtScan(reps, stillScanned + got.map { it.first })
         } finally {
             pool.shutdown()
         }

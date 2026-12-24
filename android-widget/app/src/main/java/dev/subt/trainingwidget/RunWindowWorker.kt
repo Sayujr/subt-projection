@@ -48,15 +48,23 @@ object RunWindowSchedule {
     private const val K_NEXT = "rw_chain_next"
     private const val K_WATCH_NEXT = "rw_watch_next"
 
-    /** Network rule for the forecast checks: any network, or Wi-Fi only when [WifiOnly] is on. */
-    private fun net(ctx: Context): Constraints = Constraints.Builder().setRequiredNetworkType(WifiOnly.networkType(ctx)).build()
+    /**
+     * Rules for the forecast checks: any network, or Wi-Fi only when [WifiOnly] is on; and not while the battery is low (the forecast can
+     * wait; the heads-up check, which needs no network, keeps its time).
+     */
+    private fun net(ctx: Context): Constraints = Constraints.Builder().setRequiredNetworkType(WifiOnly.networkType(ctx)).setRequiresBatteryNotLow(true).build()
+
+    /** Version of the 3-hourly job's rules: raised when they change (2: battery not low), so an existing job is updated once. */
+    private const val PERIODIC_VERSION = 2
 
     /** The 3-hourly job is on while a location is set. [update] = the [WifiOnly] setting changed: replace the job's network rule. */
     fun ensure(ctx: Context, update: Boolean = false) {
         val wm = WorkManager.getInstance(ctx)
         if (!RunWindows.hasLocation(ctx)) { wm.cancelUniqueWork(PERIODIC); return }
         val req = PeriodicWorkRequestBuilder<RunWindowWorker>(3, TimeUnit.HOURS).setConstraints(net(ctx)).build()
-        wm.enqueueUniquePeriodicWork(PERIODIC, if (update) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP, req)
+        val outdated = RefreshPrefs.workOutdated(ctx, PERIODIC, PERIODIC_VERSION)
+        wm.enqueueUniquePeriodicWork(PERIODIC, if (update || outdated) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP, req)
+        if (outdated) RefreshPrefs.markWork(ctx, PERIODIC, PERIODIC_VERSION)
     }
 
     /** On a run day, queue the next hourly check (once: a check already waiting is left alone). */

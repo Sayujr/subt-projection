@@ -6,7 +6,7 @@ import java.time.LocalDate
 
 /**
  * Daily steps on the device, from intervals.icu wellness (read with the app's intervals.icu key; nothing new to allow). The last three weeks
- * are fetched on every refresh; the whole history (for the best streaks) once a day.
+ * are fetched on every refresh (further back after a gap); the whole history (for the best streaks) once, and again only when asked.
  */
 object StepsStore {
     private fun sp(ctx: Context) = ctx.getSharedPreferences("steps", Context.MODE_PRIVATE)
@@ -16,6 +16,31 @@ object StepsStore {
     private const val HISTORY_YEARS = 6L
     private const val K_RUNS = "run_days"
     private const val K_COUNT_RUN = "count_run_day"
+    /** The whole history was read once (a successful full read before this flag existed counts too). */
+    private const val K_BACKFILL = "backfill_done"
+    private const val K_BACKFILL_TRY = "backfill_tried_at"
+    /** Days read on every refresh. */
+    const val RECENT_DAYS = 21L
+    /** After a gap, the recent read reaches back to the last read, but never further than this. */
+    private const val MAX_GAP_DAYS = 366L
+
+    /**
+     * First day of the recent read: [RECENT_DAYS] back, or from the day before the last read ([syncedAt], epoch ms) when that is further back
+     * (the phone was off or offline for weeks), at most [MAX_GAP_DAYS].
+     */
+    fun recentFrom(today: LocalDate, syncedAt: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): LocalDate {
+        val recent = today.minusDays(RECENT_DAYS)
+        if (syncedAt <= 0) return recent
+        val last = java.time.Instant.ofEpochMilli(syncedAt).atZone(zone).toLocalDate().minusDays(1)
+        return maxOf(today.minusDays(MAX_GAP_DAYS), minOf(recent, last))
+    }
+
+    /**
+     * Whether the whole history is read now: asked ([force]), or never read in full yet ([backfillDone] false and no full read time) and
+     * the last try ([triedAt]) is over a day ago (a read that keeps failing isn't repeated every hour).
+     */
+    fun backfillDue(force: Boolean, backfillDone: Boolean, fullAt: Long, triedAt: Long, nowMs: Long): Boolean =
+        force || (!backfillDone && fullAt <= 0L && nowMs - triedAt !in 0 until 24 * 3600_000L)
 
     @Volatile private var memo: Pair<String, Map<LocalDate, Int>>? = null
 
@@ -50,12 +75,17 @@ object StepsStore {
         save(ctx, m)
     }
 
-    /** Recent days every time; the whole history when it's over a day old (or [force]). Blocking. */
+    /**
+     * Recent days every time; the whole history once (6 years, for the best streaks), and again only when asked ([force]: the Steps page's
+     * refresh). Old days don't change, and a fix made in the app is stored at once. Blocking.
+     */
     fun sync(ctx: Context, creds: Credentials, force: Boolean = false) {
         val api = IcuApi(creds)
         val today = LocalDate.now()
         val fullAt = sp(ctx).getLong(K_FULL_AT, 0L)
-        if (force || System.currentTimeMillis() - fullAt > 24 * 3600_000L) {
+        val now = System.currentTimeMillis()
+        if (backfillDue(force, sp(ctx).getBoolean(K_BACKFILL, false), fullAt, sp(ctx).getLong(K_BACKFILL_TRY, 0L), now)) {
+            sp(ctx).edit().putLong(K_BACKFILL_TRY, now).apply()
             var from = today.minusYears(HISTORY_YEARS)
             val got = HashMap<String, Int>()
             var ok = true
@@ -67,12 +97,13 @@ object StepsStore {
                 from = to.plusDays(1)
             }
             merge(ctx, got)
-            if (ok) sp(ctx).edit().putLong(K_FULL_AT, System.currentTimeMillis()).apply()
+            if (ok) sp(ctx).edit().putLong(K_FULL_AT, System.currentTimeMillis()).putBoolean(K_BACKFILL, true).apply()
             if (recentOk) sp(ctx).edit().putLong(K_SYNCED_AT, System.currentTimeMillis()).apply()
         } else {
-            merge(ctx, api.fetchSteps(today.minusDays(21), today))
+            val from = recentFrom(today, syncedAt(ctx))
+            merge(ctx, api.fetchSteps(from, today))
             sp(ctx).edit().putLong(K_SYNCED_AT, System.currentTimeMillis()).apply()
-            syncRuns(ctx, api, today.minusDays(21), today)
+            syncRuns(ctx, api, from, today)
         }
     }
 
@@ -92,7 +123,9 @@ object StepsStore {
     /** Reads the runs of [from]..[to] from intervals.icu (read-only) and replaces the stored days of that range. A failed read keeps what was stored. */
     private fun syncRuns(ctx: Context, api: IcuApi, from: LocalDate, to: LocalDate) {
         runCatching {
-            val runs = api.fetchActivitiesRaw(from, to).mapNotNull { NonRunSteps.fromActivity(it) }
+            // the refresh's own activity list when it covers these days (no second read), else intervals.icu
+            val acts = RefreshShared.activities(ctx, from, to) ?: api.fetchActivitiesRaw(from, to)
+            val runs = acts.mapNotNull { NonRunSteps.fromActivity(it) }
             val m = NonRunSteps.replaceRange(runDays(ctx), from, to, NonRunSteps.perDay(runs))
             sp(ctx).edit().putString(K_RUNS, NonRunSteps.toJson(m)).apply()
         }.onFailure { DebugLog.error("run steps sync failed", it) }

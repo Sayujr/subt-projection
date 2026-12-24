@@ -25,8 +25,15 @@ class NonRunStepsTest {
         assertEquals(15000, NonRunSteps.nonRunning(15000, null))
     }
 
-    @Test fun neverBelowZero() {
-        assertEquals(0, NonRunSteps.nonRunning(9000, 12500))
+    @Test fun countBelowRunStepsShowsTheCountUpdating() {
+        // the wellness steps lag the run: the count is shown as it is (marked updating), never clamped to 0
+        assertEquals(9000, NonRunSteps.nonRunning(9000, 12500))
+        assertTrue(NonRunSteps.updating(9000, 12500))
+        assertFalse(NonRunSteps.updating(12500, 12500))
+        assertFalse(NonRunSteps.updating(9000, null))
+        assertEquals(0, NonRunSteps.nonRunning(12500, 12500))
+        assertEquals("9,000 steps · updating (12,500 run steps not in the count yet)", NonRunSteps.breakdown(9000, NonRunSteps.Day(12500, false)))
+        assertEquals(mapOf(today to 9000), NonRunSteps.nonRunningMap(mapOf(today to 9000), mapOf(today to NonRunSteps.Day(12500, false))))
     }
 
     @Test fun fieldWinsOverEstimate() {

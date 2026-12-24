@@ -31,6 +31,9 @@ object GymDay {
     /** A gym session is planned today and not logged yet. */
     fun isGymDay(ctx: Context): Boolean = state(ctx)?.let { it.gymDay && !it.done } == true
 
+    /** Hevy's cache age before a check reads it again: 20 min on a day with a gym session still to do, else 6 h (a safety net only). */
+    fun hevyMaxAgeMin(gymToDo: Boolean): Long = if (gymToDo) 20L else 360L
+
     private val hevyLock = Any()
     /** Every page is read again at least this often; in between, an unchanged first page keeps the cached list. */
     private const val HEVY_FULL_MS = 3 * 3600_000L
@@ -71,8 +74,11 @@ object GymNotify {
         if (Weather.quiet(now.hour)) return
         // travel turns off the home gym's notices (its hours, leave-by, closing heads-up, special days, run-then-gym): the travel plan has its own
         if (TravelStore.isTravelling(ctx)) return
-        GymDay.refreshHevy(ctx)
-        val st = GymDay.state(ctx) ?: return
+        // Hevy (network) is read only on a day with a gym session still to do (to see it logged); other days judge from the cache
+        val st0 = GymDay.state(ctx)
+        val gymToDo = st0 != null && st0.gymDay && !st0.done
+        GymDay.refreshHevy(ctx, GymDay.hevyMaxAgeMin(gymToDo))
+        val st = (if (gymToDo) GymDay.state(ctx) else st0) ?: return
         val today = LocalDate.now().toString()
         val nowMin = now.hour * 60 + now.minute
         val cfg = GymHours.Store.config(ctx)
@@ -135,5 +141,32 @@ object GymNotify {
                 Notifier.post(ctx, Notifier.DAILY, 64, "Gym time", Motivation.usualText(usual, what), "GYM")
             }
         }
+    }
+}
+
+/** The times today's gym notices open that are too short for the hourly check to catch (closing heads-up, last call, run-then-gym). */
+object GymClosing {
+    /** Minutes of the day: the closing heads-up, the last call (leave-by), and with a run still to do ([runMin]) the run-then-gym heads-up. */
+    fun checkTimes(open: Int, close: Int, travel: Int, runMin: Int?): List<Int> =
+        listOfNotNull(
+            GymHours.headsUpAt(close, travel), GymHours.leaveBy(close, travel),
+            runMin?.let { GymHours.stackStartBy(close, travel, it) - 45 },
+        ).map { maxOf(it, open) }.filter { it < close }.distinct().sorted()
+
+    /** The first of [times] after [nowMin], or null. */
+    fun nextAfter(times: List<Int>, nowMin: Int): Int? = times.filter { it > nowMin }.minOrNull()
+
+    /** Today's [checkTimes] from the caches; empty when no gym session is still to do today, while travelling, or with the gym closed. */
+    fun times(ctx: Context): List<Int> {
+        if (TravelStore.isTravelling(ctx)) return emptyList()
+        val st = GymDay.state(ctx) ?: return emptyList()
+        if (!st.gymDay || st.done) return emptyList()
+        val cfg = GymHours.Store.config(ctx)
+        val today = LocalDate.now()
+        val gym = GymHours.effectiveGym(cfg, GymStore.defaultGym(ctx), today)
+        val h = GymHours.hoursFor(cfg, gym, today)
+        if (h.isClosed) return emptyList()
+        val runMin = if (!st.nudgesOpen) st.plan?.run?.minutes else null
+        return checkTimes(h.open, h.close, cfg.travelMin(gym), runMin)
     }
 }
