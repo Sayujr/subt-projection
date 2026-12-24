@@ -86,7 +86,7 @@ class NavService : Service(), LocationListener {
             val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
             for (id in listOf(NotifyChannels.NAV, NotifyChannels.NAV_ALERT)) runCatching {
                 val c = NotifyChannels.channel(id) ?: return@runCatching
-                nm.createNotificationChannel(NotificationChannel(c.id, c.name, c.importance).apply { description = c.description })
+                nm.createNotificationChannel(NotificationChannel(c.id, c.name, c.importance).apply { description = c.description; Notifier.quietSound(this) })
             }
             runCatching { nm.deleteNotificationChannel(NotifyChannels.OLD_NAV) }
         }

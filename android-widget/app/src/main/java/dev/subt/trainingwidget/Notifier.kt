@@ -40,6 +40,11 @@ object Notifier {
      * each new channel blocked / silent when the old channels its types came from were, else at the recommended importance, then
      * deletes the old channels. Android only takes an importance when a channel is created, so this runs once. Safe to call often.
      */
+    /** Navigation cue cards must never make a sound over the audiobook: vibrate only. */
+    internal fun quietSound(ch: android.app.NotificationChannel) {
+        if (ch.id == NotifyChannels.NAV_ALERT) { ch.setSound(null, null); ch.enableVibration(true) }
+    }
+
     internal fun ensureChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         val sp = ctx.getSharedPreferences("training_widget", Context.MODE_PRIVATE)
@@ -48,7 +53,7 @@ object Notifier {
             for (c in NotifyChannels.CHANNELS) {
                 if (runCatching { nm.getNotificationChannel(c.id) }.getOrNull() != null) continue   // exists: Android keeps its settings
                 val imp = NotifyChannels.startImportance(c.importance, NotifyChannels.sourcesOf(c.id).map { old[it] })
-                runCatching { nm.createNotificationChannel(NotificationChannel(c.id, c.name, imp).apply { description = c.description }) }
+                runCatching { nm.createNotificationChannel(NotificationChannel(c.id, c.name, imp).apply { description = c.description; quietSound(this) }) }
             }
             for (id in NotifyChannels.OLD_CHANNELS) runCatching { nm.deleteNotificationChannel(id) }
             sp.edit().putBoolean(PREF_MIGRATED, true).apply()
@@ -56,7 +61,7 @@ object Notifier {
         }
         // creating an existing channel only refreshes its name and description; its importance stays as the user set it
         for (c in NotifyChannels.CHANNELS) runCatching {
-            nm.createNotificationChannel(NotificationChannel(c.id, c.name, c.importance).apply { description = c.description })
+            nm.createNotificationChannel(NotificationChannel(c.id, c.name, c.importance).apply { description = c.description; quietSound(this) })
         }
         // the two shared channels of even earlier versions
         runCatching { nm.deleteNotificationChannel(DAILY); nm.deleteNotificationChannel(ALERTS) }
