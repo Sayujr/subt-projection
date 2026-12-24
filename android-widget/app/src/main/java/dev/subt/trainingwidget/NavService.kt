@@ -28,7 +28,7 @@ import android.widget.Toast
 class NavService : Service(), LocationListener {
     companion object {
         /** Temporary channel "Navigation" (the notification channels are being reorganised; map this id at merge). */
-        const val NAV_CHANNEL = "nav_temp"
+        const val NAV_CHANNEL = "navigation"
         const val NOTE_ID = 0x4E41
         const val ACTION_START = "dev.subt.trainingwidget.nav.START"
         const val ACTION_STOP = "dev.subt.trainingwidget.nav.STOP"
