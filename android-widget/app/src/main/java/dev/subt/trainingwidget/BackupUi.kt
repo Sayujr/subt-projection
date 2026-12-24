@@ -84,7 +84,7 @@ class BackupActivity : Activity() {
 
         ui.card(col).let { c ->
             ui.label(c, "What's saved")
-            for (t in listOf("Settings, numbers, rules, PBs", "Exact stays and trips", "Gym names and hours", "Step marks", "Busy times, phases, long-run answers", "Wattson settings", "Change log with Undo, offline routes"))
+            for (t in listOf("Settings, numbers, rules, PBs", "Exact stays and trips", "Gym names and hours", "Step marks", "Busy times, phases, long-run answers", "Wattson settings", "Race week: carbs, checklist, plan, course", "Change log with Undo, offline routes"))
                 ui.text(c, "✓ $t", 14f, top = 5)
             ui.text(c, "Not locked: it holds your exact stays, so keep it private.", 13f, GymColors.WARN, top = 10)
         }
@@ -161,7 +161,7 @@ class BackupActivity : Activity() {
             ui.text(c, "Saved by version ${p.version.take(20)}", 13f, GymColors.DIM, top = 2)
             BackupFormat.counts(p.data).forEach { (name, n) -> ui.row(c, (if (n > 0) "✓ " else "– ") + name, "$n", if (n > 0) GymColors.TEXT else GymColors.FAINT) }
             if (p.format < 2) ui.text(c, "An older backup: it holds settings and numbers only. Your stays, trips and busy times on this phone stay as they are.", 13f, GymColors.DIM, top = 8)
-            if (p.data.skippedFiles > 0) ui.text(c, "${p.data.skippedFiles} offline ${if (p.data.skippedFiles == 1) "route was" else "routes were"} too big for the file.", 13f, GymColors.DIM, top = 8)
+            if (p.data.skippedFiles > 0) ui.text(c, "${p.data.skippedFiles} ${if (p.data.skippedFiles == 1) "saved route was" else "saved routes were"} too big for the file.", 13f, GymColors.DIM, top = 8)
         }
         ui.text(col, "Your current settings are saved first, so you can undo the restore.", 13f, GymColors.DIM)
         ui.text(col, "Nothing in intervals.icu, Hevy or Strava changes. Keys on this phone stay.", 13f, GymColors.DIM, top = 3)

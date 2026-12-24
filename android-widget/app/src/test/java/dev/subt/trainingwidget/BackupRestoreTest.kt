@@ -26,7 +26,7 @@ class BackupRestoreTest {
 
     @Before fun clean() {
         for (n in names) sp(n).edit().clear().commit()
-        for (f in listOf("fixes.json", "fixes.json.bak", "gymlog", "wattson", "nav", "backups")) File(ctx.filesDir, f).deleteRecursively()
+        for (f in listOf("fixes.json", "fixes.json.bak", "gymlog", "wattson", "nav", "race_week", "backups")) File(ctx.filesDir, f).deleteRecursively()
     }
 
     private fun fill() {
@@ -49,7 +49,7 @@ class BackupRestoreTest {
         assertTrue(Backup.import(ctx, t) > 0)
         val m = sp("training_widget")
         assertEquals("calm", m.getString("coach_tone", null)); assertEquals(3f, m.getFloat("rw_uv", 0f)); assertEquals(setOf("a", "b"), m.getStringSet("coach_seen", null))
-        assertEquals("the key on the phone stays", "fake-key-on-phone", m.getString("api_key", null))
+        assertEquals("the key on the phone stays", "fake-key-on-phone", Prefs.credentials(ctx)?.apiKey)
         assertEquals("{\"n\":\"Test Inn\"}", sp("routes").getString("stay_testville", null)); assertEquals(15, sp("routes").getInt("lim_run", 0)); assertEquals(10, sp("busy_times").getInt("before_min", 0))
         assertEquals("<gpx/>", File(ctx.filesDir, "nav/test-loop.gpx").readText())
         assertEquals(1, JSONArray(File(ctx.filesDir, "fixes.json").readText()).length())
@@ -58,10 +58,25 @@ class BackupRestoreTest {
         assertEquals("Test Gym", m.getString("gym_name_gym1", null)); assertEquals("6:00-20:00", m.getString("gymh_gym1_0", null))
 
         assertTrue(Backup.undoRestore(ctx))
-        assertNull(m.getString("coach_tone", null)); assertEquals("x", m.getString("own", null)); assertEquals("fake-key-on-phone", m.getString("api_key", null))
+        assertNull(m.getString("coach_tone", null)); assertEquals("x", m.getString("own", null)); assertEquals("fake-key-on-phone", Prefs.credentials(ctx)?.apiKey)
         assertNull(sp("routes").getString("stay_testville", null)); assertEquals(5, sp("routes").getInt("lim_run", 0))
         assertFalse(File(ctx.filesDir, "nav/test-loop.gpx").exists())
         assertFalse("only once", Backup.undoRestore(ctx))
+    }
+
+    @Test fun raceWeekWithItsCourse() {
+        val course = File(ctx.filesDir, "race_week/e1.gpx")
+        fun state() = sp("race_week").getString("race_e1", null)
+        course.parentFile!!.mkdirs(); course.writeText("<gpx>A</gpx>")
+        sp("race_week").edit().putString("race_e1", "{\"carbs\":60}").commit()
+        val t = Backup.export(ctx)
+        assertEquals(1, BackupFormat.counts(BackupFormat.parse(t).data).toMap()["Race week"])
+        course.writeText("<gpx>B</gpx>")
+        sp("race_week").edit().putString("race_e1", "{\"carbs\":80}").putString("race_e2", "{}").commit()
+        Backup.import(ctx, t)
+        assertEquals("{\"carbs\":60}", state()); assertEquals("<gpx>A</gpx>", course.readText()); assertEquals("a race added since stays", "{}", sp("race_week").getString("race_e2", null))
+        Backup.undoRestore(ctx)
+        assertEquals("{\"carbs\":80}", state()); assertEquals("<gpx>B</gpx>", course.readText())
     }
 
     @Test fun noSecretFromAnyStoreInTheExport() {

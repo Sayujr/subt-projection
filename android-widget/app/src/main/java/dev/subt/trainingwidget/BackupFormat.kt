@@ -12,7 +12,7 @@ import java.util.Locale
  * The backup file: reading, checking and writing it, and working out what a restore changes. Pure (org.json only), so all of it is tested.
  *
  * Format 2: {app, format, version, created, at, install, values: {key: {t, v}} (the main store, where format 1 kept it), stores: {name: {key:
- * {t, v}}}, files: {fixes, gymlog, told: arrays, nav: {file name: text}}, skippedFiles}. Format 1 (up to version 1.324) had app, version,
+ * {t, v}}}, files: {fixes, gymlog, told: arrays, nav: {file name, or race_week/file name: text}}, skippedFiles}. Format 1 (up to version 1.324) had app, version,
  * created and values only. Types: b, i, l, f, s, ss (a set of texts).
  */
 object BackupFormat {
@@ -30,7 +30,7 @@ object BackupFormat {
         val stores: Map<String, Map<String, Any>>,
         val fixes: JSONArray = JSONArray(), val gymlog: JSONArray = JSONArray(), val told: JSONArray = JSONArray(),
         val nav: Map<String, String> = emptyMap(),
-        /** Offline routes too big for the file. */
+        /** Offline routes and race courses too big for the file. */
         val skippedFiles: Int = 0,
     )
 
@@ -91,8 +91,11 @@ object BackupFormat {
         return o.toString()
     }
 
-    /** The only names an offline route file has ([NavStore.safe]), so a file can't be written anywhere else. */
-    fun navName(n: String): Boolean = Regex("""[a-z0-9-]{1,40}\.(gpx|json)""").matches(n)
+    /** The start of a race course's name in [Data.nav]; offline routes have no folder. */
+    const val RACE = "race_week/"
+
+    /** The only names an offline route ([NavStore.safe]) or a race's course ([RaceWeek.key]) has, so a file can't be written anywhere else. */
+    fun navName(n: String): Boolean = Regex("""[a-z0-9-]{1,40}\.(gpx|json)|race_week/[a-z0-9_-]{1,60}\.gpx""").matches(n)
 
     // ---------------------------------------------------------------- reading
 
@@ -242,9 +245,10 @@ object BackupFormat {
         val wattson = d.stores["wattson_coach"].orEmpty().size
         val trip = if (d.stores["travel"].orEmpty().containsKey("trip")) 1 else 0
         val all = d.stores.values.sumOf { it.size }
-        val other = all - gymKeys - stays - wattson - trip - (if ("step_marks_v1" in main) 1 else 0) - (if (d.stores["busy_times"].orEmpty().containsKey("state")) 1 else 0)
+        val races = d.stores["race_week"].orEmpty().size
+        val other = all - races - gymKeys - stays - wattson - trip - (if ("step_marks_v1" in main) 1 else 0) - (if (d.stores["busy_times"].orEmpty().containsKey("state")) 1 else 0)
         return listOf("Settings and numbers" to other, "Stays" to stays, "Gyms" to gyms.size, "Step marks" to marks, "Busy times" to busy, "Wattson settings" to wattson) +
-            listOf("Trip" to trip, "Changes with Undo" to d.fixes.length(), "Offline routes" to d.nav.keys.count { it.endsWith(".gpx") }).filter { it.second > 0 }
+            listOf("Race week" to races, "Trip" to trip, "Changes with Undo" to d.fixes.length(), "Offline routes" to d.nav.keys.count { it.endsWith(".gpx") && !it.startsWith(RACE) }).filter { it.second > 0 }
     }
 
     private val DAY_TIME = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", Locale.ENGLISH)

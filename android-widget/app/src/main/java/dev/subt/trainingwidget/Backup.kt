@@ -27,6 +27,9 @@ object Backup {
     private fun gymlog(ctx: Context) = File(ctx.filesDir, "gymlog/done.json")
     private fun told(ctx: Context) = File(ctx.filesDir, "wattson/told.json")
     private fun nav(ctx: Context) = File(ctx.filesDir, "nav")
+    private fun races(ctx: Context) = File(ctx.filesDir, "race_week")
+    /** The file behind a name in [BackupFormat.Data.nav] (checked with [BackupFormat.navName] first). */
+    private fun routeFile(ctx: Context, n: String) = if (n.startsWith(BackupFormat.RACE)) File(races(ctx), n.removePrefix(BackupFormat.RACE)) else File(nav(ctx), n)
 
     /** A random id of this install (says only whether a backup was made on this phone). */
     fun install(ctx: Context): String {
@@ -46,6 +49,11 @@ object Backup {
         val stores = BackupStores.STORES.associate { s -> s.name to prefs(ctx, s.name).all.mapNotNull { (k, v) -> v?.let { k to it } }.toMap() }
         val nav = LinkedHashMap<String, String>()
         var total = 0L; var skipped = 0
+        for (g in (races(ctx).listFiles { f -> f.name.endsWith(".gpx") } ?: emptyArray()).sortedByDescending { it.lastModified() }) {
+            if (g.length() > MAX_NAV_FILE || total + g.length() > MAX_NAV_ALL) { skipped++; continue }
+            total += g.length()
+            runCatching { nav[BackupFormat.RACE + g.name] = g.readText() }
+        }
         for (g in (nav(ctx).listFiles { f -> f.name.endsWith(".gpx") } ?: emptyArray()).sortedByDescending { it.lastModified() }) {
             val side = File(g.parentFile, g.nameWithoutExtension + ".json")
             val size = g.length() + side.length()
@@ -72,7 +80,7 @@ object Backup {
     @Synchronized fun restore(ctx: Context, p: BackupFormat.Parsed): Int {
         val same = p.install != null && p.install == install(ctx)
         val changes = changes(ctx, p, same)
-        val newNav = p.data.nav.keys.filter { !File(nav(ctx), it).exists() }.toSet()
+        val newNav = p.data.nav.keys.filter { !routeFile(ctx, it).exists() }.toSet()
         BackupSpares.keepForUndo(ctx, text(ctx, changes.mapValues { it.value.added }.filterValues { it.isNotEmpty() }, newNav))
         try { write(ctx, p, changes) } catch (e: Exception) {
             runCatching { undoRestore(ctx) }
@@ -88,7 +96,7 @@ object Backup {
         if (!f.isFile) return false
         val p = BackupFormat.parse(f.readText())
         write(ctx, p, changes(ctx, p, true))
-        for (n in p.addedNav) if (BackupFormat.navName(n)) File(nav(ctx), n).delete()
+        for (n in p.addedNav) if (BackupFormat.navName(n)) routeFile(ctx, n).delete()
         f.delete()
         DebugLog.decision(ctx, "backup: restore undone")
         return true
@@ -128,7 +136,10 @@ object Backup {
             replace(gymlog(ctx), BackupFormat.merge(array(gymlog(ctx)), p.data.gymlog, "st", "st").toString())
         }
         if (p.data.told.length() > 0 || told(ctx).exists()) replace(told(ctx), p.data.told.toString())
-        for ((n, t) in p.data.nav) File(nav(ctx), n).let { if (BackupFormat.navName(n) && !it.exists()) replace(it, t) }
+        // a race's course goes with its entries, so the backup's replaces the phone's; an offline route on the phone stays
+        for ((n, t) in p.data.nav) if (BackupFormat.navName(n)) routeFile(ctx, n).let {
+            if (!it.exists() || (n.startsWith(BackupFormat.RACE) && it.length() <= MAX_NAV_FILE && it.readText() != t)) replace(it, t)
+        }
     }
 
     /** A temp file, flushed, then renamed over [f]: a kill in between leaves the old one. */

@@ -29,15 +29,13 @@ object BackupStores {
         SKIP,
     }
 
-    enum class Group { SETTINGS, WATTSON }
-
-    /** [rules]: exact key, or a prefix ending in "*", to its [Keep]. An exact rule wins over a prefix, a longer prefix over a shorter one. */
-    class Store(val name: String, val default: Keep = Keep.SET, val group: Group = Group.SETTINGS, val rules: Map<String, Keep> = emptyMap()) {
+    /** [named]: a key that ends in a name you typed (a race called "Key …"), so its words say nothing about secrets. [rules]: exact key, or a prefix ending in "*", to its [Keep]. An exact rule wins over a prefix, a longer prefix over a shorter one. */
+    class Store(val name: String, val default: Keep = Keep.SET, val rules: Map<String, Keep> = emptyMap(), private val named: Regex? = null) {
         private val exact = rules.filterKeys { !it.endsWith("*") }
         private val prefixes = rules.filterKeys { it.endsWith("*") }.map { it.key.dropLast(1) to it.value }.sortedByDescending { it.first.length }
 
         fun keep(key: String): Keep = when {
-            secretKey(key) -> Keep.SKIP
+            secretKey(key) && named?.containsMatchIn(key) != true -> Keep.SKIP
             key in exact -> exact.getValue(key)
             else -> prefixes.firstOrNull { key.startsWith(it.first) }?.second ?: default
         }
@@ -100,8 +98,10 @@ object BackupStores {
         Store("bike_drop", default = Keep.GUARD, rules = rules(Keep.SKIP to listOf("checked", "claim"))),   // rides taken off, for Undo
         Store("day_remove", default = Keep.GUARD),                                        // the last session you removed, for Undo
         // push_folder is a folder permission of this phone; brief_done is today's flag
-        Store("wattson_coach", group = Group.WATTSON, rules = rules(Keep.SKIP to listOf("push_folder", "brief_done"),
+        Store("wattson_coach", rules = rules(Keep.SKIP to listOf("push_folder", "brief_done"),
             Keep.ADD to listOf("race_km_*", "race_a_*", "race_b_*", "race_w_*"))),
+        // what you entered for each race: checklist, carbs, start time, power plan, course
+        Store("race_week", default = Keep.ADD, named = Regex("""^race_d\d{4}-\d\d-\d\d_""")),
     )
 
     /** Stores that are never exported, and why. */
@@ -130,6 +130,7 @@ object BackupStores {
         "gymlog" to "gymlog/done.json",          // finished gym logs, so a day isn't uploaded twice
         "told" to "wattson/told.json",           // "What you told me"
         "nav" to "nav",                          // routes kept offline (a folder)
+        "race" to "race_week",                   // the course you picked for a race (a folder; in the file beside the offline routes)
     )
 
     /** Files and folders under filesDir that are never exported, and why. A folder that is partly backed up says so. */

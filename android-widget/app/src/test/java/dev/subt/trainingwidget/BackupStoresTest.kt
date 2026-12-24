@@ -47,6 +47,10 @@ class BackupStoresTest {
             for (m in Regex("""filesDir,\s*([^)]+)\)""").findAll(s)) {
                 if (f == "Backup.kt" && m.groupValues[1].contains("/")) { assertTrue(m.value, m.groupValues[1].trim('"') in B.FILES.values); continue }
                 if (f == "GymData.kt" && m.groupValues[1] == "name") continue   // its names are checked below
+                if (f == "RaceWeekStore.kt" && m.groupValues[1] in listOf("it.file", "rel")) {   // the path it built itself
+                    for (r in Regex("val rel = \"([^\"/]+)/").findAll(s).map { it.groupValues[1] }.toList().also { assertEquals(1, it.size) }) assertTrue(r, r in known)
+                    continue
+                }
                 for (n in resolve(f, s, m.groupValues[1])) { seen++; assertTrue("Data file \"$n\" ($f) is new: add it to BackupStores.FILES or FILES_LEFT_OUT", n in known) }
             }
             for (m in Regex("\"(gym_\\w+\\.json)\"").findAll(s)) assertTrue("Data file \"${m.groupValues[1]}\" ($f) is new", m.groupValues[1] in known)
@@ -72,6 +76,13 @@ class BackupStoresTest {
         assertEquals("a cache, not a gym setting", BackupStores.Keep.SKIP, main.keep("gym_cache_x"))
         assertEquals(BackupStores.Keep.SET, B.store("routes")!!.keep("stay_testville, testland"))
         assertEquals("a folder permission of this phone", BackupStores.Keep.SKIP, B.store("wattson_coach")!!.keep("push_folder"))
+    }
+
+    @Test fun raceWeekIsIncluded() {
+        val r = B.store("race_week")!!
+        for (k in listOf("race_e12345", "race_d2030-05-05_testville-10k", "race_d2030-05-05_key-testville-half")) assertEquals(k, BackupStores.Keep.ADD, r.keep(k))
+        for (k in listOf("race_token", "api_key")) assertEquals(k, BackupStores.Keep.SKIP, r.keep(k))
+        assertTrue(BackupFormat.navName("race_week/d2030-05-05_testville-10k.gpx")); assertFalse(BackupFormat.navName("race_week/../x.gpx")); assertFalse(BackupFormat.navName("other/x.gpx"))
     }
 
     @Test fun moreExactRulesWin() {
