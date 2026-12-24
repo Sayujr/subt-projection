@@ -7,6 +7,7 @@ object HomeOrder {
     /** key → name shown in Settings. */
     val CARDS = linkedMapOf(
         "verdict" to "Today's call",
+        "habits" to "Yesterday's habits (mornings)",
         "today" to "Today (workouts, Fitness chart)",
         "power" to "Today's power targets",
         "window" to "Best run window",
@@ -19,11 +20,14 @@ object HomeOrder {
         "checklist" to "This week's checklist",
         "streak" to "Streak",
     )
-    val DEFAULT = listOf("verdict", "today", "power", "window", "busy", "boost", "coach", "gym", "deviations", "recent", "checklist", "streak")
+    val DEFAULT = listOf("verdict", "habits", "today", "power", "window", "busy", "boost", "coach", "gym", "deviations", "recent", "checklist", "streak")
     private const val K = "home_order"
 
+    /** The order; the habits card is only in it while Settings › Daily habits is on. */
+    fun load(ctx: Context): List<String> = saved(ctx).let { if (HabitsStore.on(ctx)) it else it - "habits" }
+
     /** Saved order; cards added in later versions are appended in their default place, unknown keys dropped. */
-    fun load(ctx: Context): List<String> {
+    private fun saved(ctx: Context): List<String> {
         val saved = ctx.getSharedPreferences("training_widget", Context.MODE_PRIVATE).getString(K, null)
             ?.split(",")?.map { it.trim() }?.filter { it in CARDS }?.distinct() ?: return DEFAULT
         return merge(saved)

@@ -245,6 +245,7 @@ class SetupActivity : Activity() {
         section("targets", "Training targets", "Easy & E-Steady runs: ${RunTargetsStore.mode(this).label}", false, runTargetViews())
         section("rw", "Run windows", rwSub(), intent?.getStringExtra(EXTRA_OPEN) == "rw", runWindowViews())
         section("busy", "Busy times", BusyStore.buffers(this).let { "Get ready ${it.before} min before, ${it.after} min after" }, intent?.getStringExtra(EXTRA_OPEN) == "busy", busyViews())
+        section("habits", "Daily habits", HabitsUi.SETTINGS_SUB, intent?.getStringExtra(EXTRA_OPEN) == "habits", HabitsUi.settingsViews(this))
         section("steps", "Steps", stepsSub(), intent?.getStringExtra(EXTRA_OPEN) == "steps", stepsViews())
         section("gym", "Gym", gymSub(), intent?.getStringExtra(EXTRA_OPEN) == "gym", gymViews())
         section("routes", "Routes", RouteUi.settingsSub(this), intent?.getStringExtra(EXTRA_OPEN) == "routes",
