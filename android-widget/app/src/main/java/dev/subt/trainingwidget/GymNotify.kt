@@ -79,50 +79,52 @@ object GymNotify {
         val gym = GymHours.effectiveGym(cfg, GymStore.defaultGym(ctx), LocalDate.now())
         val h = GymHours.hoursFor(cfg, gym, LocalDate.now())
         val travel = cfg.travelMin(gym)
+        // until you have checked your gym hours once (they now live only on the phone), no alert quotes opening or closing times
+        val hoursKnown = !GymHours.Store.needsSetup(ctx)
         if (!st.gymDay || st.done) return
         val s = st.session!!
 
         // Special day: early, even with the run still to do
         val special = N.cat("gym_special")
-        if (N.isOn(ctx, special) && GymHours.isSpecial(cfg, gym, LocalDate.now()) && N.inWindow(now, N.time(ctx, special), 5)) {
+        if (hoursKnown && N.isOn(ctx, special) && GymHours.isSpecial(cfg, gym, LocalDate.now()) && N.inWindow(now, N.time(ctx, special), 5)) {
             val runWin = st.plan?.takeIf { st.runPlanned && !st.runDone }?.let { p ->
                 RwText.remaining(p, System.currentTimeMillis() / 1000).firstOrNull()?.let { Weather.range(it, zone) }
             }
-            val text = GymHours.specialNotice(gym, h, travel, runWin)
-            Notifier.once(ctx, "gym_special", today) { Notifier.post(ctx, Notifier.DAILY, 60, if (h.isClosed) "${GymHours.title(gym)} closed today" else "Special gym hours today", text, "GYM") }
+            val text = GymHours.specialNotice(cfg.title(gym), h, travel, runWin)
+            Notifier.once(ctx, "gym_special", today) { Notifier.post(ctx, Notifier.DAILY, 60, if (h.isClosed) "${cfg.title(gym)} closed today" else "Special gym hours today", text, "GYM") }
         }
-        if (h.isClosed) return
+        if (hoursKnown && h.isClosed) return
         // Run still to do: gym reminders still go out, run first. Nothing calls the gym missed until the run is logged.
         val pending = !st.nudgesOpen
         val runMin = st.plan?.run?.minutes
-        val runFirst: String? = if (!pending || runMin == null) null else
+        val runFirst: String? = if (!hoursKnown || !pending || runMin == null) null else
             if (GymHours.stackStartBy(h.close, travel, runMin) >= nowMin) "Gym mid-run: start the run by ${GymHours.hhmm(GymHours.stackStartBy(h.close, travel, runMin))} to fit both"
-            else "Out running? Stop at ${GymHours.title(gym)} on the way (${GymHours.SESSION_MIN} min) · open till ${GymHours.hhmm(h.close)}"
-        if (pending && runMin != null && N.isOn(ctx, N.cat("gym_closing")) &&
+            else "Out running? Stop at ${cfg.title(gym)} on the way (${GymHours.SESSION_MIN} min) · open till ${GymHours.hhmm(h.close)}"
+        if (hoursKnown && pending && runMin != null && N.isOn(ctx, N.cat("gym_closing")) &&
             GymHours.stackState(nowMin, h.open, h.close, travel, runMin) == GymHours.Stack.HEADS_UP) Notifier.once(ctx, "gym_stack", today) {
-            Notifier.post(ctx, Notifier.ALERTS, 65, "Run, then gym", GymHours.stackText(gym, h.close, travel, runMin), "GYM")
+            Notifier.post(ctx, Notifier.ALERTS, 65, "Run, then gym", GymHours.stackText(cfg.title(gym), h.close, travel, runMin), "GYM")
         }
         fun withRun(t: String) = if (runFirst == null) t else "$t\n$runFirst"
-        if (nowMin < h.open) return
+        if (hoursKnown && nowMin < h.open) return
         // after-run nudge (also on a day with no run planned, from the "alerts from" time)
         val late = GymHours.closingState(nowMin, h.open, h.close, travel) == GymHours.Closing.TOO_LATE
-        if (late) return
+        if (hoursKnown && late) return
         val by = GymHours.hhmm(GymHours.leaveBy(h.close, travel))
         val what = if (s.kind == Gym.Kind.COMPOUND) "${s.lift!!.label} ${GymPlan.workPlanFor(st.b, s).text}" else "Isometric session"
         val after = N.cat("gym_after")
-        val afterFrom = if (pending && runMin != null) minOf(N.alertsFrom(ctx), GymHours.stackStartBy(h.close, travel, runMin) - 45) else N.alertsFrom(ctx)
+        val afterFrom = if (hoursKnown && pending && runMin != null) minOf(N.alertsFrom(ctx), GymHours.stackStartBy(h.close, travel, runMin) - 45) else N.alertsFrom(ctx)
         if (N.isOn(ctx, after) && ((st.runPlanned && !pending) || nowMin >= afterFrom)) {
             Notifier.once(ctx, "gym_after", today) {
-                Notifier.post(ctx, Notifier.DAILY, 61, if (st.runDone) "Run done ✓ Gym next" else if (pending) "Gym after your run" else "Gym today", withRun("$what\n${GymHours.title(gym)} open till ${GymHours.hhmm(h.close)} · leave by $by"), "GYM")
+                Notifier.post(ctx, Notifier.DAILY, 61, if (st.runDone) "Run done ✓ Gym next" else if (pending) "Gym after your run" else "Gym today", withRun(if (hoursKnown) "$what\n${cfg.title(gym)} open till ${GymHours.hhmm(h.close)} · leave by $by" else what), "GYM")
             }
         }
         // closing heads-up, then the last call
-        when (GymHours.closingState(nowMin, h.open, h.close, travel)) {
+        if (hoursKnown) when (GymHours.closingState(nowMin, h.open, h.close, travel)) {
             GymHours.Closing.HEADS_UP -> if (N.isOn(ctx, N.cat("gym_closing"))) Notifier.once(ctx, "gym_closing", today) {
-                Notifier.post(ctx, Notifier.ALERTS, 62, "Gym before it closes", withRun(GymHours.closingText(gym, h.close, travel)), "GYM")
+                Notifier.post(ctx, Notifier.ALERTS, 62, "Gym before it closes", withRun(GymHours.closingText(cfg.title(gym), h.close, travel)), "GYM")
             }
             GymHours.Closing.LAST_CALL -> if (N.isOn(ctx, N.cat("gym_last"))) Notifier.once(ctx, "gym_last", today) {
-                Notifier.post(ctx, Notifier.ALERTS, 63, "Last call for the gym", withRun(GymHours.lastCallText(gym, h.close, travel)), "GYM")
+                Notifier.post(ctx, Notifier.ALERTS, 63, "Last call for the gym", withRun(GymHours.lastCallText(cfg.title(gym), h.close, travel)), "GYM")
             }
             else -> Unit
         }

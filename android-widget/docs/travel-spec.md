@@ -3,7 +3,7 @@
 - **Trip planner:** dated stops (city; type: family / hotel / road day / flight), each geocoded on the device to an approximate lat/lon and time zone. Edit, add and delete stops.
   - "Paste / share itinerary": the app takes plain text through the Android share sheet or a paste box, one line per stop. Format: `YYYY-MM-DD..YYYY-MM-DD <city> family|hotel`, `YYYY-MM-DD road <city>`, `YYYY-MM-DD flight <home city> arrive HH:MM`.
   - The itinerary is stored on the device only, never in the repo.
-- **While travelling:** run windows, weather, UV, AQI and the radar follow the current stop. Early and late limits are relaxed to 05:00–23:00. A gym is assumed available (holds at the stay, or the hotel gym), and the Pottruck rules are off.
+- **While travelling:** run windows, weather, UV, AQI and the radar follow the current stop. Early and late limits are relaxed to 05:00–23:00. A gym is assumed available (holds at the stay, or the hotel gym), and the home gym rules are off.
 - **Today:** a travel header (stop, time zone, day N of M), plus a Tomorrow card with a "Plan tomorrow" button.
 - **Plan tomorrow sheet:**
   - Morning and Evening slots, each with run and gym options.

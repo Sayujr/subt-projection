@@ -79,8 +79,14 @@ object GymStore {
     fun muscleAims(ctx: Context): Map<GymOverload.Group, Int> = GymOverload.Group.entries.associateWith { muscleAim(ctx, it) }
 
     // ---- settings
-    fun defaultGym(ctx: Context): String = sp(ctx).getString("gym_default", "Potrock") ?: "Potrock"
-    fun setDefaultGym(ctx: Context, g: String) { sp(ctx).edit().putString("gym_default", g).apply(); runCatching { GymHours.Store.freezeForNextRelease(ctx) } }
+    /** The chosen gym's slot id ([GymHours.GYM_1] / [GymHours.GYM_2]); its name is [defaultGymName]. */
+    fun defaultGym(ctx: Context): String {
+        GymHours.Store.migrate(ctx)
+        return sp(ctx).getString("gym_default_slot", null)?.takeIf { it in GymHours.GYMS } ?: GymHours.GYM_1
+    }
+    fun setDefaultGym(ctx: Context, slot: String) = sp(ctx).edit().putString("gym_default_slot", slot).apply()
+    /** The chosen gym's name, as you set it in Settings → Gym → Gyms. */
+    fun defaultGymName(ctx: Context): String = GymHours.Store.name(ctx, defaultGym(ctx))
 
     /** Routine title → Hevy routine id, for the routines this app created (the only ones it ever updates). */
     fun routineIds(ctx: Context): Map<String, String> = runCatching {
@@ -520,7 +526,7 @@ object GymPlan {
     /** The gym a day's plan is for (what to put in the Start-in-Hevy routine title). */
     fun routineTitle(ctx: Context, s: Gym.Session): String = when (s.kind) {
         Gym.Kind.COMPOUND -> "Compound · ${s.lift!!.suffix}"
-        else -> "Isometric · ${GymStore.defaultGym(ctx)}"
+        else -> GymHours.ISO_PREFIX + GymStore.defaultGymName(ctx)
     }
 
     // ---------------------------------------------------------------- what the card and pages say about the plan

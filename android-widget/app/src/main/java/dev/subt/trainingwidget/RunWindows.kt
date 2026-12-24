@@ -300,15 +300,15 @@ object RunWindows {
         val zone = ZoneId.systemDefault()
         val nowMin = LocalTime.now().let { it.hour * 60 + it.minute }
         val night = Weather.ahead(p.night, nowSec, p.needSec, Weather.fitSec(p.needSec, p.run.minutes)).firstOrNull()
-        // travelling: no home gym (Pottruck) lines, a treadmill or hotel gym instead
+        // travelling: no home gym lines, a treadmill or hotel gym instead
         if (TravelStore.isTravelling(ctx, today)) return RwText.travelFallbackLines(night, zone)
         val cfg = GymHours.Store.config(ctx)
         val gym = GymHours.effectiveGym(cfg, GymStore.defaultGym(ctx), today)
         val h = GymHours.hoursFor(cfg, gym, today)
-        val open = !h.isClosed && nowMin >= 0
+        val open = !h.isClosed && nowMin >= 0 && !GymHours.Store.needsSetup(ctx)   // no quoted gym hours until you have checked them
         val gymDay = runCatching { GymDay.isGymDay(ctx) }.getOrDefault(false)
         val by = GymHours.leaveBy(h.close, cfg.travelMin(gym), p.run.minutes)
-        return RwText.fallbackLines(night, zone, if (open) GymHours.title(gym) else null, h.close, by, nowMin, gymDay)
+        return RwText.fallbackLines(night, zone, if (open) cfg.title(gym) else null, h.close, by, nowMin, gymDay)
     }
 
     /** "Today: 07:00–14:00 · best for SubT 08:00–10:00" (plus the ② line) for the morning notification; null when there is no usable window today. */
@@ -386,8 +386,8 @@ object RunWindows {
                         val cfg = GymHours.Store.config(ctx)
                         val gym = GymHours.effectiveGym(cfg, GymStore.defaultGym(ctx), today)
                         val h = GymHours.hoursFor(cfg, gym, today)
-                        if (h.isClosed || nowMin0 >= h.close) "Gym: $GYM_HOLDS_LINE"
-                        else if (GymHours.stackStartBy(h.close, cfg.travelMin(gym), p0.run.minutes) >= nowMin0) "Gym mid-run: ${GymHours.title(gym)} till ${GymHours.hhmm(h.close)}"
+                        if (h.isClosed || nowMin0 >= h.close || GymHours.Store.needsSetup(ctx)) "Gym: $GYM_HOLDS_LINE"
+                        else if (GymHours.stackStartBy(h.close, cfg.travelMin(gym), p0.run.minutes) >= nowMin0) "Gym mid-run: ${cfg.title(gym)} till ${GymHours.hhmm(h.close)}"
                         else "Gym: $GYM_HOLDS_LINE"
                     }
                 }.getOrNull()

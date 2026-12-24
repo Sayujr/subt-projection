@@ -108,6 +108,7 @@ class GymActivity : Activity() {
     // ---------------------------------------------------------------- calendar
 
     private fun calendar(b: GymPlan.Built) {
+        GymSettings.setupCard(this, ui, col)
         if (!SecureKey.hasHevy(this)) {
             val c = ui.card(col)
             ui.text(c, "Add your Hevy key in Settings", 15f, GymColors.WARN, bold = true)

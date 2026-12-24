@@ -542,7 +542,7 @@ object GymCards {
         c.setOnClickListener { open() }
         val head = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         head.addView(TextView(a).apply { text = "GYM · TODAY"; letterSpacing = 0.08f; setTextColor(GymColors.DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        for (g in listOf("Potrock", "Fox")) head.addView(ui.chip(g, GymStore.defaultGym(a) == g) { GymStore.setDefaultGym(a, g); onChange() }.apply { setPadding(ui.dp(10), ui.dp(5), ui.dp(10), ui.dp(5)); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) },
+        for (g in GymHours.GYMS) head.addView(ui.chip(GymHours.Store.name(a, g), GymStore.defaultGym(a) == g) { GymStore.setDefaultGym(a, g); onChange() }.apply { setPadding(ui.dp(10), ui.dp(5), ui.dp(10), ui.dp(5)); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(6) })
         // ⓘ: how to do it, gym hours, and why a plan change is offered (kept off the front so the card stays short)
         val info = ArrayList<String>()
@@ -558,7 +558,7 @@ object GymCards {
             val h = GymHours.hoursFor(cfg, gym, b.today)
             val now = java.time.LocalTime.now()
             val opens = SessionRules.opensText(now.hour * 60 + now.minute, h.open, h.isClosed)
-            GymHours.title(gym) + " " + h.text() + (opens?.let { " · $it" } ?: "")
+            cfg.title(gym) + " " + h.text() + (opens?.let { " · $it" } ?: "")
         }.getOrNull()
         hours?.let { info += "Hours: $it" }
         sug.firstOrNull()?.let { info += "Why the plan change: ${it.why}" }
@@ -583,7 +583,7 @@ object GymCards {
             ui.text(c, "${s.lift!!.main} ${p.text}" + (if (s.technique) " · technique" else "") + (if (s.capRpe8) " · cap RPE 8" else "") + " · 25 min", 13.5f, GymColors.DIM, top = 2)
         } else {
             ui.text(c, (if (s.travel) "Gym · travel day" else "Isometric · 25 min") + if (done) "  ✓" else "", 17f, GymColors.TEXT, bold = true, top = 4)
-            info.add(0, if (s.travel) "Travel day: no plan, whatever gym you can find, about 25 min." else "How: machines in priority order, 2×12 then holds · ${GymStore.defaultGym(a)} · 25 min")
+            info.add(0, if (s.travel) "Travel day: no plan, whatever gym you can find, about 25 min." else "How: machines in priority order, 2×12 then holds · ${GymStore.defaultGymName(a)} · 25 min")
         }
         val run = b.byDate[b.today]?.run
         val after = GymPlan.afterRunMin(b, b.today)

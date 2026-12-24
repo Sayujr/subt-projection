@@ -1445,7 +1445,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
     private fun gymSqueeze(p: Weather.DayPlan, zone: java.time.ZoneId): String? = runCatching {
         if (!p.run.planned || p.run.done || p.windows.isEmpty() || p.second != null) return@runCatching null
         val today = LocalDate.now()
-        if (TravelStore.isTravelling(a, today) || !GymDay.isGymDay(a)) return@runCatching null
+        if (TravelStore.isTravelling(a, today) || !GymDay.isGymDay(a) || GymHours.Store.needsSetup(a)) return@runCatching null
         val cfg = GymHours.Store.config(a)
         val gym = GymHours.effectiveGym(cfg, GymStore.defaultGym(a), today)
         val h = GymHours.hoursFor(cfg, gym, today)
