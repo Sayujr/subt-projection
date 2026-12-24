@@ -227,7 +227,7 @@ class WattsonPreRunActivity : Activity() {
             if (ttOrCp) field("Power target (W)", targetW, "370") { targetW = it; editedW = true }
             field("B target", targetB, "20:00") { targetB = it }
             val d = raceKm.replace(",", ".").toDoubleOrNull()
-            fun paceOf(t: String): String? = secs(t)?.let { sec -> d?.takeIf { it > 0 }?.let { km -> val p = (sec / km).roundToInt(); "${WattsonRace.clock(p)} /km · ${WattsonRace.clock((p * 1.609344).roundToInt())} /mi" } }
+            fun paceOf(t: String): String? = secs(t)?.let { sec -> d?.takeIf { it > 0 }?.let { km -> val p = (sec / km).roundToInt(); "${WattsonRace.clock((p * 1.609344).roundToInt())} /mi (${WattsonRace.clock(p)} /km)" } }
             listOfNotNull(paceOf(targetA)?.let { "A: $it" }, paceOf(targetB)?.let { "B: $it" }).takeIf { it.isNotEmpty() }?.let { ui.text(rc, it.joinToString("\n"), 12.5f, GymColors.DIM, top = 4) }
             if (ttOrCp) ttCards(rc, p0)
         }

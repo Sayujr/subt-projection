@@ -810,7 +810,7 @@ class MainActivity : Activity() {
         }
         if (lastWeek != null) { add(" · Last week ", dim); add(WeekMetrics.headerText(metric, WeekMetrics.doneTotal(metric, lastWeek, zr)), txt) }
         list.addView(TextView(this).apply {
-            text = if (metric == WeekMetrics.Metric.TIME) "TIME" else "DISTANCE"
+            text = if (metric == WeekMetrics.Metric.TIME) "TIME" else "DISTANCE (MI)"
             setTextColor(txt); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
             letterSpacing = 0.06f; setPadding(dp(4), dp(14), dp(4), 0)
         })
@@ -915,7 +915,7 @@ class MainActivity : Activity() {
         if (key in zonesLoading && tot.runs == 0) {
             card.addView(label("Loading…", 14f, 0xFF9AA3B2.toInt(), 6))
         } else {
-            fun km(m: Double) = if (m > 0) "%.1f km".format(m / 1000) else "–"
+            fun km(m: Double) = if (m > 0) Fmt.dist(m) else "–"
             fun tm(sec: Double) = if (sec > 0) SubtModel.time(sec) else "–"
             fun row(title: String, value: String, color: Int) {
                 card.addView(label(title, 12.5f, 0xFF9AA3B2.toInt(), 8))
@@ -946,7 +946,7 @@ class MainActivity : Activity() {
             card.addView(longBox)
             BandViews.heading(this, card, "POWER BANDS · ALL RUNS",
                 "Time in % of your CP (the CP of each run's day): Easy under 75%, Steady 75–88%, SubT 88–98%, Threshold 98–105%, Above CP over 105%. " +
-                    "Power is a 3-second average; walking and stops (slower than 10:00 /km) are left out. Every run with power counts, including races and tests. " +
+                    "Power is a 3-second average; walking and stops (slower than 16:06 /mi (10:00 /km)) are left out. Every run with power counts, including races and tests. " +
                     "The bar and the rows add up to 100%.", 0xFF6B7386.toInt(), 12f, topDp = 16,
                 action = "Calendar ›", onAction = { ZonesCalendarActivity.open(this, power = true) })
             if (tot.pwSec.sum() > 0) card.addView(BandViews.buildPower(this, tot.pwSec, tot.pwM, dp(wDp - 56)))

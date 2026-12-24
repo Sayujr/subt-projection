@@ -30,7 +30,7 @@ object NotifySettings {
     val CATS = listOf(
         // ---- Run windows (keys kept from earlier versions so saved choices carry over)
         Cat("rw_tomorrow", "Tomorrow's run windows", "When you can run tomorrow (and the best part for workouts), the evening before", true, 20 * 60, group = G_RW,
-            example = "Tomorrow you can run 07:00–15:00\n60m Easy · ☁ cloudy · UV ≤ 0.6 · 9–12 °C"),
+            example = "Tomorrow you can run 07:00–15:00\n60m Easy · ☁ cloudy · UV ≤ 0.6 · 48–54°F (9–12°C)"),
         Cat("rw_today", "Today's run windows", "Added to the morning workout notification", true, null, group = G_RW,
             example = "Today: 07:00–14:00 · best for SubT 08:00–10:00"),
         Cat("rw_shift", "Run window changed", "Only when a window shrinks or grows by 30 min or more, splits, closes or a new one opens. Never while you're inside an open window", true, null, group = G_RW,
@@ -43,7 +43,7 @@ object NotifySettings {
         Cat("rw_refire", "Heads-up again when a run becomes possible", "If a forecast shift turns a too-tight or impossible run into a possible one, the heads-up goes out again", true, null, group = G_RW,
             example = "Window changed: now 12:00–16:00 · start by 15:00 for your 60 min"),
         Cat("rw_fallback", "Missed run: night run or treadmill", "When today's run is missed: a night window if there is one, and the treadmill at the gym with when to leave home", true, null, group = G_RW,
-            example = "Night run 20:00–21:30 · 9°, dry\nTreadmill at Pottruck · open till 23:30 · leave home by 22:10"),
+            example = "Night run 20:00–21:30 · 48°F (9°C), dry\nTreadmill at Pottruck · open till 23:30 · leave home by 22:10"),
         Cat("swap_missed", "Missed-session options", "When a planned run looks missed: ways to fit it back into the week (once per session)", true, null, group = G_RW,
             example = "Missed Easy 60? Options to fit it in"),
         Cat("swap_risk", "At-risk days (no good window)", "The evening before (or the morning of) a planned run with no good time to run it", true, null, group = G_RW,
@@ -114,7 +114,7 @@ object NotifySettings {
         Cat("travel_upnext", "Travel: up next", "A run or session from your saved travel plan, up to an hour before it", true, null, group = G_OTHER,
             example = "Up next: Easy run 30m\nEarly · from 05:30"),
         Cat("race_morning", "Race morning", "On race day, only when the conditions at the start are good: the weather and when to warm up. From 4 days before a race through race day only positive notices go out (and the notices of the app's own changes, with Undo); in the rest of the taper no \"more load\" pushes (load gap, week-at-risk fixes, missed-session fit-ins, steps)", true, null,
-            group = G_OTHER, example = "Race day: Half\nCool and calm at the start, 9 °C: great conditions. Start 08:00.\nWarm up 07:25–07:45: easy, a few strides. Enjoy it!"),
+            group = G_OTHER, example = "Race day: Half\nCool and calm at the start, 48°F (9°C): great conditions. Start 08:00.\nWarm up 07:25–07:45: easy, a few strides. Enjoy it!"),
         Cat("widget_nudge", "Add-a-widget reminders", "Travel: when travel mode turns on, then once a day from this time while no travel widget is on your home screen (at most 3 a trip). Normal days: once, the day after the Widgets page arrived, if no plan widget is placed. Never on race day",
             true, 10 * 60, group = G_OTHER, example = "Add the travel widget\nYour run time, place and steps at a glance on your home screen."),
         Cat("steps_risk", "10k steps week at risk", "Evening, in the last days of a week whose average is under 10,000 steps", true, 19 * 60, group = G_OTHER,

@@ -137,12 +137,13 @@ object SubtWorkouts {
         return slope to se
     }
 
-    /** "˄ 2s faster ±1" style text for a trend (s/km per month). */
+    /** "˄ 3s/mi faster ±1" style text for a trend given in min/km per month (shown in seconds per mile). */
     fun trendText(t: Pair<Double, Double>?): String {
         if (t == null) return "–"
-        val s = (t.first * 60).roundToIntSafe(); val e = (t.second * 60).roundToIntSafe()
+        // shown per mile (the slope is min/km per month)
+        val s = (t.first * 60 * Fmt.KM_PER_MI).roundToIntSafe(); val e = (t.second * 60 * Fmt.KM_PER_MI).roundToIntSafe()
         val pm = if (e > 0) " ±$e" else ""
-        return when { s < 0 -> "˄ ${-s}s faster$pm"; s > 0 -> "˅ ${s}s slower$pm"; else -> "– flat$pm" }
+        return when { s < 0 -> "˄ ${-s}s/mi faster$pm"; s > 0 -> "˅ ${s}s/mi slower$pm"; else -> "– flat$pm" }
     }
     private fun Double.roundToIntSafe() = if (isNaN()) 0 else Math.round(this).toInt()
 

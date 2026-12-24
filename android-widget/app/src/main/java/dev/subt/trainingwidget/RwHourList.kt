@@ -20,6 +20,7 @@ import kotlin.math.roundToInt
  * chance in blue) and a thin cloud bar · temperature with feels-like · wind with gusts. Window hours get a green left edge and a
  * tint, with a "Window … · passed / from now" label above the first hour; past hours are faded and "Now" is a red line.
  * The part of a window already gone stays visible as passed (never removed); a window that can no longer fit is marked missed.
+ * The cells are narrow, so temperatures are whole °F and wind is mph (no metric in brackets).
  */
 object RwHourList {
     private const val TEXT = 0xFFF2F4F8.toInt()
@@ -81,8 +82,8 @@ object RwHourList {
             val night = Weather.isNight(h.t, p.sun, zone)
             val win = p.windows.firstOrNull { h.t + 1800 > it.start && h.t < it.end }
             val best = p.best?.let { h.t >= it.start && h.t < it.end } == true
-            val t = h.temp?.roundToInt()?.toString() ?: "–"
-            val f = (h.feels ?: h.temp)?.roundToInt()?.toString() ?: "–"
+            val t = h.temp?.let { Fmt.f(it).toString() } ?: "–"
+            val f = (h.feels ?: h.temp)?.let { Fmt.f(it).toString() } ?: "–"
             val wet = h.rainMm > 0.25
             val rgb = RwChart.skyColor((h.t + 1800 - day0) / 3600f, rise, set)
             Row(
@@ -92,10 +93,10 @@ object RwHourList {
                 skyArgb = Color.rgb(rgb[0], rgb[1], rgb[2]),
                 cloud = (h.cloud?.roundToInt()?.toString() ?: "–") + "%",
                 uv = RwText.num1(h.uv), uvColor = RwChart.uvColor(h.uv, h.cloud, s),
-                feels = "$t°/$f°", dew = (h.dew?.roundToInt()?.toString() ?: "–") + "°",
+                feels = "$t°/$f°", dew = (h.dew?.let { Fmt.f(it).toString() } ?: "–") + "°",
                 rain = if (h.rainMm > 0.0) RwText.num1(h.rainMm) + " mm" else "", rainWet = wet,
                 chance = if (h.rainPct >= 20 || wet) "${h.rainPct.roundToInt()}%" else "",
-                wind = (h.wind?.roundToInt()?.toString() ?: "–") + (h.gust?.let { " g${it.roundToInt()}" } ?: ""),
+                wind = (h.wind?.let { (it * Fmt.MPH_PER_KMH).roundToInt().toString() } ?: "–") + (h.gust?.let { " g${(it * Fmt.MPH_PER_KMH).roundToInt()}" } ?: ""),
                 bar = if (win == null) Color.TRANSPARENT else if (best) BEST else if (win.narrow) AMBER else GOOD,
                 best = best, night = night, inWindow = win != null,
             )

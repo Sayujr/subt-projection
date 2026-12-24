@@ -159,7 +159,7 @@ class RulesTest {
         val steady = (0..5).map { SubtMonth("2026-0${it + 5}", 4.6 - it * 2 / 60.0, 6, false) }
         val (sl, se) = SubtWorkouts.trendWithError(steady)!!
         assertEquals(-2.0, sl * 60, 0.01); assertEquals(0.0, se * 60, 0.01)
-        assertEquals("˄ 2s faster", SubtWorkouts.trendText(sl to se))
+        assertEquals("˄ 3s/mi faster", SubtWorkouts.trendText(sl to se))
         val noisy = listOf(4.60, 4.50, 4.62, 4.52, 4.61, 4.53).mapIndexed { i, p -> SubtMonth("2026-0${i + 5}", p, 6, false) }
         val (sl2, se2) = SubtWorkouts.trendWithError(noisy)!!
         assertTrue("noise: error bigger than the slope", se2 > kotlin.math.abs(sl2))
@@ -1764,7 +1764,7 @@ class RulesTest {
         val hours = rwDay { h -> rwHour(d, h, temp = 9.0 + h / 3.0, cloud = 80.0, uv = if (h in 11..15) 4.0 else 0.5, rain = if (h in 16..18) 1.0 else 0.0) }
         val p = rwPlan(d, hours)
         val lines = p.summary.lines()
-        assertTrue(lines[0], lines[0].contains("°C") && lines[0].contains("rain 16:00–19:00") && lines[0].contains("UV up to 4"))
+        assertTrue(lines[0], lines[0].contains("°F (") && lines[0].contains("°C)") && lines[0].contains("rain 16:00–19:00") && lines[0].contains("UV up to 4"))
         assertTrue(lines.any { it.startsWith("Windows: ") || it.startsWith("You can run") })
         assertTrue(p.summary.suggestion.startsWith("Run any time") || p.summary.suggestion.startsWith("Go at") || p.summary.suggestion.startsWith("Gym"))
         assertNotNull("the temperature line is there", p.summary.temp)
@@ -1844,7 +1844,7 @@ class RulesTest {
         val b = subt.best!!
         assertTrue("best sits in the low dew-point hours: ${Weather.range(b, UTC)}", b.start >= rwT(d, 8) && b.end <= rwT(d, 11))
         assertTrue(b.start >= subt.windows[0].start && b.end <= subt.windows[0].end)
-        assertTrue(RwText.bestLine(b, subt.run, subt.hours, UTC)!!.startsWith("Best for SubT 08:00–11:00 · dew 3°"))
+        assertTrue(RwText.bestLine(b, subt.run, subt.hours, UTC)!!.startsWith("Best for SubT 08:00–11:00 · dew 37°F (3°C)"))
         assertNotNull("easy gets one", rwWinPlan(d, hours, rwRun(Weather.RunType.EASY, 60), rwWinSun(d)).best)
         assertNotNull("long gets one", rwWinPlan(d, hours, rwRun(Weather.RunType.LONG, 90), rwWinSun(d)).best)
         assertNotNull("TT gets one too", rwWinPlan(d, hours, rwRun(Weather.RunType.TT, 40), rwWinSun(d)).best)
@@ -1909,13 +1909,13 @@ class RulesTest {
         val hours = rwDay { h -> rwHour(d, h, temp = 8.0, feels = feels[h] ?: 5.0) }
         val base = rwPick(d, hours, rwRun(Weather.RunType.EASY)).best!!
         val warm = Weather.tempLine(hours, base.copy(start = rwT(d, 10), end = rwT(d, 12)), rwT(d, 7), rwT(d, 15), rwS)
-        assertEquals("Day feels 2–6 °C 🧤 · you're in the warmest 13%", warm)
+        assertEquals("Day feels 36–43°F (2–6°C) 🧤 · you're in the warmest 13%", warm)
         val cool = Weather.tempLine(hours, base.copy(start = rwT(d, 7), end = rwT(d, 9)), rwT(d, 7), rwT(d, 15), rwS)!!
         assertTrue(cool, cool.endsWith("you're in the coolest 13%"))
         assertEquals(1, Regex("🧤").findAll(warm!!).count())
         val mild = Weather.tempLine(rwDay { rwHour(d, it, temp = 10.0, feels = 10.0) }, base, rwT(d, 7), rwT(d, 15), rwS)!!
         assertFalse("no glove when it isn't cold", mild.contains("🧤"))
-        assertTrue(mild.startsWith("Day feels 10 °C"))
+        assertTrue(mild, mild.startsWith("Day feels 50°F (10°C)"))
     }
 
     @Test fun rwWindowChangeRules() {
@@ -4426,8 +4426,8 @@ class RulesTest {
         val zone = UTC
         val d = RW_WINTER
         val night = win(rwT(d, 20), rwT(d, 21, 30)).copy(minTemp = 8.0, maxTemp = 10.0, night = true)
-        assertEquals("Night run 20:00–21:30 · 9°, dry", RwText.nightLine(night, zone))
-        assertEquals("rain says so", "Night run 20:00–21:30 · 9°, rain", RwText.nightLine(night.copy(wet = true), zone))
+        assertEquals("Night run 20:00–21:30 · 48°F (9°C), dry", RwText.nightLine(night, zone))
+        assertEquals("rain says so", "Night run 20:00–21:30 · 48°F (9°C), rain", RwText.nightLine(night.copy(wet = true), zone))
         assertNull(RwText.nightLine(null, zone))
         val close = 23 * 60 + 30
         val by = GymHours.leaveBy(close, 20, 60)
@@ -4438,7 +4438,7 @@ class RulesTest {
         assertEquals(2, RwText.fallbackLines(night, zone, "Pottruck", close, by, 21 * 60, false).size)
         assertEquals("no night window: only the treadmill", 1, RwText.fallbackLines(null, zone, "Pottruck", close, by, 21 * 60, false).size)
         assertEquals("no night window and the gym closed: nothing", 0, RwText.fallbackLines(null, zone, null, close, by, 21 * 60, false).size)
-        assertEquals("night window, gym closed", listOf("Night run 20:00–21:30 · 9°, dry"), RwText.fallbackLines(night, zone, null, close, by, 21 * 60, true))
+        assertEquals("night window, gym closed", listOf("Night run 20:00–21:30 · 48°F (9°C), dry"), RwText.fallbackLines(night, zone, null, close, by, 21 * 60, true))
         assertTrue("on by default", NotifySettings.isOn(ctx, NotifySettings.cat("rw_fallback")))
         assertEquals(NotifySettings.G_RW, NotifySettings.cat("rw_fallback").group)
     }

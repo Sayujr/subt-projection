@@ -290,7 +290,7 @@ class ZonesCalendarActivity : Activity() {
             val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, dp(8)); tag = "run:${r.id}" }
             line.addView(tv(null, r.name.ifBlank { "Run" }, 14.5f, TEXT).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             line.addView(tv(null, SubtModel.time(r.seconds.toDouble()), 13f, DIM, gravity = Gravity.END).apply { setPadding(dp(8), 0, 0, 0) })
-            line.addView(tv(null, String.format(Locale.US, "%.1f km", r.distance / 1000), 13f, DIM, gravity = Gravity.END).apply { setPadding(dp(10), 0, 0, 0) })
+            line.addView(tv(null, String.format(Locale.US, "%.1f mi", r.distance / Fmt.M_PER_MI), 13f, DIM, gravity = Gravity.END).apply { setPadding(dp(10), 0, 0, 0) })
             line.addView(tv(null, "›", 16f, LINK).apply { setPadding(dp(10), 0, 0, 0) })
             line.setOnClickListener { onRun(r) }
             box.addView(line)

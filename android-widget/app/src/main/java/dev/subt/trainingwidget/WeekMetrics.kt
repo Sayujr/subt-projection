@@ -140,8 +140,12 @@ object WeekMetrics {
     /** Kilometres to one decimal ("52.3"). */
     fun kmText(m: Double, loc: Locale = Locale.getDefault()): String = String.format(loc, "%.1f", m / 1000.0)
 
-    fun label(metric: Metric, v: Double): String = if (metric == Metric.TIME) timeText(v) else kmText(v)
+    /** Miles to one decimal ("32.5"). */
+    fun miText(m: Double, loc: Locale = Locale.getDefault()): String = String.format(loc, "%.1f", m / Fmt.M_PER_MI)
 
-    /** Header text value: time as is, distance with the unit. */
-    fun headerText(metric: Metric, v: Double): String = if (metric == Metric.TIME) timeText(v) else kmText(v) + " km"
+    /** Chart labels (tight): time, or distance in miles without the unit. */
+    fun label(metric: Metric, v: Double): String = if (metric == Metric.TIME) timeText(v) else miText(v)
+
+    /** Header text value: time as is, distance "32.5 mi (52.3 km)". */
+    fun headerText(metric: Metric, v: Double): String = if (metric == Metric.TIME) timeText(v) else miText(v) + " mi (" + kmText(v) + " km)"
 }

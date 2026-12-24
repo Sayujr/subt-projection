@@ -350,23 +350,23 @@ object ExtraWidgets {
         val reps = Prefs.subtReps(ctx)?.second.orEmpty()
         val cur = if (data?.source != "page") SubtWorkouts.current(reps) else null
         if (cur != null) {
-            v.setTextViewText(R.id.subt_value, Charts.paceText(cur.first))
+            v.setTextViewText(R.id.subt_value, Fmt.clock(cur.first * Fmt.KM_PER_MI * 60))
             val before = SubtWorkouts.current(reps, LocalDate.now().minusDays(28))
             val parts = mutableListOf<Pair<String, Int?>>((if ((wDp < 250)) "28 d · ${cur.second} reps" else "Last 28 days · ${cur.second} reps") to R0.DIM)
             if (before != null) {
-                val diff = ((cur.first - before.first) * 60).roundToInt()
+                val diff = ((cur.first - before.first) * 60 * Fmt.KM_PER_MI).roundToInt()   // seconds per mile
                 parts += " · " to R0.DIM
                 parts += when {
                     (wDp < 250) && diff < 0 -> "▲${-diff}s" to R0.UP
                     (wDp < 250) && diff > 0 -> "▼${diff}s" to R0.DOWN
                     (wDp < 250) -> "＝" to R0.DIM
-                    diff < 0 -> "${-diff}s faster than the 4 weeks before" to R0.UP
-                    diff > 0 -> "${diff}s slower than the 4 weeks before" to R0.DOWN
+                    diff < 0 -> "${-diff}s/mi faster than the 4 weeks before" to R0.UP
+                    diff > 0 -> "${diff}s/mi slower than the 4 weeks before" to R0.DOWN
                     else -> "same as the 4 weeks before" to R0.DIM
                 }
             }
             v.setTextViewText(R.id.subt_sub, spans(*parts.toTypedArray()))
-        } else v.setTextViewText(R.id.subt_value, Charts.paceText(last.pace))
+        } else v.setTextViewText(R.id.subt_value, Fmt.clock(last.pace * Fmt.KM_PER_MI * 60))
         val narrow = wDp < 250
         if (cur == null) {
             val monthName = runCatching {
@@ -405,8 +405,8 @@ object ExtraWidgets {
             when {
                 slope == null -> "${data!!.lapsLast30d} laps in the last 30 days"
                 else -> {
-                    val sec = (slope * 60).roundToInt()
-                    val trend = if (sec < 0) "${-sec}s/km faster" else if (sec > 0) "${sec}s/km slower" else "flat"
+                    val sec = (slope * 60 * Fmt.KM_PER_MI).roundToInt()
+                    val trend = if (sec < 0) "${-sec}s/mi faster" else if (sec > 0) "${sec}s/mi slower" else "flat"
                     if (narrow) "Trend $trend /mo" else "Trend: $trend per month · ${data!!.lapsLast30d} ${if (data.source == "page") "laps" else "reps"} in 30 days"
                 }
             }

@@ -415,7 +415,7 @@ object RouteUi {
                 RouteStore.setDefaultLimit(a, l, if (i == 0) null else ch[i - 1])
             }
         }
-        out += note("Default: walk ≤ 10 min; run in and drive are off until you switch them on. Change them for one day on the Routes page. Without an OpenRouteService key, driving time is the road distance at 35 km/h.")
+        out += note("Default: walk ≤ 10 min; run in and drive are off until you switch them on. Change them for one day on the Routes page. Without an OpenRouteService key, driving time is the road distance at 22 mph (35 km/h).")
 
         // ---- ranking orders
         for (night in listOf(false, true)) {

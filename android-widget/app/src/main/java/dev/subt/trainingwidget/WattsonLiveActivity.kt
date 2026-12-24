@@ -164,7 +164,7 @@ class WattsonLiveActivity : Activity() {
         if (r == null || (!r.active && r.finishedSec == null)) { raceInfo.visibility = View.GONE; band.visibility = View.VISIBLE; return }
         val km = r.distM / 1000.0
         val kmN = (r.distM / 1000).toInt() + 1
-        title.text = if (r.finishedSec != null) "Finished" else "Kilometre $kmN · " + String.format(java.util.Locale.US, "%.2f km (%.2f mi)", km, km / 1.609344)
+        title.text = if (r.finishedSec != null) "Finished" else "Kilometre $kmN · " + String.format(java.util.Locale.US, "%.2f mi (%.2f km)", km / 1.609344, km)
         power.text = WattsonRace.clock(r.finishedSec ?: r.elapsedSec)
         power.setTextColor(GymColors.TEXT)
         val w = s.sample?.powerW?.roundToInt()
@@ -173,7 +173,7 @@ class WattsonLiveActivity : Activity() {
         fun gap(t: Int?, name: String): String? { val p = r.projectedSec ?: return null; t ?: return null; val g = p - t; return "$name ${if (g <= 0) "−" else "+"}${kotlin.math.abs(g)} s" }
         left.text = r.projectedSec?.let { "→ " + WattsonRace.clock(it) } ?: "→ –:–"
         val gaps = listOfNotNull(gap(r.targetASec, "A"), gap(r.targetBSec, "B")).joinToString("   ")
-        val pace = r.paceSecPerKm?.let { p -> "${WattsonRace.clock(p)} /km (${WattsonRace.clock((p * 1.609344).roundToInt())} /mi)" } ?: "–"
+        val pace = r.paceSecPerKm?.let { p -> "${WattsonRace.clock((p * 1.609344).roundToInt())} /mi (${WattsonRace.clock(p)} /km)" } ?: "–"
         val splits = r.splits.mapIndexed { i, v -> "km ${i + 1} ${WattsonRace.clock(v)}" }.joinToString(" · ")
         raceInfo.text = listOf("projected finish   $gaps", "this km $pace", splits).filter { it.isNotBlank() }.joinToString("\n")
         raceInfo.visibility = View.VISIBLE

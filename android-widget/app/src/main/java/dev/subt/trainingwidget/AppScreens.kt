@@ -522,8 +522,8 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             val km = (r.distanceM ?: dd.metres) / 1000
             val pace = if (km > 0) r.seconds!! / km / 60 else null
             stats3(c, listOf(
-                Triple("Time", t(r.seconds!!) to TEXT, pace?.let { "${Charts.paceText(it)} /km" } ?: ""),
-                Triple("Avg HR", (r.avgHr?.roundToInt()?.toString() ?: "–") to 0xFFFF7A90.toInt(), String.format(loc, "%.2f km", km)),
+                Triple("Time", t(r.seconds!!) to TEXT, pace?.let { Fmt.paceMi(it) } ?: ""),
+                Triple("Avg HR", (r.avgHr?.roundToInt()?.toString() ?: "–") to 0xFFFF7A90.toInt(), String.format(loc, "%.2f mi", km / Fmt.KM_PER_MI)),
                 Triple("Race-morning Form", (if (r.eveCtl != null && r.eveAtl != null) FormCalc.fmt(FormCalc.of(r.eveCtl, r.eveAtl)) else "–") to
                     (if (r.eveCtl != null && r.eveAtl != null) FormZone.of(FormCalc.of(r.eveCtl, r.eveAtl)).color else DIM), ""),
             ))
@@ -541,7 +541,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
                 val per = if (km > 0) delta / km else 0.0
                 text(c, spans(
                     (if (delta < 0) "▲ ${t(-delta)} faster" else if (delta > 0) "▼ ${t(delta)} slower" else "＝ same time") to (if (delta < 0) GOOD else if (delta > 0) BAD else DIM),
-                    " than ${prev.name.take(30)} (${date(prev.date)?.format(dm)} ${date(prev.date)?.year}), ${if (per < 0) "−" else "+"}${abs1(per).roundToInt()} s/km" to DIM,
+                    " than ${prev.name.take(30)} (${date(prev.date)?.format(dm)} ${date(prev.date)?.year}), ${if (per < 0) "−" else "+"}${Fmt.perMi(per)}" to DIM,
                 ), 14f, top = 6)
                 val pr = Taper.reference(prev.peak60, prev.peak90, prev.peak120)
                 if (pr != null && refP != null && prev.eveAtl != null && r.eveAtl != null) {
@@ -695,8 +695,8 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             val effCh = ((last.efficiency!! / ref.efficiency!!) - 1) * 100
             val colr = if (effCh >= 1) GOOD else if (effCh <= -2) BAD else WARN
             val mn = { m: SubtMonth -> runCatching { LocalDate.parse(m.month + "-01").format(DateTimeFormatter.ofPattern("MMM", loc)) }.getOrDefault(m.month) }
-            text(c, spans("${last.hr!!.roundToInt()}" to TEXT, " bpm at ${Charts.paceText(last.pace)}/km · ${mn(last)}" to DIM), 24f, bold = true, top = 2)
-            text(c, "vs ${ref.hr!!.roundToInt()} bpm at ${Charts.paceText(ref.pace)}/km in ${mn(ref)}: ${if (effCh >= 0) "+" else ""}${fmt1(effCh)}% speed per heartbeat. " +
+            text(c, spans("${last.hr!!.roundToInt()}" to TEXT, " bpm at ${Fmt.pace(last.pace)} · ${mn(last)}" to DIM), 24f, bold = true, top = 2)
+            text(c, "vs ${ref.hr!!.roundToInt()} bpm at ${Fmt.pace(ref.pace)} in ${mn(ref)}: ${if (effCh >= 0) "+" else ""}${fmt1(effCh)}% speed per heartbeat. " +
                 (if (effCh >= 1) "You're getting faster for the same effort." else if (effCh <= -2) "Less speed per beat. Check fatigue." else "About the same."), 14f, colr, top = 2)
             val pts = months.mapNotNull { m -> runCatching { LocalDate.parse(m.month + "-15") }.getOrNull()?.let { it to m.hr!! } }
             image(c, Charts.timeChart(pts, pts.first().first.minusDays(15), pts.last().first.plusDays(15), 0xFFFF9F5A.toInt(),
@@ -803,7 +803,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         val series = SubtWorkouts.kindSeries(reps)
         image(c, Charts.subtKinds(series, chartW(), dp(170), d, TILE), 170)
         val cutoff = LocalDate.now().minusDays(30).toString()
-        row(c, listOf("" to DIM, "LATEST" to DIM, "REPS 30D" to DIM, "TREND /MO" to DIM), header = true, weights = listOf(1.5f, 1f, 1f, 1.2f))
+        row(c, listOf("" to DIM, "LATEST /MI" to DIM, "REPS 30D" to DIM, "TREND /MO" to DIM), header = true, weights = listOf(1.5f, 1f, 1f, 1.2f))
         for ((k, ms) in series) {
             val reg = ms.filter { !it.outlier }
             val latest = (reg.lastOrNull() ?: ms.last())
@@ -812,7 +812,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             val trTxt = SubtWorkouts.trendText(tr)
             // green / red only when the trend is bigger than its error (a real change, not noise)
             val trCol = tr?.let { (sl, se) -> if (sl < 0 && -sl > se) GOOD else if (sl > 0 && sl > se) BAD else DIM } ?: DIM
-            row(c, listOf(k.label to k.color, (Charts.paceText(latest.pace) + " ${monthShort(latest.month)}") to TEXT, n30.toString() to TEXT, trTxt to trCol),
+            row(c, listOf(k.label to k.color, (pmi(latest.pace) + " ${monthShort(latest.month)}") to TEXT, n30.toString() to TEXT, trTxt to trCol),
                 weights = listOf(1.5f, 1f, 1f, 1.2f))
         }
         // Speed per heartbeat: the same pace at a lower HR (or faster at the same HR) = fitter
@@ -826,7 +826,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             "A month needs 3+ reps of a length to be plotted, and a longer rep that came out faster than the shorter reps that month is dropped as a test effort. Trend = change per month over the last six months, ± its error: green or red only when the change is bigger than the error. " +
             "Your headline SubT is the last 28 days, adjusted for rep mix (each length's usual gap to your average is taken out), so doing more 3′ reps doesn't make it look faster. " +
             "Speed per heartbeat = metres per beat on the reps: it rises when you get faster at the same HR, and isn't fooled by an easy-paced hot day. Touch a chart to read a month. " +
-            "Before May 2026 the SubT chart uses your HR rule: any lap with average HR 155–172 lasting 2–12 min (monthly average). Both rules drop anything slower than 5:45 /km.")
+            "Before May 2026 the SubT chart uses your HR rule: any lap with average HR 155–172 lasting 2–12 min (monthly average). Both rules drop anything slower than 9:15 /mi (5:45 /km).")
     }
 
     private fun monthShort(m: String) = runCatching { LocalDate.parse("$m-01").format(DateTimeFormatter.ofPattern("MMM", loc)) }.getOrDefault(m)
@@ -850,11 +850,11 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         text(c, spans("━ SubT history  " to Charts.SUBT, "┅ realistic projection  " to Charts.SUBT, "▇ fast–slow range  " to FAINT, "┄ goal pace" to WARN), 11f, top = 6)
 
         text(c, spans(
-            "Predicted now (SubT ${Charts.paceText(cur)}): " to DIM,
+            "Predicted now (SubT ${Fmt.pace(cur)}): " to DIM,
             "5K ${SubtModel.time(SubtModel.fiveK(cur))} · HM ${SubtModel.time(SubtModel.half(cur))} · FM ${SubtModel.time(SubtModel.full(cur))}" to TEXT,
         ), 14f, top = 10)
 
-        row(c, listOf("GOAL" to FAINT, "NEEDS" to FAINT, "REALISTIC" to FAINT, "RANGE" to FAINT), header = true, weights = listOf(1.3f, 0.9f, 1.1f, 1.4f))
+        row(c, listOf("GOAL" to FAINT, "NEEDS /MI" to FAINT, "REALISTIC" to FAINT, "RANGE" to FAINT), header = true, weights = listOf(1.3f, 0.9f, 1.1f, 1.4f))
         divider(c)
         val now = LocalDate.now().withDayOfMonth(1)
         val my = DateTimeFormatter.ofPattern("MMM yy", loc)
@@ -871,12 +871,12 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             fun m(x: Int?) = x?.let { now.plusMonths(it.toLong()).format(my) } ?: ">5 yr"
             row(c, listOf(
                 name to (if (done) GOOD else TEXT),
-                Charts.paceText(need) to DIM,
+                pmi(need) to DIM,
                 (if (byPb) "✓ PB ${t(pb5!!.seconds)}" else if (done) "✓ now" else m(r)) to (if (done) GOOD else Charts.SUBT),
                 (if (done) "" else "${m(f)} – ${m(sl)}") to FAINT,
             ), weights = listOf(1.3f, 0.9f, 1.1f, 1.4f))
         }
-        info(c, "Same model as your projection page: Daniels VDOT, ${fmt1(SubtModel.GAP * 100)}% race gap (${if (Prefs.gapFromPb(a) && pb5 != null) "from your PB" else "page default"}; half/marathon ${fmt1(SubtModel.GAP_HM * 100)}/${fmt1(SubtModel.GAP_FM * 100)}%), rates per month of −12 s/km while rebuilding to 4:32, then −2 (realistic; fast −3, slow −1) down to 4:00. Overrides you set on the page aren't visible here.")
+        info(c, "Same model as your projection page: Daniels VDOT, ${fmt1(SubtModel.GAP * 100)}% race gap (${if (Prefs.gapFromPb(a) && pb5 != null) "from your PB" else "page default"}; half/marathon ${fmt1(SubtModel.GAP_HM * 100)}/${fmt1(SubtModel.GAP_FM * 100)}%), rates per month of −19 s/mi (−12 s/km) while rebuilding to 7:18 /mi (4:32 /km), then −3 s/mi (−2 s/km) (realistic; fast −5, slow −2 s/mi) down to 6:26 /mi (4:00 /km). Overrides you set on the page aren't visible here.")
     }
 
     // ---------------------------------------------------------------- shared controls
@@ -913,6 +913,8 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
     private val my = DateTimeFormatter.ofPattern("MMM yy", loc)
     private fun monthLabel(m: Int) = LocalDate.now().withDayOfMonth(1).plusMonths(m.toLong()).format(my)
     private fun t(sec: Double) = SubtModel.time(sec)
+    /** A pace in min/km shown as min/mi without the unit ("7:45"), for table cells and chart labels headed /mi. */
+    private fun pmi(minPerKm: Double) = Fmt.clock(minPerKm * Fmt.KM_PER_MI * 60)
 
     /** Weight inputs: current (override or intervals.icu), goal floor and selected plan. */
     private data class WeightIn(val w0: Double?, val fromIcu: Boolean, val goal: Double, val plan: SubtModel.WeightPlan, val planIndex: Int)
@@ -941,7 +943,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         g.setOnClickListener { askNumber("Goal weight (kg)", w.goal) { v -> if (v != null) Prefs.setGoalWeight(a, v) } }
         chipRow(c, SubtModel.WEIGHT_PLANS.map { it.label }, w.planIndex) { Prefs.setWeightPlan(a, it); onChange() }
 
-        row(c, listOf("PLAN" to FAINT, "IN 6 MO" to FAINT, "IN 12 MO" to FAINT, "SUBT 12 MO" to FAINT, "SUB-3" to FAINT), header = true,
+        row(c, listOf("PLAN" to FAINT, "IN 6 MO" to FAINT, "IN 12 MO" to FAINT, "SUBT 12 MO /MI" to FAINT, "SUB-3" to FAINT), header = true,
             weights = listOf(1.5f, 1f, 1f, 1.1f, 1.1f))
         divider(c)
         for ((i, p) in SubtModel.WEIGHT_PLANS.withIndex()) {
@@ -952,11 +954,11 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
                 p.label to (if (sel) TEXT else DIM),
                 "${fmt1(SubtModel.weightAt(w.w0, p.kgPerWeek, 6.0, w.goal))} kg" to DIM,
                 "${fmt1(SubtModel.weightAt(w.w0, p.kgPerWeek, 12.0, w.goal))} kg" to DIM,
-                Charts.paceText(path[12]) to Charts.SUBT,
+                pmi(path[12]) to Charts.SUBT,
                 (eta?.let { monthLabel(it) } ?: ">6 yr") to (if (sel) GOOD else DIM),
             ), weights = listOf(1.5f, 1f, 1f, 1.1f, 1.1f))
         }
-        info(c, "Assumes fat-only change: about 0.7% faster per 1% of body weight lost (roughly 2–3 s/km per kg), the usual rule of thumb. " +
+        info(c, "Assumes fat-only change: about 0.7% faster per 1% of body weight lost (roughly 3–5 s/mi (2–3 s/km) per kg), the usual rule of thumb. " +
             "Losing more than about 0.5 kg/week while training hard risks low energy availability (RED-S), injury and lost fitness, so fuel your key sessions.")
     }
 
@@ -989,9 +991,9 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         text(h, spans((eR?.let { monthLabel(it) } ?: "Beyond 6 years") to GOOD, "  realistic" to DIM), 26f, bold = true, top = 4)
         text(h, spans("Fast ${eF?.let { monthLabel(it) } ?: ">6 yr"}" to TEXT, "  ·  " to FAINT, "Slow ${eS?.let { monthLabel(it) } ?: ">6 yr"}" to TEXT), 15f, top = 2)
         stats3(h, listOf(
-            Triple("SubT now", Charts.paceText(cur) to Charts.SUBT, "/km"),
-            Triple("Sub-3 needs", Charts.paceText(need) to TEXT, "SubT /km"),
-            Triple("Gap", "${((cur - need) * 60).roundToInt()} s" to WARN, "per km to find"),
+            Triple("SubT now", Fmt.clock(cur * Fmt.KM_PER_MI * 60) to Charts.SUBT, "/mi (${Charts.paceText(cur)} /km)"),
+            Triple("Sub-3 needs", Fmt.clock(need * Fmt.KM_PER_MI * 60) to TEXT, "SubT /mi (${Charts.paceText(need)} /km)"),
+            Triple("Gap", "${((cur - need) * 60 * Fmt.KM_PER_MI).roundToInt()} s" to WARN, "per mi to find (${((cur - need) * 60).roundToInt()} s/km)"),
         ))
         text(h, spans(
             "Sub-3 equivalents: " to DIM, "5K ${t(SubtModel.fiveK(need))} · HM ${t(SubtModel.half(need))}" to TEXT,
@@ -999,7 +1001,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         Charts.subtTrendPerMonth(sn.months)?.takeIf { it < 0 }?.let { slope ->
             val months = ((cur - need) / -slope).roundToInt()
             text(h, spans(
-                "If your last-6-month trend (${(slope * 60).roundToInt()} s/km/mo) simply continued: " to DIM, monthLabel(months) to TEXT,
+                "If your last-6-month trend of ${Fmt.perMi(slope * 60)} faster a month simply continued: " to DIM, monthLabel(months) to TEXT,
                 ". That's optimistic, because gains slow as you get fitter, which the model allows for." to FAINT,
             ), 13f, top = 8)
         }
@@ -1017,7 +1019,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         // Month-by-month expectations
         val tb = card(col)
         label(tb, "What to expect each month (realistic)")
-        row(tb, listOf("MONTH" to FAINT, "SUBT" to FAINT, "5K" to FAINT, "HM" to FAINT, "FM" to FAINT), header = true, weights = listOf(1f, 0.9f, 1f, 1.2f, 1.2f))
+        row(tb, listOf("MONTH" to FAINT, "SUBT /MI" to FAINT, "5K" to FAINT, "HM" to FAINT, "FM" to FAINT), header = true, weights = listOf(1f, 0.9f, 1f, 1.2f, 1.2f))
         divider(tb)
         val last = minOf(real.lastIndex, (eR ?: 36) + 3)
         val step = if (last > 30) 3 else 1
@@ -1030,7 +1032,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             if (hit) shownSub3 = true
             row(tb, listOf(
                 monthLabel(m) to (if (first) GOOD else DIM),
-                Charts.paceText(p) to Charts.SUBT,
+                pmi(p) to Charts.SUBT,
                 t(SubtModel.fiveK(p)) to TEXT,
                 t(SubtModel.half(p)) to TEXT,
                 t(fm) to (if (hit) GOOD else TEXT),
@@ -1097,16 +1099,16 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         label(h, "${t(target)} marathon on ${race.format(dm)} ${race.year} · in ${fmt1(months)} months")
         text(h, verdict, 22f, vc, bold = true, top = 4)
         stats3(h, listOf(
-            Triple("SubT now", Charts.paceText(cur) to Charts.SUBT, "/km"),
-            Triple("Race-day SubT", Charts.paceText(need) to TEXT, "needed /km"),
-            Triple("Per month", "${String.format(loc, "%.1f", perMonth)} s" to (if (perMonth <= 2.2) GOOD else if (perMonth <= 3.2) WARN else BAD), "from training"),
+            Triple("SubT now", Fmt.clock(cur * Fmt.KM_PER_MI * 60) to Charts.SUBT, "/mi (${Charts.paceText(cur)} /km)"),
+            Triple("Race-day SubT", Fmt.clock(need * Fmt.KM_PER_MI * 60) to TEXT, "needed /mi (${Charts.paceText(need)} /km)"),
+            Triple("Per month", "${String.format(loc, "%.1f", perMonth * Fmt.KM_PER_MI)} s" to (if (perMonth <= 2.2) GOOD else if (perMonth <= 3.2) WARN else BAD), "/mi from training (${String.format(loc, "%.1f", perMonth)} s/km)"),
         ))
         text(h, spans(
-            "Gap ${((cur - need) * 60).roundToInt()} s/km = " to DIM,
+            "Gap ${Fmt.perMi((cur - need) * 60)}. Per km: " to DIM,
             "${fromWeight.roundToInt()} s from weight (${w.plan.label.lowercase(loc)}${wRace?.let { ", ${fmt1(it)} kg on race day" } ?: ""})" to TEXT,
             " + " to DIM, "${fromTraining.roundToInt()} s from training" to TEXT,
         ), 14f, top = 10)
-        info(h, "For reference, the model expects about −2 s/km per month at your level (fast −3, slow −1), slowing to −1.2 below 4:00.")
+        info(h, "For reference, the model expects about −3 s/mi (−2 s/km) a month at your level (fast −5, slow −2 s/mi), slowing to −1.9 s/mi (−1.2 s/km) once SubT is under 6:26 /mi (4:00 /km).")
         if (verdict == "Unlikely by this date") {
             val path = SubtModel.pathWithWeight(cur, SubtModel.REAL, 72, w.w0, w.plan.kgPerWeek, w.goal)
             SubtModel.arrival(path, need)?.let { text(h, "Earliest realistic month for this target: ${monthLabel(it)}.", 14f, WARN, top = 6) }
@@ -1115,7 +1117,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         // Monthly targets
         val tb = card(col)
         label(tb, "Monthly checkpoints to stay on track")
-        row(tb, listOf("MONTH" to FAINT, "SUBT" to FAINT, "5K" to FAINT, "HM" to FAINT, "WEIGHT" to FAINT), header = true, weights = listOf(1f, 0.9f, 1f, 1.2f, 1f))
+        row(tb, listOf("MONTH" to FAINT, "SUBT /MI" to FAINT, "5K" to FAINT, "HM" to FAINT, "WEIGHT" to FAINT), header = true, weights = listOf(1f, 0.9f, 1f, 1.2f, 1f))
         divider(tb)
         val steps = (0..mInt).toList()
         for (m in steps) {
@@ -1126,7 +1128,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             val isRace = m == mInt
             row(tb, listOf(
                 (if (isRace) "Race" else monthLabel(m)) to (if (isRace) GOOD else DIM),
-                Charts.paceText(p) to Charts.SUBT,
+                pmi(p) to Charts.SUBT,
                 t(SubtModel.fiveK(p)) to TEXT,
                 t(SubtModel.half(p)) to TEXT,
                 (wm?.let { "${fmt1(it)}" } ?: "–") to DIM,
@@ -1139,7 +1141,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         label(g, "How to train for it")
         bullet(g, FormColors.FITNESS, "SubT sessions 2–3 a week (e.g. 3×10 min, 5×6 min or 10×3 min) at this month's SubT pace, at least 48 h apart, with everything else easy.")
         bullet(g, FormColors.FITNESS, "Volume builds the marathon. Grow weekly load by roughly 5–8% at most, using the Week screen, with a lighter week every 3–4 weeks.")
-        bullet(g, FormColors.FITNESS, "From 12–16 weeks out, add marathon-pace work (${t(target / 42.195).let { it }}/km) inside long runs. The SubT plan keeps the engine growing.")
+        bullet(g, FormColors.FITNESS, "From 12–16 weeks out, add marathon-pace work (${Fmt.paceSec(target / 42.195)}) inside long runs. The SubT plan keeps the engine growing.")
         bullet(g, WARN, "Re-check monthly: if your SubT median falls behind the table for two months, move the date or the target rather than forcing pace.")
 
         weightCard(col, cur, need)
@@ -1181,11 +1183,11 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         val avgHr = latest.sumOf { it.avgHr * it.seconds } / latest.sumOf { it.seconds }
         stats3(ls, listOf(
             Triple("SubT time", "${totalMin.roundToInt()}′" to TEXT, "${latest.size} reps"),
-            Triple("Avg pace", Charts.paceText(avgPace) to Charts.SUBT, "5-wk median ${Charts.paceText(medPace)}"),
+            Triple("Avg pace", Fmt.clock(avgPace * Fmt.KM_PER_MI * 60) to Charts.SUBT, "/mi · 5-wk median ${Fmt.paceMi(medPace)}"),
             Triple("Avg HR", "${avgHr.roundToInt()}" to 0xFFFF7A90.toInt(), "5-wk median ${medHr.roundToInt()}"),
         ))
         val hasW = latest.any { it.watts != null }
-        val cols = mutableListOf("#" to FAINT, "TIME" to FAINT, "PACE" to FAINT, "HR" to FAINT, "MAX" to FAINT)
+        val cols = mutableListOf("#" to FAINT, "TIME" to FAINT, "PACE /MI" to FAINT, "HR" to FAINT, "MAX" to FAINT)
         if (hasW) cols += "W" to FAINT
         cols += "M/BEAT" to FAINT
         row(ls, cols, header = true, weights = List(cols.size) { if (it == 0) 0.5f else 1f })
@@ -1193,7 +1195,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         for (r in latest) {
             val cells = mutableListOf<Pair<CharSequence, Int>>(
                 "${r.index}" to FAINT, "%d:%02d".format(r.seconds / 60, r.seconds % 60) to DIM,
-                Charts.paceText(r.pace) to Charts.SUBT, "${r.avgHr.roundToInt()}" to TEXT,
+                pmi(r.pace) to Charts.SUBT, "${r.avgHr.roundToInt()}" to TEXT,
                 "${r.maxHr.roundToInt()}" to (if (r.maxHr >= 171) WARN else DIM),
             )
             if (hasW) cells += (r.watts?.roundToInt()?.toString() ?: "–") to DIM
@@ -1216,7 +1218,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             else -> bullet(notes, GOOD, "${totalMin.roundToInt()} min at SubT, a solid dose in the usual 25–40 min range.")
         }
         if (latest.size >= 2) when {
-            hrRise > 6 && paceChange > -1 -> bullet(notes, WARN, "HR crept up ${hrRise.roundToInt()} bpm from first to last rep without faster running. That's cardiac drift from heat, dehydration, fatigue or a pace a touch too hot. Start 2–3 s/km slower next time.")
+            hrRise > 6 && paceChange > -1 -> bullet(notes, WARN, "HR crept up ${hrRise.roundToInt()} bpm from first to last rep without faster running. That's cardiac drift from heat, dehydration, fatigue or a pace a touch too hot. Start 3–5 s/mi (2–3 s/km) slower next time.")
             paceChange < -2 && hrRise > 4 -> bullet(notes, DIM, "You sped up ${fmt1(-paceChange)}% through the session and HR rose with it. Fine if you planned to, but SubT works best kept even and controlled.")
             hrRise <= 3 && abs1(paceChange) <= 1.5 -> bullet(notes, GOOD, "HR stayed within ${hrRise.roundToInt().coerceAtLeast(0)} bpm across reps at a steady pace. That's well-controlled sub-threshold work.")
             else -> bullet(notes, DIM, "HR ${if (hrRise >= 0) "+" else ""}${hrRise.roundToInt()} bpm and pace ${if (paceChange >= 0) "+" else ""}${fmt1(paceChange)}% first to last rep. A normal amount of drift.")
@@ -1224,11 +1226,11 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         if (peak >= 171) bullet(notes, WARN, "Peak HR reached ${peak.roundToInt()}, right at your 172 ceiling. Sub-threshold should sit below lactate threshold, so ease off slightly to keep lactate controlled.")
         if (latest.size >= 3) {
             if (cv < 1.5) bullet(notes, GOOD, "Even pacing: reps within ±${fmt1(cv)}%.")
-            else if (cv > 3) bullet(notes, WARN, "Uneven pacing (±${fmt1(cv)}%). Aim for reps within 2–3 s/km of each other.")
+            else if (cv > 3) bullet(notes, WARN, "Uneven pacing (±${fmt1(cv)}%). Aim for reps within 3–5 s/mi (2–3 s/km) of each other.")
         }
         val faster = avgPace < medPace - 0.01
         val lowerHr = avgHr <= medHr + 1
-        if (faster && lowerHr) bullet(notes, GOOD, "Faster than your 5-week median (${Charts.paceText(medPace)}) at the same or lower HR, a sign of adaptation.")
+        if (faster && lowerHr) bullet(notes, GOOD, "Faster than your 5-week median (${Fmt.pace(medPace)}) at the same or lower HR, a sign of adaptation.")
         else if (!faster && avgHr > medHr + 3) bullet(notes, WARN, "Slower than usual at a higher HR. You may be tired; check the Recovery tab before the next hard day.")
 
         // ---- 5 weeks trends
@@ -1241,7 +1243,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         stats3(tr, listOf(
             Triple("Sessions", "${sessions.size}" to TEXT, String.format(loc, "%.1f / week", sessions.size / weeks)),
             Triple("SubT time", "${mins.roundToInt()}′" to TEXT, "${(mins / weeks).roundToInt()}′ / week"),
-            Triple("Reps", "${reps.size}" to TEXT, "median ${Charts.paceText(medPace)}"),
+            Triple("Reps", "${reps.size}" to TEXT, "median ${Fmt.paceMi(medPace)}"),
         ))
         fun pts(f: (SubtRep) -> Double?) = reps.mapNotNull { r -> f(r)?.let { v -> date(r.date)?.let { it to v } } }
         // the workout each rep came from (same filter and order as pts): the scrub label opens it
@@ -1255,12 +1257,12 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             return xs.indices.sumOf { (xs[it] - mx) * (ys[it] - myy) } / den * 30
         }
         val paceP = pts { it.pace }
-        label(tr, "Pace per rep").apply { setPadding(0, dp(12), 0, 0) }
+        label(tr, "Pace per rep (/mi)").apply { setPadding(0, dp(12), 0, 0) }
         image(tr, Charts.timeChart(paceP, start, today, Charts.SUBT, chartW(), dp(140), d, TILE, scatter = true, invert = true,
-            fmt = { Charts.paceText(it) }, acts = acts { it.pace }), 140)
+            fmt = { pmi(it) }, acts = acts { it.pace }), 140)
         slopePerMonth(paceP)?.let { sl ->
             val sec = (sl * 60)
-            text(tr, if (sec < -0.5) "Getting faster: ${fmt1(-sec)} s/km per month." else if (sec > 0.5) "Getting slower: ${fmt1(sec)} s/km per month. Check fatigue, heat or terrain." else "Pace steady.", 13f, if (sec < -0.5) GOOD else if (sec > 0.5) WARN else DIM, top = 4)
+            text(tr, if (sec < -0.5) "Getting faster: ${Fmt.perMi(sec, 1)} a month." else if (sec > 0.5) "Getting slower: ${Fmt.perMi(sec, 1)} a month. Check fatigue, heat or terrain." else "Pace steady.", 13f, if (sec < -0.5) GOOD else if (sec > 0.5) WARN else DIM, top = 4)
         }
         val hrP = pts { it.avgHr }
         label(tr, "Heart rate per rep").apply { setPadding(0, dp(12), 0, 0) }
@@ -1303,7 +1305,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         val tight = dates.zipWithNext().count { (x, y) -> ChronoUnit.DAYS.between(x, y) < 2 }
         if (tight > 0) bullet(pn, WARN, "$tight time(s) SubT sessions were on back-to-back days. Leave at least 48 h between them so each one gets absorbed.")
         val capHits = reps.count { it.maxHr >= 171 }
-        if (capHits > reps.size / 4) bullet(pn, WARN, "$capHits of ${reps.size} reps touched 171–172 bpm. SubT is being run a little hot, and a few s/km slower would keep it sub-threshold.")
+        if (capHits > reps.size / 4) bullet(pn, WARN, "$capHits of ${reps.size} reps touched 171–172 bpm. SubT is being run a little hot, and a few seconds per mile slower would keep it sub-threshold.")
         else bullet(pn, GOOD, "Only $capHits of ${reps.size} reps reached the top of your HR ceiling, so intensity is well controlled.")
 
         val why = card(col)
