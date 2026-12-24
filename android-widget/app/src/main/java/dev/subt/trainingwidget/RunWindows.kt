@@ -128,7 +128,12 @@ object RunWindows {
             val sd = RwStore.loadFor(ctx, today.plusDays(i.toLong()))
             val la = sd.lat; val lo = sd.lon
             if (la == null || lo == null || (la == s.lat && lo == s.lon)) null else la to lo
-        }.distinct()
+        }.plus((0..6).mapNotNull { i ->
+            // a move day: the destination's forecast too, for the windows after you arrive
+            val dest = runCatching { moveDest(ctx, today.plusDays(i.toLong())) }.getOrNull()
+            val la = dest?.lat; val lo = dest?.lon
+            if (la == null || lo == null || (la == s.lat && lo == s.lon)) null else la to lo
+        }).distinct()
         for ((la, lo) in need) {
             val id = locId(la, lo)
             val c = RwStore.cache(ctx, id)
@@ -159,16 +164,89 @@ object RunWindows {
             val run = Weather.runOf(week, date.toString())
             val now = if (useNow && date == today) nowSec else null
             val sd0 = if (trip == null) s else runCatching { RwStore.loadFor(ctx, date) }.getOrDefault(s)
+            // a move day: the origin's windows before you leave, the destination's (its own clock) once you've left
+            val mv = if (trip == null) null else runCatching { moveParts(ctx, trip, date) }.getOrNull()
+            if (mv != null) {
+                val useDest = MoveSplit.destNow(mv.split, now)
+                val part = if (useDest) mv.split.dest else mv.split.origin
+                val ps = if (useDest) mv.destSettings else sd0
+                partPlan(ctx, date, if (travelHours) TravelStore.travelHours(ps) else ps, part, s, d, week, run, now)
+            } else {
             val sd = if (travelHours) TravelStore.travelHours(sd0) else sd0
             val dd: WxData? = if (sd.lat == s.lat && sd.lon == s.lon) d else { val la = sd.lat; val lo = sd.lon; if (la != null && lo != null) altData(ctx, la, lo) else null }
             runCatching {
                 if (dd == null) throw IllegalStateException("no forecast for that place yet")
                 Weather.plan(date, dd.all, dd.rb, dd.suns, run, sd, now, zone, second = if (run.planned && !run.done) Weather.secondOf(week, date.toString()) else null, fine = dd.fine)
             }.getOrElse { Weather.plan(date, emptyList(), emptyList(), dd?.suns ?: emptyList(), run, sd, null, zone) }   // a plan that can't be built reads "no forecast", never a crash
+            }
         }
         // busy times (on this phone): the windows are cut around them; a day without any is unchanged
         return list.mapIndexed { i, p -> BusyStore.apply(ctx, p, if (useNow && from.plusDays(i.toLong()) == today) nowSec else null) }
     }
+
+    // ---------------------------------------------------------------- travel: the move-day split
+
+    /** A move day's two sides: the split ([MoveSplit]) and the destination's run-window settings (its exact stay when set). */
+    class MoveParts(val split: MoveSplit.Split, val destSettings: RwSettings)
+
+    /** The destination of a move day, at its exact place when one is set; null when [date] is not a move day. */
+    private fun moveDest(ctx: Context, date: LocalDate): Travel.Stop? {
+        val t = TravelStore.trip(ctx) ?: return null
+        if (!TravelStore.isTravelDay(ctx, date) || !t.isMoveDay(date)) return null
+        val dest = t.stopOn(date)?.takeIf { it.located } ?: return null
+        return TravelStore.placed(ctx, dest, date)
+    }
+
+    private fun moveParts(ctx: Context, trip: Travel.Trip, date: LocalDate): MoveParts? {
+        val dest = moveDest(ctx, date) ?: return null
+        val sp = MoveSplit.of(trip, date, ZoneId.systemDefault()) ?: return null
+        return MoveParts(sp, TravelStore.overlayStop(RwStore.loadHome(ctx), dest))
+    }
+
+    /** One side's plan: that place's forecast, in that side's time zone, cut to its hours (before leaving / after arriving). */
+    private fun partPlan(ctx: Context, date: LocalDate, sd: RwSettings, part: MoveSplit.Part, s: RwSettings, d: WxData,
+                         week: List<Workout>, run: Weather.PlannedRun, now: Long?): Weather.DayPlan {
+        val dd: WxData? = if (sd.lat == s.lat && sd.lon == s.lon) d else { val la = sd.lat; val lo = sd.lon; if (la != null && lo != null) altData(ctx, la, lo) else null }
+        val p = runCatching {
+            if (dd == null) throw IllegalStateException("no forecast for that place yet")
+            Weather.plan(date, dd.all, dd.rb, dd.suns, run, sd, now, part.zone, second = if (run.planned && !run.done) Weather.secondOf(week, date.toString()) else null, fine = dd.fine)
+        }.getOrElse { Weather.plan(date, emptyList(), emptyList(), dd?.suns ?: emptyList(), run, sd, null, part.zone) }
+        return runCatching { BusyTimes.trimPlan(p, MoveSplit.cutsOf(part), BusyTimes.Buffers(0, 0), part.zone, now) }.getOrDefault(p)
+    }
+
+    /** Both sides of a move day, each with its own plan; null when [date] is not a move day (or no forecast is cached). */
+    class MoveDayPlans(val split: MoveSplit.Split, val origin: Weather.DayPlan, val dest: Weather.DayPlan)
+
+    fun moveDay(ctx: Context, date: LocalDate): MoveDayPlans? {
+        val trip = TravelStore.trip(ctx) ?: return null
+        val s = RwStore.load(ctx)
+        if (s.lat == null || s.lon == null) return null
+        val d = data(ctx) ?: return null
+        val mv = moveParts(ctx, trip, date) ?: return null
+        val week = runCatching { weekRuns(ctx) }.getOrDefault(emptyList())
+        val run = Weather.runOf(week, date.toString())
+        val nowSec = System.currentTimeMillis() / 1000
+        val now = if (date == LocalDate.now()) nowSec else null
+        val sd0 = runCatching { RwStore.loadFor(ctx, date) }.getOrDefault(s)
+        return MoveDayPlans(mv.split, partPlan(ctx, date, sd0, mv.split.origin, s, d, week, run, now), partPlan(ctx, date, mv.destSettings, mv.split.dest, s, d, week, run, now))
+    }
+
+    /**
+     * A move day's windows with their places, "Philadelphia 07:00–09:00 · Cupertino 17:00–20:00 (local)" (today: those still ahead);
+     * null on any other day.
+     */
+    fun moveLine(ctx: Context, date: LocalDate): String? = runCatching {
+        val m = moveDay(ctx, date) ?: return@runCatching null
+        val nowSec = System.currentTimeMillis() / 1000
+        fun wins(p: Weather.DayPlan): List<Pair<Long, Long>> =
+            if (p.noData) emptyList() else (if (date == LocalDate.now()) RwText.remaining(p, nowSec) else p.windows).map { it.start to it.end }
+        MoveSplit.label(MoveSplit.nameOf(m.split.origin.stop), wins(m.origin), m.split.origin.zone,
+            MoveSplit.nameOf(m.split.dest.stop), wins(m.dest), m.split.dest.zone, date)
+    }.getOrNull()
+
+    /** [n] with the move-day line added (a move day only). */
+    private fun withMove(ctx: Context, n: RwText.Note, date: LocalDate): RwText.Note =
+        moveLine(ctx, date)?.let { RwText.Note(n.title, n.body + "\n" + it) } ?: n
 
     /**
      * Travel widgets (move day): [date]'s plan at another place ([lat] / [lon], e.g. where you arrive), counting only windows from [fromSec].
@@ -241,7 +319,7 @@ object RunWindows {
         p.split?.let { return "Run window: " + Weather.splitLabel(it, zone) }
         if (p.windows.isEmpty()) return null
         val n = RwText.dayNote(p, RwStore.load(ctx), zone, today = true, nowSec = System.currentTimeMillis() / 1000)
-        return (listOf(n.title) + n.body.lines().filter { it.startsWith("②") }).joinToString("\n")
+        return (listOf(n.title) + n.body.lines().filter { it.startsWith("②") } + listOfNotNull(moveLine(ctx, p.date))).joinToString("\n")
     }
 
     // ---------------------------------------------------------------- refreshing
@@ -282,7 +360,9 @@ object RunWindows {
             val old0 = RwText.decode(RwStore.getStr(ctx, key))
             // travel: a day whose place changed starts afresh (no "window changed" just because it's another place)
             val old = if (trip == null) old0 else {
-                val lk = RwStore.loadFor(ctx, p.date).let { "${it.lat},${it.lon}" }
+                val mvd = runCatching { moveDay(ctx, p.date) }.getOrNull()
+                val lk = if (mvd != null && MoveSplit.destNow(mvd.split, if (p.date == today) nowSec else null)) "dest:${mvd.split.dest.stop?.city}"
+                else RwStore.loadFor(ctx, p.date).let { "${it.lat},${it.lon}" }
                 val same = RwStore.getStr(ctx, "rw_wloc_${p.date}") == lk
                 RwStore.putStr(ctx, "rw_wloc_${p.date}", lk)
                 if (same) old0 else null
@@ -291,7 +371,7 @@ object RunWindows {
             if (!notify || old == null || p.run.done || !p.run.planned) continue
             if (p.date == today && RwText.insideOpen(spans, nowSec)) continue
             if (!NotifySettings.isOn(ctx, NotifySettings.cat("rw_shift"))) continue
-            RwText.windowChange(old, spans, zone)?.let { Notifier.windowShifted(ctx, it.body, p.date, it.title) }
+            RwText.windowChange(old, spans, zone)?.let { val n = withMove(ctx, it, p.date); Notifier.windowShifted(ctx, n.body, p.date, n.title) }
         }
         val p0 = plans.firstOrNull() ?: return
         if (!notify || p0.noData || !p0.run.planned || p0.run.done) return
@@ -312,7 +392,7 @@ object RunWindows {
                     }
                 }.getOrNull()
                 val n = RwText.lateNudge(p0.run.name, p0.run.minutes, gymLine, nowMin0)
-                Notifier.windowMissed(ctx, n, today, "$today|late")
+                Notifier.windowMissed(ctx, withMove(ctx, n, today), today, "$today|late")
             }
         }
         if (NotifySettings.isOn(ctx, NotifySettings.cat("rw_missed"))) {
@@ -323,7 +403,7 @@ object RunWindows {
                 val note0 = RwText.missedNote(closed, spans, tomorrow, nowSec, zone)
                 val fb = runCatching { fallbackLines(ctx, p0) }.getOrDefault(emptyList())
                 val note = if (fb.isEmpty()) note0 else RwText.Note(note0.title, note0.body + "\n" + fb.joinToString("\n"))
-                Notifier.windowMissed(ctx, note, today, "$today|${closed.second}")
+                Notifier.windowMissed(ctx, withMove(ctx, note, today), today, "$today|${closed.second}")
             }
         }
         runCatching { headsUp(ctx, plans) }
@@ -345,7 +425,7 @@ object RunWindows {
         val later = RwText.spans(p0.windows)
         val tomorrow = plans.getOrNull(1)?.takeIf { !it.noData && it.date == p0.date.plusDays(1) }?.let { RwText.spans(it.windows) }.orEmpty()
         val note = RwText.headsUpNote(w, nowSec, p0.run.name, zone, p0.run.minutes, ready, later, tomorrow)
-        Notifier.windowLeft(ctx, note, p0.date, w, fits = RwText.fits(w.second, nowSec, p0.run.minutes, ready))
+        Notifier.windowLeft(ctx, withMove(ctx, note, p0.date), p0.date, w, fits = RwText.fits(w.second, nowSec, p0.run.minutes, ready))
     }
 
     /** When to look again for the heads-up: 1h30 before the next window closes today (epoch seconds), null when there is nothing to wait for. */

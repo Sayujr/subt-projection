@@ -72,11 +72,23 @@ object TravelStore {
      * (not travelling, a leg that starts at home, or a place not found yet). After travel ended on its own with "Home again?" unanswered,
      * the last stop is kept until you answer (or the build-out window is over).
      */
-    fun stopFor(ctx: Context, date: LocalDate): Travel.Stop? {
+    fun stopFor(ctx: Context, date: LocalDate): Travel.Stop? = rawStopFor(ctx, date)?.let { placed(ctx, it, date) }
+
+    /** [stopFor] with the stop's city-centre place, as the trip has it (the exact stay not applied). */
+    fun rawStopFor(ctx: Context, date: LocalDate): Travel.Stop? {
         val t = trip(ctx) ?: return null
         if (isTravelDay(ctx, date)) return t.forecastStop(date)?.takeIf { it.located }
         if (date.isAfter(t.end) && awaitingHome(ctx)) return t.stopOn(t.end)?.takeIf { it.located }
         return null
+    }
+
+    /**
+     * [s] at its exact place on [date] when one is set ([Stays.forStop]: the live override, your stay, or an earlier stay in the same city),
+     * rounded to about 1 km as the weather gets it; unchanged otherwise. The exact stay itself stays on the phone.
+     */
+    fun placed(ctx: Context, s: Travel.Stop, date: LocalDate): Travel.Stop {
+        val st = runCatching { Stays.forStop(ctx, s, date) }.getOrNull() ?: return s
+        return s.copy(lat = st.weatherLat, lon = st.weatherLon)
     }
 
     /** The stop that run windows and the weather follow today, or null when you're not travelling (or it has no location yet). */
@@ -87,10 +99,19 @@ object TravelStore {
 
     /** [overlay] for any day: that day's stop ([stopFor]). With no trip it is always [home], unchanged. */
     fun overlayFor(ctx: Context, home: RwSettings, date: LocalDate): RwSettings {
-        val s = stopFor(ctx, date) ?: return home
-        return home.copy(lat = s.lat, lon = s.lon, place = Travel.splitCity(s.city).first + " (travel)", auto = false,
-            summerFrom = TRAVEL_FROM, summerTo = TRAVEL_TO, winterFrom = TRAVEL_FROM, winterTo = TRAVEL_TO)
+        val s = stopFor(ctx, date)
+        if (s == null) {
+            // at home: "Use live location now" moves run windows to where you are until you switch it off
+            val live = runCatching { Stays.forDate(ctx, date) }.getOrNull() ?: return home
+            return home.copy(lat = live.weatherLat, lon = live.weatherLon, place = "Live location")
+        }
+        return overlayStop(home, s)
     }
+
+    /** Run-window settings at a stop [s] (already [placed]): its place and the travel hours 05:00–23:00. */
+    fun overlayStop(home: RwSettings, s: Travel.Stop): RwSettings =
+        home.copy(lat = s.lat, lon = s.lon, place = Travel.splitCity(s.city).first + " (travel)", auto = false,
+            summerFrom = TRAVEL_FROM, summerTo = TRAVEL_TO, winterFrom = TRAVEL_FROM, winterTo = TRAVEL_TO)
 
     // ---------------------------------------------------------------- display only: the preview ("Try travel mode")
     // These follow the real trip OR the preview. They are for drawing screens and widgets only: every rule (gym, notifications,
@@ -273,14 +294,15 @@ object TravelStore {
     /** When the place run windows follow changes (a new stop, or home again), the old forecasts are dropped and fetched for the new one. */
     fun syncLocation(ctx: Context) {
         val s = activeStop(ctx)
-        val key = s?.let { "${it.lat},${it.lon}" } ?: "home"
+        val live = if (s == null) runCatching { Stays.forDate(ctx, LocalDate.now()) }.getOrNull() else null
+        val key = s?.let { "${it.lat},${it.lon}" } ?: live?.let { "live,${it.weatherLat},${it.weatherLon}" } ?: "home"
         if (sp(ctx).getString(K_LOC, "home") == key) return
         sp(ctx).edit().putString(K_LOC, key).apply()
         for (id in listOf("om", "om15", "nws", "rainbow", "nowcast", "aqi")) RwStore.drop(ctx, id)
         val today = LocalDate.now()
         for (i in 0..1) RwStore.putStr(ctx, "rw_sig_${today.plusDays(i.toLong())}", "")
         runCatching { Scoring.clearForecasts(ctx) }
-        DebugLog.decision(ctx, "travel: run windows now follow ${if (s == null) "home" else "the trip stop"}")
+        DebugLog.decision(ctx, "travel: run windows now follow ${if (s != null) "the trip stop" else if (live != null) "your live location" else "home"}")
         runCatching { RunWindows.refreshAsync(ctx, manual = true) { } }
     }
 

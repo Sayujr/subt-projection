@@ -53,12 +53,16 @@ object RouteInputs {
     fun build(ctx: Context, place: Place, live: LL?, nightOverride: Boolean?, runMinOverride: Int?, allTimes: Boolean = false): RouteEngine.Input? {
         val zone = ZoneId.systemDefault()
         val stop = place.stop
-        val saved = if (stop != null) RouteStore.stay(ctx, place.key) else null
+        // your stay at this stop (Travel page or here), an earlier stay in the same city, or "Use live location now"
+        val saved = if (stop != null) runCatching { Stays.forStop(ctx, stop, place.date) }.getOrNull() else null
         val sLat = stop?.lat; val sLon = stop?.lon
         val stay: LL; val from: String; val exact: Boolean
         when {
             stop == null && live != null -> { stay = live; from = "Live location"; exact = true }
-            saved != null -> { stay = saved.ll; from = "${saved.label} (saved)"; exact = true }
+            saved != null -> {
+                stay = saved.ll; exact = true
+                from = when (saved.source) { Stay.Source.LIVE -> "Live location"; Stay.Source.REUSED -> "${saved.label} (reused)"; Stay.Source.SAVED -> "${saved.label} (saved)" }
+            }
             sLat != null && sLon != null -> { stay = LL(sLat, sLon); from = "${place.label} centre (approximate)"; exact = false }
             else -> return null
         }

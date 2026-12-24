@@ -352,7 +352,7 @@ object TravelHome {
             val sl = s?.lat; val so = s?.lon
             if (sl != null && so != null) StopWeather.cached(a, sl, so).also { if (it == null) StopWeather.fetchAsync(a, sl, so, onChange) } else null
         }.onFailure { DebugLog.error("travel focus: stop weather", it) }.getOrNull()
-        val wx = weatherAt(stop)
+        val wx = weatherAt(stop?.let { st -> runCatching { TravelStore.placed(a, st, today) }.getOrDefault(st) })   // at your exact stay when set
         val phase = TravelSky.phase(now, rs?.first, rs?.second, Instant.ofEpochMilli(now).atZone(zone).hour)
         val h = HeroView(a, phase, TravelSky.grey(wx?.icon), TravelSky.arcFrac(now, rs?.first, rs?.second))
         h.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14))
@@ -600,6 +600,8 @@ object TravelHome {
         val runText = MoveHero.runLabel(run.name, run.minutes)
         val (head, ok) = MoveHero.leave(mode == PlanCalc.Mode.DONE, mode == PlanCalc.Mode.REST, runText, MoveHero.before(ahead, leaveMin))
         panelText(a, panel, head, 16.5f, if (ok) GymColors.GOOD else GymColors.WARN, bold = true)
+        // which place each window is for: "Philadelphia 07:00–09:00 · Cupertino 17:00–20:00 (local)"
+        runCatching { RunWindows.moveLine(a, today) }.getOrNull()?.let { panelText(a, panel, it, 13f, GymColors.DIM, topDp = 4) }
 
         // the run, with the top route at the origin
         val todays = Prefs.snapshot(a)?.workouts.orEmpty()

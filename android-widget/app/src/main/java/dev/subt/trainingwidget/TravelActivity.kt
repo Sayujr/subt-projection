@@ -72,6 +72,11 @@ class TravelActivity : Activity() {
         if (WidgetCatalog.takePinAsked()) col.postDelayed({ render() }, 1500)
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        StayFix.onResult(this, requestCode, grantResults)
+    }
+
     private fun render() {
         if (isFinishing || isDestroyed) return
         col.removeAllViews()
@@ -116,7 +121,7 @@ class TravelActivity : Activity() {
         if (trip != null) {
             val c = ui.card(col)
             ui.label(c, "Trip", "From ${if (trip.source == "note") "the \"${TravelStore.NOTE_NAME}\" note in intervals.icu" else "your paste"}. " +
-                "Places are approximate (city level); run windows and weather follow the stop you're at and go back home after.",
+                "Places are city level unless you set an exact stay under Trip stops; run windows and weather follow the stop you're at and go back home after.",
                 right = if (trip.source == "note") "intervals.icu note" else "pasted")
             val today = LocalDate.now()
             for (s in trip.stops) {
@@ -128,6 +133,8 @@ class TravelActivity : Activity() {
             }
             if (trip.stops.any { it.located }) ui.button(c, "📍 Where to run ›") { RouteUi.open(this) }
             if (trip.stops.any { !it.located }) ui.button(c, "Look up places again") { bg({ "Found ${TravelStore.geocodeMissing(this)} place(s)".also { TravelStore.syncLocation(this) } }) }
+            // exact stay per stop (on this phone only) and "Use live location now"
+            runCatching { StayUi.stopsCard(this, col, trip) { render() } }.onFailure { DebugLog.error("travel: trip stops", it) }
         }
 
         // phases
