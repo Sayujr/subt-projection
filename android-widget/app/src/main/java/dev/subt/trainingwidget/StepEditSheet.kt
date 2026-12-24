@@ -19,7 +19,7 @@ import android.widget.TextView
 /**
  * The step menu on the workout page (long-press a step), as a sheet: "This step is…" Warm-up / Work / Test / Recovery / Cool-down (or
  * back to Automatic), then two boxes: "Also fix in intervals.icu" and "Save to library as a new copy" ([StepFix]). Save hands the choice
- * back; without the boxes the mark stays on this phone only, as before.
+ * back; without the boxes the mark stays on this phone only, as before. Every lap but the last also gets "Merge with next lap" ([LapMerge]).
  */
 object StepEditSheet {
     private const val SHEET = 0xFF1A1C22.toInt()
@@ -28,7 +28,11 @@ object StepEditSheet {
     private const val BLUE = 0xFF4EA1FF.toInt()
 
     /** [canFix]: the run has a planned workout with text, so the boxes can be used; [why] says why not otherwise. */
-    fun show(a: Activity, st: WorkoutDetail.Step, canFix: Boolean, why: String?, onSave: (kind: WorkoutDetail.Kind?, fixIcu: Boolean, saveCopy: Boolean) -> Unit) {
+    fun show(a: Activity, st: WorkoutDetail.Step, canFix: Boolean, why: String?, onSave: (kind: WorkoutDetail.Kind?, fixIcu: Boolean, saveCopy: Boolean) -> Unit) =
+        show(a, st, canFix, why, null, onSave)
+
+    /** [onMerge]: offered as "Merge with next lap" (null on the last lap, or when the lap's start isn't known). */
+    fun show(a: Activity, st: WorkoutDetail.Step, canFix: Boolean, why: String?, onMerge: (() -> Unit)?, onSave: (kind: WorkoutDetail.Kind?, fixIcu: Boolean, saveCopy: Boolean) -> Unit) {
         val ui = GymUi(a)
         val dlg = Dialog(a)
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -82,6 +86,14 @@ object StepEditSheet {
         col.addView(View(a).apply { setBackgroundColor(LINE) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(1)).apply { topMargin = ui.dp(16) })
         col.addView(boxes)
         drawBoxes()
+        if (onMerge != null) {
+            col.addView(View(a).apply { setBackgroundColor(LINE) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(1)).apply { topMargin = ui.dp(14) })
+            val m = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, ui.dp(12), 0, ui.dp(4)); isClickable = true }
+            m.addView(TextView(a).apply { text = "Merge with next lap"; setTextColor(BLUE); setTextSize(TypedValue.COMPLEX_UNIT_SP, Ui.HEAD); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
+            m.addView(TextView(a).apply { text = "Joins this lap and the next one into one lap in intervals.icu. Undo in the change log."; setTextColor(GymColors.DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, Ui.SMALL); setPadding(0, ui.dp(2), 0, 0) })
+            m.setOnClickListener { dlg.dismiss(); onMerge() }
+            col.addView(m)
+        }
         ui.smallButtons(col, listOf(
             Triple("Save", true) { dlg.dismiss(); onSave(kind, fix && kind != null, copy && kind != null) },
             Triple("Cancel", false) { dlg.dismiss() },

@@ -290,8 +290,11 @@ object LongBoostUi {
 
     fun card(a: Activity, col: LinearLayout, onChange: () -> Unit) {
         val today = LocalDate.now()
-        val (day, kind) = LongBoost.target(today) ?: return
+        // the run day itself: a boost chosen for today stays as its one line until the day ends
+        val (day, kind) = LongBoost.target(today) ?: run { boostedLine(a, col, today, onChange); return }
         if (Prefs.credentials(a) == null) return
+        // after a choice: one line ("Sunday +20 (140 min) · Undo", "Sunday: not this week · Change") until the run day ends
+        if (boostedLine(a, col, day, onChange)) return
         // a boost undone from the notice's Undo (or the change log): the choices come back, read from the restored run
         val ans0 = BoostStore.answer(a, day)
         if (ans0 != null && ans0 != "no" && ans0 != BoostStore.UNDONE) {
@@ -348,6 +351,23 @@ object LongBoostUi {
         }
         val fitNow = o.ctlOnDay?.let { String.format(Locale.US, "%.0f", it) } ?: "—"
         ui.text(c, "Fitness by $dayName · intervals.icu now: $fitNow", 12f, GymColors.FAINT, top = 8)
+    }
+
+    /** Draws the one-line card for [day] when a choice was made for it (a boost still in place, or "not this week"); true when drawn. */
+    private fun boostedLine(a: Activity, col: LinearLayout, day: LocalDate, onChange: () -> Unit): Boolean {
+        val ans = BoostStore.answer(a, day) ?: return false
+        val dayName = day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)
+        if (ans == "no") {
+            CardLines.add(a, col, "$dayName: not this week", listOf(CardLines.Action("Change") { BoostStore.setAnswer(a, day, null); onChange() }))
+            return true
+        }
+        val add = ans.toIntOrNull() ?: return false
+        val recId = BoostStore.recId(a, day) ?: return false
+        val rec = FixLog.all(a).firstOrNull { it.id == recId }
+        if (rec == null || rec.undone) return false
+        val total = CardLines.totalFromResult(BoostStore.result(a, day)) ?: BoostStore.offer(a, day)?.parsed?.totalMinutes
+        CardLines.add(a, col, CardLines.boostLine(dayName, add, total), listOf(CardLines.Action("Undo") { undo(a, recId, onChange) }))
+        return true
     }
 
     private fun choiceRow(a: Activity, parent: LinearLayout, ch: LongBoostRun.Choice, onClick: () -> Unit) {

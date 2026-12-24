@@ -291,10 +291,11 @@ object LrForm {
             val app = a.applicationContext
             Thread {
                 val recs = ArrayList<Pair<String, FixLog.Rec>>(); val msgs = ArrayList<String>()
+                var failed = false
                 fun one(field: String, v: Int, what: String, unit: String) {
                     runCatching { LongRunStore.writeIfEmpty(app, creds, row.id, row.date, field, v, "${row.name} $what") }
                         .onSuccess { res -> if (res.rec != null) { recs += field to res.rec; msgs += "$what $v$unit" } else msgs += "intervals.icu already has $what ${res.existing}$unit: not changed" }
-                        .onFailure { e -> msgs += "$what not saved: ${e.message ?: e.javaClass.simpleName}" }
+                        .onFailure { e -> failed = true; msgs += "$what not saved: ${e.message ?: e.javaClass.simpleName}" }
                 }
                 if (g != null) one("carbs_ingested", g, "carbs", " g")
                 if (r != null) one("icu_rpe", r, "RPE", "")
@@ -302,6 +303,8 @@ object LrForm {
                     if (a.isFinishing) return@runOnUiThread
                     save.isEnabled = true
                     val written = recs.toList()
+                    // answered: the workout page's card for this run goes away next time it is drawn (Undo stays here and in Changes)
+                    if (!failed) CardLines.setAnswered(app, CardLines.RUN_LOG, row.id)
                     status.text = (if (written.isNotEmpty()) "Saved to intervals.icu: " else "") + msgs.joinToString(" · ")
                     if (written.isNotEmpty()) {
                         val undo = LrUi.button(ctx, "Undo", null) {}
@@ -310,6 +313,7 @@ object LrForm {
                             Thread {
                                 val m = runCatching { IcuUndo.run(app, IcuUndo.fix(written.map { it.second.id })) }.getOrElse { "Couldn't undo: ${it.message ?: "network error"}" }
                                 written.forEach { LongRunStore.forgetLocal(app, row.id, it.first) }
+                                CardLines.setAnswered(app, CardLines.RUN_LOG, row.id, false)
                                 a.runOnUiThread { if (!a.isFinishing) { status.text = m; (undo.parent as? ViewGroup)?.removeView(undo) } }
                             }.start()
                         }

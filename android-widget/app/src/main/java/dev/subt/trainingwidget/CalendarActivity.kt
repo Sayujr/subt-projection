@@ -36,6 +36,8 @@ class CalendarActivity : Activity() {
         private const val CHUNK = 4
         private val details = ConcurrentHashMap<String, WorkoutDetail.Detail>()
         private val failed = ConcurrentHashMap.newKeySet<String>()
+        /** Forgets a run's drawn steps (a step was marked or laps joined on the workout page), so the calendar reads it again. */
+        fun forget(id: String) { details.remove(id); failed.remove(id) }
     }
 
     private enum class Mode { CARDS, LIST }

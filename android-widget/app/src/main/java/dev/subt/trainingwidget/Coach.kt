@@ -205,7 +205,8 @@ object Coach {
                 )?.let {
                     lines += Line(Level.INFO, it.text, it.links)
                 }
-                val over172 = wk.hrOver?.frac ?: wk.hr172?.let { 1 - it }
+                // time trials, races and CP tests are judged on the Test scale: no "too hard / over 172" line
+                val over172 = if (TestHr.isAutoTestName(det.name, null)) null else wk.hrOver?.frac ?: wk.hr172?.let { 1 - it }
                 if (over172 != null) lines += when {
                     over172 > 0.20 -> Line(Level.ACT, "Too hard: ${pct(over172)} of the work had HR over 172. Start about 5 W lower next time")
                     over172 >= 0.05 -> Line(Level.WATCH, "HR went over 172 for ${pct(over172)} of the work")

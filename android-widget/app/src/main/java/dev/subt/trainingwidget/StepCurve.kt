@@ -21,8 +21,9 @@ object StepCurve {
      *  SubT work: under 155 grey · 155–164 yellow · 165–172 green · over 172–174 orange · over 174–176 dark orange · over 176 red (lines 155, 165, 172).
      *  Easy runs, warm-ups, cool-downs, recoveries: under 125 green · 125–134 light green · 135–144 orange · 145+ red (lines 125, 135).
      *  Long runs: under 125 grey · 125–134 yellow · 135–144 dark green · 145 to LT1 lime · over LT1 red (lines 135, LT1).
+     *  Test steps (time trials, races, CP tests): the [TestHr] scale, under 165 red up to 200+ reddish gold (lines 165, 172, 177).
      */
-    enum class HrScheme { SUBT, EASY, LONG }
+    enum class HrScheme { SUBT, EASY, LONG, TEST }
 
     const val C_GREY = 0xFF7D828E.toInt(); const val C_YELLOW = 0xFFFABE32.toInt(); const val C_GREEN = 0xFF34C77B.toInt()
     const val C_LIGHT_GREEN = 0xFF8CE1AA.toInt(); const val C_DARK_GREEN = 0xFF1E965A.toInt(); const val C_LIME = 0xFFB4C83C.toInt()
@@ -32,17 +33,20 @@ object StepCurve {
         HrScheme.SUBT -> listOf(155.0, 165.0, 172.0)
         HrScheme.EASY -> listOf(125.0, 135.0)
         HrScheme.LONG -> listOf(135.0, lt1)
+        HrScheme.TEST -> TestHr.LINES
     }
 
     fun hrColor(h: Double, s: HrScheme, lt1: Double): Int = when (s) {
         HrScheme.SUBT -> when { h < 155 -> C_GREY; h < 165 -> C_YELLOW; h <= 172 -> C_GREEN; h <= 174 -> C_ORANGE; h <= 176 -> C_DARK_ORANGE; else -> C_RED }
         HrScheme.EASY -> when { h < 125 -> C_GREEN; h < 135 -> C_LIGHT_GREEN; h < 145 -> C_ORANGE; else -> C_RED }
         HrScheme.LONG -> when { h < 125 -> C_GREY; h < 135 -> C_YELLOW; h < 145 -> C_DARK_GREEN; h <= lt1 -> C_LIME; else -> C_RED }
+        HrScheme.TEST -> TestHr.color(h)
     }
 
-    /** Warm-ups, cool-downs and recoveries are easy; a long run is long; work in a SubT workout, or at 85%+ of CP, is SubT; the rest is easy. */
+    /** Warm-ups, cool-downs and recoveries are easy; a Test step is Test; a long run is long; work in a SubT workout, or at 85%+ of CP, is SubT; the rest is easy. */
     fun scheme(det: WorkoutDetail.Detail, st: WorkoutDetail.Step): HrScheme {
         if (st.kind == WorkoutDetail.Kind.WARMUP || st.kind == WorkoutDetail.Kind.COOLDOWN || st.kind == WorkoutDetail.Kind.RECOVERY) return HrScheme.EASY
+        if (st.isTest) return HrScheme.TEST
         if (Zones.isLong(det.name, det.date, det.seconds)) return HrScheme.LONG
         if (SubtWorkouts.isSubtWorkout(det.name) && (st.isWork || st.isTest)) return HrScheme.SUBT
         val ftp = det.ftp; val lo = st.loW; val hi = st.hiW

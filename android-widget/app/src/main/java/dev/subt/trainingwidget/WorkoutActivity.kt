@@ -73,6 +73,8 @@ class WorkoutActivity : Activity() {
     private var shown: JSONObject? = null
     /** Opened from the load reminder: scroll to the load card once it is drawn. */
     private var scrollToLoad = false
+    /** The result of the last step fix / lap merge on this page: one line with Undo at the bottom ([CardLines]). */
+    private var notice: WorkoutNotice? = null
 
     private val d get() = resources.displayMetrics.density
     private fun dp(v: Int) = (v * d).roundToInt()
@@ -606,7 +608,7 @@ class WorkoutActivity : Activity() {
         // steps marked by hand (long-press) beat the plan and the guesses, in every view of this workout
         val marks = StepMarks.forRaw(this, raw)
         val detPlain = try { WorkoutDetail.fromRaw(raw, ftpFallback, overrides = marks) } catch (e: Exception) { null }
-        val det = try { WorkoutDetail.fromRaw(raw, ftpFallback, powerBars = true, overrides = marks) } catch (e: Exception) {
+        val det = try { WorkoutDetail.fromRaw(raw, ftpFallback, powerBars = true, overrides = marks, autoTest = true) } catch (e: Exception) {
             col.removeAllViews(); header("Workout", ""); text(col, "Couldn't read this workout: ${e.message}", 14f, WARN); return
         }
         col.removeAllViews()
@@ -742,7 +744,10 @@ class WorkoutActivity : Activity() {
                 text(c, "Test ${k + 1} · ${dur(st.seconds)} · ${w(st.power.avg)}", 15f, bold = true, top = 8)
                 val cpT = det.ftp?.let { f -> st.power.avg?.let { "${(it / f * 100).roundToInt()}% of CP" } }
                 text(c, listOfNotNull(cpT, "${spd(st.speed.avg, ride)}", "HR avg ${st.hr.avg?.roundToInt() ?: "–"} · max ${st.hr.max?.roundToInt() ?: "–"} bpm").joinToString(" · "), 12.5f, DIM, top = 1)
+                testHr(c, st)
             }
+            // a time trial's effort counted as a Test (no work card): the Mechanics block moves here so it isn't lost
+            if (det.work == null && !ride && det.steps.any { it.autoTest }) MechPostRun.row(this, c, det.id.ifEmpty { id })
         }
 
         // Heart-rate bands for this run (every run with an HR stream)
@@ -814,6 +819,8 @@ class WorkoutActivity : Activity() {
             }
             if (det.work == null) CoachSheet.attach(this, c) { Coach.workout(detPlain ?: det, z, Coach.repCtx(this)) }
         } else text(card(), "intervals.icu has no steps for this activity.", 13f, DIM)
+        // the last step fix / lap merge: one line with Undo, at the bottom of the page
+        notice?.takeIf { it.activityId == curveAct }?.let { n -> CardLines.add(this, col, n.text, n.actions) }
     }
 
     /** Thin progress bar: [frac] (0–1, capped at 1) filled in [color] over a dark track. */
@@ -933,7 +940,9 @@ class WorkoutActivity : Activity() {
             val cad = if (ride) null else Cadence.spm(st.cadence)
             fun cadPart() { if (cad != null) { part(" · ", FAINT); part("$cad spm", Cadence.color(cad)) } }
             if (st.kind == WorkoutDetail.Kind.WARMUP || st.kind == WorkoutDetail.Kind.COOLDOWN) cadPart()
-            val hrShown = judged && st.hrB != null && !st.hrTarget && st.hrHiT == null
+            // Test steps: their own heart-rate scale ([TestHr]) instead of the SubT 155–172 band, and no "over 172" warning
+            val testSh = if (st.isTest && !st.hrTarget) st.testShare else null
+            val hrShown = (judged && st.hrB != null && !st.hrTarget && st.hrHiT == null) || testSh != null
             val inShare = st.inT
             if (judged && inShare != null) {
                 part("\non target ${SubtModel.time(st.inSec)} (${(inShare * 100).roundToInt()}%)", DIM)
@@ -946,7 +955,10 @@ class WorkoutActivity : Activity() {
                 if (!hrShown) cadPart()
             }
             val band = st.hrB
-            if (judged && band != null && !st.hrTarget && st.hrHiT == null) {
+            if (testSh != null) {
+                part("\n${bpm(st.hr.avg)}  ·  ${TestHr.summary(testSh)}", st.hr.avg?.let { TestHr.color(it) } ?: DIM)
+                cadPart()
+            } else if (judged && band != null && !st.hrTarget && st.hrHiT == null) {
                 part("\n${bpm(st.hr.avg)}  ·  ${(band.frac * 100).roundToInt()}% in 155–172", hrColor(band.frac, st.hrOver?.frac))
                 cadPart()
             }
@@ -979,8 +991,10 @@ class WorkoutActivity : Activity() {
             // Target range (watts or bpm) written above the ticks, visible without opening the step
             val iv = ImageView(this).apply { setImageBitmap(targetBar(contentW(), st.position, vs, st.loW, st.hiW, labels = true)); scaleType = ImageView.ScaleType.FIT_XY }
             box.addView(iv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)).apply { topMargin = dp(2) })
-            if (judged && st.derivedPower) hrLine(box, st)
+            if (judged && st.derivedPower && !(st.isTest && st.hrTestSec != null)) hrLine(box, st)
         }
+        // Test steps: time in each band of the Test heart-rate scale
+        if (st.isTest && !st.hrTarget) st.hrTestSec?.let { box.addView(BandViews.stripView(this, it, TestHr.COLORS, contentW())) }
         // The power curve: an extra under the row (the row above never changes)
         val curve = addCurve(box, det, st)
         // Work and test steps open up for the full numbers; other steps only show % against target
@@ -1000,8 +1014,11 @@ class WorkoutActivity : Activity() {
             metric(detail, "Power", POWER, w(st.power.avg), "Min ${st.power.min?.roundToInt() ?: "–"} · Max ${st.power.max?.roundToInt() ?: "–"}")
             metric(detail, if (ride) "Speed" else "Pace", PACE, spd(st.speed.avg, ride), "Min ${spd(st.speed.min, ride, false)} · Max ${spd(st.speed.max, ride, false)}")
             metric(detail, "Heart rate", HEART, bpm(st.hr.avg), "Min ${st.hr.min?.roundToInt() ?: "–"} · Max ${st.hr.max?.roundToInt() ?: "–"}")
-            st.hrA?.let { detail.addView(BandViews.statRow(this, "HR 155–165", it.sec, it.frac * 100, null)) }
-            st.hrB?.let { detail.addView(BandViews.statRow(this, "HR 155–172", it.sec, it.frac * 100, null)) }
+            if (st.isTest && st.hrTestSec != null) testHrRows(detail, st)
+            else {
+                st.hrA?.let { detail.addView(BandViews.statRow(this, "HR 155–165", it.sec, it.frac * 100, null)) }
+                st.hrB?.let { detail.addView(BandViews.statRow(this, "HR 155–172", it.sec, it.frac * 100, null)) }
+            }
             st.cadence?.let { metric(detail, "Cadence", 0xFFC17BFF.toInt(), "${(if (ride) it else it * 2).roundToInt()} ${if (ride) "rpm" else "spm"}", null) }
             box.addView(detail)
             // A tap opens the curve and the numbers together and they stay open until the next tap;
@@ -1059,6 +1076,23 @@ class WorkoutActivity : Activity() {
         curveApply[st.index]?.invoke()
     }
 
+    /** Test efforts card: "HR 181 · 61% at 172+" in the Test scale colour of the average, and the bar of time in each band. */
+    private fun testHr(parent: LinearLayout, st: WorkoutDetail.Step) {
+        val sec = st.hrTestSec ?: return
+        val share = TestHr.shareAtLine(sec) ?: return
+        val avg = st.hr.avg
+        text(parent, spans((if (avg != null) "HR ${avg.roundToInt()} · " else "") + TestHr.summary(share) to (avg?.let { TestHr.color(it) } ?: DIM)), 13f, top = 3)
+        parent.addView(BandViews.stripView(this, sec, TestHr.COLORS, contentW()))
+    }
+
+    /** A Test step's numbers: time in each band of the Test scale that has any, in its colour. */
+    private fun testHrRows(parent: LinearLayout, st: WorkoutDetail.Step) {
+        val sec = st.hrTestSec ?: return
+        val tot = sec.sum().takeIf { it > 0 } ?: return
+        for (b in sec.indices.reversed()) if (sec[b] > 0)
+            parent.addView(BandViews.statRow(this, "HR ${TestHr.rangeText(b)}", sec[b], sec[b] / tot * 100, null, pctColor = TestHr.COLORS[b]))
+    }
+
     /**
      * Long-press on a step: mark it as warm-up, work, test, recovery or cool-down, or go back to the automatic kind (plan). The mark is
      * kept on this phone; the sheet's two boxes can also fix the planned workout in intervals.icu and save a library copy ([StepFix]).
@@ -1070,13 +1104,58 @@ class WorkoutActivity : Activity() {
         val hasText = ev != null && !ev.isNull("description") && ev.optString("description").isNotBlank()
         val why = when { ev == null -> "No planned workout is paired with this run, so there's nothing to fix in intervals.icu."
             !hasText -> "The planned workout has no text to fix."; st.planIndex < 0 -> "This step wasn't matched to a planned step."; else -> null }
-        StepEditSheet.show(this, st, why == null, why) { kind, fixIcu, saveCopy ->
-            StepMarks.set(this, actId, st.index, kind)
-            DebugLog.decision(this, "workout $actId: step ${st.index} ${if (kind == null) "mark cleared" else "marked ${kind.name.lowercase()}"}")
+        // "Merge with next lap": every lap but the last (the last step on the page may hold folded stray laps), when its start is known
+        val lastIndex = runCatching { WorkoutDetail.fromRaw(raw, null).steps.size }.getOrDefault(0)
+        val onMerge: (() -> Unit)? = if (st.start >= 0 && st.index < lastIndex) ({ mergeLap(actId, raw, st) }) else null
+        StepEditSheet.show(this, st, why == null, why, onMerge) { kind, fixIcu, saveCopy ->
+            // the mark keeps the lap's start too, so it stays on this lap when laps are joined later
+            StepMarks.set(this, actId, st.index, kind, st.start)
+            DebugLog.decision(this, "workout $actId: step ${st.index} (start ${st.start}) ${if (kind == null) "mark cleared" else "marked ${kind.name.lowercase()}"}")
+            runCatching { CalendarActivity.forget(actId) }
             refreshZones(raw, actId)
             show(raw)
             if (kind != null && (fixIcu || saveCopy)) stepFix(actId, raw, st, kind, fixIcu, saveCopy)
         }
+    }
+
+    /** Joins the step's lap with the next one in intervals.icu ([LapMerge]), then shows the page again with the laps read back and an Undo line. */
+    private fun mergeLap(actId: String, raw: JSONObject, st: WorkoutDetail.Step) {
+        val app = applicationContext
+        val a = raw.optJSONObject("a")
+        val date = a?.optString("start_date_local").orEmpty().take(10)
+        val name = a?.optString("name").orEmpty()
+        android.widget.Toast.makeText(this, "Joining laps in intervals.icu…", android.widget.Toast.LENGTH_SHORT).show()
+        Thread {
+            val o = runCatching { LapMerge.apply(app, actId, date, name, st.start, st.index) }
+                .getOrElse { LapMerge.Outcome("Laps not joined: ${it.message ?: it.javaClass.simpleName}", null, null) }
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                android.widget.Toast.makeText(this, o.message, android.widget.Toast.LENGTH_LONG).show()
+                val recId = o.recId
+                notice = WorkoutNotice(actId, o.message, if (recId != null) listOf(CardLines.Action("Undo") { undoChange(actId, listOf(recId)) }) else emptyList())
+                runCatching { CalendarActivity.forget(actId) }
+                val fresh = o.fresh
+                if (fresh != null) { refreshZones(fresh, actId); show(fresh) } else shown?.let { show(it) }
+            }
+        }.start()
+    }
+
+    /** Undo of a step fix / lap merge from the line at the bottom: puts the change-log records back, reads the workout again and redraws. */
+    private fun undoChange(actId: String, ids: List<String>) {
+        val app = applicationContext
+        notice = null
+        Thread {
+            val msg = runCatching { IcuUndo.run(app, IcuUndo.fix(ids)) }.getOrElse { "Couldn't undo: ${it.message ?: "network error"}" }
+            val again = Prefs.credentials(app)?.let { c -> runCatching { IcuApi(c).fetchWorkoutRaw(actId) }.getOrNull() }
+            again?.let { WorkoutDetail.save(app, actId, it) }
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show()
+                runCatching { CalendarActivity.forget(actId) }
+                val r = again ?: shown
+                if (r != null) { if (again != null) refreshZones(again, actId); show(r) }
+            }
+        }.start()
     }
 
     /** Runs the sheet's boxes in the background, then shows the result with Undo, and the page again with intervals.icu's new labels. */
@@ -1088,21 +1167,12 @@ class WorkoutActivity : Activity() {
                 .getOrElse { StepFix.Outcome("Marked on this phone. Couldn't change intervals.icu: ${it.message ?: it.javaClass.simpleName}", emptyList(), null) }
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
-                o.fresh?.let { if (id == actId || raw.optJSONObject("a")?.optString("id") == actId) { refreshZones(it, actId); show(it) } }
-                val b = android.app.AlertDialog.Builder(this).setMessage(o.message).setPositiveButton("OK", null)
-                if (o.undoIds.isNotEmpty()) b.setNegativeButton("Undo") { _, _ ->
-                    Thread {
-                        val msg = runCatching { IcuUndo.run(app, IcuUndo.fix(o.undoIds)) }.getOrElse { "Couldn't undo: ${it.message ?: "network error"}" }
-                        val again = Prefs.credentials(app)?.let { c -> runCatching { IcuApi(c).fetchWorkoutRaw(actId) }.getOrNull() }
-                        again?.let { WorkoutDetail.save(app, actId, it) }
-                        runOnUiThread {
-                            if (isFinishing) return@runOnUiThread
-                            android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show()
-                            again?.let { refreshZones(it, actId); show(it) }
-                        }
-                    }.start()
-                }
-                b.show()
+                // the result: a toast now, and one line with Undo at the bottom of the page (no dialog)
+                android.widget.Toast.makeText(this, o.message, android.widget.Toast.LENGTH_LONG).show()
+                notice = WorkoutNotice(actId, o.message, if (o.undoIds.isNotEmpty()) listOf(CardLines.Action("Undo") { undoChange(actId, o.undoIds) }) else emptyList())
+                val fresh = o.fresh
+                if (fresh != null && (id == actId || raw.optJSONObject("a")?.optString("id") == actId)) { refreshZones(fresh, actId); show(fresh) }
+                else shown?.let { show(it) }
             }
         }.start()
     }
@@ -1134,7 +1204,7 @@ object WorkoutChart {
 
         // Work steps shaded across all panels
         val shade = Paint().apply { color = 0x14FFFFFF }
-        for (st in det.steps) if (st.isWork && st.start >= 0) c.drawRect(x((st.start / det.stride).coerceIn(0, n - 1)), 0f, x((st.end / det.stride).coerceIn(0, n - 1)), h - axis, shade)
+        for (st in det.steps) if ((st.isWork || st.autoTest) && st.start >= 0) c.drawRect(x((st.start / det.stride).coerceIn(0, n - 1)), 0f, x((st.end / det.stride).coerceIn(0, n - 1)), h - axis, shade)
 
         val ride = det.isRide
         // Pace is plotted as speed (faster = higher) and labelled as pace
@@ -1217,3 +1287,6 @@ object WorkoutChart {
         return bmp
     }
 }
+
+/** A result line for the bottom of the workout page: its text and actions (Undo), for one activity. */
+class WorkoutNotice(val activityId: String, val text: String, val actions: List<CardLines.Action>)

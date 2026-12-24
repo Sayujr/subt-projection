@@ -19,7 +19,8 @@ import kotlin.math.roundToInt
 /**
  * "Load for this run" at the top of a run with power: intervals.icu's HR, power and pace loads, Typical (your usual pick) and a
  * typed Custom, with Save. Save writes icu_training_load only (logged; Undo in Changes) and reads it back. Choosing nothing keeps
- * the HR load, as intervals.icu has it.
+ * the HR load, as intervals.icu has it. Once the load was chosen (saved here, or set by hand in intervals.icu) the card is one line,
+ * "Load 80 (yours) · HR 77 · Power 85 · Change"; Change opens it again ([CardLines]).
  */
 class LoadPickCard private constructor(
     private val a: Activity, private val box: LinearLayout, private var act: JSONObject, private val raw: JSONObject,
@@ -142,6 +143,11 @@ class LoadPickCard private constructor(
     private fun draw() {
         box.removeAllViews()
         val l = LoadPickStore.loadsOf(act)
+        // answered: one line until Change is tapped
+        if (actId !in openCards && !busy && CardLines.loadAnswered(l, CardLines.answered(a, CardLines.LOAD, actId))) {
+            CardLines.add(a, box, CardLines.loadLine(l), listOf(CardLines.Action("Change") { openCards += actId; draw() }))
+            return
+        }
         val typical = LoadPick.typical(l, offset.first)
         if (picked == null) picked = defaultPick(l, typical)
 
@@ -207,11 +213,14 @@ class LoadPickCard private constructor(
                 if (a.isFinishing) return@runOnUiThread
                 r.onSuccess { res ->
                     val saved = res.saved ?: v
+                    CardLines.setAnswered(app, CardLines.LOAD, id)
+                    openCards.remove(id)
                     status = when {
                         res.recId == null && isHr -> "Kept the HR load ($saved). No reminder for this run." to GOOD
                         res.recId == null -> "Already $saved in intervals.icu. Nothing changed." to GOOD
                         else -> "Saved: intervals.icu now has load $saved (was ${res.was ?: "–"})." to GOOD
                     }
+                    status?.let { android.widget.Toast.makeText(a, it.first, android.widget.Toast.LENGTH_SHORT).show() }
                     if (res.recId != null) {
                         act.put("icu_training_load", saved)
                         raw.put("a", act)
@@ -235,3 +244,6 @@ class LoadPickCard private constructor(
 
 /** The line a card showed after Save, handed to the card the page draws next. */
 private val lastStatus = HashMap<String, Pair<String, Int>?>()
+
+/** Runs whose answered load card was opened again with Change (kept across page redraws until the next save). */
+private val openCards = HashSet<String>()

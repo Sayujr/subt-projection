@@ -20,18 +20,22 @@ object IcuHttp {
     /** Set by a bulk run to show "waiting 4 s" while a retry pauses. */
     @Volatile var onWait: ((tryNo: Int, waitMs: Long) -> Unit)? = null
 
-    /** [pathOrUrl]: a path under /api/v1 (starts with "/") or a full URL. Returns the response body. */
-    fun request(creds: Credentials, method: String, pathOrUrl: String, body: JSONObject? = null, notFoundText: String? = null, okOn404: Boolean = false): String {
+    /**
+     * [pathOrUrl]: a path under /api/v1 (starts with "/") or a full URL. Returns the response body. [bodyText]: a JSON body that isn't
+     * an object (a list, e.g. an activity's intervals); used when [body] is null.
+     */
+    fun request(creds: Credentials, method: String, pathOrUrl: String, body: JSONObject? = null, notFoundText: String? = null, okOn404: Boolean = false,
+                bodyText: String? = null): String {
         val url = if (pathOrUrl.startsWith("http")) pathOrUrl else BASE + pathOrUrl
         return Pacing.withRetry(onWait = { n, ms ->
             DebugLog.log(null, DebugLog.ERR, "intervals.icu $method ${shortPath(url)}: HTTP 429, try $n, waiting ${ms / 1000} s")
             onWait?.invoke(n, ms)
-        }) { once(creds, method, url, body, notFoundText, okOn404) }
+        }) { once(creds, method, url, body?.toString() ?: bodyText, notFoundText, okOn404) }
     }
 
     private fun shortPath(url: String) = url.removePrefix(BASE).substringBefore('?')
 
-    private fun once(creds: Credentials, method: String, url: String, body: JSONObject?, notFoundText: String?, okOn404: Boolean): String {
+    private fun once(creds: Credentials, method: String, url: String, body: String?, notFoundText: String?, okOn404: Boolean): String {
         val conn = Net.open(URL(url))
         try {
             // the network time starts after the wait for a slot; the wait is logged on its own
@@ -44,7 +48,7 @@ object IcuHttp {
             if (body != null) {
                 conn.doOutput = true
                 conn.setRequestProperty("Content-Type", "application/json")
-                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             }
             val code = conn.responseCode
             DebugLog.net(conn, code, waited)
