@@ -10,6 +10,7 @@ import android.provider.MediaStore
 import android.util.Base64
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
@@ -35,6 +36,10 @@ import java.util.concurrent.TimeUnit
  * activity (PUT /activity/{id}/streams only adds / replaces the streams sent). If that fails for good, a NOTE on the day carries a summary
  * instead. Either way the full run file is copied to Downloads/TrainingToday/Wattson (synced off the phone) and the private copy deleted.
  * Gym files ("mode": "gym") only go to the backup folder. Every write is in the change log ([FixLog]).
+ *
+ * Battery: each try reads only a small copy of the run file ("meta-…json": times and the per-second values, see [metaOf]), not the big file
+ * with the raw ECG / ACC; the big file is read once, when it is backed up. Tries back off 15, 15, 30, then 60 min and stop after 10 tries or
+ * 8 h ([WattsonUploadPlan]); without intervals.icu connected they stop at once. The app tries again the next time it opens.
  */
 object WattsonUpload {
     const val WORK = "wattson-upload"
@@ -42,40 +47,76 @@ object WattsonUpload {
     private const val BASE = "https://intervals.icu/api/v1"
     private const val TAG = "WattsonUpload"
 
-    /** Called by the service (via [WattsonUploadReceiver]) at the end of a run, and by the app at start when run files are waiting. */
-    fun enqueue(ctx: Context, delayMin: Long = 5, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
+    const val KEY_TRIES = "tries"
+    const val KEY_FIRST = "first"
+
+    /**
+     * Called by the service (via [WattsonUploadReceiver]) at the end of a run, and by the app at start when run files are waiting (both start
+     * a fresh count). [triesDone] / [firstMs]: the worker's own count when it books its next try.
+     */
+    fun enqueue(ctx: Context, delayMin: Long = 5, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP, triesDone: Int = 0, firstMs: Long = 0L) {
         runCatching {
             WorkManager.getInstance(ctx).enqueueUniqueWork(WORK, policy,
                 OneTimeWorkRequestBuilder<WattsonUploadWorker>()
                     .setInitialDelay(delayMin, TimeUnit.MINUTES)
                     .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    .setInputData(Data.Builder().putInt(KEY_TRIES, triesDone).putLong(KEY_FIRST, firstMs).build())
                     .build())
         }
+    }
+
+    /** What a pass through the waiting files found. */
+    enum class Outcome { DONE, MORE, NO_CREDENTIALS }
+
+    /** The small copy of a run file the upload reads on each try ("run-123.json" -> "meta-123.json"; not picked up as a run file). */
+    fun metaFile(run: File): File = File(run.parentFile, "meta-" + run.name.removePrefix("run-"))
+
+    /** What the upload needs from a run file to find the activity and send the streams: no raw ECG / ACC / RR. */
+    fun metaOf(o: JSONObject): JSONObject {
+        val m = JSONObject()
+        for (k in listOf("v", "mode", "start", "end", "plan", "eventId", "date", "secs")) if (o.has(k)) m.put(k, o.get(k))
+        return m
+    }
+
+    /** The small copy, made from the big file the first time (one full read) when the service did not write it (older files). */
+    private fun loadMeta(f: File): JSONObject? {
+        val mf = metaFile(f)
+        if (mf.exists()) runCatching { JSONObject(mf.readText()) }.getOrNull()?.let { return it }
+        val o = runCatching { JSONObject(f.readText()) }.getOrNull() ?: return null
+        val m = metaOf(o)
+        runCatching { mf.writeText(m.toString()) }
+        return m
     }
 
     /** True when run files are waiting (the app can call [enqueue] at start then). */
     fun waiting(ctx: Context): Boolean = WattsonFiles.pending(ctx).isNotEmpty()
 
-    /** Works through every waiting run file. Returns true when some still wait (try again later). */
-    fun runAll(ctx: Context): Boolean {
+    /** Works through every waiting run file: [Outcome.MORE] when some still wait (try again later). */
+    fun runAll(ctx: Context): Outcome {
         val creds = Prefs.credentials(ctx)
         var more = false
+        var noCreds = false
         val seen = HashSet<String>()
         for (f in WattsonFiles.pending(ctx)) {
             seen += f.name
-            val o = runCatching { JSONObject(f.readText()) }.getOrNull()
-            if (o == null) { keep(ctx, f, f.readBytesSafe()); continue }   // unreadable: kept as it is, never lost
+            val m = loadMeta(f)
+            if (m == null) { keep(ctx, f, f.readBytesSafe()); continue }   // unreadable: kept as it is, never lost
             // gym: the logger already has its heart rate from the live snapshots; the file only goes to the backup folder
-            if (o.optString("mode") == "gym") { backupAndDelete(ctx, f, o); continue }
-            if (creds == null) { more = true; continue }
-            val done = runCatching { one(ctx, creds, f, o) }.getOrElse { e ->
+            if (m.optString("mode") == "gym") { backupAndDelete(ctx, f, JSONObject()); continue }
+            if (creds == null) { noCreds = true; continue }
+            val done = runCatching { one(ctx, creds, f, m) }.getOrElse { e ->
                 DebugLog.log(ctx, DebugLog.ERR, "Wattson upload: ${e.javaClass.simpleName}")
                 false
             }
             if (!done) more = true
         }
         // a run that ended while this was working
-        return more || WattsonFiles.pending(ctx).any { it.name !in seen }
+        if (WattsonFiles.pending(ctx).any { it.name !in seen }) more = true
+        return when {
+            more -> Outcome.MORE
+            noCreds -> Outcome.NO_CREDENTIALS
+            else -> Outcome.DONE
+        }
     }
 
     private fun File.readBytesSafe(): ByteArray = runCatching { readBytes() }.getOrDefault(ByteArray(0))
@@ -90,21 +131,25 @@ object WattsonUpload {
         return out
     }
 
-    /** One run file; true when finished with it (sent or summarised, backed up, deleted). */
+    /**
+     * One run file; true when finished with it (sent or summarised, backed up, deleted). [o]: its small copy ([metaOf]); what this adds
+     * ("uploaded", "note") goes into the full file when it is backed up.
+     */
     private fun one(ctx: Context, creds: Credentials, f: File, o: JSONObject): Boolean {
+        val added = JSONObject()
         val startMs = o.getLong("start")
         val endMs = o.optLong("end", startMs)
         val secs = secsOf(o)
         val sendable = WattsonRunData.STREAMS.filter { WattsonRunData.hasData(secs[it.key].orEmpty()) }
         val waitedTooLong = System.currentTimeMillis() - endMs > WattsonRunData.WAIT_MS
-        if (sendable.isEmpty()) { backupAndDelete(ctx, f, o); return true }
+        if (sendable.isEmpty()) { backupAndDelete(ctx, f, added); return true }
 
         val acts = activitiesAround(creds, startMs)
         val actId = WattsonMatch.match(startMs, endMs, acts)
         if (actId == null) {
             if (!waitedTooLong) return false
-            note(ctx, creds, o, secs, "the Garmin run never showed up in intervals.icu, so these are not on an activity")
-            backupAndDelete(ctx, f, o); return true
+            note(ctx, creds, o, added, secs, "the Garmin run never showed up in intervals.icu, so these are not on an activity")
+            backupAndDelete(ctx, f, added); return true
         }
         try {
             val time = timeStream(creds, actId)
@@ -122,14 +167,14 @@ object WattsonUpload {
                 send(creds, "PUT", "/activity/${URLEncoder.encode(actId, "UTF-8")}/streams", body.toString())
                 val codes = (0 until body.length()).map { body.getJSONObject(it).getString("type") }
                 FixLog.note(ctx, FixLog.Why.OTHER, "Wattson: ${codes.joinToString(", ")} added to the run ${o.optString("plan")} ($actId)", o.optString("date"))
-                o.put("uploaded", JSONObject().put("activity", actId).put("codes", JSONArray(codes)).put("at", System.currentTimeMillis()))
+                added.put("uploaded", JSONObject().put("activity", actId).put("codes", JSONArray(codes)).put("at", System.currentTimeMillis()))
             }
         } catch (e: Exception) {
             val permanent = e is IOException && e.message?.let { m -> Regex("HTTP 4\\d\\d").containsMatchIn(m) && !m.contains("429") } == true
             if (!permanent && !waitedTooLong) return false
-            note(ctx, creds, o, secs, "intervals.icu did not take the streams (${ErrText.shown("WattsonUpload", e)})")
+            note(ctx, creds, o, added, secs, "intervals.icu did not take the streams (${ErrText.shown("WattsonUpload", e)})")
         }
-        backupAndDelete(ctx, f, o)
+        backupAndDelete(ctx, f, added)
         return true
     }
 
@@ -205,7 +250,7 @@ object WattsonUpload {
     }
 
     /** The fallback: a NOTE on the run's day with a summary of what was measured (in the change log; Undo removes it). */
-    private fun note(ctx: Context, creds: Credentials, o: JSONObject, secs: Map<String, List<Double?>>, why: String) {
+    private fun note(ctx: Context, creds: Credentials, o: JSONObject, added: JSONObject, secs: Map<String, List<Double?>>, why: String) {
         runCatching {
             val startMs = o.getLong("start")
             val local = Instant.ofEpochMilli(startMs).atZone(ZoneId.systemDefault()).toLocalDateTime()
@@ -216,7 +261,7 @@ object WattsonUpload {
             val id = JSONObject(IcuHttp.request(creds, "POST", "/athlete/${ath(creds)}/events", body)).getLong("id")
             FixLog.add(ctx, FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), date, FixLog.Why.OTHER, FixLog.Kind.EVENT_CREATED, id.toString(),
                 "$name on $date", null, JSONObject().put("name", name)))
-            o.put("note", JSONObject().put("event", id).put("why", why))
+            added.put("note", JSONObject().put("event", id).put("why", why))
         }.onFailure { DebugLog.log(ctx, DebugLog.ERR, "Wattson note failed: ${it.javaClass.simpleName}") }
     }
 
@@ -257,14 +302,18 @@ object WattsonUpload {
         return "wattson-" + t.toString().take(16).replace(":", "").replace("T", "-") + ".json"
     }
 
-    private fun backupAndDelete(ctx: Context, f: File, o: JSONObject) {
+    /** The full run file (read once, here) with [added] put in, copied out, then deleted with its small copy. */
+    private fun backupAndDelete(ctx: Context, f: File, added: JSONObject) {
+        val o = runCatching { JSONObject(f.readText()) }.getOrNull()
+        if (o == null) { keep(ctx, f, f.readBytesSafe()); return }   // unreadable: kept as it is, never lost
+        for (k in added.keys()) o.put(k, added.get(k))
         val bytes = o.toString().toByteArray(Charsets.UTF_8)
-        if (backup(ctx, backupName(o), bytes)) f.delete() else keep(ctx, f, bytes)
+        if (backup(ctx, backupName(o), bytes)) { f.delete(); metaFile(f).delete() } else keep(ctx, f, bytes)
     }
 
     /** Not copied out: kept under another name (not waiting any more), so nothing measured is lost. */
     private fun keep(ctx: Context, f: File, bytes: ByteArray) {
-        runCatching { File(WattsonFiles.dir(ctx), "kept-" + f.name.removePrefix("run-")).writeBytes(bytes); f.delete() }
+        runCatching { File(WattsonFiles.dir(ctx), "kept-" + f.name.removePrefix("run-")).writeBytes(bytes); f.delete(); metaFile(f).delete() }
     }
 
     /** Writes [bytes] to Downloads/TrainingToday/Wattson/[name] (MediaStore on Android 10+; the public folder directly before). */
@@ -290,12 +339,22 @@ object WattsonUpload {
     }.getOrDefault(false)
 }
 
-/** Every 15 min while a run file waits (up to 8 h per file, see [WattsonRunData.WAIT_MS]). */
+/**
+ * While a run file waits: tries again after 15, 15, 30, then 60 min, and stops after 10 tries or 8 h ([WattsonUploadPlan]); without
+ * intervals.icu connected it stops at once. The app enqueues a fresh worker the next time it opens while files wait.
+ */
 class WattsonUploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val more = runCatching { WattsonUpload.runAll(applicationContext) }.getOrDefault(true)
-        // appended after this run (replacing it would cancel this worker)
-        if (more) WattsonUpload.enqueue(applicationContext, WattsonRunData.RETRY_MIN, ExistingWorkPolicy.APPEND_OR_REPLACE)
+        val now = System.currentTimeMillis()
+        val tries = inputData.getInt(WattsonUpload.KEY_TRIES, 0) + 1
+        val first = inputData.getLong(WattsonUpload.KEY_FIRST, 0L).takeIf { it > 0 } ?: now
+        val out = runCatching { WattsonUpload.runAll(applicationContext) }.getOrDefault(WattsonUpload.Outcome.MORE)
+        if (out == WattsonUpload.Outcome.MORE) {
+            val wait = WattsonUploadPlan.next(tries, first, now)
+            // appended after this run (replacing it would cancel this worker); no wait: stop until the app opens again
+            if (wait != null) WattsonUpload.enqueue(applicationContext, wait, ExistingWorkPolicy.APPEND_OR_REPLACE, tries, first)
+            else DebugLog.log(applicationContext, DebugLog.DEC, "Wattson upload: stopped after $tries tries; tries again when the app opens")
+        }
         Result.success()
     }
 }

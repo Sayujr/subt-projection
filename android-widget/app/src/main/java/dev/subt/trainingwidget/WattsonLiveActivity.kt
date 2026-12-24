@@ -35,6 +35,9 @@ import kotlin.math.roundToInt
  * The live screen: glanceable while running, shown over the lock screen. Huge real-time power, the band, time left, HR / cadence /
  * pace, the step strip (tap a block: "Where are you?"), ◀ Step / Talk / Step ▶, the auto-jump banner with Undo, and the last coach line.
  * Everything comes from the service's state broadcast; buttons send intents back to it.
+ *
+ * Battery: the screen stays on only for 60 s after the last touch (any touch keeps it on again); while open, the screen asks the service
+ * for per-second updates ([WattsonService.view]) and stops asking when it closes.
  */
 class WattsonLiveActivity : Activity() {
     companion object {
@@ -43,6 +46,11 @@ class WattsonLiveActivity : Activity() {
         })
         private const val AMBER = 0xFFFFC53D.toInt()
         private const val BG = 0xFF0E1117.toInt()
+        /** The screen may sleep this long after the last touch. */
+        const val AWAKE_MS = 60_000L
+        private const val WHO = "live"
+        private const val PREFS = "wattson_live"
+        private const val K_HINT = "screen_hint_shown"
 
         fun pace(mps: Double?): String {
             if (mps == null || mps < 0.5) return "–"
@@ -68,13 +76,44 @@ class WattsonLiveActivity : Activity() {
     private var snap: WattsonSnapshot? = null
     private var bannerFor: WJump? = null
     private var dismissedJump: WJump? = null
+    private var talkIdle = false
+    private var lastRecvAt = 0L
+    private var hint: TextView? = null
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val sleepR = Runnable { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             val s = runCatching { WattsonSnapshot.fromJson(JSONObject(i.getStringExtra("json") ?: return)) }.getOrNull() ?: return
             WattsonLive.update(s)
+            talkIdle = i.getBooleanExtra(WattsonService.EXTRA_TALK_IDLE, false)
+            // per-second updates stopped (the service restarted, or the screen opened before the run's first state): ask again
+            val now = System.currentTimeMillis()
+            if (lastRecvAt == 0L || now - lastRecvAt > 3_000L) WattsonService.view(this@WattsonLiveActivity, WHO, true)
+            lastRecvAt = now
             show(s)
         }
+    }
+
+    /** Keeps the screen on for [AWAKE_MS] from now. */
+    private fun stayAwake() {
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        main.removeCallbacks(sleepR)
+        main.postDelayed(sleepR, AWAKE_MS)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) stayAwake()
+        return super.dispatchTouchEvent(ev)
+    }
+
+    /** Once ever: "Screen sleeps after 60 s · tap to keep on" (gone after 10 s). */
+    private fun showHintOnce() {
+        val sp = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (sp.getBoolean(K_HINT, false)) return
+        sp.edit().putBoolean(K_HINT, true).apply()
+        hint?.visibility = View.VISIBLE
+        main.postDelayed({ hint?.visibility = View.GONE }, 10_000L)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -84,20 +123,30 @@ class WattsonLiveActivity : Activity() {
             @Suppress("DEPRECATION")
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         }
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         ui = GymUi(this)
         build()
         WattsonLive.current()?.let { show(it) }
+        showHintOnce()
     }
 
     override fun onStart() {
         super.onStart()
+        stayAwake()
+        lastRecvAt = 0L
         ContextCompat.registerReceiver(this, receiver, IntentFilter(WattsonLink.ACTION_STATE), ContextCompat.RECEIVER_NOT_EXPORTED)
+        WattsonService.view(this, WHO, true)
     }
 
     override fun onStop() {
         super.onStop()
+        main.removeCallbacks(sleepR)
         runCatching { unregisterReceiver(receiver) }
+        WattsonService.view(this, WHO, false)
+    }
+
+    override fun onDestroy() {
+        main.removeCallbacksAndMessages(null)
+        super.onDestroy()
     }
 
     private fun tv(sp: Float, color: Int = GymColors.TEXT, bold: Boolean = false) = TextView(this).apply {
@@ -115,6 +164,8 @@ class WattsonLiveActivity : Activity() {
             setOnClickListener { confirmEnd() }
         })
         root.addView(top)
+        hint = tv(12f, GymColors.DIM).apply { text = "Screen sleeps after 60 s · tap to keep on"; gravity = Gravity.CENTER; visibility = View.GONE }
+        root.addView(hint, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(2) })
         strip = StepStrip(this) { i -> whereAreYou(i) }
         root.addView(strip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(34)).apply { topMargin = ui.dp(8) })
         // auto-jump banner
@@ -225,7 +276,8 @@ class WattsonLiveActivity : Activity() {
         add("fp", "form %", x?.strydExtra?.get("formPower")?.let { fp -> w?.takeIf { it > 0 }?.let { (fp / it * 100).roundToInt().toString() } } ?: "–")
         line.text = s.lastLine?.let { "“$it”" } ?: ""
         showRace(s)
-        talkBtn.text = if (s.talkOn) "Talk ●" else "Talk"
+        // Talk turned itself off after 3 min without a command
+        talkBtn.text = if (s.talkOn) "Talk ●" else if (talkIdle) "Talk off (idle)" else "Talk"
         talkBtn.setTextColor(if (s.talkOn) GymColors.GOOD else GymColors.TEXT)
         // auto-jump banner
         val j = s.lastJump

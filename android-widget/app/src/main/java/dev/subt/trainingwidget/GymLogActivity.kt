@@ -46,6 +46,8 @@ object GymLogLive {
     var onUpdate: (() -> Unit)? = null
     private var rcv: BroadcastReceiver? = null
     private var lastSave = 0L
+    private var lastRecvAt = 0L
+    private var askedEverySec = false
 
     fun listen(ctx: Context) {
         if (rcv != null) return
@@ -56,6 +58,10 @@ object GymLogLive {
                 val snap = runCatching { WattsonSnapshot.fromJson(JSONObject(js)) }.getOrNull() ?: return
                 h10 = snap.h10
                 val now = System.currentTimeMillis()
+                // the heart rate every second while a workout is being logged (asked again when it stopped coming); not asked otherwise
+                val want = st?.let { it.endMs == null } == true
+                if (want != askedEverySec || (want && now - lastRecvAt > 3_000L)) { WattsonLive.update(snap); WattsonService.view(app, "gym", want); askedEverySec = want }
+                lastRecvAt = now
                 val hr = snap.sample?.hr
                 if (hr != null && hr in 30..250) {
                     lastHr = hr; lastHrAt = now
@@ -71,6 +77,8 @@ object GymLogLive {
 
     fun stop(ctx: Context) {
         rcv?.let { runCatching { ctx.applicationContext.unregisterReceiver(it) } }
+        if (rcv != null && askedEverySec) WattsonService.view(ctx.applicationContext, "gym", false)
+        askedEverySec = false
         rcv = null
     }
 
@@ -125,7 +133,24 @@ class GymLogActivity : Activity() {
     private var busy = false
     private var sheetShowing = false
     private val st get() = GymLogLive.st
-    private val onLive: () -> Unit = { runOnUiThread { tickViews() } }
+    private var visible = false
+    private val onLive: () -> Unit = { if (visible) runOnUiThread { tickViews() } }
+    /** The 1 s clock: runs only while the screen is visible (stopped in onStop, started again in onStart). */
+    private val tickR = object : Runnable {
+        override fun run() { if (isFinishing) return; tickViews(); handler.postDelayed(this, 1000) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        visible = true
+        if (logging) { handler.removeCallbacks(tickR); handler.post(tickR) }
+    }
+
+    override fun onStop() {
+        visible = false
+        handler.removeCallbacks(tickR)
+        super.onStop()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -277,9 +302,7 @@ class GymLogActivity : Activity() {
         logging = true
         render()
         handler.removeCallbacksAndMessages(null)
-        handler.post(object : Runnable {
-            override fun run() { if (isFinishing) return; tickViews(); handler.postDelayed(this, 1000) }
-        })
+        if (visible) handler.post(tickR)
     }
 
     private fun save() { st?.let { GymLogStore.saveAsync(this, it) } }
@@ -499,6 +522,8 @@ class GymLogActivity : Activity() {
             if (s.restKey != null) GymLogCalc.endRest(s, now)
             GymLogCalc.tick(s, e.key, i, true, now)
         } else GymLogCalc.tick(s, e.key, i, false, now)
+        // keeps the gym session from stopping itself for lack of activity
+        if (!s.fromRun) WattsonService.gymSet(this)
         save(); render()
     }
 

@@ -84,7 +84,8 @@ class WattsonWidget : BaseWidgetProvider() {
 
 /**
  * The service's state broadcast in the main process (registered in the manifest, package-only): keeps [WattsonLive] current and
- * redraws the widget when the step, pause or run state changes (the countdown runs on its own in between).
+ * redraws the widget when the step, pause or run state changes (the countdown runs on its own in between). The service sends this
+ * receiver a state only on such a change or every 30 s ([WattsonBroadcastPlan]); its per-second copies skip manifest receivers.
  */
 class WattsonStateReceiver : BroadcastReceiver() {
     companion object {
