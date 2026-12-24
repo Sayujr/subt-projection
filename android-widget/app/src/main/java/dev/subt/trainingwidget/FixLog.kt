@@ -15,13 +15,15 @@ import java.time.LocalDate
 object FixLog {
     enum class Kind { ACTIVITY, EVENT, EVENT_CREATED, ACTIVITY_DELETED, ACTIVITY_CREATED, NOTE, EVENT_DELETED, WELLNESS, LIBRARY, LIBRARY_CREATED,
         /** A Hevy routine the gym logger saved changes to: [Rec.before] holds {"routine": the old routine}, Undo puts it back in Hevy. */
-        HEVY_ROUTINE }
+        HEVY_ROUTINE,
+        /** An activity's laps (intervals.icu intervals) rewritten, e.g. two laps joined: [Rec.before] holds {"icu_intervals": the old list}, Undo puts it back ([LapMerge]). */
+        ACTIVITY_INTERVALS }
 
     enum class Why(val label: String) {
         AFTER_RUN("After-run log"),
         GYM_FIX("Gym fix"), PAIRING("Paired with plan"), LOAD_FILL("Load fill"), RUN_RATING("Run rating"), DUPLICATE("Duplicate removed"),
         PLANNED_LOAD("Planned load copied"), TM_UPDATE("Training max"), PLAN_CHANGE("Plan change"), HEVY("Hevy"), MANUAL_GYM("Gym from Strava"), GYM_ROLL("Gym moved"), RUN_TARGETS("Run targets"),
-        TRAVEL_PLAN("Travel plan"), PROXY_WALK("Walk from steps"), STEPS_FIX("Steps fix"), FOOD("Food from Cadence"), BUILD_IN("Build-in"), BUILD_OUT("Build-out"), TAPER("Taper"), MOVED("Moved by you"), CALENDAR("Calendar"), LIBRARY("Library"), GYM_LOG("Gym logger"), BIKE_DROP("Bike removed at 7pm"), OTHER("Change")
+        TRAVEL_PLAN("Travel plan"), PROXY_WALK("Walk from steps"), STEPS_FIX("Steps fix"), FOOD("Food from Cadence"), BUILD_IN("Build-in"), BUILD_OUT("Build-out"), TAPER("Taper"), MOVED("Moved by you"), CALENDAR("Calendar"), LIBRARY("Library"), GYM_LOG("Gym logger"), BIKE_DROP("Bike removed at 7pm"), LAPS("Laps joined"), OTHER("Change")
     }
 
     /**
@@ -37,7 +39,8 @@ object FixLog {
     ) {
         /** A deleted activity whose full fields were saved first can be re-created ([GymIcu.recreateActivity]); older records only kept a few fields. */
         val recreatable get() = (kind == Kind.ACTIVITY_DELETED || kind == Kind.EVENT_DELETED) && before?.let { it.has("start_date_local") && !it.isNull("start_date_local") } == true
-        val undoable get() = !undone && (kind == Kind.ACTIVITY || kind == Kind.EVENT || kind == Kind.EVENT_CREATED || kind == Kind.ACTIVITY_CREATED || kind == Kind.WELLNESS || kind == Kind.LIBRARY || kind == Kind.LIBRARY_CREATED || (kind == Kind.HEVY_ROUTINE && before?.has("routine") == true) || recreatable)
+        val undoable get() = !undone && (kind == Kind.ACTIVITY || kind == Kind.EVENT || kind == Kind.EVENT_CREATED || kind == Kind.ACTIVITY_CREATED || kind == Kind.WELLNESS || kind == Kind.LIBRARY || kind == Kind.LIBRARY_CREATED || (kind == Kind.HEVY_ROUTINE && before?.has("routine") == true) ||
+            (kind == Kind.ACTIVITY_INTERVALS && before?.has("icu_intervals") == true) || recreatable)
         val cannotUndo get() = kind == Kind.ACTIVITY_DELETED && !recreatable && !undone
 
         fun toJson(): JSONObject = JSONObject().put("id", id).put("at", at).put("d", date).put("w", why.name).put("k", kind.name).put("t", target).put("ti", title)
@@ -100,6 +103,7 @@ object FixLog {
             (r.after?.optInt("moving_time")?.takeIf { it > 0 }?.let { " (${it / 60} min" } ?: " (") +
             (r.after?.optInt("icu_training_load")?.let { ", load $it)" } ?: ")")
         if (r.kind == Kind.HEVY_ROUTINE) return r.note ?: "changed Hevy routine ${r.title}"
+        if (r.kind == Kind.ACTIVITY_INTERVALS) return r.note ?: "changed the laps of ${r.title}"
         if (r.kind == Kind.ACTIVITY_CREATED && r.why == Why.GYM_LOG) return "uploaded gym session ${r.after?.optString("name")?.ifBlank { null } ?: r.title}" +
             (r.after?.optInt("moving_time")?.takeIf { it > 0 }?.let { " (${it / 60} min, heart rate from the H10)" } ?: "")
         if (r.kind == Kind.ACTIVITY_CREATED) return "added gym activity ${r.after?.optString("name")?.ifBlank { null } ?: r.title}" +
@@ -232,6 +236,8 @@ object FixLog {
             Kind.LIBRARY -> Library.put(creds, r.target.toLong(), undoBody(r))
             Kind.LIBRARY_CREATED -> Library.undoCreated(ctx, creds, r.target.toLong())
             Kind.ACTIVITY_DELETED -> api.recreateActivity(r.before ?: throw IllegalStateException("Nothing saved to put back"))
+            // joined laps: the interval list as it was goes back
+            Kind.ACTIVITY_INTERVALS -> LapMerge.restore(creds, r)
             Kind.EVENT_DELETED -> {
                 val nid = IcuApi(creds).restoreEvent(r.before ?: throw IllegalStateException("Nothing saved to put back"))
                 // the event is back under a new id: earlier records of it (an app-added double's EVENT_CREATED) follow it, so Undo all

@@ -134,14 +134,19 @@ object LongRunViews {
         if (row.missing) LongRunActivity.open(a, LongRunActivity.PAGE_LOG, r.id) else LongRunActivity.open(a, row.page, r.id)
     }
 
-    /** The prompt or the small "Add RPE" / "Add carbs" row, when intervals.icu has the field empty. */
+    /**
+     * The prompt or the small "Add RPE" / "Add carbs" row, when intervals.icu has the field empty. Gone for good once it was saved or
+     * skipped for this run ([CardLines.RUN_LOG]); the values still show in the long-run report.
+     */
     private fun logCard(a: Activity, box: LinearLayout, r: LongRunStore.RunRow) {
+        if (LongRunStore.skipped(a, r.id) || CardLines.answered(a, CardLines.RUN_LOG, r.id)) return
+        val done = { CardLines.setAnswered(a, CardLines.RUN_LOG, r.id); fillTop(a, box, r) }
         val needCarbs = r.carbs == null
         val needRpe = r.rpe == null
         val auto = r.carbsPrompt && needCarbs && !LongRunStore.skipped(a, r.id)
         if (auto) {
             val c = LrUi.card(box)
-            LrForm.build(a, c, r, askCarbs = true, askStomach = true, askRpe = needRpe) { fillTop(a, box, r) }
+            LrForm.build(a, c, r, askCarbs = true, askStomach = true, askRpe = needRpe) { done() }
             return
         }
         // stomach score for a prompted run whose carbs came from elsewhere (the watch, intervals.icu)
@@ -151,7 +156,7 @@ object LongRunViews {
         val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         fun expand(carbs: Boolean, stomach: Boolean, rpe: Boolean) {
             c.removeAllViews()
-            LrForm.build(a, c, r, askCarbs = carbs, askStomach = stomach, askRpe = rpe) { fillTop(a, box, r) }
+            LrForm.build(a, c, r, askCarbs = carbs, askStomach = stomach, askRpe = rpe) { done() }
         }
         if (needRpe) LrUi.addChip(row, LrUi.chip(a, "Add RPE", false) { expand(false, false, true) })
         if (needCarbs) LrUi.addChip(row, LrUi.chip(a, "Add carbs", false) { expand(true, r.carbsPrompt, false) })

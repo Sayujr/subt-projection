@@ -61,11 +61,19 @@ object WorkoutDetail {
         val hrBandSec: List<Double>? = null,
         /** The planned step this lap was matched to: its place in the plan (0-based, repeats expanded), -1 when none. See [StepFix]. */
         val planIndex: Int = -1,
+        /** A main work step of a time trial / race / CP test counted as a Test without a mark ([TestHr.isAutoTestName]). */
+        val autoTest: Boolean = false,
+        /** Test steps: seconds in each band of the Test heart-rate scale ([TestHr.bandSeconds]), null otherwise or without HR. */
+        val hrTestSec: List<Double>? = null,
     ) {
         /** The power range is not an intervals.icu target: it comes from a note or the Easy band. */
         val derivedPower get() = note != null || easyBand
         val isWork get() = kind == Kind.WORK
         val isTest get() = kind == Kind.TEST
+        /** Counted as work against the plan: a work step, or a time trial's work step counted as a Test ([autoTest]). */
+        val countsAsWork get() = isWork || autoTest
+        /** Test steps: share (0–1) of the step at 172 bpm or more ([TestHr.summary]). */
+        val testShare: Double? get() = TestHr.shareAtLine(hrTestSec)
         /** Share of the step judged at or above the bottom of the range. */
         val inOrOver: Double? get() = if (inT != null && over != null) inT + over else null
         val inTarget: Double? get() = inT
@@ -120,11 +128,11 @@ object WorkoutDetail {
         /** Done vs planned (time, work time, reps, load), or null when the workout has no plan to compare with. */
         val vsPlan: VsPlan? get() = if (!hasTargets || plannedSec <= 0) null else VsPlan(
             runSec = seconds, plannedRunSec = plannedSec,
-            workSec = steps.filter { it.isWork }.sumOf { it.seconds }, plannedWorkSec = plannedWorkSec,
-            repsDone = steps.count { it.isWork && it.reps > 1 && isDone(it.seconds, it.plannedSec) }, repsPlanned = plannedReps,
-            blocksDone = steps.count { it.isWork && isDone(it.seconds, it.plannedSec) }, blocksPlanned = plannedWork,
+            workSec = steps.filter { it.countsAsWork }.sumOf { it.seconds }, plannedWorkSec = plannedWorkSec,
+            repsDone = steps.count { it.countsAsWork && it.reps > 1 && isDone(it.seconds, it.plannedSec) }, repsPlanned = plannedReps,
+            blocksDone = steps.count { it.countsAsWork && isDone(it.seconds, it.plannedSec) }, blocksPlanned = plannedWork,
             load = load, plannedLoad = plannedLoad,
-            repSec = steps.filter { it.isWork && it.reps > 1 }.map { it.plannedSec }.firstOrNull() ?: 0,
+            repSec = steps.filter { it.countsAsWork && it.reps > 1 }.map { it.plannedSec }.firstOrNull() ?: 0,
         )
     }
 
@@ -702,10 +710,16 @@ object WorkoutDetail {
         powerBars: Boolean = false,
         /** Step kinds marked by hand on the workout page, by step index (1-based, [Step.index]): they beat the plan and the guesses. */
         overrides: Map<Int, Kind> = emptyMap(),
+        /** The workout page: a time trial / race / CP test's main work steps count as Test steps ([TestHr.isAutoTestName]). */
+        autoTest: Boolean = false,
     ): Detail {
         val ftp = activity.num("icu_ftp")?.takeIf { it > 0 } ?: fallbackFtp
         val watts = stream(streams, "watts"); val heart = stream(streams, "heartrate"); val vel = stream(streams, "velocity_smooth")
         val time = stream(streams, "time")
+        // runs: each step's cadence from the stream, running samples only ([StepCadence]); rides keep the lap average
+        val cadS = if (activity.optString("type").contains("Run", ignoreCase = true)) stream(streams, "cadence") else emptyList()
+        // a time trial, race or CP test: its main work steps are Test steps unless marked by hand
+        val ttNamed = autoTest && TestHr.isAutoTestName(activity.optString("name"), event?.optString("name"))
         val wattsS = smooth(watts)
         val maxHr = activity.num("athlete_max_hr")?.takeIf { it > 100 } ?: fallbackMaxHr
         val lthr = activity.num("lthr")?.takeIf { it > 100 } ?: fallbackLthr
@@ -737,7 +751,8 @@ object WorkoutDetail {
             val auto = if (p != null && (p.kind != Kind.OTHER || planTargets)) p.kind
                 else if (p == null && planTargets && planAligned) Kind.OTHER
                 else noTargetKind(type, iv.num("average_watts") ?: iv.num("weighted_average_watts"), ftp)
-            val kind = overrides[i + 1] ?: auto
+            val asTest = ttNamed && auto == Kind.WORK && !overrides.containsKey(i + 1)
+            val kind = overrides[i + 1] ?: if (asTest) Kind.TEST else auto
             // Work steps: ignore the first seconds (getting up to power; HR catching up) so min / max
             // and time in target describe the rep itself. Power is judged on a 10 s rolling average.
             // Steps under 90 s (45/15 reps…) are judged raw: no ramp skip, no smoothing.
@@ -767,7 +782,8 @@ object WorkoutDetail {
                 power = Stat((iv.num("average_watts") ?: iv.num("weighted_average_watts"))?.takeIf { it > 0 }, wr?.first ?: iv.num("min_watts").takeIf { stop == null || !has }, wr?.second ?: iv.num("max_watts")),
                 speed = Stat(iv.num("average_speed")?.takeIf { it > 0 } ?: if (sec > 0 && dist > 0) dist / sec else null, vr?.first ?: iv.num("min_speed").takeIf { stop == null || !has }, vr?.second ?: iv.num("max_speed")),
                 hr = Stat(iv.num("average_heartrate")?.takeIf { it > 0 }, hrr?.first ?: iv.num("min_heartrate").takeIf { stop == null || !has }, hrr?.second ?: iv.num("max_heartrate")),
-                cadence = iv.num("average_cadence")?.takeIf { it > 0 }, elevGain = iv.num("total_elevation_gain"),
+                cadence = if (has) StepCadence.forStep(cadS, from, to, iv.num("average_cadence")) else iv.num("average_cadence")?.takeIf { it > 0 },
+                elevGain = iv.num("total_elevation_gain"),
                 loW = p?.loW, hiW = p?.hiW,
                 under = frac(tl?.u), inT = frac(tl?.i), over = frac(tl?.o),
                 underSec = tl?.u?.toDouble() ?: 0.0, inSec = tl?.i?.toDouble() ?: 0.0, overSec = tl?.o?.toDouble() ?: 0.0,
@@ -785,6 +801,8 @@ object WorkoutDetail {
                 hrBandSec = if (has && hn > 0) listOf(cut(heart, vel, from, to, 0.0, 165.0).first, cut(heart, vel, from, to, 165.0, 168.0).first,
                     cut(heart, vel, from, to, 168.0, 172.0).first, cut(heart, vel, from, to, 172.0, null).first) else null,
                 planIndex = if (p == null) -1 else plan.indexOfFirst { it === p },
+                autoTest = asTest,
+                hrTestSec = if (kind == Kind.TEST && has) TestHr.bandSeconds(heart, from, to) else null,
             )
         }
         if (powerBars) runCatching {
@@ -870,8 +888,8 @@ object WorkoutDetail {
         )
     }
 
-    fun fromRaw(raw: JSONObject, fallbackFtp: Double?, powerBars: Boolean = false, overrides: Map<Int, Kind> = emptyMap()): Detail =
-        build(raw.getJSONObject("a"), raw.optJSONObject("i"), raw.optJSONArray("s"), raw.optJSONObject("e"), fallbackFtp, powerBars = powerBars, overrides = overrides)
+    fun fromRaw(raw: JSONObject, fallbackFtp: Double?, powerBars: Boolean = false, overrides: Map<Int, Kind> = emptyMap(), autoTest: Boolean = false): Detail =
+        build(raw.getJSONObject("a"), raw.optJSONObject("i"), raw.optJSONArray("s"), raw.optJSONObject("e"), fallbackFtp, powerBars = powerBars, overrides = overrides, autoTest = autoTest)
 
     // ---------------------------------------------------------------- cache (one file per workout)
 
