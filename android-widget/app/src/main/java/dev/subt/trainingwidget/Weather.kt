@@ -977,8 +977,8 @@ object Weather {
         if (w.wet) { icons += "💧"; warn += "💧 Rain in the window (up to ${fmt1(w.maxRain)} mm/h): gym or outside." }
         if ((w.maxAqi ?: 0.0) > 100.0) { icons += "😷"; warn += "😷 Air quality up to ${(w.maxAqi ?: 0.0).roundToInt()} (US AQI): consider easing off." }
         if (w.maxUv > s.uvLimit) { icons += "🧢"; warn += "🧢 UV up to ${fmt1(w.maxUv)}, above your limit of ${fmt1(s.uvLimit)}: cap and sunscreen." }
-        if ((w.minFeels ?: 99.0) < s.cold) { icons += "🧤"; warn += "🧤 Feels like ${(w.minFeels ?: 0.0).roundToInt()} °C at the coldest: gloves." }
-        if (run.type == RunType.TT && (w.maxGust ?: 0.0) > 30.0) { icons += "💨"; warn += "💨 Gusts to ${(w.maxGust ?: 0.0).roundToInt()} km/h." }
+        if ((w.minFeels ?: 99.0) < s.cold) { icons += "🧤"; warn += "🧤 Feels like ${Fmt.temp(w.minFeels ?: 0.0)} at the coldest: gloves." }
+        if (run.type == RunType.TT && (w.maxGust ?: 0.0) > 30.0) { icons += "💨"; warn += "💨 Gusts to ${Fmt.wind(w.maxGust ?: 0.0)}." }
         return w.copy(icons = icons, warnings = warn)
     }
 
@@ -1004,7 +1004,7 @@ object Weather {
         }
         if (type == RunType.SUBT || type == RunType.TT) {
             val eff = effTemp(h.temp, h.feels)
-            if (eff != null && eff >= hotLimit(s, month)) return "too hot (${eff.roundToInt()} °C)"
+            if (eff != null && eff >= hotLimit(s, month)) return "too hot (${Fmt.temp(eff)})"
         }
         return null
     }
@@ -1250,16 +1250,14 @@ object Weather {
     }
 
     /**
-     * "Day feels 2–6 °C · you're in the warmest 35%": the feels-like range over the allowed (daylight) hours, and where the
+     * "Day feels 36–43°F (2–6°C) · you're in the warmest 35%": the feels-like range over the allowed (daylight) hours, and where the
      * window's mean feels-like sits among them. 🧤 once, when it gets below your cold setting.
      */
     fun tempLine(dh: List<Combined>, win: Window?, lo: Long, hi: Long, s: RwSettings): String? {
         val day = dh.filter { it.t + 3600 > lo && it.t < hi }
         val feels = day.mapNotNull { it.feels ?: it.temp }
         if (feels.isEmpty()) return null
-        val mn = feels.min().roundToInt()
-        val mx = feels.max().roundToInt()
-        var out = "Day feels " + (if (mn == mx) "$mn" else "$mn–$mx") + " °C" + (if (feels.min() < s.cold) " 🧤" else "")
+        var out = "Day feels " + Fmt.tempRange(feels.min(), feels.max()) + (if (feels.min() < s.cold) " 🧤" else "")
         if (win != null && feels.max() - feels.min() >= 1.0) {
             val inWin = day.filter { it.t < win.end && it.t + 3600 > win.start }.mapNotNull { it.feels ?: it.temp }
             if (inWin.isNotEmpty()) {
@@ -1284,7 +1282,7 @@ object Weather {
         val warnings: List<String>,
         /** One line for cards and the Week list. */
         val short: String,
-        /** "Day feels 2–6 °C · you're in the warmest 35%". */
+        /** "Day feels 36–43°F (2–6°C) · you're in the warmest 35%". */
         val temp: String? = null,
         /** "Rainbow: cloudy · others: clearing — trusting Rainbow" when Rainbow disagrees with the other sources inside the windows. */
         val note: String? = null,
@@ -1463,7 +1461,7 @@ object Weather {
             else {
                 append(tempWord(day.mapNotNull { effTemp(it.temp, it.feels) }.average(), s, month)).append(" and ")
                 append(skyWord(day.mapNotNull { it.cloud }.takeIf { it.isNotEmpty() }?.average()))
-                append(", ${temps.min().roundToInt()}–${temps.max().roundToInt()} °C")
+                append(", ${Fmt.tempRange(temps.min(), temps.max())}")
             }
             val wet = day.filter { it.rainMm > 0.25 }
             if (wet.isEmpty()) append(", dry all day")
@@ -1508,7 +1506,7 @@ object Weather {
         val short = if (best == null) "No window" else {
             val mid = ((best.minTemp ?: 10.0) + (best.maxTemp ?: 10.0)) / 2
             tempWord(mid, s, month) + ", " + skyWord(best.avgCloud) +
-                " · ${(best.minTemp ?: 0.0).roundToInt()}–${(best.maxTemp ?: 0.0).roundToInt()}°" + if (best.wet) " · rain" else " · dry"
+                " · ${Fmt.f(best.minTemp ?: 0.0)}–${Fmt.f(best.maxTemp ?: 0.0)}°F" + if (best.wet) " · rain" else " · dry"
         }
         return Summary(shape, pick, rainbow, agree, suggestion, null, best?.warnings.orEmpty() + extra, short, temp, rainbowNote(dh, wins))
     }

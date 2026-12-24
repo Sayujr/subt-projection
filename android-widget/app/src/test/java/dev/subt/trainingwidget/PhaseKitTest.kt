@@ -298,8 +298,8 @@ class PhaseKitTest {
         // the morning check follows it too: only when positive
         assertFalse(n.allowed(1, PhaseNotify.Profile.PRE_RACE)); assertTrue(n.allowed(1, PhaseNotify.Profile.PRE_RACE, positive = true))
         // positive weather only
-        assertEquals("Cool and calm at the start, 9 °C: great conditions", n.goodRaceWeather(9.0, 8.0, 10.0, 8.0))
-        assertEquals("Mild at the start, 14 °C: great conditions", n.goodRaceWeather(14.0, 14.0, 0.0, 18.0))
+        assertEquals("Cool and calm at the start, 48°F (9°C): great conditions", n.goodRaceWeather(9.0, 8.0, 10.0, 8.0))
+        assertEquals("Mild at the start, 57°F (14°C): great conditions", n.goodRaceWeather(14.0, 14.0, 0.0, 18.0))
         assertNull("rain likely: no notice", n.goodRaceWeather(9.0, 8.0, 60.0, 8.0))
         assertNull("windy: no notice", n.goodRaceWeather(9.0, 8.0, 10.0, 30.0))
         assertNull("warm: no notice", n.goodRaceWeather(22.0, 22.0, 0.0, 5.0))

@@ -343,7 +343,7 @@ class RunWindowActivity : Activity() {
             if (w == null || data == null) text(c, "No window to compare.", 13f, DIM, top = 4)
             else {
                 val wt = listOf(1.2f, 0.7f, 0.9f, 0.7f, 1.4f, 0.9f)
-                cells(c, listOf("Source", "°C", "Cloud", "UV", "Rain peak", "Right"), wt, header = true)
+                cells(c, listOf("Source", "°F", "Cloud", "UV", "Rain peak", "Right"), wt, header = true)
                 val acc = Scoring.cloudAccBySource(this)
                 for (id in Weather.ORDER) {
                     val hs = data.src[id]?.filter { it.t < w.end && it.t + 3600 > w.start } ?: continue
@@ -354,7 +354,7 @@ class RunWindowActivity : Activity() {
                     val dissent = w.dissent.any { it.first == id }
                     cells(c, listOf(
                         Weather.NAMES[id] ?: id,
-                        avg { it.temp }?.let { "${it.roundToInt()}" } ?: "–",
+                        avg { it.temp }?.let { "${Fmt.f(it)}" } ?: "–",
                         avg { it.cloud }?.let { "${it.roundToInt()}%" } ?: "–",
                         hs.mapNotNull { it.uv }.maxOrNull()?.let { String.format(Locale.US, "%.1f", it) } ?: "–",
                         if (rain == null) "–" else String.format(Locale.US, "%.1f", rain) + (pct?.let { "·${it.roundToInt()}%" } ?: ""),

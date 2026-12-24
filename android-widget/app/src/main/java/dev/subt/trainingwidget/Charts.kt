@@ -805,6 +805,9 @@ object Charts {
 
     // ---------------------------------------------------------------- SubT pace
 
+    /** A pace given in min/km shown per mile without the unit ("7:18"): chart axes, where there's no room for km. */
+    fun paceMiText(minPerKm: Double): String = Fmt.clock(minPerKm * Fmt.KM_PER_MI * 60)
+
     fun paceText(minPerKm: Double): String {
         val total = (minPerKm * 60).roundToInt()
         return "${total / 60}:${"%02d".format(total % 60)}"
@@ -835,7 +838,7 @@ object Charts {
             for (k in 1..3) {
                 val v = f.lo + (f.hi - f.lo) * k / 4
                 c.drawLine(r.left, f.y(v), r.right, f.y(v), grid)
-                c.drawText(paceText(-v), 0f, f.y(v) + 3.5f * density, text)
+                c.drawText(paceMiText(-v), 0f, f.y(v) + 3.5f * density, text)
             }
             var last = -1f
             months.forEachIndexed { i, m ->
@@ -894,7 +897,7 @@ object Charts {
         ChartHits.put(bmp, months.indices.map { i ->
             val m = months[i]
             val ml = runCatching { LocalDate.parse(m.month + "-01").format(mf) }.getOrDefault(m.month)
-            ChartHits.Hit(f.x(i), yy(i), "$ml · ${paceText(m.pace)}/km · ${m.laps} laps" + (m.hr?.let { " · ${it.roundToInt()} bpm" } ?: "") + (if (m.outlier) " (outlier)" else ""), color)
+            ChartHits.Hit(f.x(i), yy(i), "$ml · ${Fmt.pace(m.pace)} · ${m.laps} laps" + (m.hr?.let { " · ${it.roundToInt()} bpm" } ?: "") + (if (m.outlier) " (outlier)" else ""), color)
         }, name = "subt")
         return bmp
     }
@@ -902,7 +905,7 @@ object Charts {
     /** SubT by rep length: one line per kind (short / medium / long), faster plotted higher. */
     fun subtKinds(
         series: List<Pair<SubtWorkouts.Kind, List<SubtMonth>>>, w: Int, h: Int, density: Float, bg: Int,
-        value: (SubtMonth) -> Double? = { -it.pace }, fmt: (Double) -> String = { paceText(-it) },
+        value: (SubtMonth) -> Double? = { -it.pace }, fmt: (Double) -> String = { paceMiText(-it) },
     ): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val months = series.flatMap { it.second.map { m -> m.month } }.distinct().sorted().takeLast(18)
@@ -1213,7 +1216,7 @@ object Charts {
         for (k in 0..3) {
             val p = lo + (hi - lo) * k / 3
             c.drawLine(r.left, y(p), r.right, y(p), grid)
-            c.drawText(paceText(p), 0f, y(p) + 3.5f * density, text)
+            c.drawText(paceMiText(p), 0f, y(p) + 3.5f * density, text)
         }
         // Goal lines
         val goalP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1248,11 +1251,11 @@ object Charts {
             ChartHits.put(bmp, (0 until n).mapNotNull { k ->
                 val name = st?.plusMonths(k.toLong())?.format(mf) ?: hist.getOrNull(k)?.month ?: "+${k - off} months"
                 val dots = ArrayList<Scrubber.Dot>(); val lines = mutableListOf(Scrubber.Line(name + if (k == off) " · now" else if (k > off) " · projected" else ""))
-                if (k <= off) hist.getOrNull(k)?.let { mo -> dots += Scrubber.Dot(y(mo.pace), SUBT); lines += Scrubber.Line("SubT ${paceText(mo.pace)}/km" + (if (mo.outlier) " (outlier)" else ""), SUBT) }
-                if (k > off) real.getOrNull(k - off)?.let { p -> dots += Scrubber.Dot(y(p), SUBT); lines += Scrubber.Line("Realistic ${paceText(p)}/km", SUBT) }
+                if (k <= off) hist.getOrNull(k)?.let { mo -> dots += Scrubber.Dot(y(mo.pace), SUBT); lines += Scrubber.Line("SubT ${Fmt.pace(mo.pace)}" + (if (mo.outlier) " (outlier)" else ""), SUBT) }
+                if (k > off) real.getOrNull(k - off)?.let { p -> dots += Scrubber.Dot(y(p), SUBT); lines += Scrubber.Line("Realistic ${Fmt.pace(p)}", SUBT) }
                 if (k > off) {
                     val fp = fast.getOrNull(k - off); val sp = slow.getOrNull(k - off)
-                    if (fp != null && sp != null) lines += Scrubber.Line("Range ${paceText(fp)}–${paceText(sp)}/km", fanC)
+                    if (fp != null && sp != null) lines += Scrubber.Line("Range ${paceMiText(fp)}–${paceMiText(sp)} /mi (${paceText(fp)}–${paceText(sp)} /km)", fanC)
                 }
                 if (dots.isEmpty()) null else ChartHits.Hit(x(k), dots.first().y, "", SUBT, dots, lines)
             })

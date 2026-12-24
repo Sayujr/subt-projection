@@ -29,7 +29,7 @@ object Deviations {
         }
         Prefs.subtOverride(ctx)?.let { p ->
             Prefs.subt(ctx)?.months?.lastOrNull { !it.outlier }?.pace?.let { m ->
-                if (abs(p - m) * 60 >= 5) out += "SubT ${Charts.paceText(p)}/km (yours) vs ${Charts.paceText(m)}/km latest monthly median"
+                if (abs(p - m) * 60 >= 5) out += "SubT ${Fmt.pace(p)} (yours) vs ${Fmt.pace(m)} latest monthly median"
             }
         }
         val auto = Prefs.pbs(ctx)

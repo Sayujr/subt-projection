@@ -1035,7 +1035,7 @@ class IcuApi(private val creds: Credentials) {
                 val dist = st.optNum("distance") ?: 0.0
                 val t = target(st)
                 val tag = if (st.optBoolean("warmup")) "WU " else if (st.optBoolean("cooldown")) "CD " else ""
-                val len = if (dist > 0 && st.optJSONObject("power") != null && dist > 1000) String.format(java.util.Locale.US, "%.1f km", dist / 1000) else if (d > 0) dur(d) else ""
+                val len = if (dist > 0 && st.optJSONObject("power") != null && dist > 1000) Fmt.distShort(dist) else if (d > 0) dur(d) else ""
                 if (len.isNotEmpty()) "$tag$len @ $t" else "$tag$t"
             }
         }

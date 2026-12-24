@@ -347,7 +347,7 @@ object RwChart {
                 if ((start + i) % 3 == 0) {
                     val px = X(start + i + 0.5f); val py = g.ty(t, tr.first, tr.second)
                     c.drawCircle(px, py, 2.5f, dot)
-                    c.label("${t.roundToInt()}°", px, py - 6f, tp, w)
+                    c.label("${Fmt.f(t)}°", px, py - 6f, tp, w)
                 }
             }
         }
@@ -419,7 +419,7 @@ object RwChart {
                 val dw = h?.dew
                 if (dw != null && hh % 2 == 0 && X(hh + 0.5f) > x0 + 22f) {
                     val col = if (dw >= 16) RED else if (dw >= 12) AMBER else BLUE
-                    c.label("💧${dw.roundToInt()}°", X(hh + 0.5f), y + 4f, textPaint(col, 10.5f, bold = true), w)
+                    c.label("💧${Fmt.f(dw)}°", X(hh + 0.5f), y + 4f, textPaint(col, 10.5f, bold = true), w)
                 }
             }
             y += 22f
@@ -428,7 +428,7 @@ object RwChart {
                 val hh = start + i
                 val wd = h?.wind
                 if (wd != null && hh % 2 == 0 && X(hh + 0.5f) > x0 + 22f) {
-                    c.label("➤${wd.roundToInt()}", X(hh + 0.5f), y + 4f, textPaint(if (wd > 25) AMBER else 0xFFC9D0DC.toInt(), 10.5f), w)
+                    c.label("➤${(wd * Fmt.MPH_PER_KMH).roundToInt()}", X(hh + 0.5f), y + 4f, textPaint(if (wd > 25) AMBER else 0xFFC9D0DC.toInt(), 10.5f), w)
                 }
             }
         }
@@ -684,15 +684,15 @@ object RwChart {
         fun part(t: String, color: Int) { tp.color = color; c.drawText(t, cx, y, tp); cx += tp.measureText(t) }
         part("☁️ ${h?.cloud?.roundToInt() ?: "–"}%" + (if (h?.obsSrc != null) (if (h.obsW >= 1.0) " (obs)" else " (blend)") else "") + " · ", 0xFFF2F4F8.toInt())
         part("UV ${h?.let { RwText.num1(it.uv) } ?: "–"}", if (h != null) uvColor(h.uv, h.cloud, spec.uvFree, spec.uvLim, spec.uvCloud) else DIM)
-        part(" · 🌡 ${h?.temp?.roundToInt() ?: "–"}° (feels ${(h?.feels ?: h?.temp)?.roundToInt() ?: "–"}°)", 0xFFF2F4F8.toInt())
+        part(" · 🌡 ${h?.temp?.let { Fmt.tempF(it) } ?: "–"} (feels ${(h?.feels ?: h?.temp)?.let { Fmt.tempF(it) } ?: "–"})", 0xFFF2F4F8.toInt())
         tp.color = 0xFFF2F4F8.toInt()
         y += lineH
         val rainTxt = if (p.rain > 0.25) "🌧 ${RwText.num1(p.rain)} mm/h" else "dry"
         val pct = h?.rainPct?.roundToInt()
-        c.drawText(TextUtils.ellipsize("💧 dew ${h?.dew?.roundToInt() ?: "–"}° · $rainTxt" + (if (pct != null) " (${pct}%)" else ""), tp, inner, TextUtils.TruncateAt.END).toString(), x, y, tp)
+        c.drawText(TextUtils.ellipsize("💧 dew ${h?.dew?.let { Fmt.tempF(it) } ?: "–"} · $rainTxt" + (if (pct != null) " (${pct}%)" else ""), tp, inner, TextUtils.TruncateAt.END).toString(), x, y, tp)
         y += lineH
-        val gust = h?.gust?.roundToInt()
-        c.drawText(TextUtils.ellipsize("💨 ${h?.wind?.roundToInt() ?: "–"} km/h" + (if (gust != null) " (gusts $gust)" else ""), tp, inner, TextUtils.TruncateAt.END).toString(), x, y, tp)
+        val gust = h?.gust?.let { (it * Fmt.MPH_PER_KMH).roundToInt() }
+        c.drawText(TextUtils.ellipsize("💨 ${h?.wind?.let { Fmt.windMph(it) } ?: "–"}" + (if (gust != null) " (gusts $gust)" else ""), tp, inner, TextUtils.TruncateAt.END).toString(), x, y, tp)
         y += lineH
         val verdict = if (p.inWindow) "✓ inside your window" + (if (p.inBest) " · best for ${spec.typeLabel}" else "") else "✗ outside window: ${p.why ?: "no run window"}"
         tp.color = if (p.inWindow) GOOD else 0xFFFF9A9A.toInt()

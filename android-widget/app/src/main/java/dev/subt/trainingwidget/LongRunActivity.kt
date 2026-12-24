@@ -144,7 +144,7 @@ class LongRunActivity : Activity() {
             else -> {
                 chart(c1, LrBars(this, listOf(Triple("fresh", d.fresh, LrUi.BLUE), Triple("after 10 kJ/kg", d.t10, LrUi.WARN), Triple("after 20 kJ/kg", d.t20, LrUi.BAD))))
                 LrUi.text(c1, LongRunMath.dropText(d), Ui.BODY_S, LrUi.WARN, top = 6)
-                LrUi.text(c1, "Best 5 min starting after that much work (power × time ÷ weight). Running costs about 1 kJ/kg per km.", Ui.SMALL, LrUi.FAINT, top = 4)
+                LrUi.text(c1, "Best 5 min starting after that much work (power × time ÷ weight). Running costs about 1.6 kJ/kg per mile (1 kJ/kg per km).", Ui.SMALL, LrUi.FAINT, top = 4)
             }
         }
 

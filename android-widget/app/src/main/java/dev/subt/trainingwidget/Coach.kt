@@ -31,12 +31,10 @@ object Coach {
     private fun w(v: Double?) = v?.let { "${it.roundToInt()} W" } ?: "–"
     private fun dur(sec: Number) = SubtModel.time(sec.toDouble())
     private fun mins(sec: Double) = "${(sec / 60).roundToInt()} min"
-    private fun paceStr(minPerKm: Double): String {
-        val total = (minPerKm * 60).roundToInt()
-        return "${total / 60}:${"%02d".format(total % 60)} /km"
-    }
+    /** "7:45 /mi (4:49 /km)". */
+    private fun paceStr(minPerKm: Double): String = Fmt.pace(minPerKm)
     private fun shortDate(s: String) = runCatching { LocalDate.parse(s).format(dm) }.getOrDefault(s)
-    private fun km(m: Double) = String.format(Locale.US, "%.2f km", m / 1000)
+    private fun km(m: Double) = Fmt.dist(m)
 
     /** Share of work on or over target: 85 %+ good, 70–85 % watch, below act. */
     private fun onLevel(share: Double) = when { share >= 0.85 -> Level.GOOD; share >= 0.70 -> Level.WATCH; else -> Level.ACT }
@@ -261,7 +259,7 @@ object Coach {
                 val unit = if (st.hrTarget) "bpm" else "W"
                 val target = if (st.loW != null && st.hiW != null) "${st.loW.roundToInt()}–${st.hiW.roundToInt()} $unit" else "–"
                 val onOver = st.inOrOver?.let { pct(it) } ?: "–"
-                val pc = st.speed.avg?.takeIf { it > 0 }?.let { if (det.isRide) String.format(Locale.US, "%.1f km/h", it * 3.6) else paceStr(1000 / it / 60) } ?: "–"
+                val pc = st.speed.avg?.takeIf { it > 0 }?.let { if (det.isRide) Fmt.speed(it * 3.6) else paceStr(1000 / it / 60) } ?: "–"
                 appendLine("${st.index}. $label | ${dur(st.seconds)} | ${w(st.power.avg)} | $target | $onOver | ${st.hr.avg?.let { "${it.roundToInt()} bpm" } ?: "–"} | $pc")
             }
         }.trim()
@@ -339,8 +337,8 @@ object Coach {
         val base = "SubT pace now ${paceStr(pace)} (last 28 days)"
         lines += when {
             change == null -> Line(Level.INFO, base)
-            change <= -1.0 -> Line(Level.GOOD, "$base, ${abs(change).roundToInt()} s/km faster than the 28 days before")
-            change >= 1.0 -> Line(Level.WATCH, "$base, ${change.roundToInt()} s/km slower than the 28 days before")
+            change <= -1.0 -> Line(Level.GOOD, "$base, ${Fmt.perMi(change)} faster than the 28 days before")
+            change >= 1.0 -> Line(Level.WATCH, "$base, ${Fmt.perMi(change)} slower than the 28 days before")
             else -> Line(Level.INFO, "$base, about the same as the 28 days before")
         }
         val months = Prefs.subt(ctx)?.months.orEmpty()

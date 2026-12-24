@@ -44,7 +44,7 @@ object RwWidgets {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    /** "☁ Run any time 07:00–15:00 · Cool, cloudy · 9–12° · dry", "☁ Tight: 05:30–07:10 ⚠", or the split suggestion. */
+    /** "☁ Run any time 07:00–15:00 · Cool, cloudy · 48–54°F · dry", "☁ Tight: 05:30–07:10 ⚠", or the split suggestion. */
     fun lineText(p: Weather.DayPlan): String {
         val w = p.window
         val sp = p.split

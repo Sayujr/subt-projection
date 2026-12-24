@@ -1218,11 +1218,11 @@ class SetupActivity : Activity() {
 
         // ---- rules
         out += head("Your rules")
-        fun stepper(label: String, help: String, get: () -> Double, set: (Double) -> Unit, min: Double, max: Double, step: Double, unit: String, decimals: Int = 0): View {
+        fun stepper(label: String, help: String, get: () -> Double, set: (Double) -> Unit, min: Double, max: Double, step: Double, unit: String, decimals: Int = 0, show: ((Double) -> String)? = null): View {
             val box = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(0, (10 * d).toInt(), 0, 0) }
             val row = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
             val value = TextView(this).apply { setTextColor(0xFFF2F4F8.toInt()); textSize = 16f; gravity = android.view.Gravity.CENTER; minWidth = (72 * d).toInt() }
-            fun refresh() { value.text = String.format(java.util.Locale.US, "%.${decimals}f", get()) + unit }
+            fun refresh() { value.text = show?.invoke(get()) ?: (String.format(java.util.Locale.US, "%.${decimals}f", get()) + unit) }
             fun btn(t: String, delta: Double) = TextView(this).apply {
                 text = t; textSize = 18f; setTextColor(0xFF4EA1FF.toInt()); gravity = android.view.Gravity.CENTER
                 setBackgroundResource(R.drawable.chip_off)
@@ -1245,14 +1245,15 @@ class SetupActivity : Activity() {
             { RwStore.load(c).uvCloud }, { RwStore.putFloat(c, RwStore.K_UV_CLOUD, it) }, 0.0, 100.0, 5.0, "%")
         out += stepper("Max UV (even under cloud)", "Above this UV an hour is never runnable, whatever the cloud.",
             { RwStore.load(c).uvLimit }, { RwStore.putFloat(c, RwStore.K_UV, it) }, 0.5, 11.0, 0.5, "", 1)
+        // Temperatures are shown and stepped in whole °F (°C in brackets); the stored rule stays in °C.
         out += stepper("Hot (Nov–Mar)", "From this temperature a winter hour counts as hot.",
-            { RwStore.load(c).hotWinter }, { RwStore.putFloat(c, RwStore.K_HOT_W, it) }, 8.0, 30.0, 1.0, " °C")
+            { Fmt.cToF(RwStore.load(c).hotWinter) }, { RwStore.putFloat(c, RwStore.K_HOT_W, Fmt.thresholdStoreC(it)) }, 46.0, 86.0, 1.0, "°F", show = Fmt::thresholdText)
         out += stepper("Hot (Apr–Oct)", "From this temperature a summer hour counts as hot.",
-            { RwStore.load(c).hotSummer }, { RwStore.putFloat(c, RwStore.K_HOT_S, it) }, 10.0, 35.0, 1.0, " °C")
-        out += stepper("Cold", "Below this an hour counts as cold (feels-like is used below 5 °C and above 25 °C).",
-            { RwStore.load(c).cold }, { RwStore.putFloat(c, RwStore.K_COLD, it) }, -10.0, 12.0, 1.0, " °C")
+            { Fmt.cToF(RwStore.load(c).hotSummer) }, { RwStore.putFloat(c, RwStore.K_HOT_S, Fmt.thresholdStoreC(it)) }, 50.0, 95.0, 1.0, "°F", show = Fmt::thresholdText)
+        out += stepper("Cold", "Below this an hour counts as cold (feels-like is used below 41°F (5°C) and above 77°F (25°C)).",
+            { Fmt.cToF(RwStore.load(c).cold) }, { RwStore.putFloat(c, RwStore.K_COLD, Fmt.thresholdStoreC(it)) }, 14.0, 54.0, 1.0, "°F", show = Fmt::thresholdText)
         out += stepper("Humid (dew point)", "At or above this dew point the air counts as humid.",
-            { RwStore.load(c).humid }, { RwStore.putFloat(c, RwStore.K_HUMID, it) }, 8.0, 24.0, 1.0, " °C")
+            { Fmt.cToF(RwStore.load(c).humid) }, { RwStore.putFloat(c, RwStore.K_HUMID, Fmt.thresholdStoreC(it)) }, 46.0, 75.0, 1.0, "°F", show = Fmt::thresholdText)
         out += stepper("Buffer", "Added to the run's planned length: warm-up, getting ready, shoes on.",
             { RwStore.load(c).bufferMin.toDouble() }, { RwStore.putInt(c, RwStore.K_BUFFER, it.toInt()) }, 0.0, 90.0, 5.0, " min")
 

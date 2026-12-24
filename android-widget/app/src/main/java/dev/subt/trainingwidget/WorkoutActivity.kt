@@ -176,12 +176,13 @@ class WorkoutActivity : Activity() {
     private fun bpm(v: Double?) = v?.let { "${it.roundToInt()} bpm" } ?: "–"
     private fun pct(v: Double?) = v?.let { "${(it * 100).roundToInt()}%" } ?: "–"
     private fun dur(sec: Int) = SubtModel.time(sec.toDouble())
-    private fun km(m: Double) = String.format(Locale.US, "%.2f km", m / 1000)
-    /** Run: pace per km. Ride: km/h. */
+    /** Tiles (tight): "6.21 mi". */
+    private fun distTile(m: Double) = String.format(Locale.US, "%.2f mi", m / Fmt.M_PER_MI)
+    /** Run: "7:45 /mi (4:49 /km)". Ride: "18.6 mph (30.0 km/h)". Without [unit] (min / max line): mi only, "7:45" or "18.6". */
     private fun spd(v: Double?, ride: Boolean, unit: Boolean = true): String {
         if (v == null || v <= 0) return "–"
-        return if (ride) String.format(Locale.US, "%.1f", v * 3.6) + (if (unit) " km/h" else "")
-        else Charts.paceText(1000 / v / 60) + (if (unit) " /km" else "")
+        return if (ride) (if (unit) Fmt.speed(v * 3.6) else String.format(Locale.US, "%.1f", v * 3.6 * Fmt.MPH_PER_KMH))
+        else if (unit) Fmt.pace(1000 / v / 60) else Fmt.clock(Fmt.M_PER_MI / v)
     }
 
     // ---------------------------------------------------------------- building blocks
@@ -636,8 +637,8 @@ class WorkoutActivity : Activity() {
 
         // Summary
         val s = card()
-        BandViews.heading(this, s, "SUMMARY", "Min values leave out the walking or stops (slower than 10:00 /km, or power under 40% of CP). The grey stretches in the bar are those.", color = DIM, size = 11f)
-        tiles(s, listOf("Moving time" to dur(det.seconds), "Distance" to km(det.distance), "Load" to (det.load?.toString() ?: "–"), "Elev gain" to (det.elevGain?.let { "${it.roundToInt()} m" } ?: "–")))
+        BandViews.heading(this, s, "SUMMARY", "Min values leave out the walking or stops (slower than 16:06 /mi (10:00 /km), or power under 40% of CP). The grey stretches in the bar are those.", color = DIM, size = 11f)
+        tiles(s, listOf("Moving time" to dur(det.seconds), "Distance" to distTile(det.distance), "Load" to (det.load?.toString() ?: "–"), "Elev gain" to (det.elevGain?.let { Fmt.elevFt(it) } ?: "–")))
         val cpTxt = det.ftp?.let { f -> det.power.avg?.let { "Average ${w(it)} · ${(it / f * 100).roundToInt()}% of CP ${f.roundToInt()} W (your CP that day)" } }
         if (cpTxt != null) text(s, cpTxt, 12.5f, DIM, top = 8)
         if (det.stoppedSec >= 10 && det.stopBins.isNotEmpty()) {
@@ -652,7 +653,7 @@ class WorkoutActivity : Activity() {
             // On an easy day every planned step counts, so don't call them "work"
             val allSteps = det.steps.all { it.isWork }
             label(c, (if (allSteps) "Planned steps" else "Work steps") + " · average of ${wk.count}", GOOD)
-            text(c, "${dur(wk.seconds)}" + (if (allSteps) "" else " of work") + (if (wk.distance > 0) " · ${km(wk.distance)}" else ""), 12.5f, DIM, top = 2)
+            text(c, "${dur(wk.seconds)}" + (if (allSteps) "" else " of work") + (if (wk.distance > 0) " · ${Fmt.dist(wk.distance)}" else ""), 12.5f, DIM, top = 2)
             metric(c, "Power", POWER, w(wk.power.avg), "Min ${wk.power.min?.roundToInt() ?: "–"} · Max ${wk.power.max?.roundToInt() ?: "–"}")
             metric(c, if (ride) "Speed" else "Pace", PACE, spd(wk.speed.avg, ride), "Min ${spd(wk.speed.min, ride, false)} · Max ${spd(wk.speed.max, ride, false)}")
             metric(c, "Heart rate", HEART, bpm(wk.hr.avg), "Min ${wk.hr.min?.roundToInt() ?: "–"} · Max ${wk.hr.max?.roundToInt() ?: "–"}")
@@ -1005,7 +1006,7 @@ class WorkoutActivity : Activity() {
                 val (vt, vc) = vsText(st.targetAvg, st.loW, st.hiW, u)
                 text(detail, spans((if (st.easyBand) "Target under ${st.hiW.roundToInt()} $u (Easy band, no power note)  " else "Target ${st.loW.roundToInt()}–${st.hiW.roundToInt()} $u" + (st.note?.let { " (${it.text()})" } ?: "") + "  ") to DIM, vt to vc), 13f, top = 6)
             }
-            tiles(detail, listOf("Time" to dur(st.seconds), "Distance" to km(st.distance)))
+            tiles(detail, listOf("Time" to dur(st.seconds), "Distance" to distTile(st.distance)))
             if (st.inT != null) {
                 detail.addView(BandViews.statRow(this, "Under target", st.underSec, (st.under ?: 0.0) * 100, st.underM, decimals = 2))
                 detail.addView(BandViews.statRow(this, "In target", st.inSec, st.inT * 100, st.inM, decimals = 2))
@@ -1210,7 +1211,7 @@ object WorkoutChart {
         // Pace is plotted as speed (faster = higher) and labelled as pace
         val series = listOf(
             Triple(det.watts, WorkoutActivity.POWER) { v: Double -> v.roundToInt().toString() },
-            Triple(det.vel.map { v -> v?.takeIf { it > 0.6 } }, WorkoutActivity.PACE) { v: Double -> if (ride) String.format(Locale.US, "%.0f", v * 3.6) else Charts.paceText(1000 / v / 60) },
+            Triple(det.vel.map { v -> v?.takeIf { it > 0.6 } }, WorkoutActivity.PACE) { v: Double -> if (ride) String.format(Locale.US, "%.0f", v * 3.6 * Fmt.MPH_PER_KMH) else Fmt.clock(Fmt.M_PER_MI / v) },
             Triple(det.heart, WorkoutActivity.HEART) { v: Double -> v.roundToInt().toString() },
         )
         val ys = ArrayList<(Double) -> Float>()
@@ -1271,7 +1272,7 @@ object WorkoutChart {
         ChartHits.put(bmp, (0 until n).map { i ->
             val p = det.watts[i]; val v = det.vel[i]; val hr = det.heart[i]
             val parts = listOfNotNull(SubtModel.time(det.t[i].toDouble()), p?.let { "${it.roundToInt()} W" },
-                v?.takeIf { it > 0.6 }?.let { if (ride) String.format(Locale.US, "%.1f km/h", it * 3.6) else Charts.paceText(1000 / it / 60) + "/km" }, hr?.let { "${it.roundToInt()} bpm" })
+                v?.takeIf { it > 0.6 }?.let { if (ride) Fmt.speed(it * 3.6) else Fmt.pace(1000 / it / 60) }, hr?.let { "${it.roundToInt()} bpm" })
             val st = StepCurve.stepAtPoint(det, i)
             val dots = ArrayList<Scrubber.Dot>(); val lines = ArrayList<Scrubber.Line>()
             lines += Scrubber.Line(SubtModel.time(det.t[i].toDouble()) + (st?.let { " · " + StepCurve.stepName(det, it) } ?: ""))

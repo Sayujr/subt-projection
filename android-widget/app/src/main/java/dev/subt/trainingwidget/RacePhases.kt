@@ -171,7 +171,7 @@ object PhaseNotify {
 
     /**
      * A true, positive line about the weather at the start, or null when it isn't clearly good (then the race-morning notice is skipped).
-     * Good: [Weather.effTemp] 2–15 °C, rain chance up to 20 %, wind up to 20 km/h. "Cool and calm at the start, 9 °C: great conditions".
+     * Good: [Weather.effTemp] 2–15 °C, rain chance up to 20 %, wind up to 20 km/h. "Cool and calm at the start, 48°F (9°C): great conditions".
      */
     fun goodRaceWeather(temp: Double?, feels: Double?, rainPct: Double?, windKmh: Double?): String? {
         val t = Weather.effTemp(temp, feels) ?: return null
@@ -179,6 +179,6 @@ object PhaseNotify {
         if (t < 2.0 || t > 15.0 || rain > 20.0 || (windKmh ?: 0.0) > 20.0) return null
         val calm = (windKmh ?: 0.0) <= 12.0
         val feel = if (t <= 12.0) "Cool" else "Mild"
-        return "$feel${if (calm) " and calm" else ""} at the start, ${Math.round(t)} °C: great conditions"
+        return "$feel${if (calm) " and calm" else ""} at the start, ${Fmt.temp(t)}: great conditions"
     }
 }

@@ -112,7 +112,7 @@ object RwText {
     private fun dewType(run: Weather.PlannedRun) = run.type == Weather.RunType.SUBT || run.type == Weather.RunType.TT
 
     /**
-     * SubT / TT: "Best for SubT 08:00–10:00 · dew 2°, 7 °C, light wind". Easy / long: "Best 08:00–11:30 · ☁️ 90%, UV 0.4".
+     * SubT / TT: "Best for SubT 08:00–10:00 · dew 36°F (2°C), 45°F (7°C), light wind". Easy / long: "Best 08:00–11:30 · ☁️ 90%, UV 0.4".
      * Null without a best stretch.
      */
     fun bestLine(best: Weather.Window?, run: Weather.PlannedRun, dh: List<Weather.Combined>, zone: ZoneId): String? {
@@ -128,8 +128,8 @@ object RwText {
         val temp = hs.mapNotNull { it.temp }.takeIf { it.isNotEmpty() }?.average()
         val wind = hs.mapNotNull { it.wind }.maxOrNull()
         val bits = ArrayList<String>()
-        if (dew != null) bits += "dew ${dew.roundToInt()}°"
-        if (temp != null) bits += "${temp.roundToInt()} °C"
+        if (dew != null) bits += "dew ${Fmt.temp(dew)}"
+        if (temp != null) bits += Fmt.temp(temp)
         bits += windSpeedWord(wind)
         return "Best for ${run.type.label} ${range(best, zone)} · " + bits.joinToString(", ")
     }
@@ -151,7 +151,7 @@ object RwText {
         return head + (bestLine(best, run, dh, zone)?.let { " $it." } ?: "")
     }
 
-    /** The card's sub line: "60m Easy · ☁️ mostly cloudy · UV ≤ 1.6 · feels 3–6 °C 🧤 · 6/6 agree". */
+    /** The card's sub line: "60m Easy · ☁️ mostly cloudy · UV ≤ 1.6 · feels 37–43°F (3–6°C) 🧤 · 6/6 agree". */
     fun subLine(p: Weather.DayPlan, s: RwSettings, zone: ZoneId): String {
         val parts = ArrayList<String>()
         parts += if (p.run.planned) p.run.name else "No run planned"
@@ -163,8 +163,8 @@ object RwText {
             parts += "UV ≤ " + num1(hs.maxOfOrNull { it.uv } ?: w.maxUv)
             val feels = hs.mapNotNull { it.feels ?: it.temp }
             val temps = hs.mapNotNull { it.temp }
-            if (feels.isNotEmpty() && feels.min() < s.cold) parts += "feels ${feels.min().roundToInt()}–${feels.max().roundToInt()} °C 🧤"
-            else if (temps.isNotEmpty()) parts += "${temps.min().roundToInt()}–${temps.max().roundToInt()} °C"
+            if (feels.isNotEmpty() && feels.min() < s.cold) parts += "feels ${Fmt.tempRange(feels.min(), feels.max())} 🧤"
+            else if (temps.isNotEmpty()) parts += Fmt.tempRange(temps.min(), temps.max())
             if (w.total >= 2) parts += "${w.agree}/${w.total} agree"
         }
         return parts.joinToString(" · ")
@@ -332,11 +332,11 @@ object RwText {
 
     // ---------------------------------------------------------------- fallbacks when the run is missed
 
-    /** "Night run 20:00–21:30 · 9°, dry", or null without a night window. */
+    /** "Night run 20:00–21:30 · 48°F (9°C), dry", or null without a night window. */
     fun nightLine(w: Weather.Window?, zone: ZoneId): String? {
         if (w == null) return null
         val temps = listOfNotNull(w.minTemp, w.maxTemp)
-        val temp = temps.takeIf { it.isNotEmpty() }?.average()?.roundToInt()?.let { "$it°" }
+        val temp = temps.takeIf { it.isNotEmpty() }?.average()?.let { Fmt.temp(it) }
         return "Night run ${range(w, zone)} · " + listOfNotNull(temp, if (w.wet) "rain" else "dry").joinToString(", ")
     }
 

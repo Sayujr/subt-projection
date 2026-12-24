@@ -72,7 +72,7 @@ object BandViews {
         return iv
     }
 
-    /** One table row: label, time, share (0–100, null = hidden), distance (null = hidden). */
+    /** One table row: label, time, share (0–100, null = hidden), distance in miles (null = hidden; the cell is narrow, so no km). */
     fun statRow(ctx: Context, label: String, sec: Double, pct: Double?, m: Double?, emphasised: Boolean = false, decimals: Int = 1, pctColor: Int? = null): LinearLayout {
         val d = ctx.resources.displayMetrics.density
         val line = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, (3 * d).roundToInt(), 0, (3 * d).roundToInt()) }
@@ -81,7 +81,7 @@ object BandViews {
         line.addView(cell(ctx, label, sp, c, 0, emphasised, Gravity.START))
         line.addView(cell(ctx, if (sec > 0) SubtModel.time(sec) else "–", sp, c, 66, emphasised, Gravity.END))
         if (pct != null) line.addView(cell(ctx, if (sec > 0) "${pct.roundToInt()}%" else "–", sp, pctColor ?: c, 48, emphasised, Gravity.END))
-        if (m != null) line.addView(cell(ctx, if (m > 0) String.format(Locale.US, "%.${decimals}f km", m / 1000) else "–", sp, c, 66, emphasised, Gravity.END))
+        if (m != null) line.addView(cell(ctx, if (m > 0) String.format(Locale.US, "%.${decimals}f mi", m / Fmt.M_PER_MI) else "–", sp, c, 66, emphasised, Gravity.END))
         return line
     }
 
@@ -162,7 +162,7 @@ object BandViews {
             line.addView(cell(ctx, r.label, sp, c, 0, r.emphasised, Gravity.START))
             line.addView(cell(ctx, if (r.sec > 0) SubtModel.time(r.sec) else "–", sp, c, 66, r.emphasised, Gravity.END))
             line.addView(cell(ctx, if (r.sec > 0) "${r.pct.roundToInt()}%" else "–", sp, c, 48, r.emphasised, Gravity.END))
-            line.addView(cell(ctx, if (r.m > 0) String.format(Locale.US, "%.${decimals}f km", r.m / 1000) else "–", sp, c, 66, r.emphasised, Gravity.END))
+            line.addView(cell(ctx, if (r.m > 0) String.format(Locale.US, "%.${decimals}f mi", r.m / Fmt.M_PER_MI) else "–", sp, c, 66, r.emphasised, Gravity.END))
             box.addView(line)
         }
         return box

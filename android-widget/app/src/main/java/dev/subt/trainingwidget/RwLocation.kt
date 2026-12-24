@@ -147,7 +147,7 @@ object LocPrompt {
     }
 
     fun movedBody(near: String, km: Double, savedPlace: String) =
-        "You seem to be near $near — ${km.roundToInt()} km from $savedPlace. Run windows use $savedPlace."
+        "You seem to be near $near — ${Fmt.distKm(km.roundToInt().toDouble())} from $savedPlace. Run windows use $savedPlace."
 
     private fun showMoved(a: Activity, lat: Double, lon: Double, name: String?, km: Double, savedPlace: String) {
         val near = name ?: LocRules.latLon(lat, lon)
