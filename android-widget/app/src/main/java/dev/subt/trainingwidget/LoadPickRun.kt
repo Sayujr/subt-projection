@@ -9,6 +9,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.work.CoroutineWorker
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -202,26 +211,55 @@ class LoadPickReceiver : BroadcastReceiver() {
                 return
             }
         }
-        val creds = Prefs.credentials(app) ?: run {
+        if (Prefs.credentials(app) == null) {
             LoadPickNotify.showResult(app, nid, actId, "Load not changed", "Connect intervals.icu first.", null); return
         }
-        val pending = goAsync()
-        Thread {
-            try {
-                val r = runCatching { LoadPickStore.write(app, creds, actId, value, onlyIfUntouched = true) }
-                r.onSuccess { res ->
-                    when {
-                        res.saved == null ->
-                            LoadPickNotify.showResult(app, nid, actId, "Already set to ${res.already ?: "–"} in intervals.icu", "${res.name}: nothing changed.", null)
-                        res.recId == null ->
-                            LoadPickNotify.showResult(app, nid, actId, "Load ${res.saved} kept", "${res.name}: it already was ${res.saved}.", null)
-                        else ->
-                            LoadPickNotify.showResult(app, nid, actId, "Load ${res.saved} saved · Undo",
-                                "${res.name}: was ${res.was ?: "–"} (HR). Undo puts it back; also in Changes.", res.recId)
-                    }
-                }
-                r.onFailure { LoadPickNotify.showResult(app, nid, actId, "Load not changed", ErrText.of(it), null) }
-            } finally { pending.finish() }
-        }.start()
+        // the read, write and re-read run in WorkManager, not in this broadcast (which Android may stop after a few seconds)
+        LoadPickWorker.enqueue(app, nid, actId, value)
+    }
+}
+
+/**
+ * The write for a tapped load: re-reads the run, writes only while its load is still the HR load ([LoadPickStore.write], recorded in the
+ * change log), then shows the result with Undo. Expedited where Android allows it without a foreground notice (12+), else normal work.
+ * The key is never put in the work data: the worker reads it from the app's settings.
+ */
+class LoadPickWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        val app = applicationContext
+        val nid = inputData.getInt("nid", LoadPickNotify.IDS[0])
+        val actId = inputData.getString("act") ?: return@withContext Result.success()
+        val value = inputData.getInt("value", -1)
+        if (value < 0) return@withContext Result.success()
+        val creds = Prefs.credentials(app)
+        if (creds == null) {
+            LoadPickNotify.showResult(app, nid, actId, "Load not changed", "Connect intervals.icu first.", null)
+            return@withContext Result.success()
+        }
+        val r = runCatching { LoadPickStore.write(app, creds, actId, value, onlyIfUntouched = true) }
+        r.onSuccess { res ->
+            when {
+                res.saved == null ->
+                    LoadPickNotify.showResult(app, nid, actId, "Already set to ${res.already ?: "–"} in intervals.icu", "${res.name}: nothing changed.", null)
+                res.recId == null ->
+                    LoadPickNotify.showResult(app, nid, actId, "Load ${res.saved} kept", "${res.name}: it already was ${res.saved}.", null)
+                else ->
+                    LoadPickNotify.showResult(app, nid, actId, "Load ${res.saved} saved · Undo",
+                        "${res.name}: was ${res.was ?: "–"} (HR). Undo puts it back; also in Changes.", res.recId)
+            }
+        }
+        r.onFailure { LoadPickNotify.showResult(app, nid, actId, "Load not changed", ErrText.of(it), null) }
+        Result.success()
+    }
+
+    companion object {
+        fun enqueue(ctx: Context, nid: Int, actId: String, value: Int) {
+            val data = Data.Builder().putInt("nid", nid).putString("act", actId).putInt("value", value).build()
+            val b = OneTimeWorkRequestBuilder<LoadPickWorker>().setInputData(data)
+            // below Android 12 expedited work needs a foreground notice (getForegroundInfo), so it runs as normal work there
+            if (Build.VERSION.SDK_INT >= 31) b.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            // one run at a time per activity: a second tap waits for the first instead of racing it
+            WorkManager.getInstance(ctx).enqueueUniqueWork("load_pick_$actId", ExistingWorkPolicy.APPEND_OR_REPLACE, b.build())
+        }
     }
 }

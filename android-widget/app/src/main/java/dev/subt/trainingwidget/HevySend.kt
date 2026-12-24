@@ -11,8 +11,8 @@ import java.time.LocalDate
  * routine folder of the same name (made when missing). The workout text is read into exercises ([HevySendText]) and each name matched
  * to Hevy's exercise templates ([HevyMatch]); your picks are remembered on the phone.
  *
- * Sending again updates the same routine (the id kept from the last send, else the same title in that folder) with a PUT; the old
- * routine is kept in Changes for Undo. Nothing in Hevy is ever deleted, and nothing is written to intervals.icu.
+ * Sending again updates the same routine (the id kept from the last send, else the same title in that folder when this app made it)
+ * with a PUT, keeping the weights set in Hevy; the old routine is kept in Changes for Undo. Nothing in Hevy is ever deleted, and nothing is written to intervals.icu.
  */
 object HevySend {
     /** One exercise line and the Hevy template it goes to ([id] null: no match yet). */
@@ -76,7 +76,9 @@ object HevySend {
         val mem = memory(ctx)
         val plans = items.map { it ->
             val stored = storedRoutine(ctx, it.id)
-            val sameTitle = folderId?.let { f -> routines.firstOrNull { r -> r.idOf("folder_id") == f && r.optString("title").trim().equals(it.name.trim(), true) }?.idOf("id") }
+            // a routine of the same title only counts when this app made it (its notes carry the "From intervals.icu ›" mark), so a
+            // routine you made by hand in Hevy is never overwritten: a new one is made instead
+            val sameTitle = folderId?.let { f -> routines.firstOrNull { r -> r.idOf("folder_id") == f && r.optString("title").trim().equals(it.name.trim(), true) && madeByApp(r) }?.idOf("id") }
             // the routine sent last time, unless the list shows it's gone (the list stops at 100 routines, so a missing one is checked again on send)
             val existing = stored?.takeIf { s -> routines.size >= 100 || routines.any { r -> r.idOf("id") == s } } ?: sameTitle
             Plan(it, rows(it.description, templates, mem), existing)
@@ -102,6 +104,41 @@ object HevySend {
                 }))
         })
 
+    /** The mark this app puts at the start of a sent routine's notes. */
+    const val MARK = "From intervals.icu ›"
+
+    /** True when a Hevy routine's notes carry [MARK], i.e. this app sent it. */
+    fun madeByApp(routine: JSONObject): Boolean = !routine.isNull("notes") && routine.optString("notes").contains(MARK)
+
+    /**
+     * Keeps the weights you set in Hevy when a routine is sent again: each set in [after] takes `weight_kg` from the same set position
+     * of the matching exercise in [current]. Exercises match by template id, the 1st of a template to the 1st, the 2nd to the 2nd, and so
+     * on. Sets with no match stay empty (null). Returns a new object; [after] is not changed.
+     */
+    fun keepWeights(after: JSONObject, current: JSONObject): JSONObject {
+        val out = JSONObject(after.toString())
+        val curEx = current.optJSONArray("exercises")?.objs() ?: return out
+        val byTemplate = curEx.groupBy { it.optString("exercise_template_id") }
+        val seen = HashMap<String, Int>()
+        val exs = out.optJSONArray("exercises") ?: return out
+        for (e in exs.objs()) {
+            val t = e.optString("exercise_template_id")
+            val n = seen[t] ?: 0
+            seen[t] = n + 1
+            val match = byTemplate[t]?.getOrNull(n) ?: continue
+            val curSets = match.optJSONArray("sets")?.objs() ?: continue
+            val sets = e.optJSONArray("sets")?.objs() ?: continue
+            for ((j, set) in sets.withIndex()) {
+                val c = curSets.getOrNull(j) ?: break
+                if (c.has("weight_kg") && !c.isNull("weight_kg")) {
+                    val w = c.optDouble("weight_kg")
+                    if (!w.isNaN()) set.put("weight_kg", w)
+                }
+            }
+        }
+        return out
+    }
+
     private fun notFound(e: Throwable) = e is IOException && e.message?.contains("HTTP 404") == true
 
     /** Sends every plan (on your tap): makes the folder when missing, updates routines already there, creates the rest. Never deletes. */
@@ -116,13 +153,14 @@ object HevySend {
         for (p in prep.plans) {
             val name = p.item.name
             if (p.rows.none { it.ok }) { failed += name to "No exercises to send"; continue }
-            val after = body(name, "From intervals.icu › ${prep.folder}", p.rows)
+            val fresh = body(name, "$MARK ${prep.folder}", p.rows)
             try {
                 var done = false
                 val ex = p.existingId
                 if (ex != null) {
                     val cur = try { api.routine(ex) } catch (e: Exception) { if (notFound(e)) null else throw e }
                     if (cur != null) {
+                        val after = keepWeights(fresh, cur)
                         val before = GymLogSend.routineBody(cur.optString("title").ifBlank { name }, if (cur.isNull("notes")) "" else cur.optString("notes"), HevyLib.planOf(cur))
                         val rec = FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), LocalDate.now().toString(), FixLog.Why.HEVY, FixLog.Kind.HEVY_ROUTINE, ex,
                             "Hevy routine $name", JSONObject().put("routine", before), JSONObject().put("routine", after),
@@ -133,7 +171,7 @@ object HevySend {
                     }
                 }
                 if (!done) {
-                    val body = JSONObject(after.toString()).put("folder_id", folderId.toLongOrNull() ?: folderId)
+                    val body = JSONObject(fresh.toString()).put("folder_id", folderId.toLongOrNull() ?: folderId)
                     val id = api.postRoutineJson(body)
                     storeRoutine(ctx, p.item.id, id)
                     FixLog.note(ctx, FixLog.Why.HEVY, "Sent $name to Hevy › ${prep.folder} (new routine)")

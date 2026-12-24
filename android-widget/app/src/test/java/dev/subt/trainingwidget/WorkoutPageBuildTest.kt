@@ -166,7 +166,7 @@ class WorkoutPageBuildTest {
         val body = LapJoin.mergeBody(laps, 900)!!
         assertEquals(4, body.length())
         val m = body.getJSONObject(2)
-        assertEquals(900, m.getInt("start_index")); assertEquals(1040, m.getInt("end_index")); assertEquals("WORK", m.getString("type"))
+        assertEquals(900, m.getInt("start_index")); assertEquals(1040, m.getInt("end_index")); assertEquals("RECOVERY", m.getString("type"))   // RECOVERY + WORK: the first lap's type
         assertFalse("no stale numbers on the joined lap", m.has("average_watts"))
         // the other laps go back as they came
         assertEquals(laps.getJSONObject(0).toString(), body.getJSONObject(0).toString())

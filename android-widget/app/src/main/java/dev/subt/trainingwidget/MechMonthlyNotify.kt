@@ -13,7 +13,7 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 /**
- * "<Month> mechanics report" on the 1st of each month, from the set time (default 09:10) and never in quiet hours: a two-line
+ * "<Month> mechanics report" on the 1st of each month (or the first day it can, up to the 5th), from the set time (default 09:10) and never in quiet hours: a two-line
  * summary from [MechReport.lastMonthSummary], with "Open report" (the Mechanics page) and "Share" (share-sheet text).
  * Once per month; nothing when there is no summary.
  */
@@ -24,9 +24,15 @@ object MechMonthlyNotify {
 
     // ---- pure rules (tested)
 
-    /** True on the 1st, from [atMin] (minutes after midnight), outside quiet hours, when this month's notice hasn't gone out. */
+    /** The last day of the month the notice can still go out (a phone that was off or asleep on the 1st catches up). */
+    const val LAST_DAY = 5
+
+    /**
+     * True on days 1–[LAST_DAY] of the month, from [atMin] (minutes after midnight), outside quiet hours, when this month's notice
+     * hasn't gone out.
+     */
     fun due(today: LocalDate, now: LocalTime, atMin: Int, lastSentMonth: String?): Boolean {
-        if (today.dayOfMonth != 1) return false
+        if (today.dayOfMonth > LAST_DAY) return false
         if (QuietHours.isQuiet(now)) return false
         if (now.hour * 60 + now.minute < atMin) return false
         return lastSentMonth != YearMonth.from(today).toString()

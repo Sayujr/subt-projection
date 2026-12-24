@@ -59,6 +59,8 @@ object CardLines {
     private const val CARD = 0xFF222733.toInt()
     private const val TEXT = 0xFFF2F4F8.toInt()
     private const val LINK = 0xFF4EA1FF.toInt()
+    /** The smallest touch height of a Change / Undo link. */
+    const val TAP_DP = 40
 
     /** A thin rounded card holding [text] and the [actions] on the right, added to [parent]. */
     fun add(a: Activity, parent: LinearLayout, text: CharSequence, actions: List<Action>, textColor: Int = TEXT): LinearLayout {
@@ -71,10 +73,12 @@ object CardLines {
         }
         row.addView(TextView(a).apply { this.text = text; setTextColor(textColor); setTextSize(TypedValue.COMPLEX_UNIT_SP, Ui.BODY_S) },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        // each link is at least 40dp tall to tap; the negative margins reach into the row's padding, so the card keeps its height
         for (act in actions) row.addView(TextView(a).apply {
             this.text = act.label; setTextColor(LINK); setTextSize(TypedValue.COMPLEX_UNIT_SP, Ui.BODY_S)
-            setPadding(dp(10), dp(4), dp(6), dp(4)); setOnClickListener { act.onClick() }
-        })
+            gravity = Gravity.CENTER_VERTICAL; minHeight = dp(TAP_DP)
+            setPadding(dp(10), 0, dp(6), 0); setOnClickListener { act.onClick() }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = -dp(7); bottomMargin = -dp(7) })
         parent.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
         return row
     }

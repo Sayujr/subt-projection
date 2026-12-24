@@ -311,10 +311,25 @@ object LrForm {
                         undo.setOnClickListener {
                             undo.isEnabled = false
                             Thread {
-                                val m = runCatching { IcuUndo.run(app, IcuUndo.fix(written.map { it.second.id })) }.getOrElse { "Couldn't undo: ${it.message ?: "network error"}" }
-                                written.forEach { LongRunStore.forgetLocal(app, row.id, it.first) }
-                                CardLines.setAnswered(app, CardLines.RUN_LOG, row.id, false)
-                                a.runOnUiThread { if (!a.isFinishing) { status.text = m; (undo.parent as? ViewGroup)?.removeView(undo) } }
+                                // each record on its own, so a failed one keeps its local answer and the card stays answered
+                                var err: Throwable? = null
+                                val putBack = ArrayList<String>()
+                                for ((field, rec0) in written) {
+                                    val r = FixLog.all(app).firstOrNull { it.id == rec0.id } ?: rec0   // read again: it may be undone already
+                                    if (!r.undoable) { if (r.undone) putBack += field; continue }
+                                    runCatching { FixLog.undo(app, r) }.onSuccess { putBack += field }.onFailure { if (err == null) err = it }
+                                }
+                                if (putBack.isNotEmpty()) runCatching { Refresh.now(app, replace = true) }
+                                // local state goes only for what intervals.icu really took back
+                                putBack.forEach { LongRunStore.forgetLocal(app, row.id, it) }
+                                val ok = putBack.size == written.size
+                                if (ok) CardLines.setAnswered(app, CardLines.RUN_LOG, row.id, false)
+                                val m = if (ok) "Undone: put back in intervals.icu" else "Undo failed: " + undoReason(err)
+                                a.runOnUiThread {
+                                    if (a.isFinishing) return@runOnUiThread
+                                    status.text = m
+                                    if (ok) (undo.parent as? ViewGroup)?.removeView(undo) else undo.isEnabled = true
+                                }
                             }.start()
                         }
                         c.addView(undo, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = LrUi.dp(ctx, 6) })
@@ -322,6 +337,25 @@ object LrForm {
                     }
                 }
             }.start()
+        }
+    }
+
+    /** A short, plain reason for a failed undo (no stack traces or class names). */
+    private fun undoReason(e: Throwable?): String {
+        var c: Throwable? = e
+        while (c != null) {
+            if (c is java.net.UnknownHostException || c is java.net.ConnectException || c is java.net.SocketTimeoutException ||
+                c is java.net.NoRouteToHostException) return "no network. Try again when you're online."
+            c = c.cause
+        }
+        val m = e?.message.orEmpty()
+        return when {
+            e == null -> "intervals.icu didn't take it back. Try again from Changes."
+            e is AuthException -> "intervals.icu didn't accept your API key. Check it in Settings."
+            e is TooManyRequests || e is RateLimitException -> "intervals.icu is busy. Try again in a minute."
+            m.contains("returned HTTP") -> "intervals.icu said no (${m.substringAfter("returned ").trim()}). Try again later."
+            e is IllegalStateException && m.isNotBlank() -> m
+            else -> "couldn't reach intervals.icu. Try again later."
         }
     }
 }

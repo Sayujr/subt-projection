@@ -92,7 +92,7 @@ object HevySendSheet {
                     text = plan.item.name; setTextColor(GymColors.TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, Ui.HEAD)
                     typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 })
-                c.addView(small(if (plan.existingId != null) "Updates the routine already in Hevy" else "New routine", if (plan.existingId != null) GymColors.LINK else GymColors.DIM))
+                c.addView(small(if (plan.existingId != null) "Updates the routine already in Hevy (keeps its weights)" else "New routine", if (plan.existingId != null) GymColors.LINK else GymColors.DIM))
                 if (plan.rows.isEmpty()) c.addView(small("No exercises found in this workout's text", GymColors.BAD).apply { setPadding(0, ui.dp(6), 0, 0) })
                 var lastGroup: Int? = null
                 for (r in plan.rows) {

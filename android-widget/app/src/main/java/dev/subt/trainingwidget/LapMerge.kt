@@ -8,7 +8,7 @@ import java.net.URLEncoder
 /**
  * "Merge with next lap" in the step sheet on the workout page (long-press a step): joins a lap and the one after it in intervals.icu
  * with PUT /activity/{id}/intervals. The body is intervals.icu's whole interval list with the two laps replaced by one that runs from
- * the first one's start_index to the second one's end_index, type WORK. The list as it was is kept in the change log ([FixLog.Kind.ACTIVITY_INTERVALS]);
+ * the first one's start_index to the second one's end_index, keeping the first lap's type. The list as it was is kept in the change log ([FixLog.Kind.ACTIVITY_INTERVALS]);
  * Undo puts it back with the same PUT. The laps are read again from intervals.icu right before the write, and found by the stream
  * index the lap starts at, so a list that changed since the page was drawn is never written over by mistake.
  */

@@ -94,6 +94,9 @@ object MechStore {
 
     private fun file(ctx: Context) = File(ctx.filesDir, FILE)
 
+    /** Nothing saved yet: the next sync is the first, big download ([MechDataWarn]). */
+    fun firstLoad(ctx: Context): Boolean = !file(ctx).exists()
+
     fun load(ctx: Context): Data? {
         mem?.let { return it }
         return runCatching { read(file(ctx).takeIf { it.exists() }?.readText() ?: return null) }

@@ -318,8 +318,11 @@ object FixWrite {
         recorded(ctx, rec) { api.deleteActivity(id) }
     }
 
-    /** [byYou]: an edit you typed in the editor, so the app's own rule (never change a run's step lengths) doesn't apply. */
-    fun event(ctx: Context, api: GymIcu, id: Long, date: String, why: FixLog.Why, title: String, body: JSONObject, byYou: Boolean = false) {
+    /**
+     * [byYou]: an edit you typed in the editor, so the app's own rule (never change a run's step lengths) doesn't apply. Returns the record
+     * it wrote, so callers attach Undo to exactly this change.
+     */
+    fun event(ctx: Context, api: GymIcu, id: Long, date: String, why: FixLog.Why, title: String, body: JSONObject, byYou: Boolean = false): FixLog.Rec {
         val keys = body.keys().asSequence().toList()
         val cur = api.getEvent(id)
         // standing rule: a rewritten description never changes the length of a scheduled run or its steps
@@ -330,5 +333,6 @@ object FixWrite {
         val after = JSONObject(); for (k in keys) after.put(k, body.get(k))
         val rec = FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), date, why, FixLog.Kind.EVENT, id.toString(), title, before, after)
         recorded(ctx, rec) { api.putEvent(id, body) }
+        return rec
     }
 }

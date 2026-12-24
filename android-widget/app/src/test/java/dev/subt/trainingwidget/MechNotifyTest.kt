@@ -51,7 +51,7 @@ class MechNotifyTest {
         assertTrue(MechMonthlyNotify.due(first, LocalTime.of(9, 10), at, null))
         assertTrue("later that day still counts", MechMonthlyNotify.due(first, LocalTime.of(15, 0), at, "2026-12"))
         assertFalse("before the set time", MechMonthlyNotify.due(first, LocalTime.of(9, 9), at, null))
-        assertFalse("not the 1st", MechMonthlyNotify.due(LocalDate.of(2027, 1, 2), LocalTime.of(10, 0), at, null))
+        assertFalse("after the 5th", MechMonthlyNotify.due(LocalDate.of(2027, 1, 6), LocalTime.of(10, 0), at, null))
         assertFalse("already sent this month", MechMonthlyNotify.due(first, LocalTime.of(10, 0), at, "2027-01"))
         assertFalse("quiet hours (late)", MechMonthlyNotify.due(first, LocalTime.of(23, 30), at, null))
         assertFalse("quiet hours (early), even with an early set time", MechMonthlyNotify.due(first, LocalTime.of(5, 0), 60, null))

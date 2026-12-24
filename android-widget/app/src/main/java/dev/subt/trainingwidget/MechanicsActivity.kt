@@ -68,10 +68,26 @@ class MechanicsActivity : Activity() {
 
     private fun sync(force: Boolean) {
         if (loading) return
+        // the first download is about 20 MB: on mobile data, ask once per session
+        when (MechDataWarn.step(MechStore.firstLoad(this), MechDataWarn.onMobileData(this), MechDataWarn.choice, tapped = force)) {
+            MechDataWarn.Step.GO -> {}
+            MechDataWarn.Step.WAIT -> { status = MechDataWarn.WAITING; statusView?.text = status; return }
+            MechDataWarn.Step.ASK -> {
+                AlertDialog.Builder(this).setMessage(MechDataWarn.TEXT)
+                    .setPositiveButton(MechDataWarn.NOW) { _, _ -> MechDataWarn.choice = true; sync(force) }
+                    .setNegativeButton(MechDataWarn.WAIT) { _, _ ->
+                        MechDataWarn.choice = false
+                        status = MechDataWarn.WAITING; statusView?.text = status
+                    }
+                    .setCancelable(false).show()
+                return
+            }
+        }
         val creds = Prefs.credentials(this)
         val app = applicationContext
         loading = true
         status = "Updating…"
+        statusView?.text = status
         Thread {
             val cached = MechStore.load(app)
             runOnUiThread { if (cached != null) data = cached; if (!isFinishing) render() }
@@ -167,14 +183,14 @@ class MechanicsActivity : Activity() {
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, ui.dp(8)) }
         statusView = TextView(this).apply { text = status ?: ""; textSize = 12.5f; setTextColor(GymColors.DIM) }
         top.addView(statusView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        top.addView(TextView(this).apply { text = "⟳ Refresh"; textSize = 13f; setTextColor(GymColors.LINK); setOnClickListener { sync(force = true); statusView?.text = "Updating…" } })
+        top.addView(TextView(this).apply { text = "⟳ Refresh"; textSize = 13f; setTextColor(GymColors.LINK); setOnClickListener { sync(force = true) } })
         col.addView(top)
 
         val scores: Map<MechMath.Attr, Double?> = if (p0 == null) emptyMap() else MechMath.Attr.entries.associateWith { MechMath.score(it, all, p0, kg, u) }
         tiles(pm, scores)
         if (p0 == null || all.count { it.hasStryd } < MechMath.MIN_RUNS) {
             val c = card()
-            ui.text(c, if (data == null) "Reading intervals.icu…" else "Needs Stryd data", 16f, GymColors.TEXT, bold = true)
+            ui.text(c, if (data == null) (if (status == MechDataWarn.WAITING) "Waiting for Wi-Fi" else "Reading intervals.icu…") else "Needs Stryd data", 16f, GymColors.TEXT, bold = true)
             ui.text(c, "This page scores your running form from Stryd's streams (ground time, oscillation, leg spring stiffness, form power, impact) " +
                 "on intervals.icu. It needs at least ${MechMath.MIN_RUNS} runs with them in the last 90 days" +
                 (if (data != null) "; ${all.count { it.hasStryd }} found so far." else "."), 13.5f, GymColors.DIM, top = 4)
@@ -482,7 +498,7 @@ class MechanicsActivity : Activity() {
         if (spring != null && spring < 0.3) {
             ui.text(c, "Stiffness is in your low 30% this fortnight. Ideas for the next gym day:", 13.5f, GymColors.TEXT, top = 8)
             PLYO.forEach { ui.text(c, "• $it", 13.5f, GymColors.TEXT, top = 2) }
-            addToTuesday(c, (spring * 100).roundToInt(), today)
+            addToTuesday(c, (spring * 100).roundToInt(), today, data?.let { d -> today.toString() in d.gymDays })
         }
     }
 
@@ -496,8 +512,9 @@ class MechanicsActivity : Activity() {
      * "Add to Tuesday": appends the plyo ideas as a note to the description of next Tuesday's gym session in intervals.icu (logged with the old
      * description, Undo in Changes). Never creates an event, never changes load, never adds the note twice.
      */
-    private fun addToTuesday(c: LinearLayout, springPct: Int, today: LocalDate) {
-        val tue = today.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.TUESDAY))
+    private fun addToTuesday(c: LinearLayout, springPct: Int, today: LocalDate, gymDoneToday: Boolean?) {
+        // on a Tuesday whose gym session is already done (or past 14:00 when that can't be told), next Tuesday
+        val tue = MechTuesday.target(today, java.time.LocalTime.now(), gymDoneToday)
         val tueTxt = day(tue)
         val rec = MechStore.tueRec(this, tue.toString())?.let { id -> FixLog.all(this).lastOrNull { it.id == id } }
         if (rec != null && !rec.undone) {
@@ -530,8 +547,8 @@ class MechanicsActivity : Activity() {
                 val desc = if (cur.isNull("description")) null else cur.optString("description")
                 if (MechNext.hasPlyoNote(desc)) return@runCatching "Already added to ${day(tue, "EEE d MMM")} · Gym"
                 val body = org.json.JSONObject().put("description", MechNext.withPlyoNote(desc, MechNext.plyoNote(PLYO.map { it.replace("  ", " ") }, springPct)))
-                IcuWriteLock.hold { FixWrite.event(ctx, api, id, tue.toString(), FixLog.Why.OTHER, "Mechanics: plyo ideas added to ${cur.optString("name").ifBlank { "Gym" }}", body) }
-                FixLog.all(ctx).lastOrNull { it.kind == FixLog.Kind.EVENT && it.target == id.toString() && !it.undone }?.let { MechStore.setTueRec(ctx, tue.toString(), it.id) }
+                val rec = IcuWriteLock.hold { FixWrite.event(ctx, api, id, tue.toString(), FixLog.Why.OTHER, "Mechanics: plyo ideas added to ${cur.optString("name").ifBlank { "Gym" }}", body) }
+                MechStore.setTueRec(ctx, tue.toString(), rec.id)
                 null
             }
             runOnUiThread {

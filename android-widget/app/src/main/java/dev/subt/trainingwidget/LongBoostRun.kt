@@ -105,7 +105,7 @@ object LongBoostRun {
         var newTotal = 0
         var newBlocks = emptyList<Int>()
         val ctlBefore = ctlOn(icu, today, o.date)
-        IcuWriteLock.hold {
+        val rec: FixLog.Rec = IcuWriteLock.hold {
             val cur = gym.getEvent(o.eventId)
             val desc = if (cur.isNull("description")) "" else cur.optString("description")
             val p = LongBoost.parse(desc) ?: throw IllegalStateException("This run no longer has two work blocks")
@@ -119,9 +119,9 @@ object LongBoostRun {
             LongBoost.renamed(name, add, p.totalMinutes, p.workTotal)?.let { body.put("name", it) }
             val mt = cur.optInt("moving_time", 0)
             if (mt > 0) body.put("moving_time", mt + add * 60)
+            // the record this write made, so Undo goes to exactly this change
             FixWrite.event(ctx, gym, o.eventId, o.date.toString(), FixLog.Why.PLAN_CHANGE, "$name +$add min", body, byYou = true)
         }
-        val rec = FixLog.all(ctx).lastOrNull { it.why == FixLog.Why.PLAN_CHANGE && it.target == o.eventId.toString() && !it.undone }
         val ours = LongBoost.shownLoad(raw, ratio)
         val ourFit = LongBoost.fitnessDelta(ours.toDouble(), LoadFactors.fit("Run", 1.0))
         // intervals.icu works out the new planned load and its Fitness projection itself: give it a moment, then read both again
@@ -135,11 +135,11 @@ object LongBoostRun {
         val dayName = o.date.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)
         val title = "$dayName is now $newTotal min (" + newBlocks.joinToString(" + ") { "$it'" } + ")"
         val line = LongBoost.learnLine(ours, realLoad, ourFit, realFit)
-        BoostStore.setAnswer(ctx, o.date, add.toString(), rec?.id, "$title\n$line")
+        BoostStore.setAnswer(ctx, o.date, add.toString(), rec.id, "$title\n$line")
         DebugLog.decision(ctx, "long-run boost: +$add min on ${o.date}, load ours $ours, real ${realLoad ?: "?"}")
         runCatching { prepare(ctx, today) }
         runCatching { Refresh.now(ctx, replace = false) }
-        return Done(title, line, rec?.id)
+        return Done(title, line, rec.id)
     }
 
     /** Puts the run back as it was (the change-log record), then reads it again. Network: off the main thread. */
@@ -147,7 +147,9 @@ object LongBoostRun {
         val rec = FixLog.all(ctx).firstOrNull { it.id == recId } ?: return "Nothing to undo"
         if (!rec.undoable) return "Already undone"
         IcuWriteLock.hold { FixLog.undo(ctx, rec) }
-        runCatching { LongBoost.target(LocalDate.now())?.first?.let { BoostStore.setAnswer(ctx, it, BoostStore.UNDONE) } }
+        // the answer is cleared for the run this change was for (its date), even outside an asking day
+        val runDay = runCatching { LocalDate.parse(rec.date) }.getOrNull() ?: LongBoost.target(LocalDate.now())?.first
+        if (runDay != null) BoostStore.setAnswer(ctx, runDay, BoostStore.UNDONE)
         runCatching { prepare(ctx) }
         runCatching { Refresh.now(ctx, replace = false) }
         return "Put back as it was"
