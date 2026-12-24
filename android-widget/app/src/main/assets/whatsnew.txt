@@ -1,3 +1,9 @@
+- Automatic backup: Settings › Backup saves what you entered (stays, trips, gyms, busy times, race week, Wattson settings) to one file you pick, such as in Google Drive. Weekly by default. Keys are never saved.
+- Restore shows what's inside a backup before anything changes, and you can undo it.
+- If a backup can't save by itself, you get one silent reminder. Tap it to save.
+- Race week: from 7 days before a race, your Race page shows the week's plan, race-morning Fitness, Fatigue and Form, your carbs and a checklist.
+- From 17:00 the day before, it shows the weather at your start, your own power plan, a timeline, and buttons for Wattson and your watch.
+- Tap the race line on Today to open that race.
 - Navigation: when the voice can't speak over your book, the phone buzzes (turn, off route, turnaround each feel different) and shows the cue on the lock screen; no sound. GPS turns off by itself if you stop for 10 min, run 1h past plan, or lose GPS for 5 min. "Not back yet?" counts from your start, survives a restart, and is in Health alerts.
 - New bottom bar: Today · Week · Plan · Wattson · Calendar. Streaks and Routes are in More (Routes works without a trip). One name each: Routes, Wattson, Recap, Read-out ›. Labelled Layers button, "Edit steps ›", and plain error messages.
 - Miles and °F first everywhere: pace /mi (/km), feet, mph, °F (°C), including widgets and notifications. Run-window Hot/Cold/Humid are set in °F; saved values unchanged.
