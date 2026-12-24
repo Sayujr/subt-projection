@@ -191,13 +191,11 @@ class TravelScreensTest {
         FileOutputStream(File(outDir, "steps_check.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         val t = texts(col)
         assertTrue("title: $t", t.contains("3 days don't match"))
-        assertTrue("Use Garmin: $t", t.contains("Use Garmin"))
-        assertTrue("Fix all (the unsure day is left out): $t", t.contains("Fix all 2 with Garmin's numbers"))
-        assertTrue("unsure: $t", t.contains("unsure"))
-        assertTrue("doubled hint: $t", t.contains(StepsCheck.DOUBLE_HINT))
-        assertTrue("sources: $t", t.any { it.contains("3 overlapping records merged") })
-        assertTrue("note: $t", t.any { it.startsWith("Writes only the steps of those days in intervals.icu.") })
-        assertTrue("switches: $t", t.contains("Walk from steps uses the lower number") && t.contains("Check every day at 21:00"))
+        assertTrue("Garmin's number for every day that can be fixed: $t", t.contains("Use Garmin for all 2"))
+        assertTrue("doubled day: $t", t.any { it.contains("2× Garmin: counted twice") })
+        assertTrue("which number to tap: $t", t.any { it.contains("tap the right number") })
+        assertTrue("note: $t", t.any { it.startsWith("Writes only that day's steps") })
+        assertTrue("switches: $t", t.any { it.startsWith("Walk from steps uses the lower number") } && t.any { it.startsWith("Check every day at 21:00") })
     }
 
     // ---------------------------------------------------------------- Busy times: Today with a busy evening, the Busy times screen, widgets
