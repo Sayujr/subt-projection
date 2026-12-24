@@ -30,6 +30,8 @@ import java.util.concurrent.ConcurrentLinkedQueue
  *  - Polar H10: Heart Rate Measurement (HR + RR); with ECG on, Polar's measurement-data service (PMD) streams ECG (130 Hz) and the
  *    accelerometer (100 Hz, 16 bit, 8 g) too.
  * Both reconnect on their own (the pod sleeps when walking slowly): direct connects with backoff to a known address, plus a scan by name.
+ * The scan is limited ([WattsonScanPlan]): 90 s when a search begins (start, or a sensor that was connected drops), then 15 s every 5 min
+ * until every expected sensor is connected.
  * All BLE work runs on one handler thread; the service reads the latest values once a second ([take]).
  */
 @SuppressLint("MissingPermission")
@@ -151,6 +153,9 @@ class WattsonSensors(
     private val adapter: BluetoothAdapter? = ctx.getSystemService(BluetoothManager::class.java)?.adapter
     @Volatile private var stopped = false
     private var scanning = false
+    /** When the current search began (0: none; every sensor connected). */
+    private var searchStartAt = 0L
+    private val scanCheckR = Runnable { scanCheck() }
     private val links = ArrayList<Link>()
 
     private fun permitted(): Boolean = Build.VERSION.SDK_INT < 31 ||
@@ -183,6 +188,7 @@ class WattsonSensors(
     fun stop() {
         stopped = true
         h.post {
+            h.removeCallbacks(scanCheckR)
             stopScan()
             links.forEach { it.close() }
             links.clear()
@@ -202,10 +208,40 @@ class WattsonSensors(
             l.address = r.device.address
             l.connect()
         }
-        if (links.none { it.searching }) stopScan()
+        if (links.none { it.searching }) searchDone()
     }
 
+    /** Every expected sensor is connected: the scan stops and the search is over (a later drop starts a fresh one). */
+    private fun searchDone() {
+        h.removeCallbacks(scanCheckR)
+        stopScan()
+        searchStartAt = 0L
+    }
+
+    /** At a window's edge: scan on inside a window, off outside it, and the next check booked. */
+    private fun scanCheck() {
+        if (stopped) return
+        if (links.none { it.searching }) { searchDone(); return }
+        ensureScan()
+    }
+
+    /** A sensor needs the scan: on now if inside a scan window ([WattsonScanPlan]); otherwise off until the next window. */
     private fun ensureScan() {
+        if (stopped) return
+        val now = System.currentTimeMillis()
+        if (searchStartAt == 0L) searchStartAt = now
+        val end = WattsonScanPlan.windowEnd(searchStartAt, now)
+        h.removeCallbacks(scanCheckR)
+        if (end == null) {
+            stopScan()
+            h.postDelayed(scanCheckR, (WattsonScanPlan.nextStart(searchStartAt, now) - now).coerceAtLeast(1_000L))
+            return
+        }
+        h.postDelayed(scanCheckR, (end - now).coerceAtLeast(1_000L))
+        startScan()
+    }
+
+    private fun startScan() {
         if (scanning || stopped) return
         val sc = adapter?.bluetoothLeScanner ?: return
         runCatching {
@@ -270,6 +306,8 @@ class WattsonSensors(
             val was = connected
             close()
             setState(false, was)
+            // a sensor that was connected and dropped: a fresh search (90 s scan, then 15 s every 5 min)
+            if (was) { fails = 0; searchStartAt = 0L; h.removeCallbacks(scanCheckR); stopScan() }
             retry()
         }
 
@@ -278,7 +316,7 @@ class WattsonSensors(
             searching = true
             fails++
             ensureScan()   // the pod may come back under the same address; the scan also finds it after a battery swap / reset
-            val wait = minOf(15_000L, 2_000L * fails)
+            val wait = WattsonScanPlan.connectBackoffMs(fails)
             h.postDelayed({ if (gatt == null && !stopped) connect() }, wait)
         }
 
@@ -332,7 +370,7 @@ class WattsonSensors(
                     ops.clear(); busy = null
                     ops.addAll(runCatching { setup(g) }.getOrDefault(emptyList()))
                     setState(true)
-                    if (links.none { it.searching }) stopScan()
+                    if (links.none { it.searching }) searchDone()
                     next()
                 }
             }

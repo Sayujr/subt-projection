@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
@@ -24,8 +25,12 @@ import java.io.File
  *
  * Every second: the sensors' latest values become a [WSample], the [WattsonEngine] moves, [WattsonCoach] gets the snapshot (a coach bug
  * never stops the run), and the snapshot goes to the app as a package-only broadcast ([WattsonLink.ACTION_STATE]). The ongoing notification
- * is the lock-screen live card (plain notification: no media session, ever). A crash-recovery file is written every 10 s; a restart with
- * one present (and no END) carries on. At END the run file goes to filesDir/wattson and the app's upload worker is asked to send it.
+ * is the lock-screen live card (plain notification: no media session, ever). A crash-recovery file is written every 45 s and at once on a
+ * step or pause change; a restart with one present (and no END) carries on, unless the session is past its hard stop ([WattsonLimits]).
+ * At END the run file goes to filesDir/wattson and the app's upload worker is asked to send it.
+ *
+ * Battery: the main process gets the state only when the step / pause / run state changes or every 30 s; per-second updates go only to
+ * screens that asked for them ([ACTION_VIEW]) and never wake the main process. Every mode has a hard stop ([WattsonLimits]).
  */
 class WattsonService : Service() {
     companion object {
@@ -42,7 +47,31 @@ class WattsonService : Service() {
         const val CHANNEL = "wattson_live"
         /** A crash-recovery file older than this is a run that was never ended: it is closed as it stands. */
         const val LIVE_MAX_AGE_MS = 6 * 3600_000L
-        const val LIVE_EVERY_MS = 10_000L
+        const val LIVE_EVERY_MS = WattsonLivePlan.EVERY_MS
+        /** A screen in the main process wants per-second updates (extras [EXTRA_ON], [EXTRA_WHO]). Sent with [view]. */
+        const val ACTION_VIEW = "dev.subt.trainingwidget.wattson.VIEW"
+        const val EXTRA_ON = "on"
+        const val EXTRA_WHO = "who"
+        /** Gym: a set was logged (keeps the gym session from its idle stop). */
+        const val ACTION_GYM_SET = "dev.subt.trainingwidget.wattson.GYM_SET"
+        /** On the state broadcast: Talk to coach turned itself off after 3 min without a command. */
+        const val EXTRA_TALK_IDLE = "talkIdle"
+
+        /**
+         * Tells a running service that [who] (a screen) wants per-second updates ([on]) or not. Only sent while a run is on, so it never
+         * starts the service by itself.
+         */
+        fun view(ctx: Context, who: String, on: Boolean) {
+            val live = WattsonLive.current() ?: return
+            if (live.mode == "idle") return
+            runCatching { ctx.startService(Intent(ctx, WattsonService::class.java).setAction(ACTION_VIEW).putExtra(EXTRA_ON, on).putExtra(EXTRA_WHO, who)) }
+        }
+
+        /** Gym logger: a set was logged. Only sent while a gym session is on. */
+        fun gymSet(ctx: Context) {
+            if (WattsonLive.current()?.mode != "gym") return
+            runCatching { ctx.startService(Intent(ctx, WattsonService::class.java).setAction(ACTION_GYM_SET)) }
+        }
         /** Catch-up limit when ticks were late (seconds fed as "no data"). */
         const val MAX_CATCH_UP = 30
     }
@@ -67,6 +96,18 @@ class WattsonService : Service() {
     private var rawOut: java.io.Writer? = null
     private var rawLines = 0
 
+    // battery: hard stops, who wants per-second updates, the last state the main process got, the last recovery save
+    private var sessionAt = 0L
+    private var lastDataAt = 0L
+    private var lastSetAt = 0L
+    private var stopReason: String? = null
+    private val viewers = HashSet<String>()
+    private var lastSlowKey: String? = null
+    private var lastSlowAt = 0L
+    private var talkIdle = false
+    private var savedStep = -1
+    private var savedPaused = false
+
     // per-second values for the run file, index = seconds since start
     private val secs = linkedMapOf<String, ArrayList<Double?>>(
         "dfaA1" to ArrayList(), "breath" to ArrayList(), "gctChest" to ArrayList(), "voChest" to ArrayList(), "bounceChest" to ArrayList(), "hr" to ArrayList(),
@@ -84,6 +125,8 @@ class WattsonService : Service() {
         super.onCreate()
         thread = HandlerThread("wattson").apply { start() }
         h = Handler(thread.looper)
+        // Talk to coach turned itself off (3 min without a command): no words, just the toggle and the card
+        WattsonMic.onIdleOff = { h.post { if (mode != "idle" && talkOn) { talkOn = false; talkIdle = true; pushNotification(true); broadcast(snapshot(history.lastOrNull()), force = true) } } }
         runCatching {
             getSystemService(NotificationManager::class.java)
                 ?.createNotificationChannel(NotificationChannel(CHANNEL, "Wattson live run", NotificationManager.IMPORTANCE_LOW))
@@ -93,7 +136,8 @@ class WattsonService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
         // startForegroundService needs startForeground within seconds; a sticky restart (null intent) tries too
-        if (action == WattsonLink.ACTION_START || action == WattsonLink.ACTION_GYM_HR || (mode == "idle" && action != WattsonLink.ACTION_END)) {
+        if (action == WattsonLink.ACTION_START || action == WattsonLink.ACTION_GYM_HR ||
+            (mode == "idle" && action != WattsonLink.ACTION_END && action != ACTION_VIEW && action != ACTION_GYM_SET)) {
             if (!goForeground()) { h.post { if (mode == "idle") stopSelf() }; return START_NOT_STICKY }
         }
         h.post { runCatching { handle(intent) }.onFailure { Log.e(TAG, "action $action failed", it) } }
@@ -101,6 +145,7 @@ class WattsonService : Service() {
     }
 
     override fun onDestroy() {
+        WattsonMic.onIdleOff = null
         h.removeCallbacksAndMessages(null)
         runCatching { sensors?.stop() }
         runCatching { wake?.takeIf { it.isHeld }?.release() }
@@ -154,7 +199,12 @@ class WattsonService : Service() {
             WattsonLink.ACTION_STEP_BACK -> e?.let { manual(it.stepBy(-1)) }
             WattsonLink.ACTION_STEP_NEXT -> e?.let { manual(it.stepBy(+1)) }
             WattsonLink.ACTION_UNDO_JUMP -> e?.let { manual(it.undoJump()) }
-            WattsonLink.ACTION_TALK -> if (mode != "idle") { talkOn = !talkOn; coach { it.talkToggled(talkOn) }; pushNotification(true) }
+            WattsonLink.ACTION_TALK -> if (mode != "idle") { talkOn = !talkOn; talkIdle = false; coach { it.talkToggled(talkOn) }; pushNotification(true); broadcast(snapshot(history.lastOrNull()), force = true) }
+            ACTION_VIEW -> {
+                val who = intent.getStringExtra(EXTRA_WHO) ?: "screen"
+                if (intent.getBooleanExtra(EXTRA_ON, false)) viewers += who else viewers -= who
+            }
+            ACTION_GYM_SET -> if (mode != "idle") lastSetAt = System.currentTimeMillis()
             WattsonLink.ACTION_QUIETER -> coach { it.quieter() }
             WattsonLink.ACTION_KEEP_RUN -> if (mode == "run") keepRunning()
             WattsonLink.ACTION_WATCH_YES -> e?.let { pending += it.confirm(); prompt?.dismiss() }
@@ -166,6 +216,8 @@ class WattsonService : Service() {
             }
         }
         if (mode == "idle" && intent?.action != WattsonLink.ACTION_START && intent?.action != WattsonLink.ACTION_GYM_HR && engine == null) stopIdle()
+        // a pause / resume or a step move: saved at once
+        if (mode != "idle") saveLiveIfDue()
     }
 
     private fun manual(ev: List<WEvent>) {
@@ -206,9 +258,11 @@ class WattsonService : Service() {
     private fun begin(st: WattsonStart, live: JSONObject?) {
         val liveStart = live?.optJSONObject("start")?.let { runCatching { WattsonStart.fromJson(it) }.getOrNull() }
         val same = liveStart != null && liveStart.mode == st.mode && liveStart.plan?.eventId == st.plan?.eventId && liveStart.plan?.date == st.plan?.date
-        if (live != null && same) { resumeFrom(live); return }
+        // the same session again: carried on, unless it is past its hard stop (then closed, and this one starts fresh)
+        if (live != null && same && pastLimits(live) == null) { resumeFrom(live); return }
         if (live != null) closeStale(live)
         startMs = System.currentTimeMillis()
+        sessionAt = startMs; lastDataAt = startMs; lastSetAt = 0L
         launch(st, null)
     }
 
@@ -217,12 +271,31 @@ class WattsonService : Service() {
         val saved = live.optLong("savedAt")
         if (st == null || System.currentTimeMillis() - saved > LIVE_MAX_AGE_MS) { closeStale(live); stopIdle(); return }
         startMs = live.optLong("startMs", System.currentTimeMillis())
+        sessionAt = live.optLong("sessionAt", startMs)
+        lastDataAt = live.optLong("lastDataAt", saved)
+        lastSetAt = live.optLong("lastSetAt", 0L)
+        val wasWaiting = live.optBoolean("waiting", false)
+        // a sticky restart never brings back a session that is already past its hard stop
+        pastLimits(live)?.let { stop ->
+            Log.i(TAG, "not resumed: past its hard stop")
+            closeStale(live); stopIdle(); postStopNote(stop.reason, st.test); return
+        }
         // the per-second values so far
         live.optJSONObject("secs")?.let { o -> for ((k, list) in secs) o.optJSONArray(k)?.let { a -> list.clear(); for (i in 0 until a.length()) list += if (a.isNull(i)) null else a.optDouble(i) } }
         live.optJSONArray("rr")?.let { a -> rrAll.clear(); for (i in 0 until a.length()) rrAll += a.optInt(i) }
         live.optJSONArray("jumps")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { jumps += jumpFrom(it) } }
         launch(st, live.optJSONObject("engine"))
+        if (wasWaiting && st.mode == "watch") waiting = true
         Log.i(TAG, "resumed a run started at $startMs")
+    }
+
+    /** The hard stop a recovery file is already past ([WattsonLimits]), or null. */
+    private fun pastLimits(live: JSONObject): WattsonLimits.Stop? {
+        val st = live.optJSONObject("start")?.let { runCatching { WattsonStart.fromJson(it) }.getOrNull() } ?: return null
+        val sm = live.optLong("startMs", System.currentTimeMillis())
+        val m = if (st.mode == "gym") "gym" else "run"
+        return WattsonLimits.check(m, live.optBoolean("waiting", false), System.currentTimeMillis(), live.optLong("sessionAt", sm),
+            live.optLong("lastDataAt", live.optLong("savedAt", sm)), live.optLong("lastSetAt", 0L))
     }
 
     private fun launch(st: WattsonStart, saved: JSONObject?) {
@@ -255,6 +328,7 @@ class WattsonService : Service() {
         coachOn = true
         coach { it.begin(this, st) }
         lastLiveAt = 0L
+        stopReason = null; talkIdle = false; lastSlowKey = null; lastSlowAt = 0L; savedStep = -1
         scheduleTick()
     }
 
@@ -288,9 +362,14 @@ class WattsonService : Service() {
         val sample = WSample(now, elapsed, r.powerW, r.cadenceSpm, r.speedMps, r.strideM, r.distanceM, r.hr, r.rr,
             dfa, breath, chest?.gctMs, chest?.voCm, chest?.bounce)
 
+        // hard stops for every mode (gym, waiting for the watch, run; test runs too)
+        val gotData = r.powerW != null || r.cadenceSpm != null || r.speedMps != null || r.hr != null || r.rr.isNotEmpty()
+        if (gotData) lastDataAt = now
+        WattsonLimits.check(mode, waiting, now, sessionAt, lastDataAt, lastSetAt)?.let { stop -> hardStop(stop); return }
+
         if (waiting) {
             runningSecs = if ((r.cadenceSpm ?: 0.0) >= WATCH_START_SPM && (r.powerW ?: 0.0) > 0.0) runningSecs + 1 else 0
-            if (runningSecs < WATCH_START_SECS) { broadcast(snapshot(sample)); pushNotification(false, snapshot(sample)); return }
+            if (runningSecs < WATCH_START_SECS) { val ws = snapshot(sample); broadcast(ws); pushNotification(false, ws); return }
             // running for 10 s: the run started 10 s ago
             waiting = false
             startMs = now - WATCH_START_SECS * 1000L
@@ -336,7 +415,7 @@ class WattsonService : Service() {
         broadcast(snap)
         pushNotification(false, snap)
         drainRaw()
-        if (now - lastLiveAt >= LIVE_EVERY_MS) { lastLiveAt = now; writeLive() }
+        saveLiveIfDue()
         val running = (r.cadenceSpm ?: 0.0) >= WATCH_START_SPM && (r.powerW ?: 0.0) > 0.0
         if (mode == "run" && start?.test != true) autoEnd(now, elapsed, running)
     }
@@ -358,6 +437,34 @@ class WattsonService : Service() {
         if (late && elapsed - lastRunEl >= AUTO_END_SECS) {
             endingAt = now
             postEndNote(startMs + (lastRunEl + 1) * 1000L)
+        }
+    }
+
+    /** A hard stop ([WattsonLimits]): the session ends as usual (saved and sent), then a silent "Wattson ended: …" note. */
+    private fun hardStop(stop: WattsonLimits.Stop) {
+        Log.i(TAG, "hard stop (${if (stop.idle) "idle" else "time"})")
+        runCatching { DebugLog.log(this, DebugLog.DEC, "wattson: ended on its own: ${stop.reason}") }
+        stopReason = stop.reason
+        // an idle stop: the quiet tail after the last activity is not part of the session
+        val last = maxOf(lastDataAt, lastSetAt)
+        val trim = if (stop.idle && !waiting && last > startMs) ((last - startMs) / 1000).toInt() + 1 else null
+        finishRun(trimSec = trim)
+    }
+
+    /** The silent "Wattson ended: <reason>" note, on the live card's id once the card is gone (the live channel is silent). */
+    private fun postStopNote(reason: String, test: Boolean) {
+        runCatching {
+            val nm = getSystemService(NotificationManager::class.java) ?: return
+            val n = Notification.Builder(this, CHANNEL)
+                .setSmallIcon(R.drawable.ic_notify)
+                .setContentTitle("Wattson ended: $reason")
+                .setContentText(if (test) "Test run: nothing is kept." else "What it recorded is saved and sent as usual.")
+                .setCategory(Notification.CATEGORY_STATUS)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setOnlyAlertOnce(true)
+                .setAutoCancel(true)
+                .build()
+            nm.notify(NOTE_ID, n)
         }
     }
 
@@ -407,8 +514,23 @@ class WattsonService : Service() {
         )
     }
 
-    private fun broadcast(snap: WattsonSnapshot) {
-        runCatching { sendBroadcast(Intent(WattsonLink.ACTION_STATE).setPackage(packageName).putExtra("json", snap.toJson().toString())) }
+    /**
+     * The state to the app. The main process (manifest receiver: widget, Today strip) gets it only when the step, pause, run state or coach
+     * line changes, or every 30 s ([WattsonBroadcastPlan]). Per-second copies go only while a screen asked ([viewers]) or in gym mode (the
+     * logger records the heart rate), and only to receivers registered in code: they never start or wake the main process.
+     */
+    private fun broadcast(snap: WattsonSnapshot, force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        val key = WattsonBroadcastPlan.key(snap.running, snap.mode, snap.step, snap.paused, snap.talkOn, snap.lastLine)
+        val slow = force || WattsonBroadcastPlan.slowDue(key, lastSlowKey, now, lastSlowAt)
+        val fast = viewers.isNotEmpty() || mode == "gym"
+        if (!slow && !fast) return
+        if (slow) { lastSlowKey = key; lastSlowAt = now }
+        runCatching {
+            val i = Intent(WattsonLink.ACTION_STATE).setPackage(packageName).putExtra("json", snap.toJson().toString()).putExtra(EXTRA_TALK_IDLE, talkIdle)
+            if (!slow) i.addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY)
+            sendBroadcast(i)
+        }
     }
 
     private fun drainRaw() {
@@ -434,7 +556,7 @@ class WattsonService : Service() {
             mode == "gym" -> { title = "Wattson · gym"; text = snap.sample?.hr?.let { "$it bpm" } ?: "Waiting for the H10" }
             else -> {
                 title = WattsonText.title(snap.plan, snap.step, snap.paused, e?.extraActive == true)
-                text = WattsonText.live(snap.sample, snap.inBand) + (if (talkOn) " · talk on" else "")
+                text = WattsonText.live(snap.sample, snap.inBand) + (if (talkOn) " · talk on" else if (talkIdle) " · Talk off (idle)" else "")
             }
         }
         val open = PendingIntent.getActivity(this, 1400, Intent(this, WattsonLiveActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -455,7 +577,7 @@ class WattsonService : Service() {
         } else b.setShowWhen(false)
         if (mode == "run") {
             b.addAction(Notification.Action.Builder(null, "◀ Step", pi(WattsonLink.ACTION_STEP_BACK, 1401)).build())
-            b.addAction(Notification.Action.Builder(null, if (talkOn) "Talk ●" else "Talk", pi(WattsonLink.ACTION_TALK, 1402)).build())
+            b.addAction(Notification.Action.Builder(null, if (talkOn) "Talk ●" else if (talkIdle) "Talk off (idle)" else "Talk", pi(WattsonLink.ACTION_TALK, 1402)).build())
             b.addAction(Notification.Action.Builder(null, "Step ▶", pi(WattsonLink.ACTION_STEP_NEXT, 1403)).build())
         }
         return b.build()
@@ -468,7 +590,7 @@ class WattsonService : Service() {
     private fun pushNotification(force: Boolean, snap: WattsonSnapshot = snapshot(history.lastOrNull())) {
         val now = System.currentTimeMillis()
         val endAt = now + snap.stepLeft * 1000L
-        val key = WattsonText.title(snap.plan, snap.step, snap.paused, engine?.extraActive == true) + "|" + WattsonText.live(snap.sample, snap.inBand) + "|" + talkOn
+        val key = WattsonText.title(snap.plan, snap.step, snap.paused, engine?.extraActive == true) + "|" + WattsonText.live(snap.sample, snap.inBand) + "|" + talkOn + "|" + talkIdle
         if (!force && key == lastNote && kotlin.math.abs(endAt - lastEndAt) < 2000 && now - lastPushAt < 30_000) return
         lastNote = key; lastEndAt = endAt; lastPushAt = now
         runCatching { getSystemService(NotificationManager::class.java)?.notify(NOTE_ID, notification(snap)) }
@@ -497,6 +619,7 @@ class WattsonService : Service() {
     private fun writeLive() {
         val st = start ?: return
         val o = JSONObject().put("v", 1).put("start", st.toJson()).put("startMs", startMs).put("savedAt", System.currentTimeMillis())
+            .put("sessionAt", sessionAt).put("lastDataAt", lastDataAt).put("lastSetAt", lastSetAt).put("waiting", waiting)
             .put("secs", secsJson()).put("rr", JSONArray(rrAll.takeLast(20_000)))
             .put("jumps", JSONArray().apply { jumps.forEach { put(jumpJson(it)) } })
         engine?.persist()?.let { p ->
@@ -505,6 +628,16 @@ class WattsonService : Service() {
                 .putOpt("lj", p.lastJump?.let { jumpJson(it) }))
         }
         writeAtomic(WattsonFiles.live(this), o.toString())
+    }
+
+    /** Saves the recovery file every 45 s, and at once when the step or pause changed ([WattsonLivePlan]). */
+    private fun saveLiveIfDue() {
+        val now = System.currentTimeMillis()
+        val e = engine
+        val step = e?.step ?: 0; val paused = e?.paused ?: false
+        if (!WattsonLivePlan.due(now, lastLiveAt, step, savedStep, paused, savedPaused)) return
+        lastLiveAt = now; savedStep = step; savedPaused = paused
+        writeLive()
     }
 
     private fun readLive(): JSONObject? = runCatching { WattsonFiles.live(this).takeIf { it.exists() }?.let { JSONObject(it.readText()) } }.getOrNull()
@@ -535,6 +668,7 @@ class WattsonService : Service() {
                     .put("secs", live.optJSONObject("secs") ?: JSONObject()).put("rr", live.optJSONArray("rr") ?: JSONArray())
                     .put("jumps", live.optJSONArray("jumps") ?: JSONArray()).put("unended", true)
                 packRaw(File(WattsonFiles.dir(this), "raw-$sm.txt"), o)
+                runCatching { writeAtomic(WattsonUpload.metaFile(WattsonFiles.finished(this, sm)), WattsonUpload.metaOf(o).toString()) }
                 writeAtomic(WattsonFiles.finished(this, sm), o.toString())
                 askUpload()
             }
@@ -589,6 +723,8 @@ class WattsonService : Service() {
                 .put("firstMs", raw.accFirstMs).put("n", raw.acc.size).put("gz", WattsonRunData.b64(WattsonRunData.packInts(IntArray(raw.acc.size) { raw.acc[it].toInt() }))))
             if (raw?.truncated == true) o.put("rawTruncatedAfterSec", WattsonSensors.RAW_MAX_SEC)
             packRaw(rawFile(), o)
+            // the upload reads this small copy (times + per-second values) on each try, not the big file with raw ECG / ACC
+            runCatching { writeAtomic(WattsonUpload.metaFile(WattsonFiles.finished(this, startMs)), WattsonUpload.metaOf(o).toString()) }
             writeAtomic(WattsonFiles.finished(this, startMs), o.toString())
             WattsonFiles.live(this).delete()
             askUpload()
@@ -599,6 +735,9 @@ class WattsonService : Service() {
         broadcast(snapshot(null))
         runCatching { wake?.takeIf { it.isHeld }?.release() }; wake = null
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        // talk off, no screens: nothing more to send
+        talkOn = false; talkIdle = false; viewers.clear()
+        stopReason?.let { postStopNote(it, st?.test == true) }; stopReason = null
         stopSelf()
     }
 

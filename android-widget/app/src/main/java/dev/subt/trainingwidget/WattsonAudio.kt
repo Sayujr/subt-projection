@@ -240,12 +240,25 @@ class WattsonAudio(private val ctx: Context, private val betweenReps: String, pr
 /**
  * Talk to coach: an on-device speech recognizer (Android 12+) listening for a few fixed commands while the mic is on. Off at the start of
  * every run. Anything not understood is ignored. Without on-device recognition or the microphone permission it does nothing.
+ * It turns itself off after 3 min without a recognised command (silently; [onIdleOff] tells the service).
  */
 class WattsonMic(private val ctx: Context, private val onCommand: (WattsonCommands.Cmd) -> Unit) {
+    companion object {
+        /** Off after this long without a recognised command. */
+        const val IDLE_MS = 3 * 60_000L
+        /** Set by the service (same process): the mic turned itself off for lack of commands. Called on the main thread. */
+        @Volatile var onIdleOff: (() -> Unit)? = null
+    }
+
     private val main = Handler(Looper.getMainLooper())
     private var rec: SpeechRecognizer? = null
     private var on = false
     private var held = false
+    private val idleR = Runnable {
+        if (on) { on = false; stopRec(); runCatching { onIdleOff?.invoke() } }
+    }
+
+    private fun armIdle() { main.removeCallbacks(idleR); if (on) main.postDelayed(idleR, IDLE_MS) }
 
     fun available(): Boolean {
         if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
@@ -255,7 +268,7 @@ class WattsonMic(private val ctx: Context, private val onCommand: (WattsonComman
     fun setOn(want: Boolean) = main.post {
         if (want == on) return@post
         on = want
-        if (want) { if (!available()) { on = false; return@post }; listen() } else stopRec()
+        if (want) { if (!available()) { on = false; return@post }; armIdle(); listen() } else { main.removeCallbacks(idleR); stopRec() }
     }
 
     /** While Wattson speaks, the mic waits. */
@@ -282,7 +295,7 @@ class WattsonMic(private val ctx: Context, private val onCommand: (WattsonComman
     private val listener = object : RecognitionListener {
         override fun onResults(results: Bundle?) {
             val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
-            heard.firstNotNullOfOrNull { WattsonCommands.parse(it) }?.let { onCommand(it) }
+            heard.firstNotNullOfOrNull { WattsonCommands.parse(it) }?.let { armIdle(); onCommand(it) }
             again(200)
         }
         override fun onError(error: Int) { again(if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1500 else 600) }
@@ -297,5 +310,5 @@ class WattsonMic(private val ctx: Context, private val onCommand: (WattsonComman
 
     private fun stopRec() { runCatching { rec?.cancel(); rec?.destroy() }; rec = null }
 
-    fun shutdown() = main.post { on = false; stopRec() }
+    fun shutdown() = main.post { on = false; main.removeCallbacks(idleR); stopRec() }
 }

@@ -414,25 +414,65 @@ object WattsonLive {
 
     fun update(s: WattsonSnapshot) { snap = s; at = System.currentTimeMillis() }
 
-    /** The last state, if it arrived in the last 10 s (the service sends one every second while it runs). */
-    fun current(): WattsonSnapshot? = snap?.takeIf { System.currentTimeMillis() - at < 10_000 }
+    /** The last state, if it arrived in the last 45 s (the service sends one on every change, and at least every 30 s while it runs). */
+    fun current(): WattsonSnapshot? = snap?.takeIf { System.currentTimeMillis() - at < 45_000 }
 }
 
-/** The briefing's Listen button: offline text-to-speech in the main process. */
+/**
+ * The briefing's Listen button: offline text-to-speech in the main process. The engine is shut down when the briefing has been read, when
+ * Stop is pressed, and when the screen that asked for it closes.
+ */
 object CoachTts {
     private var tts: TextToSpeech? = null
     private var ready = false
     private var pending: String? = null
+    private var host: Activity? = null
+    private val main = Handler(Looper.getMainLooper())
+
+    /** Shuts the engine down when the screen that asked for it stops. */
+    private val lifecycle = object : android.app.Application.ActivityLifecycleCallbacks {
+        override fun onActivityStopped(a: Activity) { if (a === host) shutdown() }
+        override fun onActivityDestroyed(a: Activity) { if (a === host) shutdown() }
+        override fun onActivityCreated(a: Activity, b: android.os.Bundle?) {}
+        override fun onActivityStarted(a: Activity) {}
+        override fun onActivityResumed(a: Activity) {}
+        override fun onActivityPaused(a: Activity) {}
+        override fun onActivitySaveInstanceState(a: Activity, b: android.os.Bundle) {}
+    }
+
+    private val done = object : android.speech.tts.UtteranceProgressListener() {
+        override fun onStart(id: String?) {}
+        override fun onDone(id: String?) { main.post { shutdown() } }
+        @Deprecated("Deprecated in Java")
+        override fun onError(id: String?) { main.post { shutdown() } }
+    }
 
     fun say(ctx: Context, text: String) {
+        if (ctx is Activity && host !== ctx) {
+            host?.application?.unregisterActivityLifecycleCallbacks(lifecycle)
+            host = ctx
+            ctx.application.registerActivityLifecycleCallbacks(lifecycle)
+        }
         val t = tts
         if (t != null && ready) { t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "brief"); return }
         pending = text
         if (t == null) tts = TextToSpeech(ctx.applicationContext) { st ->
             ready = st == TextToSpeech.SUCCESS
-            if (ready) { tts?.language = Locale.US; pending?.let { tts?.speak(it, TextToSpeech.QUEUE_FLUSH, null, "brief") }; pending = null }
+            if (ready) {
+                tts?.language = Locale.US
+                tts?.setOnUtteranceProgressListener(done)
+                pending?.let { tts?.speak(it, TextToSpeech.QUEUE_FLUSH, null, "brief") }; pending = null
+            }
         }
     }
 
-    fun stop() { runCatching { tts?.stop() } }
+    fun stop() { shutdown() }
+
+    /** Stops and frees the speech engine (a later Listen starts it again). */
+    fun shutdown() {
+        runCatching { tts?.stop(); tts?.shutdown() }
+        tts = null; ready = false; pending = null
+        host?.application?.unregisterActivityLifecycleCallbacks(lifecycle)
+        host = null
+    }
 }
