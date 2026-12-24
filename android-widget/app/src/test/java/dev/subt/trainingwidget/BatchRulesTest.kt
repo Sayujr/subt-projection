@@ -101,7 +101,7 @@ class BatchRulesTest {
         assertEquals(NotifyChannels.RECOVERY, Notifier.channelFor(1))
         assertEquals(NotifyChannels.APP, Notifier.channelFor(40))
         assertEquals(NotifyChannels.CHANGES, Notifier.channelFor(IcuUndo.CHANGES_ID))
-        assertEquals(15, Notifier.GROUP_CHANNELS.size)
+        assertEquals(17, Notifier.GROUP_CHANNELS.size)   // 15 + Navigation + Navigation alerts
         assertEquals(Notifier.GROUP_CHANNELS.size, Notifier.GROUP_CHANNELS.map { it.first }.toSet().size)
     }
 

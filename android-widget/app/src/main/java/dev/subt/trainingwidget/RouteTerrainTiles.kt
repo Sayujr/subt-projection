@@ -30,7 +30,7 @@ object TerrainTiles {
         val key = "$z-$xx-$y"
         synchronized(mem) { mem[key] }?.let { return it }
         val f = File(dir(ctx), "$key.png")
-        if (!f.isFile && allowNet) runCatching { download(Terrain.url(z, xx, y), f) }.onFailure { DebugLog.netError(Terrain.url(z, xx, y), it as? Exception ?: Exception(it)) }
+        if (!f.isFile && allowNet) runCatching { download(Terrain.url(z, xx, y), f, z) }.onFailure { DebugLog.netError(NavLogText.tileRequest(URL(Terrain.url(z, xx, y)).host, z, null), it) }
         if (!f.isFile) return null
         val heights = runCatching {
             val o = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888; inPremultiplied = false }
@@ -46,13 +46,14 @@ object TerrainTiles {
         return heights
     }
 
-    private fun download(url: String, to: File) {
+    private fun download(url: String, to: File, z: Int) {
         val conn = Net.open(URL(url))
         try {
             conn.connectTimeout = 10_000; conn.readTimeout = 20_000
             conn.setRequestProperty("User-Agent", RouteReq.USER_AGENT)
             val code = conn.responseCode
-            DebugLog.net(conn, code)
+            // not DebugLog.net: the tile numbers would say where you are
+            DebugLog.log(null, DebugLog.NET, NavLogText.tileRequest(conn.url.host, z, code))
             if (code != 200) throw java.io.IOException("terrain tile answered $code")
             val tmp = File(to.parentFile, to.name + ".tmp")
             conn.inputStream.use { inp -> tmp.outputStream().use { inp.copyTo(it) } }

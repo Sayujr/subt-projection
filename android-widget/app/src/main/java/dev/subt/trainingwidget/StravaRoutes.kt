@@ -61,7 +61,8 @@ object StravaRoutes {
             conn.setRequestProperty("Accept", accept)
             conn.setRequestProperty("Authorization", "Bearer $token")
             val code = conn.responseCode
-            DebugLog.net(conn, code)
+            // not DebugLog.net: the request path holds the athlete id
+            DebugLog.log(null, DebugLog.NET, NavLogText.stravaRequest("GET", conn.url.host, conn.url.path, conn.url.query, code))
             val s = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
             return Resp(code, s)
         } finally { conn.disconnect() }
@@ -82,7 +83,7 @@ object StravaRoutes {
     /** One counted GET; 429 and 401 become the screen's messages. */
     private fun call(ctx: Context, url: String, token: String, accept: String = "application/json"): Res<String> {
         if (!RouteApis.rateOk(ctx)) return Res.Err(StravaCore.MSG_LIMIT)
-        val r = runCatching { get(url, token, accept) }.getOrElse { DebugLog.netError(URL(url).host + URL(url).path, it); return Res.Err("Couldn't reach Strava. Check the connection and try again") }
+        val r = runCatching { get(url, token, accept) }.getOrElse { DebugLog.netError(URL(url).host + NavLogText.stravaPath(URL(url).path), it); return Res.Err("Couldn't reach Strava. Check the connection and try again") }
         RouteApis.countCall(ctx)
         if (r.code in 200..299) return Res.Ok(r.body)
         return Res.Err(StravaCore.errorText(r.code), reconnect = r.code == 401 || r.code == 403)

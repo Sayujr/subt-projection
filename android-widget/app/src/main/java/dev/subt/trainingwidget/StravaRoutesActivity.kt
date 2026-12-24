@@ -18,7 +18,6 @@ class StravaRoutesActivity : Activity() {
     companion object {
         fun intent(ctx: Context): Intent = Intent(ctx, StravaRoutesActivity::class.java).apply { if (ctx !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
         fun open(ctx: Context) = ctx.startActivity(intent(ctx))
-        private const val MAP_CLASS = "dev.subt.trainingwidget.RouteMapActivity"
 
         /** The last list, for this run of the app only, so coming back shows it at once. */
         @Volatile private var lastList: List<StravaCore.Route>? = null
@@ -115,8 +114,8 @@ class StravaRoutesActivity : Activity() {
     }
 
     private fun openMap(path: String, title: String) {
-        val i = Intent().setClassName(packageName, MAP_CLASS).putExtra("gpx", path).putExtra("title", title)
-        runCatching { startActivity(i) }.onFailure { ui.toast("The route map isn't in this version of the app yet") }
+        runCatching { startActivity(RouteMapActivity.intent(this, path, title)) }
+            .onFailure { DebugLog.error("strava routes: open map", it); ui.toast("Couldn't open the route map") }
     }
 
     private fun render() {

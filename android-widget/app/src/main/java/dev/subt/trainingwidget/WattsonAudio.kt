@@ -107,7 +107,7 @@ class WattsonAudio(private val ctx: Context, private val betweenReps: String, pr
         if (!granted) {
             giveBackSpeechFocus(); trying = false; onDone = null
             quietUntil = System.currentTimeMillis() + RETRY_AFTER_MS
-            dlog("focus refused, next try in 30 s: \"$text\"")
+            dlog("focus refused, next try in 30 s (${NavLogText.spoken(text)})")
             result(false); return@post
         }
         val began = System.currentTimeMillis()
@@ -116,13 +116,13 @@ class WattsonAudio(private val ctx: Context, private val betweenReps: String, pr
                 // speak only once nothing else is coming out of the speaker: never over the book
                 if (!othersPlaying()) {
                     trying = false
-                    dlog("book quiet after ${System.currentTimeMillis() - began} ms, saying: \"$text\"")
+                    dlog("book quiet after ${System.currentTimeMillis() - began} ms, saying a line (${NavLogText.spoken(text)})")
                     speakNow(t, text); return
                 }
                 if (System.currentTimeMillis() - began >= WAIT_QUIET_MS) {
                     giveBackSpeechFocus(); trying = false
                     quietUntil = System.currentTimeMillis() + RETRY_AFTER_MS
-                    dlog("book still playing after 3 s, not said, next try in 30 s: \"$text\"")
+                    dlog("book still playing after 3 s, not said, next try in 30 s (${NavLogText.spoken(text)})")
                     val r = onDone; onDone = null; r?.invoke(false)
                     return
                 }
