@@ -169,7 +169,7 @@ class SetupActivity : Activity() {
                     }.onFailure { e ->
                         status.text = when (e) {
                             is AuthException -> "intervals.icu rejected that API key / athlete ID. Double-check both."
-                            else -> "Couldn't reach intervals.icu: ${e.message ?: e.javaClass.simpleName}"
+                            else -> "Couldn't reach intervals.icu: ${ErrText.shown("SetupActivity", e)}"
                         }
                     }
                 }
@@ -256,7 +256,7 @@ class SetupActivity : Activity() {
         section("whatif", "What-if pages", "Swipe the Today chart: skip a run, miss days, doubles", false, whatIfViews())
         section("home", "Home screen", "Order of the cards on Today", false, homeOrderViews())
         section("wid", "Widgets", if (widgetMode) "This widget's graphs and period" else "Long-press a widget to change it", widgetMode || intent?.getStringExtra(EXTRA_OPEN) == "wid", listOf(galleryLink()) + groups["wid"]!! + planWidgetViews())
-        section("coach", "Coach", "Tone of the read-out you take to the Claude app", false, coachViews())
+        section("coach", "Read-out tone", "Tone of the read-out you take to the Claude app", false, coachViews())
         section("backup", "Backup", "Save or restore your settings and numbers", false, backupViews())
         val crashes = CrashLog.count(this)
         section("crash", "Crash reports", if (crashes == 0) "No crashes recorded" else "⚠ $crashes recorded, last ${CrashLog.lastTime(this)}", false, crashViews())
@@ -318,7 +318,7 @@ class SetupActivity : Activity() {
         val b = smallButton(if (on) "Exit preview" else "Try travel mode (preview)") {
             if (on) { PreviewStore.exit(this); recreate() } else PreviewUi.pick(this) { recreate() }
         }
-        return listOf(note("Shows the travel Focus view, Where to run and the travel widgets as if you were at a stop today (or at your current place), with your real plan, load and steps. Nothing is saved or written, and it switches itself off at midnight. Pick a stop of your saved trip, or Live."), b)
+        return listOf(note("Shows the travel Focus view, Routes and the travel widgets as if you were at a stop today (or at your current place), with your real plan, load and steps. Nothing is saved or written, and it switches itself off at midnight. Pick a stop of your saved trip, or Live."), b)
     }
 
     /** Settings → Widgets: "All widgets ›", the in-app gallery to preview and add every widget. */
@@ -688,7 +688,7 @@ class SetupActivity : Activity() {
             note("Adds one 'Coach notes' note per training day to your intervals.icu calendar, for runs with targets and for questions you send. Nothing else in intervals.icu is changed."),
             TextView(this).apply { text = "Tone"; setTextColor(0xFFF2F4F8.toInt()); textSize = 14.5f; setPadding(0, (10 * d).toInt(), 0, 0) },
             row,
-            note("Long-press a card or tap Coach › for a read-out. 'Talk it through' shares the numbers on that card with the Claude app; nothing is sent until you tap it."),
+            note("Long-press a card or tap Read-out › for a read-out. 'Talk it through' shares the numbers on that card with the Claude app; nothing is sent until you tap it."),
         )
     }
 
@@ -744,7 +744,7 @@ class SetupActivity : Activity() {
                 else -> null
             }
         }
-        status.text = r.fold({ it ?: "" }, { "Couldn't ${if (requestCode == REQ_EXPORT) "save" else "restore"}: ${it.message}" })
+        status.text = r.fold({ it ?: "" }, { "Couldn't ${if (requestCode == REQ_EXPORT) "save" else "restore"}: ${ErrText.shown("SetupActivity", it)}" })
         if (requestCode == REQ_IMPORT && r.isSuccess) {
             android.widget.Toast.makeText(this, status.text, android.widget.Toast.LENGTH_LONG).show()
             recreate()
@@ -873,7 +873,7 @@ class SetupActivity : Activity() {
                 Thread {
                     val r = runCatching { RunTargetsRun.candidates(app, creds) }
                     runOnUiThread {
-                        r.onFailure { targetStatus?.text = "Couldn't read the plan: ${it.message ?: it.javaClass.simpleName}" }
+                        r.onFailure { targetStatus?.text = "Couldn't read the plan: ${ErrText.shown("SetupActivity", it)}" }
                         r.onSuccess { c ->
                             if (c.isEmpty()) targetStatus?.text = "Nothing to change: every Easy / E-Steady run in the next 8 weeks is already in ${RunTargetsStore.mode(app).label}."
                             else android.app.AlertDialog.Builder(this).setTitle("Change ${c.size} run${if (c.size == 1) "" else "s"}?")
@@ -883,7 +883,7 @@ class SetupActivity : Activity() {
                                     targetStatus?.text = "Writing…"
                                     Thread {
                                         val p = runCatching { RunTargetsRun.apply(app, creds, c) }
-                                        runOnUiThread { targetStatus?.text = p.fold({ it.text("Changed") }, { "Couldn't change: ${it.message ?: it.javaClass.simpleName}" }) }
+                                        runOnUiThread { targetStatus?.text = p.fold({ it.text("Changed") }, { "Couldn't change: ${ErrText.shown("SetupActivity", it)}" }) }
                                     }.start()
                                 }.setNegativeButton("Cancel", null).show()
                         }
@@ -1364,7 +1364,7 @@ class SetupActivity : Activity() {
                         Thread {
                             val r = runCatching { it.send(IcuApi(creds)) }
                             runOnUiThread {
-                                findViewById<TextView>(R.id.status).text = r.fold({ _ -> "✓ ${it.label} updated in intervals.icu" }, { e -> "Couldn't update ${it.label}: ${e.message}" })
+                                findViewById<TextView>(R.id.status).text = r.fold({ _ -> "✓ ${it.label} updated in intervals.icu" }, { e -> "Couldn't update ${it.label}: ${ErrText.shown("SetupActivity", e)}" })
                                 if (r.isSuccess) {
                                     sentToday["${today}|${it.label}"] = it.mine
                                     buildSyncButtons()

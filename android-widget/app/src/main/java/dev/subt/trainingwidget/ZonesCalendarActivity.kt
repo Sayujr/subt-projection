@@ -259,7 +259,7 @@ class ZonesCalendarActivity : Activity() {
                         got.forEach { byId[it.id] = it }
                         Prefs.saveZones(this, byId.values.sortedBy { it.date })
                     }
-                }.onFailure { failed = it.message ?: it.javaClass.simpleName }
+                }.onFailure { failed = ErrText.shown("ZonesCalendarActivity", it) }
                 draw()
                 // the person moved on while this was loading: load the month now shown
                 if (month != shown) loadMonth()

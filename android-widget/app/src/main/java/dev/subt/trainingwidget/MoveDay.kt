@@ -65,7 +65,7 @@ object MoveDay {
             val r = runCatching { IcuApi(creds).fetchRange(from.plusDays(1), from.plusDays(DAYS + 1)) }
             a.runOnUiThread {
                 if (a.isFinishing) return@runOnUiThread
-                r.onFailure { Toast.makeText(a, "Couldn't read your plan: ${it.message}", Toast.LENGTH_LONG).show() }
+                r.onFailure { Toast.makeText(a, "Couldn't read your plan: ${ErrText.shown("MoveDay", it)}", Toast.LENGTH_LONG).show() }
                 r.onSuccess { list ->
                     val plan = list.filter { it.status != WorkoutStatus.DONE && it.eventId != id }.groupBy { LocalDate.parse(it.date) }
                     sheet(a, w, from, options(w, from, plan), onChange)
@@ -127,7 +127,7 @@ object MoveDay {
                 FixLog.all(ctx).lastOrNull { it.why == FixLog.Why.MOVED && it.target == id.toString() && !it.undone }
             }
             a.runOnUiThread {
-                r.onFailure { Toast.makeText(a, "Not moved: ${it.message}", Toast.LENGTH_LONG).show() }
+                r.onFailure { Toast.makeText(a, "Not moved: ${ErrText.shown("MoveDay", it)}", Toast.LENGTH_LONG).show() }
                 r.onSuccess { rec ->
                     Refresh.now(ctx, replace = false)
                     onChange()
@@ -145,7 +145,7 @@ object MoveDay {
         Thread {
             val r = runCatching { IcuWriteLock.hold { FixLog.undo(ctx, rec) } }
             a.runOnUiThread {
-                r.onFailure { Toast.makeText(a, "Undo failed: ${it.message}", Toast.LENGTH_LONG).show() }
+                r.onFailure { Toast.makeText(a, "Undo failed: ${ErrText.shown("MoveDay", it)}", Toast.LENGTH_LONG).show() }
                 r.onSuccess { Toast.makeText(a, "Put back", Toast.LENGTH_SHORT).show(); Refresh.now(ctx, replace = false); onChange() }
             }
         }.start()

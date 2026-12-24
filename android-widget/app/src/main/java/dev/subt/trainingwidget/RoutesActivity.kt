@@ -34,6 +34,8 @@ import kotlin.math.roundToInt
 class RoutesActivity : Activity() {
     companion object {
         const val EXTRA_KEY = "place"
+        /** More › Routes: with no trip stop to show, start from where you are now (Live). */
+        const val EXTRA_LIVE = "live_if_no_stop"
         private const val REQ_LOC = 0x5251
         private const val WATCHDOG_MS = 90_000L
         fun intent(ctx: Context, key: String? = null): Intent = Intent(ctx, RoutesActivity::class.java).apply { if (key != null) putExtra(EXTRA_KEY, key) }
@@ -82,6 +84,7 @@ class RoutesActivity : Activity() {
         handleCallback(intent)
         render()
         if (sel != null) compute()
+        else if (intent?.getBooleanExtra(EXTRA_LIVE, false) == true) useLive()
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handleCallback(intent) }
@@ -91,7 +94,7 @@ class RoutesActivity : Activity() {
         if (u.scheme != "trainingtoday" || u.host != "localhost" || u.path != "/strava") return
         val code = u.getQueryParameter("code"); val state = u.getQueryParameter("state"); val err = u.getQueryParameter("error")
         Thread {
-            val msg = runCatching { RouteApis.stravaFinish(this, code, state, err) }.getOrElse { "Strava: couldn't connect (${it.javaClass.simpleName})" }
+            val msg = runCatching { RouteApis.stravaFinish(this, code, state, err) }.getOrElse { "Strava: ${ErrText.shown("RoutesActivity strava", it, "couldn't connect · try again")}" }
             runOnUiThread { ui.toast(msg); if (sel != null) compute() }
         }.start()
     }
@@ -146,8 +149,8 @@ class RoutesActivity : Activity() {
                 r.onSuccess { out = it; error = null }.onFailure {
                     DebugLog.error("routes", it)
                     // picks already shown: keep them, say the extras didn't load
-                    if (out?.input?.key == input.key && out?.partial == true) ui.toast("Shade from buildings couldn't be added: ${it.message ?: it.javaClass.simpleName}")
-                    else error = it.message ?: it.javaClass.simpleName
+                    if (out?.input?.key == input.key && out?.partial == true) ui.toast("Shade from buildings couldn't be added: ${ErrText.plain(it)}")
+                    else error = ErrText.plain(it)
                 }
                 render()
             }
@@ -185,7 +188,7 @@ class RoutesActivity : Activity() {
     private fun listPage() {
         val p = place()
         val o = out?.takeIf { p != null && it.input.key == p.key }
-        ui.header(col, "Where to run", "Paths, parks and creeks near where you stay", onBack = { finish() })
+        ui.header(col, "Routes", "Paths, parks and creeks near where you stay", onBack = { finish() })
 
         // stop chips + Live
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -356,7 +359,7 @@ class RoutesActivity : Activity() {
     private fun detailPage(o: RouteEngine.Output, pk: RouteFinder.Pick) {
         ui.header(col, pk.name, RouteEngine.describe(pk), onBack = { detail = null; render() })
         val ch = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, ui.dp(8)) }
-        ch.addView(ui.chip("‹ Where to run", false) { detail = null; render() })
+        ch.addView(ui.chip("‹ Routes", false) { detail = null; render() })
         ch.addView(View(this), LinearLayout.LayoutParams(ui.dp(6), 1))
         for (m in TimeMode.entries) {
             ch.addView(ui.chip(m.label, timeMode == m) { if (timeMode != m) { timeMode = m; compute() } })
@@ -439,7 +442,7 @@ class RoutesActivity : Activity() {
         val b = flow(m, 10)
         b.addView(FlowRow.tag(this, if (pk.access.mode == RouteFinder.Mode.DRIVE) "Directions to start (drive)" else "Directions to start", GymColors.LINK) { directions(pk) })
         b.addView(FlowRow.tag(this, "GPX → watch", GymColors.LINK) { gpx(o, pk) })
-        b.addView(FlowRow.tag(this, "Route map & relief ›", GymColors.LINK) { RouteMapActivity.openPick(this, o, pk) })
+        b.addView(FlowRow.tag(this, "Route map ›", GymColors.LINK) { RouteMapActivity.openPick(this, o, pk) })
         val saved = RouteStore.savedPick(this, o.input.key) == pk.name
         b.addView(FlowRow.tag(this, if (saved) "Saved for trip ✓" else "Save for trip", if (saved) GymColors.GOOD else GymColors.LINK) {
             RouteStore.savePick(this, o.input.key, if (saved) null else pk.name); runCatching { PlanWidgets.renderAll(this) }; render()
@@ -476,7 +479,7 @@ class RoutesActivity : Activity() {
                 .putExtra(Intent.EXTRA_STREAM, LogFileProvider.uriFor(this, fn)).putExtra(Intent.EXTRA_SUBJECT, name)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             startActivity(Intent.createChooser(share, "GPX → watch"))
-        }.onFailure { ui.toast("Couldn't make the GPX: ${it.message}") }
+        }.onFailure { ui.toast("Couldn't make the GPX: ${ErrText.shown("RoutesActivity", it)}") }
     }
 
     private fun useLive() {

@@ -66,7 +66,7 @@ object StepFix {
             }
             done += "fixed in intervals.icu"
             DebugLog.decision(ctx, "workout $activityId: step ${st.index} moved to ${kind.name.lowercase()} in planned event $eventId (tap)")
-        }.onFailure { failed += "intervals.icu fix (${it.message ?: it.javaClass.simpleName})"; DebugLog.error("step fix in event $eventId", it) }
+        }.onFailure { failed += "intervals.icu fix (${ErrText.plain(it)})"; DebugLog.error("step fix in event $eventId", it) }
         if (saveCopy) runCatching {
             val items = Library.cached(ctx)?.second ?: runCatching { Library.fetch(ctx, creds).second }.getOrDefault(emptyList())
             val folder = sourceFolder(items, name)
@@ -74,7 +74,7 @@ object StepFix {
             ids += rec.id
             runCatching { Library.fetch(ctx, creds) }
             done += "saved to the library as “${copyName(name)}”"
-        }.onFailure { failed += "library copy (${it.message ?: it.javaClass.simpleName})"; DebugLog.error("step fix library copy", it) }
+        }.onFailure { failed += "library copy (${ErrText.plain(it)})"; DebugLog.error("step fix library copy", it) }
         // read the workout again so the page shows the labels intervals.icu now gives
         val fresh = if (fixIcu && ids.isNotEmpty()) runCatching { IcuApi(creds).fetchWorkoutRaw(activityId) }.getOrNull()?.also { WorkoutDetail.save(ctx, activityId, it) } else null
         val msg = buildString {

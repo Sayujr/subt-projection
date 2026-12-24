@@ -172,7 +172,7 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
             }
             a.runOnUiThread {
                 loading = false
-                r.onSuccess { data = it }.onFailure { error = it.message ?: it.javaClass.simpleName }
+                r.onSuccess { data = it }.onFailure { error = ErrText.shown("BuildUi", it) }
                 redraw()
             }
         }.start()
@@ -862,7 +862,7 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
                     made += MileageBuild.Pushed(id, e.replaces, e.date, e.origLabel, e.newLabel)
                     // saved after every event, so Undo can always remove exactly what exists
                     Prefs.saveBuildPush(a, MileageBuild.PushRecord(step.label, System.currentTimeMillis(), made.toList(), true, earlier))
-                } catch (ex: Exception) { err = ex.message ?: ex.javaClass.simpleName; break }
+                } catch (ex: Exception) { err = ErrText.shown("BuildUi", ex); break }
             }
             a.runOnUiThread {
                 pushing = false; reviewOpen = true
@@ -938,7 +938,7 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
                                 cur = cur.copy(removed = cur.removed.filter { it.origId != id }); Prefs.saveBuildPush(a, cur); throw ex
                             }
                             gone += id
-                        } catch (ex: Exception) { err = ex.message ?: ex.javaClass.simpleName; break }
+                        } catch (ex: Exception) { err = ErrText.shown("BuildUi", ex); break }
                     }
                     // everything stays in the record (with the saved copies); the review is over once nothing is left to review
                     val left = cur.items.map { if (it.origId in gone) it.copy(origId = null) else it }
@@ -969,9 +969,9 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
                         try {
                             if (!api.eventExists(r.origId)) api.restoreEvent(JSONObject(r.json))
                             back += r.origId
-                        } catch (ex: Exception) { err = ex.message ?: ex.javaClass.simpleName; break }
+                        } catch (ex: Exception) { err = ErrText.shown("BuildUi", ex); break }
                     }
-                    if (err == null) for (id in ids) { try { api.deleteEvent(id); gone += id } catch (ex: Exception) { err = ex.message ?: ex.javaClass.simpleName; break } }
+                    if (err == null) for (id in ids) { try { api.deleteEvent(id); gone += id } catch (ex: Exception) { err = ErrText.shown("BuildUi", ex); break } }
                     if (err == null) Prefs.saveBuildPush(a, null)
                     else Prefs.saveBuildPush(a, rec.copy(items = rec.items.filter { it.newId !in gone }, removed = rec.removed.filter { it.origId !in back }))
                     a.runOnUiThread {

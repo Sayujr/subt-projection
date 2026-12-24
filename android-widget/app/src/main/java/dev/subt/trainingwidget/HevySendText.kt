@@ -48,7 +48,7 @@ object HevySendText {
             m.contains("rejected the API key") -> "Hevy didn't accept your API key. Check it in Settings."
             e is IllegalStateException && m.isNotBlank() -> m
             m.contains("returned HTTP") -> "Hevy said no (${m.substringAfter("returned ").trim()}). Try again later."
-            else -> "Couldn't reach Hevy (${m.ifBlank { e.javaClass.simpleName }}). Try again later."
+            else -> "Couldn't reach Hevy. Try again later."
         }
     }
 

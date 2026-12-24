@@ -119,7 +119,7 @@ class YearsActivity : Activity() {
         val app = applicationContext
         Thread {
             val err = runCatching { YearsData.refresh(app) }.exceptionOrNull()
-            runOnUiThread { busy = false; status = err?.let { "Couldn't refresh: ${it.message ?: it.javaClass.simpleName}" }; if (!isFinishing) render() }
+            runOnUiThread { busy = false; status = err?.let { "Couldn't refresh: ${ErrText.shown("YearsActivity", it)}" }; if (!isFinishing) render() }
         }.start()
     }
 

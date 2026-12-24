@@ -82,12 +82,12 @@ object CoachUi {
 
         // ---- settings
         val st = ui.card(col)
-        ui.label(st, "Coach")
+        ui.label(st, "Wattson")
         val talkLine = CoachPrefs.TYPES.joinToString(" · ") { "${it.label} ${CoachPrefs.talk(a, it).label.lowercase()}" }
         ui.text(st, talkLine, 12.5f, GymColors.DIM, top = 4)
         ui.text(st, listOfNotNull(CoachPrefs.stryd(a)?.second ?: "No Stryd", CoachPrefs.h10(a)?.second ?: "No H10",
             "between reps: ${CoachPrefs.audio(a)}").joinToString(" · "), 12.5f, GymColors.DIM)
-        ui.button(st, "Coach settings") { WattsonSettingsActivity.open(a) }
+        ui.button(st, "Wattson settings") { WattsonSettingsActivity.open(a) }
     }
 
     private fun startGym(a: Activity, w: Workout) {
@@ -291,7 +291,7 @@ object CoachUi {
 
         // audio
         val au = ui.card(col)
-        ui.label(au, "Audio", "Book: your audiobook keeps playing between reps; Wattson pauses it only to speak and it resumes by itself. Fun: push music the whole run. Silence: nothing plays. Push music: audio files in a folder you pick, played during reps (nothing plays without one). Talk to coach uses the microphone, on-device only.")
+        ui.label(au, "Audio", "Book: your audiobook keeps playing between reps; Wattson pauses it only to speak and it resumes by itself. Fun: push music the whole run. Silence: nothing plays. Push music: audio files in a folder you pick, played during reps (nothing plays without one). Talk to Wattson uses the microphone, on-device only.")
         val cur = CoachPrefs.audio(a)
         ui.chipRow(au, listOf("book" to "Book", "fun" to "Fun", "silence" to "Silence").map { (k, l) -> ui.chip(l, cur == k) { CoachPrefs.setAudio(a, k); onChange() } })
         ui.row(au, "Push music folder", CoachPrefs.pushFolder(a)?.let { android.net.Uri.parse(it).lastPathSegment?.substringAfterLast(':') ?: "Picked" } ?: "None")
@@ -385,7 +385,7 @@ object CoachUi {
             listOf(WStep(0, WStepKind.OTHER, 3600, null, null, null, label = "Test")), null)
         val st = WattsonPlanner.buildStart(a, plan, "run", false, CoachPrefs.audio(a), null).copy(test = true)
         runCatching { WattsonLink.send(a, WattsonLink.ACTION_START, st.toBundle()) }
-            .onFailure { android.widget.Toast.makeText(a, "Couldn't start: ${it.message ?: it.javaClass.simpleName}", android.widget.Toast.LENGTH_LONG).show(); return }
+            .onFailure { android.widget.Toast.makeText(a, "Couldn't start: ${ErrText.shown("CoachUi", it)}", android.widget.Toast.LENGTH_LONG).show(); return }
         WattsonLiveActivity.open(a)
     }
 

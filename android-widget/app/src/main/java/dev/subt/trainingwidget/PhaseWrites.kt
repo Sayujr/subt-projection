@@ -50,7 +50,7 @@ object PhaseWrites {
                     }
                 }
             }.onSuccess { recs += it }.onFailure { e ->
-                failed += "${p.title}: ${e.message ?: e.javaClass.simpleName}"
+                failed += "${p.title}: ${ErrText.shown("PhaseWrites", e)}"
                 DebugLog.error("phase pick not applied (${p.act})", e)
             }
         }

@@ -612,7 +612,7 @@ object GymSync {
             var err: String?
             do {
                 again.set(false)
-                err = try { refresh(app); null } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
+                err = try { refresh(app); null } catch (e: Exception) { ErrText.shown("GymData", e) }
             } while (again.get())
             running.set(false)
             onDone(err)
@@ -634,7 +634,7 @@ object GymSync {
                 val items = IcuApi(creds).fetchRange(today.minusDays(GymPlan.PAST_DAYS), today.plusDays(GymPlan.AHEAD_DAYS))
                 val fixed = copyPlannedLoad(ctx, creds, items)
                 GymStore.saveItems(ctx, fixed)
-            } catch (e: Exception) { problem = "intervals.icu: ${e.message}" }
+            } catch (e: Exception) { problem = "intervals.icu: ${ErrText.shown("GymData", e)}" }
         }
         val key = SecureKey.loadHevy(ctx)
         if (key != null) {
@@ -644,7 +644,7 @@ object GymSync {
                 runCatching { GymStore.saveRoutines(ctx, api.routines()) }
                 if (System.currentTimeMillis() - GymStore.musclesAt(ctx) > 7 * 24 * 3600_000L)
                     runCatching { GymStore.saveMuscles(ctx, api.templateMuscles()) }.onFailure { DebugLog.error("gym muscles", it) }
-            } catch (e: Exception) { problem = (problem?.plus("; ") ?: "") + "Hevy: ${e.message}" }
+            } catch (e: Exception) { problem = (problem?.plus("; ") ?: "") + "Hevy: ${ErrText.shown("GymData", e)}" }
         }
         if (creds != null) runCatching { linkActivities(ctx, creds) }.onFailure { DebugLog.error("gym linking", it) }
         if (creds != null) runCatching { addAvgHr(ctx, creds) }.onFailure { DebugLog.error("gym avg heart rate", it) }

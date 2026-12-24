@@ -90,7 +90,7 @@ class RouteMapActivity : Activity() {
                     .putExtra(Intent.EXTRA_STREAM, LogFileProvider.uriFor(a, fn)).putExtra(Intent.EXTRA_SUBJECT, name)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 a.startActivity(Intent.createChooser(share, "Send to watch: pick Garmin Connect"))
-            }.onFailure { android.widget.Toast.makeText(a, "Couldn't make the course file: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+            }.onFailure { android.widget.Toast.makeText(a, "Couldn't make the course file: ${ErrText.shown("RouteMapActivity", it)}", android.widget.Toast.LENGTH_LONG).show() }
         }
     }
 
@@ -171,8 +171,14 @@ class RouteMapActivity : Activity() {
         map = ReliefMapView(this)
         map.layers = loadLayers()
         frame.addView(map, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        val btns = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        btns.addView(roundButton("▤", "Layers") { layersBox.visibility = if (layersBox.visibility == View.VISIBLE) View.GONE else View.VISIBLE })
+        val btns = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
+        // Layers: a labelled pill (the round buttons below stay icons)
+        btns.addView(roundButton("Layers", "Layers") { layersBox.visibility = if (layersBox.visibility == View.VISIBLE) View.GONE else View.VISIBLE }.apply {
+            textSize = 13.5f
+            background = GradientDrawable().apply { cornerRadius = ui.dp(22).toFloat(); setColor(0xF0000000.toInt()); setStroke(ui.dp(1), 0xFF2A3040.toInt()) }
+            setPadding(ui.dp(14), 0, ui.dp(14), 0)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(44)).apply { bottomMargin = ui.dp(10) }
+        })
         tiltB = roundButton("3D", "Tilt the map") { map.tilt = !map.tilt; tiltB.setTextColor(if (map.tilt) RouteColors.LINK else GymColors.TEXT) }
         btns.addView(tiltB)
         btns.addView(roundButton("◎", "Where am I (one GPS fix)") { locateOnce() })

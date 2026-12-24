@@ -83,7 +83,7 @@ object StayUi {
     private var open: String? = null
 
     const val NOTE = "Your exact stay is kept on this phone only and never logged. Run windows and the weather use it (rounded to about 1 km); " +
-        "routes and Where to run start from it. A later stop in the same city reuses it. Without one, the city centre is used."
+        "routes and the Routes page start from it. A later stop in the same city reuses it. Without one, the city centre is used."
 
     fun stopsCard(a: Activity, col: LinearLayout, trip: Travel.Trip, onChange: () -> Unit) {
         val ui = GymUi(a)

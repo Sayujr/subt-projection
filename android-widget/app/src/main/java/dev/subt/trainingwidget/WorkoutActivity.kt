@@ -165,7 +165,7 @@ class WorkoutActivity : Activity() {
             runOnUiThread {
                 loading = false
                 r.onSuccess { WorkoutDetail.save(this, id, it); show(it) }
-                    .onFailure { col.removeAllViews(); header(intent?.getStringExtra(EXTRA_NAME) ?: "Workout", ""); text(col, "Couldn't load: ${it.message ?: it.javaClass.simpleName}", 14f, WARN) }
+                    .onFailure { col.removeAllViews(); header(intent?.getStringExtra(EXTRA_NAME) ?: "Workout", ""); text(col, "Couldn't load: ${ErrText.shown("WorkoutActivity", it)}", 14f, WARN) }
             }
         }.start()
     }
@@ -534,7 +534,7 @@ class WorkoutActivity : Activity() {
         val note = Prefs.coachNotes(this)[det.date]?.let { CoachNotes.parse(it) }
         val section = note?.workouts?.firstOrNull { it.activityId == det.id }
         val c = card()
-        label(c, "Coach's recap", GOOD)
+        label(c, "Recap", GOOD)
         val recap = section?.recap
         if (recap != null) {
             // the note is plain text: dated bests are tappable when the app's own line says the same thing
@@ -562,7 +562,7 @@ class WorkoutActivity : Activity() {
         }
         for (q in note?.questions.orEmpty().filter { it.topic == det.name }) {
             text(c, "You: ${q.question}", 13.5f, DIM, top = 10)
-            if (q.answer != null) text(c, "Coach: ${q.answer}", 14f, TEXT, top = 3) else text(c, "Coach: (waiting for the evening run)", 13f, FAINT, top = 3)
+            if (q.answer != null) text(c, "Reply: ${q.answer}", 14f, TEXT, top = 3) else text(c, "Reply: (waiting for the evening run)", 13f, FAINT, top = 3)
         }
         val ask = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(12), 0, 0) }
         val input = android.widget.EditText(this).apply {
@@ -589,7 +589,7 @@ class WorkoutActivity : Activity() {
                     runOnUiThread {
                         isEnabled = true
                         r.onSuccess { android.widget.Toast.makeText(this@WorkoutActivity, "Sent to your coach notes", android.widget.Toast.LENGTH_SHORT).show(); show(raw) }
-                            .onFailure { android.widget.Toast.makeText(this@WorkoutActivity, "Couldn't send: ${it.message ?: it.javaClass.simpleName}", android.widget.Toast.LENGTH_LONG).show() }
+                            .onFailure { android.widget.Toast.makeText(this@WorkoutActivity, "Couldn't send: ${ErrText.shown("WorkoutActivity", it)}", android.widget.Toast.LENGTH_LONG).show() }
                     }
                 }.start()
             }
@@ -609,7 +609,7 @@ class WorkoutActivity : Activity() {
         val marks = StepMarks.forRaw(this, raw)
         val detPlain = try { WorkoutDetail.fromRaw(raw, ftpFallback, overrides = marks) } catch (e: Exception) { null }
         val det = try { WorkoutDetail.fromRaw(raw, ftpFallback, powerBars = true, overrides = marks, autoTest = true) } catch (e: Exception) {
-            col.removeAllViews(); header("Workout", ""); text(col, "Couldn't read this workout: ${e.message}", 14f, WARN); return
+            col.removeAllViews(); header("Workout", ""); text(col, "Couldn't read this workout: ${ErrText.shown("WorkoutActivity", e)}", 14f, WARN); return
         }
         col.removeAllViews()
         val curveAct = raw.optJSONObject("a")?.optString("id").orEmpty().ifEmpty { id }
@@ -785,7 +785,8 @@ class WorkoutActivity : Activity() {
             val c = card()
             label(c, "Steps" + if (det.hasTargets) " · against your targets" else "")
             if (!det.hasTargets) text(c, "No planned power targets found for this workout, so steps show what you did.", 12.5f, DIM, top = 2)
-            text(c, "Hold a step to relabel", Ui.SMALL, FAINT, top = 2)
+            // "Edit steps ›": pick a step, then the same sheet as holding it (holding a step still works)
+            text(c, "Edit steps ›  (or hold a step)", 13f, OVER_C, top = 4).setOnClickListener { pickStepToEdit(det.steps) }
             if (det.watts.any { it != null }) {
                 // An extra to the rows below, never a change to them: opens every work step's power curve at once
                 val sw = android.widget.Switch(this).apply {
@@ -1093,6 +1094,16 @@ class WorkoutActivity : Activity() {
             parent.addView(BandViews.statRow(this, "HR ${TestHr.rangeText(b)}", sec[b], sec[b] / tot * 100, null, pctColor = TestHr.COLORS[b]))
     }
 
+    /** "Edit steps ›": a list of the steps; the one you pick opens the long-press sheet ([chooseKind]). */
+    private fun pickStepToEdit(steps: List<WorkoutDetail.Step>) {
+        if (steps.isEmpty()) return
+        if (steps.size == 1) { chooseKind(steps[0]); return }
+        val names = steps.mapIndexed { i, st -> "${i + 1}. ${st.kind.label} · ${dur(st.seconds)}" }.toTypedArray()
+        android.app.AlertDialog.Builder(this).setTitle("Edit which step?")
+            .setItems(names) { _, i -> steps.getOrNull(i)?.let { chooseKind(it) } }
+            .setNegativeButton("Cancel", null).show()
+    }
+
     /**
      * Long-press on a step: mark it as warm-up, work, test, recovery or cool-down, or go back to the automatic kind (plan). The mark is
      * kept on this phone; the sheet's two boxes can also fix the planned workout in intervals.icu and save a library copy ([StepFix]).
@@ -1127,7 +1138,7 @@ class WorkoutActivity : Activity() {
         android.widget.Toast.makeText(this, "Joining laps in intervals.icu…", android.widget.Toast.LENGTH_SHORT).show()
         Thread {
             val o = runCatching { LapMerge.apply(app, actId, date, name, st.start, st.index) }
-                .getOrElse { LapMerge.Outcome("Laps not joined: ${it.message ?: it.javaClass.simpleName}", null, null) }
+                .getOrElse { LapMerge.Outcome("Laps not joined: ${ErrText.shown("WorkoutActivity", it)}", null, null) }
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
                 android.widget.Toast.makeText(this, o.message, android.widget.Toast.LENGTH_LONG).show()
@@ -1145,7 +1156,7 @@ class WorkoutActivity : Activity() {
         val app = applicationContext
         notice = null
         Thread {
-            val msg = runCatching { IcuUndo.run(app, IcuUndo.fix(ids)) }.getOrElse { "Couldn't undo: ${it.message ?: "network error"}" }
+            val msg = runCatching { IcuUndo.run(app, IcuUndo.fix(ids)) }.getOrElse { "Couldn't undo: ${ErrText.shown("WorkoutActivity", it)}" }
             val again = Prefs.credentials(app)?.let { c -> runCatching { IcuApi(c).fetchWorkoutRaw(actId) }.getOrNull() }
             again?.let { WorkoutDetail.save(app, actId, it) }
             runOnUiThread {
@@ -1164,7 +1175,7 @@ class WorkoutActivity : Activity() {
         android.widget.Toast.makeText(this, "Saving to intervals.icu…", android.widget.Toast.LENGTH_SHORT).show()
         Thread {
             val o = runCatching { StepFix.apply(app, actId, raw, st, kind, fixIcu, saveCopy) }
-                .getOrElse { StepFix.Outcome("Marked on this phone. Couldn't change intervals.icu: ${it.message ?: it.javaClass.simpleName}", emptyList(), null) }
+                .getOrElse { StepFix.Outcome("Marked on this phone. Couldn't change intervals.icu: ${ErrText.shown("WorkoutActivity", it)}", emptyList(), null) }
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
                 // the result: a toast now, and one line with Undo at the bottom of the page (no dialog)

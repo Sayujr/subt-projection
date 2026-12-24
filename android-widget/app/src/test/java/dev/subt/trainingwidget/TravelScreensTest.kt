@@ -80,7 +80,7 @@ class TravelScreensTest {
         assertTrue("the pill: $t", t.any { it.startsWith("✈ ") && it.contains("Day ") })
         assertTrue("the city: $t", t.contains("Example City"))
         assertTrue("today's plan link: $t", t.contains("Today's plan ›"))
-        assertTrue("the action chips: $t", t.contains("Plan ahead ›") && t.contains("📍 Where to run ›") && t.contains("Trip & changes ›"))
+        assertTrue("the action chips: $t", t.contains("Plan ahead ›") && t.contains("📍 Routes ›") && t.contains("Trip & changes ›"))
         assertTrue("no separate Today card: $t", !t.contains("TODAY"))
         assertTrue("no separate timeline card: $t", !t.contains("TRIP"))
     }

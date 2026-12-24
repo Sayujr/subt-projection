@@ -36,7 +36,7 @@ object HcAsk {
     }
 
     /** "Health Connect couldn't open" plus the reason, short enough for a toast. */
-    fun failText(): String = "Health Connect couldn't open" + (lastError?.let { ": ${it.take(120)}" } ?: "")
+    fun failText(): String = "Health Connect couldn't open · try again"   // the reason is in the debug log ([lastError] too)
 
     private fun managePermissions(a: Activity): Intent =
         if (Build.VERSION.SDK_INT >= 34) Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS").putExtra(Intent.EXTRA_PACKAGE_NAME, a.packageName)

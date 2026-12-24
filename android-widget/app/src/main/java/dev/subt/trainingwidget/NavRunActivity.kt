@@ -466,7 +466,7 @@ class NavRunActivity : Activity(), LocationListener {
                         .putExtra(Intent.EXTRA_STREAM, LogFileProvider.uriFor(this, fn)).putExtra(Intent.EXTRA_SUBJECT, p.title)
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     startActivity(Intent.createChooser(share, "Send the course to Garmin Connect"))
-                }.onFailure { ui.toast("Couldn't make the course: ${it.message}") }
+                }.onFailure { ui.toast("Couldn't make the course: ${ErrText.shown("NavRunActivity", it)}") }
             }
             .setNegativeButton("Cancel", null).show()
     }

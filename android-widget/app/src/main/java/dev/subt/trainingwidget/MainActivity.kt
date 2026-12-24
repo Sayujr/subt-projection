@@ -35,17 +35,18 @@ import kotlin.math.roundToInt
  */
 class MainActivity : Activity() {
 
-    /** [inBar] tabs sit in the bottom bar; every tab is also in the ☰ menu. */
-    private enum class Tab(val icon: String, val label: String, val title: String, val inBar: Boolean) {
-        HOME("◉", "Today", "Training Today", true),
-        WEEK("▥", "Week", "Training load", true),
-        PLAN("☑", "Plan", "Plan", true),
-        COACH("◎", "Coach", "Coach", true),
-        STREAKS("✦", "Streaks", "Streaks", true),
-        SUBT("⏱", "SubT", "SubT & sub-3", false),
-        POWER("ϟ", "Power", "Power", false),
-        RACE("⚑", "Race", "Race", false),
-        RECOVERY("♥", "Recovery", "Recovery", false),
+    /** [inBar] tabs sit in the bottom bar (order: [TabBar.ORDER]); the others are in ☰ More. */
+    private enum class Tab(val icon: String, val label: String, val title: String) {
+        HOME("◉", "Today", "Training Today"),
+        WEEK("▥", "Week", "Training load"),
+        PLAN("☑", "Plan", "Plan"),
+        COACH("◎", "Wattson", "Wattson"),
+        STREAKS("✦", "Streaks", "Streaks"),
+        SUBT("⏱", "SubT", "SubT & sub-3"),
+        POWER("ϟ", "Power", "Power"),
+        RACE("⚑", "Race", "Race"),
+        RECOVERY("♥", "Recovery", "Recovery");
+        val inBar: Boolean get() = TabBar.inBar(name)
     }
 
     private enum class RangeMode(val label: String) {
@@ -166,6 +167,8 @@ class MainActivity : Activity() {
 
     private fun selectFromIntent(intent: Intent?): Boolean {
         val name = intent?.getStringExtra(EXTRA_TAB) ?: return false
+        // Calendar sits in the bar but is its own screen
+        if (TabBar.opensActivity(name)) { CalendarActivity.open(this); return false }
         val t = Tab.entries.firstOrNull { it.name == name } ?: return false
         tab = t
         pendingScroll = intent?.getStringExtra(EXTRA_SCROLL)
@@ -270,16 +273,20 @@ class MainActivity : Activity() {
 
     private fun buildTabs() {
         val bar = findViewById<LinearLayout>(R.id.tabs)
-        for (t in Tab.entries.filter { it.inBar }) {
+        // Today · Week · Plan · Wattson · Calendar · More
+        for (name in TabBar.ORDER) {
+            val t = Tab.entries.firstOrNull { it.name == name }
             val tv = TextView(this).apply {
-                text = "${t.icon}\n${t.label}"
+                text = if (t != null) "${t.icon}\n${t.label}" else "${TabBar.CALENDAR_ICON}\n${TabBar.CALENDAR_LABEL}"
                 gravity = Gravity.CENTER
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 setLineSpacing(0f, 1.15f)
+                setTextColor(0xFF6B7386.toInt())
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
-                setOnClickListener { tab = t; show() }
+                if (t != null) setOnClickListener { tab = t; show() }
+                else setOnClickListener { CalendarActivity.open(this@MainActivity) }   // the Calendar screen is its own activity
             }
-            tabViews[t] = tv
+            if (t != null) tabViews[t] = tv
             bar.addView(tv)
         }
         // ☰ More: the other screens + Settings
@@ -298,7 +305,7 @@ class MainActivity : Activity() {
                 pm.menu.add(0, 93, 93, "📈   Trends")
                 pm.menu.add(0, 89, 93, "◔   Mechanics")
                 pm.menu.add(0, 92, 92, "⚠   Needs a look")
-                pm.menu.add(0, 91, 91, "📅   Calendar")
+                pm.menu.add(0, 87, 97, "📍   Routes")   // near you (Live) without a trip; your trip's stops when travelling
                 pm.menu.add(0, 90, 90, "↕   Reorder Today")
                 pm.menu.add(0, 96, 96, "▤   Years")
                 pm.menu.add(0, 95, 95, "▦   Widgets")
@@ -315,7 +322,7 @@ class MainActivity : Activity() {
                     else if (item.itemId == 93) TrendsActivity.open(this@MainActivity)
                     else if (item.itemId == 89) MechanicsActivity.open(this@MainActivity)
                     else if (item.itemId == 92) Issues.openNow(this@MainActivity)
-                    else if (item.itemId == 91) CalendarActivity.open(this@MainActivity)
+                    else if (item.itemId == 87) startActivity(RoutesActivity.intent(this@MainActivity).putExtra(RoutesActivity.EXTRA_LIVE, true))
                     else if (item.itemId == 90) HomeReorder.open(this@MainActivity) { if (tab == Tab.HOME) drawContent() }
                     else if (item.itemId == 99) startActivity(Intent(this@MainActivity, SetupActivity::class.java))
                     else { tab = Tab.entries[item.itemId]; show() }
@@ -451,7 +458,7 @@ class MainActivity : Activity() {
             val r = runCatching { IcuApi(creds).fetchRaceHistory() }
             runOnUiThread {
                 histLoading = false
-                r.onSuccess { Prefs.saveRaceHistory(this, it) }.onFailure { histError = it.message ?: it.javaClass.simpleName; failedAt["hist"] = System.currentTimeMillis() }
+                r.onSuccess { Prefs.saveRaceHistory(this, it) }.onFailure { histError = ErrText.shown("MainActivity", it); failedAt["hist"] = System.currentTimeMillis() }
                 if (tab == Tab.RACE) drawContent()
             }
         }.start()
@@ -515,7 +522,7 @@ class MainActivity : Activity() {
                     histLongUnread = (res.failedYears + idxFailed.flatMap { listOf(it.first.year, it.second.year) }).distinct().sortedDescending()
                     if (histLongUnread.isNotEmpty()) failedAt["long"] = System.currentTimeMillis()
                 } else {
-                    histLongError = r.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName } ?: "Couldn't read ${res?.failedYears?.joinToString().orEmpty()}"
+                    histLongError = r.exceptionOrNull()?.let { ErrText.shown("MainActivity", it) } ?: "Couldn't read ${res?.failedYears?.joinToString().orEmpty()}"
                     failedAt["long"] = System.currentTimeMillis()
                 }
                 index.onSuccess { (tts, actual) ->
@@ -540,7 +547,7 @@ class MainActivity : Activity() {
             val r = runCatching { IcuApi(creds).fetchSubtReps(cached = cached?.second.orEmpty(), scanned = scanned) }
             runOnUiThread {
                 repsLoading = false
-                r.onSuccess { Prefs.saveSubtReps(this, it.reps); Prefs.saveSubtScanned(this, it.scanned); SubtWorkouts.merge(Prefs.subtPage(this), it.reps)?.let { d -> Prefs.saveSubt(this, d) } }.onFailure { repsError = it.message ?: it.javaClass.simpleName; failedAt["reps"] = System.currentTimeMillis() }
+                r.onSuccess { Prefs.saveSubtReps(this, it.reps); Prefs.saveSubtScanned(this, it.scanned); SubtWorkouts.merge(Prefs.subtPage(this), it.reps)?.let { d -> Prefs.saveSubt(this, d) } }.onFailure { repsError = ErrText.shown("MainActivity", it); failedAt["reps"] = System.currentTimeMillis() }
                 if (tab == Tab.SUBT && subtView == SubtView.ANALYSIS) drawContent()
             }
         }.start()
@@ -649,7 +656,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     loading -= key
                     r.onSuccess { rangeCache[key] = it; rangeError = null }
-                        .onFailure { rangeError = it.message ?: it.javaClass.simpleName; failedAt["range:$key"] = System.currentTimeMillis() }
+                        .onFailure { rangeError = ErrText.shown("MainActivity", it); failedAt["range:$key"] = System.currentTimeMillis() }
                     if (tab == Tab.WEEK) drawContent()
                 }
             }.start()
@@ -1169,7 +1176,7 @@ class MainActivity : Activity() {
         try {
             parent.addView(rv.apply(this, parent), ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, heightPx))
         } catch (e: Exception) {
-            parent.addView(note("Couldn't draw this screen: ${e.message}"))
+            parent.addView(note("Couldn't draw this screen · try again").also { ErrText.log("draw screen", e) })
         }
     }
 
@@ -1375,7 +1382,7 @@ class MainActivity : Activity() {
             }
         } catch (e: Exception) {
             content.removeAllViews()
-            content.addView(note("Couldn't draw this screen: ${e.message}"))
+            content.addView(note("Couldn't draw this screen · try again").also { ErrText.log("draw screen", e) })
         }
     }
 }

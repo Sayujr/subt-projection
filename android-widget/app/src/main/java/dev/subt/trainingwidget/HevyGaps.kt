@@ -50,7 +50,7 @@ object HevyGaps {
                         .setMessage(if (gaps.isEmpty()) "Every Hevy gym session has an activity that day in intervals.icu." else
                             "Nothing was changed; this is only a list.\n\n$byYear\n\n$list" + if (gaps.size > 80) "\n… and ${gaps.size - 80} earlier" else "")
                         .setPositiveButton("OK", null).show()
-                }, { say("Couldn't check: ${it.message}") })
+                }, { say("Couldn't check: ${ErrText.shown("HevyGaps", it)}") })
             }
         }.start()
     }

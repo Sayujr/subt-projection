@@ -103,7 +103,7 @@ class CadenceActivity : Activity() {
             }
             runOnUiThread {
                 r.onSuccess { thisRun = it; thisMsg = if (it == null) "This workout has no run cadence." else null }
-                    .onFailure { thisMsg = "Couldn't load: ${it.message ?: it.javaClass.simpleName}"; DebugLog.error("cadence: workout $id", it) }
+                    .onFailure { thisMsg = "Couldn't load: ${ErrText.plain(it)}"; DebugLog.error("cadence: workout $id", it) }
                 if (!isFinishing) renderThis()
             }
         }.start()
@@ -171,7 +171,7 @@ class CadenceActivity : Activity() {
             runOnUiThread {
                 trendLoading = false
                 r.onSuccess { runs = it; trendMsg = null }
-                    .onFailure { trendMsg = (if (runs.isNotEmpty()) "Showing saved runs. " else "") + "Couldn't load: ${it.message ?: it.javaClass.simpleName}" }
+                    .onFailure { trendMsg = (if (runs.isNotEmpty()) "Showing saved runs. " else "") + "Couldn't load: ${ErrText.shown("CadenceActivity", it)}" }
                 if (!isFinishing) renderTrend()
             }
         }.start()

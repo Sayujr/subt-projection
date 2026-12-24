@@ -39,7 +39,7 @@ class TrendsActivity : Activity() {
         Thread {
             val today = LocalDate.now()
             val r = runCatching { IcuApi(creds).fetchTrend(today.withDayOfMonth(1).minusMonths(7).minusDays(35), today) }
-            runOnUiThread { r.onSuccess { data = it }.onFailure { error = it.message ?: it.javaClass.simpleName }; if (!isFinishing) render() }
+            runOnUiThread { r.onSuccess { data = it }.onFailure { error = ErrText.shown("TrendsActivity", it) }; if (!isFinishing) render() }
         }.start()
     }
 

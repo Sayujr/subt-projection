@@ -73,17 +73,17 @@ class LongRunActivity : Activity() {
         val p = page; val id = runId
         Thread {
             var msg: String? = null
-            if (LongRunStore.runsAgeMs(app) > 30 * 60_000L) runCatching { LongRunStore.refreshRuns(app, creds) }.onFailure { msg = "Couldn't read intervals.icu: ${it.message ?: it.javaClass.simpleName}" }
+            if (LongRunStore.runsAgeMs(app) > 30 * 60_000L) runCatching { LongRunStore.refreshRuns(app, creds) }.onFailure { msg = "Couldn't read intervals.icu: ${ErrText.shown("LongRunActivity", it)}" }
             when (p) {
                 PAGE_DURABILITY -> {
                     runOnUiThread { status = "Reading long-run streams from intervals.icu…"; if (!isFinishing) render() }
                     runCatching { LongRunStore.backfill(app, creds, LongRunStore.weight(app), max = 12) }
                 }
                 PAGE_ENGINE -> if (System.currentTimeMillis() - LongRunStore.engine(app).first > 6 * 3600_000L)
-                    runCatching { LongRunStore.saveEngine(app, LongRunStore.fetchFiveMinWeekly(creds)) }.onFailure { msg = "Couldn't read power curves: ${it.message ?: it.javaClass.simpleName}" }
+                    runCatching { LongRunStore.saveEngine(app, LongRunStore.fetchFiveMinWeekly(creds)) }.onFailure { msg = "Couldn't read power curves: ${ErrText.shown("LongRunActivity", it)}" }
                 // read the run again: RPE from the watch may have arrived since the notice, and then it isn't asked
                 PAGE_LOG -> if (id != null)
-                    runCatching { LongRunStore.mergeRuns(app, listOf(LongRunStore.rowOf(GymIcu(creds).getActivity(id)))) }.onFailure { msg = "Couldn't read this run: ${it.message ?: it.javaClass.simpleName}" }
+                    runCatching { LongRunStore.mergeRuns(app, listOf(LongRunStore.rowOf(GymIcu(creds).getActivity(id)))) }.onFailure { msg = "Couldn't read this run: ${ErrText.shown("LongRunActivity", it)}" }
             }
             runOnUiThread { loading = false; status = msg; if (!isFinishing) render() }
         }.start()

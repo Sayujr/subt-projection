@@ -62,7 +62,7 @@ class FixedActivity : Activity() {
             val err = runCatching { FixLog.undo(app, r) }.exceptionOrNull()
             runOnUiThread {
                 busy = false
-                ui.toast(if (err == null) "Undone: ${r.title.ifBlank { r.why.label }}" else "Couldn't undo: ${err.message ?: err.javaClass.simpleName}")
+                ui.toast(if (err == null) "Undone: ${r.title.ifBlank { r.why.label }}" else "Couldn't undo: ${ErrText.shown("FixedActivity", err)}")
                 if (!isFinishing) render()
             }
             if (err == null) GymSync.refreshAsync(app)

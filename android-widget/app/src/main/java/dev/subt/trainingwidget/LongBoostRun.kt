@@ -399,7 +399,7 @@ object LongBoostUi {
             val r = runCatching { LongBoostRun.apply(ctx, o, add) }
             a.runOnUiThread {
                 r.onSuccess { d -> Toast.makeText(a, d.title + "\n" + d.line, Toast.LENGTH_LONG).show() }
-                r.onFailure { Toast.makeText(a, "Not changed: ${it.message ?: "network error"}", Toast.LENGTH_LONG).show() }
+                r.onFailure { Toast.makeText(a, "Not changed: ${ErrText.shown("LongBoostRun", it)}", Toast.LENGTH_LONG).show() }
                 if (!a.isFinishing) onChange()
             }
         }.start()
@@ -410,7 +410,7 @@ object LongBoostUi {
         Thread {
             val r = runCatching { LongBoostRun.undo(ctx, recId) }
             a.runOnUiThread {
-                Toast.makeText(a, r.getOrElse { "Undo failed: ${it.message ?: "network error"}" }, Toast.LENGTH_LONG).show()
+                Toast.makeText(a, r.getOrElse { "Undo failed: ${ErrText.shown("LongBoostRun", it)}" }, Toast.LENGTH_LONG).show()
                 if (!a.isFinishing) onChange()
             }
         }.start()

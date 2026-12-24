@@ -56,7 +56,7 @@ object SessionFlow {
 
     internal fun fail(a: Activity, e: Throwable) {
         a.runOnUiThread {
-            if (!gone(a)) AlertDialog.Builder(a).setMessage("Couldn't do it: ${e.message ?: e.javaClass.simpleName}").setPositiveButton("OK", null).show()
+            if (!gone(a)) AlertDialog.Builder(a).setMessage("Couldn't do it: ${ErrText.shown("SessionFlow", e)}").setPositiveButton("OK", null).show()
         }
     }
 
@@ -73,7 +73,7 @@ object SessionFlow {
             AlertDialog.Builder(a).setMessage(msg).setPositiveButton("OK", null)
                 .setNeutralButton("Undo") { _, _ ->
                     Thread {
-                        val r = runCatching { IcuWriteLock.hold(undo) }.getOrElse { "Couldn't undo: ${it.message ?: it.javaClass.simpleName}" }
+                        val r = runCatching { IcuWriteLock.hold(undo) }.getOrElse { "Couldn't undo: ${ErrText.shown("SessionFlow", it)}" }
                         a.runOnUiThread {
                             Refresh.now(app, replace = true)
                             if (gone(a)) return@runOnUiThread

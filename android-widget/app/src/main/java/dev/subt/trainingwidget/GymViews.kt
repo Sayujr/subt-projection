@@ -477,7 +477,7 @@ object GymCards {
             .setPositiveButton("Apply") { _, _ ->
                 Thread {
                     var ok = true
-                    val msg = try { GymFlow.apply(a.applicationContext, label, changes) } catch (e: Exception) { ok = false; if (e is PartialApply) e.message ?: "Stopped part-way" else "Couldn't apply: ${e.message ?: e.javaClass.simpleName}" }
+                    val msg = try { GymFlow.apply(a.applicationContext, label, changes) } catch (e: Exception) { ok = false; if (e is PartialApply) e.message ?: "Stopped part-way" else "Couldn't apply: ${ErrText.shown("GymViews", e)}" }
                     GymSync.refreshAsync(a.applicationContext) { a.runOnUiThread { done(ok) } }
                     a.runOnUiThread { ui.toast(msg) }
                 }.start()
@@ -521,7 +521,7 @@ object GymCards {
         ui.text(c, "${u.renames.size} renamed, ${u.created.size} added (${u.at}). Undo puts them back; only events this app added are removed.", 12f, GymColors.FAINT, top = 2)
         ui.button(c, "Undo") {
             Thread {
-                val msg = try { GymFlow.undo(ui.a.applicationContext) } catch (e: Exception) { "Couldn't undo: ${e.message ?: e.javaClass.simpleName}" }
+                val msg = try { GymFlow.undo(ui.a.applicationContext) } catch (e: Exception) { "Couldn't undo: ${ErrText.shown("GymViews", e)}" }
                 GymSync.refreshAsync(ui.a.applicationContext) { ui.a.runOnUiThread { onChange() } }
                 ui.a.runOnUiThread { ui.toast(msg) }
             }.start()
@@ -642,7 +642,7 @@ object GymSetup {
                 if (GymStore.itemsAt(a) == 0L || GymStore.items(a).isEmpty()) GymSync.refresh(a.applicationContext)
                 val b = GymPlan.build(a)
                 GymFlow.conversion(b)
-            } catch (e: Exception) { a.runOnUiThread { say("Couldn't read the calendar: ${e.message}") }; return@Thread }
+            } catch (e: Exception) { a.runOnUiThread { say("Couldn't read the calendar: ${ErrText.shown("GymViews", e)}") }; return@Thread }
             a.runOnUiThread {
                 if (result.isEmpty()) { say("Nothing to convert: your gym events already follow the plan."); return@runOnUiThread }
                 say("${result.count { it is GymFlow.Change.Rename }} to rename, ${result.count { it is GymFlow.Change.Create }} to add. Confirm to apply.")
@@ -663,7 +663,7 @@ object GymSetup {
                 if (GymStore.hevyAt(a) == 0L) GymSync.refresh(a.applicationContext)
                 val b = GymPlan.build(a)
                 GymHevy.planSetup(a, api, b.targets)
-            } catch (e: Exception) { a.runOnUiThread { say("Couldn't read Hevy: ${e.message}") }; return@Thread }
+            } catch (e: Exception) { a.runOnUiThread { say("Couldn't read Hevy: ${ErrText.shown("GymViews", e)}") }; return@Thread }
             a.runOnUiThread {
                 if (setup.specs.isEmpty()) { say("All routines already exist."); return@runOnUiThread }
                 val body = "These will be created in Hevy:\n\n• Folder \"Current\" (new folders go to the top)\n" +
@@ -674,7 +674,7 @@ object GymSetup {
                     .setPositiveButton("Create") { _, _ ->
                         say("Creating…")
                         Thread {
-                            val m = try { GymHevy.runSetup(a.applicationContext, api, setup) } catch (e: Exception) { "Couldn't finish: ${e.message}" }
+                            val m = try { GymHevy.runSetup(a.applicationContext, api, setup) } catch (e: Exception) { "Couldn't finish: ${ErrText.shown("GymViews", e)}" }
                             a.runOnUiThread { say(m) }
                         }.start()
                     }.setNegativeButton("Cancel", null).show()

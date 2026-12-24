@@ -241,7 +241,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
                     Thread {
                         val r = runCatching { IcuApi(creds).updateEventCategory(race.eventId, cat) }
                         a.runOnUiThread {
-                            android.widget.Toast.makeText(a, r.fold({ "✓ Now an ${"ABC"[i]} race. Refreshing…" }, { "Couldn't change it: ${it.message}" }), android.widget.Toast.LENGTH_LONG).show()
+                            android.widget.Toast.makeText(a, r.fold({ "✓ Now an ${"ABC"[i]} race. Refreshing…" }, { "Couldn't change it: ${ErrText.shown("AppScreens", it)}" }), android.widget.Toast.LENGTH_LONG).show()
                             if (r.isSuccess) Refresh.now(a, replace = true)
                         }
                     }.start()
@@ -730,7 +730,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
                 Thread {
                     val r = runCatching { IcuApi(creds).updateWellness(dateStr, org.json.JSONObject().put("sleepSecs", 8 * 3600)) }
                     a.runOnUiThread {
-                        android.widget.Toast.makeText(a, r.fold({ "Updated. Refreshing…" }, { "Couldn't update: ${it.message}" }), android.widget.Toast.LENGTH_LONG).show()
+                        android.widget.Toast.makeText(a, r.fold({ "Updated. Refreshing…" }, { "Couldn't update: ${ErrText.shown("AppScreens", it)}" }), android.widget.Toast.LENGTH_LONG).show()
                         if (r.isSuccess) Refresh.now(a, replace = true)
                     }
                 }.start()
@@ -1912,7 +1912,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             chipRow(c, opts, -1) { i ->
                 if (i == 1) {
                     Thread { val r = runCatching { SwapFlow.undo(a) }
-                        a.runOnUiThread { android.widget.Toast.makeText(a, r.fold({ it }, { "Couldn't undo: ${it.message}" }), android.widget.Toast.LENGTH_LONG).show() } }.start()
+                        a.runOnUiThread { android.widget.Toast.makeText(a, r.fold({ it }, { "Couldn't undo: ${ErrText.shown("AppScreens", it)}" }), android.widget.Toast.LENGTH_LONG).show() } }.start()
                     return@chipRow
                 }
                 val what = fix.adds.joinToString(" and ") { "a ${it.minutes} min ${if (it.hike) "hike" else "walk"} on ${it.date}" }
@@ -1924,7 +1924,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
                         val opt = Swaps.Option("week-save-walk", "Walk or hike to save the week", emptyList(),
                             fix.adds.map { Swaps.Change.AddWalk(it.date, it.minutes, it.hike) }, emptyList(), 0, 0.0)
                         Thread { val r = runCatching { SwapFlow.apply(a, opt, "this week's load balance", null) }
-                            a.runOnUiThread { android.widget.Toast.makeText(a, r.fold({ it }, { "Couldn't add it: ${it.message}" }), android.widget.Toast.LENGTH_LONG).show() } }.start()
+                            a.runOnUiThread { android.widget.Toast.makeText(a, r.fold({ it }, { "Couldn't add it: ${ErrText.shown("AppScreens", it)}" }), android.widget.Toast.LENGTH_LONG).show() } }.start()
                     }
                     .setNegativeButton("Cancel", null).show()
             }
@@ -1934,7 +1934,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             chipRow(c, opts, -1) { i ->
                 if (i == 1) {
                     Thread { val r = runCatching { SwapFlow.undo(a) }
-                        a.runOnUiThread { android.widget.Toast.makeText(a, r.fold({ it }, { "Couldn't undo: ${it.message}" }), android.widget.Toast.LENGTH_LONG).show() } }.start()
+                        a.runOnUiThread { android.widget.Toast.makeText(a, r.fold({ it }, { "Couldn't undo: ${ErrText.shown("AppScreens", it)}" }), android.widget.Toast.LENGTH_LONG).show() } }.start()
                     return@chipRow
                 }
                 AlertDialog.Builder(a)
@@ -1945,7 +1945,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
                         val opt = Swaps.Option("week-save", "Easy run to save the week", emptyList(),
                             listOf(Swaps.Change.AddEasy(fix.addDate, fix.addMinutes, name = "Easy run (save the week)")), emptyList(), 0, 0.0)
                         Thread { val r = runCatching { SwapFlow.apply(a, opt, "this week's load balance", null) }
-                            a.runOnUiThread { android.widget.Toast.makeText(a, r.fold({ it }, { "Couldn't add it: ${it.message}" }), android.widget.Toast.LENGTH_LONG).show() } }.start()
+                            a.runOnUiThread { android.widget.Toast.makeText(a, r.fold({ it }, { "Couldn't add it: ${ErrText.shown("AppScreens", it)}" }), android.widget.Toast.LENGTH_LONG).show() } }.start()
                     }
                     .setNegativeButton("Cancel", null).show()
             }

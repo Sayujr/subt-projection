@@ -136,7 +136,7 @@ class CalLibraryPanel(
             val r = runCatching { Library.fetch(a, creds) }
             a.runOnUiThread {
                 r.onSuccess { (f, i) -> folders = f; items = i; status = "" }
-                    .onFailure { e -> if (items.isEmpty()) status = "Couldn't load: ${e.message ?: e.javaClass.simpleName}" }
+                    .onFailure { e -> if (items.isEmpty()) status = "Couldn't load: ${ErrText.shown("CalLibraryPanel", e)}" }
                 draw(); then?.invoke()
             }
         }.start()

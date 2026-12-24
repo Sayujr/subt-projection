@@ -93,7 +93,7 @@ class TravelActivity : Activity() {
 
     private fun bg(work: () -> String?, after: () -> Unit = {}) {
         Thread {
-            val msg = runCatching { work() }.getOrElse { "Couldn't do it: ${it.message ?: it.javaClass.simpleName}" }
+            val msg = runCatching { work() }.getOrElse { "Couldn't do it: ${ErrText.shown("TravelActivity", it)}" }
             runOnUiThread { if (msg != null) ui.toast(msg); after(); render() }
         }.start()
     }
@@ -113,7 +113,7 @@ class TravelActivity : Activity() {
         ui.header(col, "Travel mode", sub)
         // "Try travel mode (preview)": read-only, until midnight, never changes the saved trip
         val pv = ui.card(col)
-        ui.label(pv, "Try it today", "Shows the travel Focus view, Where to run and the travel widgets as if you were at a stop today, with your real plan, load and steps. Read only: nothing is saved or written, and it switches itself off at midnight.")
+        ui.label(pv, "Try it today", "Shows the travel Focus view, Routes and the travel widgets as if you were at a stop today, with your real plan, load and steps. Read only: nothing is saved or written, and it switches itself off at midnight.")
         PreviewUi.button(this, ui, pv) { render() }
         // a trip saved or travel mode on: offer the travel widgets (until one is on the home screen, or "Not now" for today)
         if (trip != null && !LocalDate.now().isAfter(trip.end)) runCatching { WidgetsUi.travelCarousel(this, col) { render() } }
@@ -131,7 +131,7 @@ class TravelActivity : Activity() {
                 ui.row(c, "${s.kind.icon} ${s.city}", range, if (s.contains(today)) GymColors.GOOD else GymColors.DIM,
                     listOf(s.kind.label, times, where).filter { it.isNotBlank() }.joinToString(" · "))
             }
-            if (trip.stops.any { it.located }) ui.button(c, "📍 Where to run ›") { RouteUi.open(this) }
+            if (trip.stops.any { it.located }) ui.button(c, "📍 Routes ›") { RouteUi.open(this) }
             if (trip.stops.any { !it.located }) ui.button(c, "Look up places again") { bg({ "Found ${TravelStore.geocodeMissing(this)} place(s)".also { TravelStore.syncLocation(this) } }) }
             // exact stay per stop (on this phone only) and "Use live location now"
             runCatching { StayUi.stopsCard(this, col, trip) { render() } }.onFailure { DebugLog.error("travel: trip stops", it) }

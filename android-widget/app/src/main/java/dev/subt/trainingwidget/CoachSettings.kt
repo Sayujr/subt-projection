@@ -163,8 +163,8 @@ object WattsonPlanner {
     fun heatNote(x: Wx?): String? {
         val dew = x?.dewF ?: return null
         return when {
-            dew > 65 -> "Humid: the coach allows +4 bpm and +3% drift today"
-            dew > 60 -> "A bit humid: the coach allows +2 bpm and +2% drift today"
+            dew > 65 -> "Humid: Wattson allows +4 bpm and +3% drift today"
+            dew > 60 -> "A bit humid: Wattson allows +2 bpm and +2% drift today"
             else -> null
         }
     }

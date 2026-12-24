@@ -89,7 +89,7 @@ object RouteEngine {
         }
         val data = try { RouteApis.parse(text) } catch (e: Exception) {
             RouteStore.cacheDrop(ctx, key)   // a broken answer must not stick for 14 days
-            throw RouteApis.MapDataException("The map data couldn't be read (${e.javaClass.simpleName}). Try again.", e)
+            throw RouteApis.MapDataException("The map data couldn't be read · try again", e)
         }
         return data to radius
     }

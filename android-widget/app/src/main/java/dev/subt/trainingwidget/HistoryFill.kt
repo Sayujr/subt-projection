@@ -183,7 +183,7 @@ object HistoryFillUi {
             a.runOnUiThread {
                 busy = false
                 if (a.isFinishing) return@runOnUiThread
-                r.onFailure { say("Couldn't read the history: ${it.message ?: it.javaClass.simpleName}") }
+                r.onFailure { say("Couldn't read the history: ${ErrText.shown("HistoryFill", it)}") }
                 r.onSuccess { plan ->
                     if (plan.count == 0 && plan.retract.isEmpty()) {
                         say(if (plan.failedYears.isEmpty()) "Nothing to fill: every activity of those kinds already has a load." else "Nothing found; couldn't read ${plan.failedYears.joinToString()}.")
@@ -220,7 +220,7 @@ object HistoryFillUi {
                 runCatching { dlg.dismiss() }
                 val msg = r.fold({ "✓ Filled ${it.done} activities" + (if (it.failed > 0) ", ${it.failed} failed (run it again from Settings → Gym)" else "") +
                     (if (it.stoppedBy != null) ". Stopped: ${it.stoppedBy}. ${it.left} not tried yet; run it again from Settings → Gym to do the rest" else "") + ". See Fixed by Training Today. The Years page updates in a minute." },
-                    { "Couldn't fill: ${it.message ?: it.javaClass.simpleName}" })
+                    { "Couldn't fill: ${ErrText.shown("HistoryFill", it)}" })
                 say(msg)
                 if (!a.isFinishing) Toast.makeText(a, msg, Toast.LENGTH_LONG).show()
                 GymSync.refreshAsync(app) { runCatching { a.runOnUiThread { onFinished() } } }

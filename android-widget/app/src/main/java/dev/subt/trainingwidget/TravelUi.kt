@@ -395,7 +395,7 @@ object TravelUi {
     private fun undoWalk(a: Activity, ui: GymUi, rec: FixLog.Rec, onChange: () -> Unit) {
         if (PreviewStore.active(a)) { ui.toast(PreviewStore.NOTHING_SAVED); return }
         Thread {
-            val r = runCatching { TravelWrites.undoProxy(a, rec); "Walk removed from intervals.icu" }.getOrElse { "Couldn't undo: ${it.message ?: it.javaClass.simpleName}" }
+            val r = runCatching { TravelWrites.undoProxy(a, rec); "Walk removed from intervals.icu" }.getOrElse { "Couldn't undo: ${ErrText.shown("TravelUi", it)}" }
             a.runOnUiThread { ui.toast(r); Refresh.now(a.applicationContext, replace = true); onChange() }
         }.start()
     }
@@ -522,7 +522,7 @@ object TravelUi {
             setOnClickListener { onClick() }
         }
         chips.addView(chip("Plan ahead ›", true) { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_PLAN)) })
-        chips.addView(chip("📍 Where to run ›", false) { RouteUi.open(a) })
+        chips.addView(chip("📍 Routes ›", false) { RouteUi.open(a) })
         chips.addView(chip("Trip & changes ›", false) { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_TRIP)) })
         col.addView(chips, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(2); bottomMargin = ui.dp(8) })
 

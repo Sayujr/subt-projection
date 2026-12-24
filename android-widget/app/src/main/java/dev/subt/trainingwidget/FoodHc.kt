@@ -143,7 +143,7 @@ object FoodImport {
                 is FoodData.Parsed.Rejected -> Result(null, p.date, null, rejected = p.why)
                 is FoodData.Parsed.Ok -> runCatching { one(ctx, p.day, hcOk).let { r -> if (r.action == null || r.action == FoodData.Action.NOTHING) r else r.copy(icu = FoodIcu.sync(ctx, p.day.date)) } }.getOrElse { e ->
                     DebugLog.error("food import ${p.day.date}", e)
-                    Result(p.day, p.day.date.toString(), null, error = e.message ?: e.javaClass.simpleName)
+                    Result(p.day, p.day.date.toString(), null, error = ErrText.plain(e))
                 }
             }
         }

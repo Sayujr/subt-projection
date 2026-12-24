@@ -76,7 +76,7 @@ class IcuUndoReceiver : BroadcastReceiver() {
         val undo = intent.getStringExtra("undo") ?: return
         val pending = goAsync()
         Thread {
-            val msg = runCatching { IcuUndo.run(ctx.applicationContext, undo) }.getOrElse { "Couldn't undo: ${it.message ?: "network error"}" }
+            val msg = runCatching { IcuUndo.run(ctx.applicationContext, undo) }.getOrElse { "Couldn't undo: ${ErrText.shown("IcuUndo", it)}" }
             Notifier.post(ctx.applicationContext, Notifier.DAILY, IcuUndo.RESULT_ID, "Undo", msg, "HOME")
             pending.finish()
         }.start()

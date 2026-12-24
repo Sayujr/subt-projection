@@ -41,7 +41,7 @@ object RwBike {
                         RwStore.putStr(app, key(date), "added")
                         Refresh.now(app, replace = true)
                         "Added the ride to intervals.icu"
-                    } catch (e: Exception) { "Couldn't add it: ${e.message ?: "network error"}" }
+                    } catch (e: Exception) { "Couldn't add it: ${ErrText.shown("RwBike", e)}" }
                     a.runOnUiThread { Toast.makeText(a, msg, Toast.LENGTH_LONG).show(); if (!a.isFinishing) onDone() }
                 }.start()
             }

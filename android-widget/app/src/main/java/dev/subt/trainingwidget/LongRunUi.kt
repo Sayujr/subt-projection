@@ -295,7 +295,7 @@ object LrForm {
                 fun one(field: String, v: Int, what: String, unit: String) {
                     runCatching { LongRunStore.writeIfEmpty(app, creds, row.id, row.date, field, v, "${row.name} $what") }
                         .onSuccess { res -> if (res.rec != null) { recs += field to res.rec; msgs += "$what $v$unit" } else msgs += "intervals.icu already has $what ${res.existing}$unit: not changed" }
-                        .onFailure { e -> failed = true; msgs += "$what not saved: ${e.message ?: e.javaClass.simpleName}" }
+                        .onFailure { e -> failed = true; msgs += "$what not saved: ${ErrText.shown("LongRunUi", e)}" }
                 }
                 if (g != null) one("carbs_ingested", g, "carbs", " g")
                 if (r != null) one("icu_rpe", r, "RPE", "")

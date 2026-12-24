@@ -98,7 +98,7 @@ class MechanicsActivity : Activity() {
             runOnUiThread {
                 loading = false
                 r.onSuccess { data = it; status = null }
-                    .onFailure { status = (if (data != null) "Showing saved runs. " else "") + "Couldn't update: ${it.message ?: it.javaClass.simpleName}"; DebugLog.error("mechanics: sync", it) }
+                    .onFailure { status = (if (data != null) "Showing saved runs. " else "") + "Couldn't update: ${ErrText.plain(it)}"; DebugLog.error("mechanics: sync", it) }
                 if (!isFinishing) render()
             }
         }.start()
@@ -553,7 +553,7 @@ class MechanicsActivity : Activity() {
             }
             runOnUiThread {
                 tueBusy = false
-                r.onSuccess { tueMsg = it }.onFailure { tueMsg = "Not added: ${it.message ?: it.javaClass.simpleName}" }
+                r.onSuccess { tueMsg = it }.onFailure { tueMsg = "Not added: ${ErrText.shown("MechanicsActivity", it)}" }
                 if (!isFinishing) render()
             }
         }.start()
@@ -565,7 +565,7 @@ class MechanicsActivity : Activity() {
             val r = runCatching { IcuWriteLock.hold { FixLog.undo(ctx, rec) } }
             runOnUiThread {
                 r.onSuccess { MechStore.setTueRec(ctx, tue.toString(), null); tueMsg = null; ui.toast("Put back") }
-                    .onFailure { ui.toast("Undo failed: ${it.message}") }
+                    .onFailure { ui.toast("Undo failed: ${ErrText.shown("MechanicsActivity", it)}") }
                 if (!isFinishing) render()
             }
         }.start()
@@ -580,7 +580,7 @@ class MechanicsActivity : Activity() {
         listOf("Ground time +12 ms (chest or Stryd)" to "\"Quick feet\"", "Bounce +0.8 cm" to "\"Stay low and smooth\"", "Leg stiffness down 5%" to "\"Stay springy\"", "Form power +2 points" to "\"Run relaxed\"").forEach { (a, b) ->
             rowView(c, a, b, GymColors.GOOD)
         }
-        ui.text(c, "Live form power can go on the live screen: Coach settings › Live screen numbers › Form power (off by default, no extra speech). It shows a number once Wattson can read Stryd's form power live.", 12f, GymColors.FAINT, top = 6)
+        ui.text(c, "Live form power can go on the live screen: Wattson settings › Live screen numbers › Form power (off by default, no extra speech). It shows a number once Wattson can read Stryd's form power live.", 12f, GymColors.FAINT, top = 6)
     }
 
     // ---------------------------------------------------------------- form power
