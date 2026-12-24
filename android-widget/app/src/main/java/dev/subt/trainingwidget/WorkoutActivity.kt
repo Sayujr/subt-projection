@@ -646,6 +646,7 @@ class WorkoutActivity : Activity() {
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(6)).apply { topMargin = dp(8) })
             text(s, "${dur(det.stoppedSec)} walking/stops", 11f, FAINT, top = 2)
         }
+        if (Compare.comparable(det.type)) text(s, "Compare ›", 13f, OVER_C, top = 8).setOnClickListener { CompareActivity.open(this, id) }
 
         // Average of all work steps: the main takeaway
         det.work?.let { wk ->

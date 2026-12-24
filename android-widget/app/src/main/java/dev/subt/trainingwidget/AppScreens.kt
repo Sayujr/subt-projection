@@ -1173,6 +1173,9 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         val allHr = reps.map { it.avgHr }.sorted()
         val medHr = allHr[allHr.size / 2]
 
+        // ---- Vs last time (the last session with the same reps)
+        CompareUi.vsLastCard(a, col, reps)
+
         // ---- Latest session
         val ls = card(col)
         val ld = date(latest.first().date)
