@@ -4360,45 +4360,58 @@ class RulesTest {
     }
     // ================================================================ 30 Nov: gym hours, notification plan
 
-    private val gh = GymHours.Config()
+    // made-up gyms, hours and dates (the real ones live only on the phone)
+    private val ghText = """
+        2027-03-01 08:00-16:00
+        2027-03-02..2027-03-03 closed
+        2027-03-08..2027-03-19 break
+        2027-03-22..2027-03-24 holiday
+        2027-03-25..2027-03-28 closed
+        2027-03-31 closed
+        2027-04-01..2027-04-11 break
+        Gym B 2027-02-20..2027-03-14 closed
+        Gym B 2027-03-15 closed
+    """.trimIndent()
+    private val gh = GymHours.Config(exceptions = GymHours.parseExceptions(ghText))
     private fun gd(y: Int, m: Int, d: Int) = LocalDate.of(y, m, d)
 
     @Test fun gymHoursDatedExceptionsParse() {
-        val xmas = GymHours.hoursFor(gh, GymHours.POTROCK, gd(2026, 12, 25))
-        assertTrue("2026-12-25 closed", xmas.isClosed)
-        val brk = GymHours.hoursFor(gh, GymHours.POTROCK, gd(2026, 12, 10))
-        assertEquals("2026-12-10 break hours (Thu)", GymHours.Kind.BREAK, brk.kind); assertEquals("06:00–22:00", brk.text())
-        val mon = GymHours.hoursFor(gh, GymHours.POTROCK, gd(2026, 11, 30))
-        assertEquals("2026-11-30 is a regular Monday", GymHours.Kind.REGULAR, mon.kind); assertEquals("06:00–23:30", mon.text())
-        assertEquals("Fri", "06:00–22:00", GymHours.hoursFor(gh, GymHours.POTROCK, gd(2026, 12, 4)).text())
-        assertEquals("Sat", "08:00–22:00", GymHours.hoursFor(gh, GymHours.POTROCK, gd(2026, 12, 5)).text())
-        assertEquals("25 Nov 08-16", "08:00–16:00", GymHours.hoursFor(gh, GymHours.POTROCK, gd(2026, 11, 25)).text())
-        assertTrue(GymHours.hoursFor(gh, GymHours.POTROCK, gd(2026, 11, 27)).isClosed)
-        assertEquals(GymHours.Kind.HOLIDAY, GymHours.hoursFor(gh, GymHours.POTROCK, gd(2026, 12, 22)).kind)
-        assertEquals("break weekend", "08:00–20:00", GymHours.hoursFor(gh, GymHours.POTROCK, gd(2027, 1, 10)).text())
-        assertTrue(GymHours.hoursFor(gh, GymHours.POTROCK, gd(2027, 1, 1)).isClosed)
-        assertFalse("regular again after the break", GymHours.isSpecial(gh, GymHours.POTROCK, gd(2027, 1, 18)))
-        assertTrue(GymHours.isSpecial(gh, GymHours.POTROCK, gd(2026, 12, 22)))
-        val parsed = GymHours.parseExceptions("# c\n2026-12-25 closed\nFox 2026-12-01..2026-12-05 08:00-12:00\nnonsense\n2026-13-45 closed")
+        val A = GymHours.GYM_1
+        assertTrue("2027-03-26 closed", GymHours.hoursFor(gh, A, gd(2027, 3, 26)).isClosed)
+        val brk = GymHours.hoursFor(gh, A, gd(2027, 3, 10))
+        assertEquals("2027-03-10 break hours (Wed)", GymHours.Kind.BREAK, brk.kind); assertEquals("07:00–20:00", brk.text())
+        val mon = GymHours.hoursFor(gh, A, gd(2027, 2, 22))
+        assertEquals("2027-02-22 is a regular Monday", GymHours.Kind.REGULAR, mon.kind); assertEquals("06:30–22:30", mon.text())
+        assertEquals("Fri", "06:30–21:00", GymHours.hoursFor(gh, A, gd(2027, 2, 26)).text())
+        assertEquals("Sat", "09:00–19:00", GymHours.hoursFor(gh, A, gd(2027, 2, 27)).text())
+        assertEquals("1 Mar 08-16", "08:00–16:00", GymHours.hoursFor(gh, A, gd(2027, 3, 1)).text())
+        assertTrue(GymHours.hoursFor(gh, A, gd(2027, 3, 3)).isClosed)
+        assertEquals(GymHours.Kind.HOLIDAY, GymHours.hoursFor(gh, A, gd(2027, 3, 23)).kind)
+        assertEquals("break weekend", "09:00–17:00", GymHours.hoursFor(gh, A, gd(2027, 4, 10)).text())
+        assertTrue(GymHours.hoursFor(gh, A, gd(2027, 3, 31)).isClosed)
+        assertFalse("regular again after the break", GymHours.isSpecial(gh, A, gd(2027, 4, 12)))
+        assertTrue(GymHours.isSpecial(gh, A, gd(2027, 3, 23)))
+        val parsed = GymHours.parseExceptions("# c\n2026-12-25 closed\nGym B 2026-12-01..2026-12-05 08:00-12:00\nnonsense\n2026-13-45 closed")
         assertEquals(2, parsed.size)
-        assertEquals(GymHours.Kind.CUSTOM, parsed[1].kind); assertEquals(GymHours.FOX, parsed[1].gym); assertEquals(8 * 60, parsed[1].open)
+        assertEquals(GymHours.Kind.CUSTOM, parsed[1].kind); assertEquals(GymHours.GYM_2, parsed[1].gym); assertEquals(8 * 60, parsed[1].open)
         assertEquals(listOf("nonsense", "2026-13-45 closed"), GymHours.badLines("# c\n2026-12-25 closed\nnonsense\n2026-13-45 closed"))
     }
 
-    @Test fun foxClosedUntilJanuarySeventeenthMeansPottruck() {
-        assertTrue(GymHours.hoursFor(gh, GymHours.FOX, gd(2026, 11, 30)).isClosed)
-        assertEquals(GymHours.POTROCK, GymHours.effectiveGym(gh, GymHours.FOX, gd(2026, 11, 30)))
-        assertEquals(GymHours.POTROCK, GymHours.effectiveGym(gh, GymHours.FOX, gd(2027, 1, 17)))
-        assertEquals("Fox is back after MLK Day", GymHours.FOX, GymHours.effectiveGym(gh, GymHours.FOX, gd(2027, 1, 19)))
-        assertEquals(GymHours.POTROCK, GymHours.effectiveGym(gh, GymHours.POTROCK, gd(2026, 11, 30)))
-        assertEquals("a closure of both gyms stays with the chosen one", GymHours.FOX, GymHours.effectiveGym(gh, GymHours.FOX, gd(2026, 12, 25)).let { if (it == GymHours.POTROCK) GymHours.FOX else it })
+    @Test fun oneGymsClosureMovesYouToTheOther() {
+        val A = GymHours.GYM_1; val B = GymHours.GYM_2
+        assertTrue(GymHours.hoursFor(gh, B, gd(2027, 2, 22)).isClosed)
+        assertEquals(A, GymHours.effectiveGym(gh, B, gd(2027, 2, 22)))
+        assertEquals(A, GymHours.effectiveGym(gh, B, gd(2027, 3, 14)))
+        assertEquals("Gym B is back after its reopening-day closure", B, GymHours.effectiveGym(gh, B, gd(2027, 3, 16)))
+        assertEquals(A, GymHours.effectiveGym(gh, A, gd(2027, 2, 22)))
+        assertEquals("a closure of both gyms stays with the chosen one", B, GymHours.effectiveGym(gh, B, gd(2027, 3, 26)))
     }
 
     @Test fun gymLeaveByMaths() {
         val close = 21 * 60
         assertEquals("21:00 − 20 − 15", 20 * 60 + 25, GymHours.leaveBy(close, 20))
         assertEquals("heads-up at session + travel + 15 before closing", 20 * 60 + 10, GymHours.headsUpAt(close, 20))
-        assertEquals("Pottruck closes 21:00 · leave by 20:25 (20 min there + 15 min session)", GymHours.closingText(GymHours.POTROCK, close, 20))
+        assertEquals("Gym A closes 21:00 · leave by 20:25 (20 min there + 15 min session)", GymHours.closingText("Gym A", close, 20))
         assertEquals(GymHours.Closing.NONE, GymHours.closingState(20 * 60 + 9, 6 * 60, close, 20))
         assertEquals(GymHours.Closing.HEADS_UP, GymHours.closingState(20 * 60 + 10, 6 * 60, close, 20))
         assertEquals(GymHours.Closing.LAST_CALL, GymHours.closingState(20 * 60 + 25, 6 * 60, close, 20))
@@ -4414,12 +4427,12 @@ class RulesTest {
     }
 
     @Test fun specialDayEarlyNotice() {
-        val h = GymHours.hoursFor(gh, GymHours.POTROCK, gd(2026, 12, 22))
-        assertEquals("Pottruck open ${GymHours.hhmm(h.open)}–16:00 today (holiday hours) · run 11:00–12:00 window, then gym by 15:25",
-            GymHours.specialNotice(GymHours.POTROCK, h, 20, "11:00–12:00"))
-        assertEquals("Pottruck open ${GymHours.hhmm(h.open)}–16:00 today (holiday hours) · gym by 15:25", GymHours.specialNotice(GymHours.POTROCK, h, 20, null))
-        assertEquals("Pottruck closed today. Iso session at home, or move gym to tomorrow?",
-            GymHours.specialNotice(GymHours.POTROCK, GymHours.hoursFor(gh, GymHours.POTROCK, gd(2026, 12, 25)), 20, "08:00–09:00"))
+        val h = GymHours.hoursFor(gh, GymHours.GYM_1, gd(2027, 3, 23))
+        assertEquals("Gym A open 10:00–15:00 today (holiday hours) · run 11:00–12:00 window, then gym by 14:25",
+            GymHours.specialNotice("Gym A", h, 20, "11:00–12:00"))
+        assertEquals("Gym A open 10:00–15:00 today (holiday hours) · gym by 14:25", GymHours.specialNotice("Gym A", h, 20, null))
+        assertEquals("Gym A closed today. Iso session at home, or move gym to tomorrow?",
+            GymHours.specialNotice("Gym A", GymHours.hoursFor(gh, GymHours.GYM_1, gd(2027, 3, 26)), 20, "08:00–09:00"))
     }
 
     @Test fun missedRunFallbackTexts() {
@@ -4429,14 +4442,14 @@ class RulesTest {
         assertEquals("Night run 20:00–21:30 · 48°F (9°C), dry", RwText.nightLine(night, zone))
         assertEquals("rain says so", "Night run 20:00–21:30 · 48°F (9°C), rain", RwText.nightLine(night.copy(wet = true), zone))
         assertNull(RwText.nightLine(null, zone))
-        val close = 23 * 60 + 30
+        val close = 22 * 60 + 30
         val by = GymHours.leaveBy(close, 20, 60)
-        assertEquals("Treadmill at Pottruck · open till 23:30 · leave home by 22:10", RwText.treadmillLine("Pottruck", close, by, 21 * 60, false))
-        assertEquals("then gym after on a gym day", "Treadmill at Pottruck · open till 23:30 · leave home by 22:10 · then gym after", RwText.treadmillLine("Pottruck", close, by, 21 * 60, true))
+        assertEquals("Treadmill at Gym A · open till 22:30 · leave home by 21:10", RwText.treadmillLine("Gym A", close, by, 21 * 60, false))
+        assertEquals("then gym after on a gym day", "Treadmill at Gym A · open till 22:30 · leave home by 21:10 · then gym after", RwText.treadmillLine("Gym A", close, by, 21 * 60, true))
         assertNull("gym closed", RwText.treadmillLine(null, close, by, 21 * 60, true))
-        assertNull("too late to leave", RwText.treadmillLine("Pottruck", close, by, 22 * 60 + 30, false))
-        assertEquals(2, RwText.fallbackLines(night, zone, "Pottruck", close, by, 21 * 60, false).size)
-        assertEquals("no night window: only the treadmill", 1, RwText.fallbackLines(null, zone, "Pottruck", close, by, 21 * 60, false).size)
+        assertNull("too late to leave", RwText.treadmillLine("Gym A", close, by, 22 * 60 + 30, false))
+        assertEquals(2, RwText.fallbackLines(night, zone, "Gym A", close, by, 21 * 60, false).size)
+        assertEquals("no night window: only the treadmill", 1, RwText.fallbackLines(null, zone, "Gym A", close, by, 21 * 60, false).size)
         assertEquals("no night window and the gym closed: nothing", 0, RwText.fallbackLines(null, zone, null, close, by, 21 * 60, false).size)
         assertEquals("night window, gym closed", listOf("Night run 20:00–21:30 · 48°F (9°C), dry"), RwText.fallbackLines(night, zone, null, close, by, 21 * 60, true))
         assertTrue("on by default", NotifySettings.isOn(ctx, NotifySettings.cat("rw_fallback")))
@@ -4451,7 +4464,7 @@ class RulesTest {
         assertEquals("keys are unique", N.CATS.size, N.CATS.map { it.key }.toSet().size)
         for (k in listOf("workout", "reminder", "recovery", "rhr", "deviations", "eftp", "taper", "streak", "update", "rw_tomorrow", "rw_today", "rw_shift", "rw_missed", "rw_left", "swap_missed", "swap_risk")) N.cat(k)
         assertFalse("the reminder stays off by default", N.isOn(ctx, N.cat("reminder")))
-        assertEquals(20, GymHours.Store.travel(ctx, GymHours.POTROCK)); assertEquals(20, GymHours.Store.travel(ctx, GymHours.FOX))
+        assertEquals(20, GymHours.Store.travel(ctx, GymHours.GYM_1)); assertEquals(20, GymHours.Store.travel(ctx, GymHours.GYM_2))
         assertEquals(5, N.readyMin(ctx))
         assertEquals(7 * 60 + 30, N.time(ctx, N.cat("gym_special")))
         assertTrue("the special-day notice wakes the app at 07:30", N.wakeTimes(ctx).any { it.hour == 7 && it.minute == 30 })
@@ -4463,12 +4476,12 @@ class RulesTest {
         N.setGroupOn(ctx, N.G_GYM, true)
         N.setOn(ctx, N.cat("rw_left"), false)
         assertFalse("a choice made earlier carries over under the same key", N.isOn(ctx, N.cat("rw_left")))
-        GymHours.Store.setTravel(ctx, GymHours.FOX, 35)
-        assertEquals(35, GymHours.Store.config(ctx).travelMin(GymHours.FOX))
-        GymHours.Store.setDay(ctx, GymHours.POTROCK, 0, GymHours.Day(GymHours.Kind.REGULAR, 7 * 60, 22 * 60))
-        assertEquals("07:00–22:00", GymHours.hoursFor(GymHours.Store.config(ctx), GymHours.POTROCK, gd(2026, 11, 30)).text())
+        GymHours.Store.setTravel(ctx, GymHours.GYM_2, 35)
+        assertEquals(35, GymHours.Store.config(ctx).travelMin(GymHours.GYM_2))
+        GymHours.Store.setDay(ctx, GymHours.GYM_1, 0, GymHours.Day(GymHours.Kind.REGULAR, 7 * 60, 22 * 60))
+        assertEquals("07:00–22:00", GymHours.hoursFor(GymHours.Store.config(ctx), GymHours.GYM_1, gd(2026, 11, 30)).text())
         GymHours.Store.setExceptionsText(ctx, "2026-11-30 closed")
-        assertTrue(GymHours.hoursFor(GymHours.Store.config(ctx), GymHours.POTROCK, gd(2026, 11, 30)).isClosed)
+        assertTrue(GymHours.hoursFor(GymHours.Store.config(ctx), GymHours.GYM_1, gd(2026, 11, 30)).isClosed)
     }
 
     @Test fun motivationLinesRotateWithoutRepeatingWithinTwoWeeks() {
@@ -4539,15 +4552,17 @@ class RulesTest {
         assertEquals("Window 11:45–14:00 · passed", label(rwT(d, 15)))
     }
 
-    @Test fun foxHoursSemesterBreakAndRenovation() {
-        val cfg = GymHours.Config()
-        fun h(d: String) = GymHours.hoursFor(cfg, GymHours.FOX, java.time.LocalDate.parse(d))
-        assertTrue(h("2026-12-02").isClosed)                                    // renovation
-        assertTrue(h("2027-01-18").isClosed)                                    // MLK Day (reopening day)
-        assertEquals(6 * 60, h("2027-01-19").open); assertEquals(20 * 60, h("2027-01-19").close)   // Tue
-        assertEquals(16 * 60, h("2027-01-22").close)                            // Fri
-        assertTrue(h("2027-01-23").isClosed)                                    // Sat
-        assertEquals(23 * 60 + 30, GymHours.hoursFor(cfg, GymHours.POTROCK, java.time.LocalDate.parse("2027-01-19")).close)
+    @Test fun gymBHoursAndClosure() {
+        val cfg = gh
+        fun h(d: String) = GymHours.hoursFor(cfg, GymHours.GYM_2, java.time.LocalDate.parse(d))
+        assertTrue(h("2027-03-02").isClosed)                                    // its own closure
+        assertTrue(h("2027-03-15").isClosed)                                    // reopening-day closure
+        assertEquals(7 * 60, h("2027-02-16").open); assertEquals(21 * 60, h("2027-02-16").close)   // Tue
+        assertEquals(17 * 60, h("2027-02-19").close)                            // Fri
+        assertTrue(h("2027-02-13").isClosed)                                    // Sat
+        assertTrue("Gym B is closed on holidays", h("2027-03-23").isClosed)
+        assertEquals("Gym B break hours", "08:00–18:00", h("2027-03-16").text())
+        assertEquals(22 * 60 + 30, GymHours.hoursFor(cfg, GymHours.GYM_1, java.time.LocalDate.parse("2027-02-16")).close)
     }
 
     @Test fun motivationUsesYourOwnNumbersAndCitedStudies() {

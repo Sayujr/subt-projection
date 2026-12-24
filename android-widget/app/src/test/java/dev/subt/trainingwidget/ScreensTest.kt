@@ -834,7 +834,7 @@ class ScreensTest {
         val t = texts(root)
         for (h in listOf("RUN WINDOWS", "RUNNING LOAD", "GYM", "MOTIVATION", "OTHER")) assertTrue("section $h: ${t.take(80)}", t.contains(h))
         assertTrue("a per-item description", t.any { it.startsWith("Once per window, when 1h30") })
-        assertTrue("travel time per gym", t.any { it == "Travel to Pottruck" } && t.any { it == "Travel to Fox" })
+        assertTrue("travel time per gym", t.any { it == "Travel to Gym A" } && t.any { it == "Travel to Gym B" })
         assertTrue("default travel shown", t.any { it == "20 min" })
         assertTrue("ⓘ for the examples", t.count { it == "ⓘ" } >= 20)
         val box = find(root) { it.id == R.id.notify_rows }

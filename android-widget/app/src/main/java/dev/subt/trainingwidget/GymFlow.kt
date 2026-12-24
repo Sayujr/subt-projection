@@ -219,7 +219,7 @@ object GymHevy {
             return if (src != null) { notes += "$title: copied from your routine \"${src.optString("title")}\""; specFromRoutine(title, src) }
             else { notes += "$title: built from the isometric priority list"; isoSpecFromSlots(t, title, targets.isoLb) }
         }
-        for (g in listOf("Potrock", "Fox")) if ("Isometric · $g" !in saved) specs += iso(g)
+        for (g in GymHours.GYMS.map { GymHours.Store.name(ctx, it) }) if ("Isometric · $g" !in saved) specs += iso(g)
         for ((i, l) in Gym.Lift.entries.withIndex()) {
             val title = "Compound · ${l.suffix}"
             if (title in saved) continue

@@ -48,7 +48,7 @@ class App : Application() {
         }
         // the 15 notification categories (one-time move from the old channels); not in Wattson's own process
         if (Build.VERSION.SDK_INT < 28 || Application.getProcessName() == packageName) runCatching { Notifier.ensureChannels(this) }
-        // bridge: copy the gym names and hours into the per-phone format the next release reads (see GymHours.Store)
-        if (Build.VERSION.SDK_INT < 28 || Application.getProcessName() == packageName) runCatching { GymHours.Store.freezeForNextRelease(this) }
+        // one-time move of the gym names and hours to per-phone settings (see GymHours.Store.migrate)
+        if (Build.VERSION.SDK_INT < 28 || Application.getProcessName() == packageName) runCatching { GymHours.Store.migrate(this) }
     }
 }

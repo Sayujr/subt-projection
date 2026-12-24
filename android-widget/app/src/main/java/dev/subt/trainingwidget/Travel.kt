@@ -231,7 +231,7 @@ object TravelPhases {
     fun homeDay(trip: Travel.Trip, today: LocalDate): LocalDate =
         if (ChronoUnit.DAYS.between(trip.end, today) > AUTO_END_DAYS) trip.end.plusDays(1) else today
 
-    /** Is [d] a travel day (the rules that turn off home-gym and Pottruck logic). */
+    /** Is [d] a travel day (the rules that turn off home-gym logic). */
     fun travelling(d: LocalDate, trip: Travel.Trip?, today: LocalDate, buildIn: Int = DEFAULT_LENGTH, buildOut: Int = DEFAULT_LENGTH, homeOn: LocalDate? = null): Boolean =
         on(d, trip, today, buildIn, buildOut, homeOn).phase == Phase.TRAVEL
 

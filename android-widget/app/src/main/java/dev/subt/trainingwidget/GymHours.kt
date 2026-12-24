@@ -6,8 +6,9 @@ import java.time.LocalDate
 import java.util.Locale
 
 /**
- * Opening hours of the two gyms (Penn Campus Rec, 30 Nov: Potrock = Pottruck, and Fox), built in and editable in Settings → Gym:
- * per gym and weekday, plus dated exceptions (closed / holiday hours / break hours / custom hours, with optional gym prefix).
+ * Opening hours of your two gyms. Names, hours and dates live only on this phone (Settings → Gym → Gyms); the code ships
+ * made-up placeholders ("Gym A", "Gym B"). Per gym: weekly hours, break hours, holiday hours, travel time, plus dated
+ * exceptions (closed / holiday / break / custom hours, with an optional gym name first).
  * Everything here is pure except the small [Store] at the bottom, so it is all tested.
  */
 object GymHours {
@@ -24,16 +25,16 @@ object GymHours {
         fun covers(d: LocalDate) = !d.isBefore(from) && !d.isAfter(to)
     }
 
-    const val POTROCK = "Potrock"
-    const val FOX = "Fox"
-    val GYMS = listOf(POTROCK, FOX)
+    /** Opaque slot ids (stored in prefs keys); the names you see are stored per phone. */
+    const val GYM_1 = "gym1"
+    const val GYM_2 = "gym2"
+    val GYMS = listOf(GYM_1, GYM_2)
+    /** Placeholder names until you set your own. */
+    val DEFAULT_NAMES = mapOf(GYM_1 to "Gym A", GYM_2 to "Gym B")
     const val SESSION_MIN = 15
     const val TRAVEL_DEFAULT = 20
     /** Spare minutes before the leave-by time at which the closing heads-up goes out. */
     const val HEADS_UP_SPARE = 15
-
-    /** The name used in notifications (the app's chips say Potrock). */
-    fun title(gym: String) = if (gym == POTROCK) "Pottruck" else gym
 
     fun hhmm(min: Int) = String.format(Locale.US, "%02d:%02d", min / 60, min % 60)
     fun parseTime(s: String): Int? {
@@ -44,68 +45,71 @@ object GymHours {
 
     private fun t(h: Int, m: Int = 0) = h * 60 + m
 
-    /** Mon..Sun. Pottruck regular: Mon–Thu 06:00–23:30, Fri 06:00–22:00, Sat–Sun 08:00–22:00. */
+    // Made-up placeholder hours (yours are set in Settings and kept on the phone).
+    /** Gym A regular: Mon–Thu 06:30–22:30, Fri 06:30–21:00, Sat–Sun 09:00–19:00. */
     val REGULAR: List<Day> = List(7) { i ->
         when (i) {
-            in 0..3 -> Day(Kind.REGULAR, t(6), t(23, 30))
-            4 -> Day(Kind.REGULAR, t(6), t(22))
-            else -> Day(Kind.REGULAR, t(8), t(22))
+            in 0..3 -> Day(Kind.REGULAR, t(6, 30), t(22, 30))
+            4 -> Day(Kind.REGULAR, t(6, 30), t(21))
+            else -> Day(Kind.REGULAR, t(9), t(19))
         }
     }
-    val BREAK: List<Day> = List(7) { i -> if (i < 5) Day(Kind.BREAK, t(6), t(22)) else Day(Kind.BREAK, t(8), t(20)) }
-    val HOLIDAY = Day(Kind.HOLIDAY, t(8), t(16))
+    /** Gym A break hours: Mon–Fri 07:00–20:00, Sat–Sun 09:00–17:00. */
+    val BREAK: List<Day> = List(7) { i -> if (i < 5) Day(Kind.BREAK, t(7), t(20)) else Day(Kind.BREAK, t(9), t(17)) }
+    /** Gym A holiday hours. */
+    val HOLIDAY = Day(Kind.HOLIDAY, t(10), t(15))
 
-    /** Fox regular (semester): Mon–Thu 06:00–20:00, Fri 06:00–16:00, Sat–Sun closed. */
-    val FOX_REGULAR: List<Day> = List(7) { i ->
+    /** Gym B regular: Mon–Thu 07:00–21:00, Fri 07:00–17:00, Sat–Sun closed. */
+    val B_REGULAR: List<Day> = List(7) { i ->
         when (i) {
-            in 0..3 -> Day(Kind.REGULAR, t(6), t(20))
-            4 -> Day(Kind.REGULAR, t(6), t(16))
+            in 0..3 -> Day(Kind.REGULAR, t(7), t(21))
+            4 -> Day(Kind.REGULAR, t(7), t(17))
             else -> Day(Kind.CLOSED)
         }
     }
-    /** Fox on breaks: the reduced weekday schedule (Mon–Thu 07:00–17:00, Fri 07:00–13:00, weekends closed). Holidays: closed. */
-    val FOX_BREAK: List<Day> = List(7) { i ->
+    /** Gym B break hours: Mon–Thu 08:00–18:00, Fri 08:00–14:00, weekends closed. Holidays: closed. */
+    val B_BREAK: List<Day> = List(7) { i ->
         when (i) {
-            in 0..3 -> Day(Kind.BREAK, t(7), t(17))
-            4 -> Day(Kind.BREAK, t(7), t(13))
+            in 0..3 -> Day(Kind.BREAK, t(8), t(18))
+            4 -> Day(Kind.BREAK, t(8), t(14))
             else -> Day(Kind.CLOSED)
         }
     }
-    fun regularFor(gym: String): List<Day> = if (gym == FOX) FOX_REGULAR else REGULAR
+    fun regularFor(gym: String): List<Day> = if (gym == GYM_2) B_REGULAR else REGULAR
+    fun breakFor(gym: String): List<Day> = if (gym == GYM_2) B_BREAK else BREAK
+    fun holidayFor(gym: String): Day = if (gym == GYM_2) Day(Kind.CLOSED) else HOLIDAY
 
-    /** The dated list from the backlog, in the editable text format. Fox is closed for its renovation until 17 Jan. */
+    /** No dates built in: you add your gyms' holidays, breaks and closures in Settings. */
     val DEFAULT_EXCEPTIONS = """
         # one per line: date or date..date, then closed | holiday | break | HH:MM-HH:MM (optional gym name first)
-        2026-11-25 08:00-16:00
-        2026-11-26..2026-11-27 closed
-        2026-12-08..2026-12-20 break
-        2026-12-21..2026-12-23 holiday
-        2026-12-24..2026-12-27 closed
-        2026-12-28..2026-12-31 holiday
-        2027-01-01 closed
-        2027-01-02..2027-01-03 holiday
-        2027-01-04..2027-01-17 break
-        Fox 2026-11-21..2027-01-17 closed
-        # Fox reopens Mon 18 Jan 2027. Fox closes on university holidays (MLK Day, Independence Day, Labor Day, Thanksgiving Thu–Fri)
-        Fox 2027-01-18 closed
+        # e.g.  2027-03-03..2027-03-05 break   or   Gym B 2027-03-10 closed
     """.trimIndent()
 
-    /** Parses the exceptions text; lines that don't parse are skipped (see [badLines]). */
-    fun parseExceptions(text: String): List<Exc> = text.lines().mapNotNull { parseLine(it) }
+    /** Parses the exceptions text; lines that don't parse are skipped (see [badLines]). [names]: slot → gym name (or names) a line may start with. */
+    fun parseExceptions(text: String, names: Map<String, List<String>> = defaultAliases()): List<Exc> = text.lines().mapNotNull { parseLine(it, names) }
 
     /** The lines of [text] that look like an entry but couldn't be read (for a warning in Settings). */
-    fun badLines(text: String): List<String> = text.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") && parseLine(it) == null }
+    fun badLines(text: String, names: Map<String, List<String>> = defaultAliases()): List<String> =
+        text.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") && parseLine(it, names) == null }
 
-    fun parseLine(raw: String): Exc? {
+    /** Slot → the names a dated line may start with: the placeholder name and the slot id. */
+    fun defaultAliases(): Map<String, List<String>> = GYMS.associateWith { listOfNotNull(DEFAULT_NAMES[it], it) }
+
+    fun parseLine(raw: String, names: Map<String, List<String>> = defaultAliases()): Exc? {
         val line = raw.trim()
         if (line.isEmpty() || line.startsWith("#")) return null
-        val m = Regex("""^(?:([A-Za-z]+)\s+)?(\d{4}-\d{2}-\d{2})(?:\s*(?:\.\.|to|–|—)\s*(\d{4}-\d{2}-\d{2}))?\s+(.+)$""", RegexOption.IGNORE_CASE).find(line) ?: return null
-        val gymRaw = m.groupValues[1].ifEmpty { null }
-        val gym = gymRaw?.let { g -> GYMS.firstOrNull { it.equals(g, true) } ?: if (g.equals("Pottruck", true)) POTROCK else return null }
-        val from = runCatching { LocalDate.parse(m.groupValues[2]) }.getOrNull() ?: return null
-        val to = m.groupValues[3].takeIf { it.isNotEmpty() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() ?: return null } ?: from
+        // an optional gym name first (names may have spaces); the longest matching name wins
+        val hit = names.flatMap { (slot, ns) -> ns.filter { it.isNotBlank() }.map { it.trim() to slot } }
+            .sortedByDescending { it.first.length }
+            .firstOrNull { (n, _) -> line.length > n.length && line.regionMatches(0, n, 0, n.length, ignoreCase = true) && line[n.length].isWhitespace() }
+        if (hit == null && !line[0].isDigit()) return null
+        val gym = hit?.second
+        val rest = if (hit != null) line.substring(hit.first.length).trim() else line
+        val m = Regex("""^(\d{4}-\d{2}-\d{2})(?:\s*(?:\.\.|to|–|—)\s*(\d{4}-\d{2}-\d{2}))?\s+(.+)$""", RegexOption.IGNORE_CASE).find(rest) ?: return null
+        val from = runCatching { LocalDate.parse(m.groupValues[1]) }.getOrNull() ?: return null
+        val to = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() ?: return null } ?: from
         if (to.isBefore(from)) return null
-        val what = m.groupValues[4].trim().lowercase(Locale.US)
+        val what = m.groupValues[3].trim().lowercase(Locale.US)
         return when {
             what.startsWith("closed") -> Exc(from, to, Kind.CLOSED, gym = gym)
             what.startsWith("holiday") -> Exc(from, to, Kind.HOLIDAY, gym = gym)
@@ -120,13 +124,32 @@ object GymHours {
         }
     }
 
-    /** Everything the rules need: weekly hours per gym (Mon..Sun, [Day] CLOSED allowed), exceptions and travel minutes. */
+    /** After a rename: lines that start with [old] start with [new] instead (case-insensitive, whole name only). */
+    fun renameInExceptions(text: String, old: String, new: String): String {
+        val o = old.trim(); val n = new.trim()
+        if (o.isEmpty() || n.isEmpty() || o == n) return text
+        return text.lines().joinToString("\n") { raw ->
+            val lead = raw.takeWhile { it.isWhitespace() }
+            val line = raw.substring(lead.length)
+            if (line.length > o.length && line.regionMatches(0, o, 0, o.length, ignoreCase = true) && line[o.length].isWhitespace()) lead + n + line.substring(o.length) else raw
+        }
+    }
+
+    /** Everything the rules need: weekly / break / holiday hours per gym (Mon..Sun, [Day] CLOSED allowed), exceptions, travel minutes and names. */
     data class Config(
         val weekly: Map<String, List<Day>> = GYMS.associateWith { regularFor(it) },
         val exceptions: List<Exc> = parseExceptions(DEFAULT_EXCEPTIONS),
         val travel: Map<String, Int> = GYMS.associateWith { TRAVEL_DEFAULT },
+        val names: Map<String, String> = DEFAULT_NAMES,
+        val titles: Map<String, String> = emptyMap(),
+        val breaks: Map<String, List<Day>> = GYMS.associateWith { breakFor(it) },
+        val holiday: Map<String, Day> = GYMS.associateWith { holidayFor(it) },
     ) {
         fun travelMin(gym: String) = travel[gym] ?: TRAVEL_DEFAULT
+        /** The gym's short name (chips, Hevy routine "Isometric · name"). */
+        fun name(gym: String): String = names[gym]?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_NAMES[gym] ?: gym
+        /** The name used in notifications and run-window lines: its own "name in alerts" if set, else [name]. */
+        fun title(gym: String): String = titles[gym]?.trim()?.takeIf { it.isNotEmpty() } ?: name(gym)
     }
 
     /** The exception that applies to [gym] on [d]: a gym-specific one beats a general one; later lines beat earlier ones. */
@@ -142,8 +165,8 @@ object GymHours {
         val e = exceptionFor(cfg, gym, d) ?: return regular
         return when (e.kind) {
             Kind.CLOSED -> Day(Kind.CLOSED)
-            Kind.HOLIDAY -> if (gym == FOX) Day(Kind.CLOSED) else HOLIDAY
-            Kind.BREAK -> if (gym == FOX) FOX_BREAK[dow] else BREAK[dow]
+            Kind.HOLIDAY -> (cfg.holiday[gym] ?: holidayFor(gym)).let { if (it.isClosed) it else it.copy(kind = Kind.HOLIDAY) }
+            Kind.BREAK -> (cfg.breaks[gym]?.getOrNull(dow) ?: breakFor(gym)[dow]).let { if (it.isClosed) it else it.copy(kind = Kind.BREAK) }
             Kind.CUSTOM -> Day(Kind.CUSTOM, e.open ?: 0, e.close ?: 0)
             Kind.REGULAR -> regular
         }
@@ -158,7 +181,7 @@ object GymHours {
 
     /**
      * The gym to use on [d]: the one you chose, unless it is closed for its own renovation or closure (a gym-specific
-     * closure, like Fox until 17 Jan) and the other one is open: then the other one (Fox → Pottruck).
+     * closure line, like "Gym B 2027-03-01..2027-03-20 closed") and the other one is open: then the other one.
      */
     fun effectiveGym(cfg: Config, chosen: String, d: LocalDate): String {
         val own = exceptionFor(cfg, chosen, d)
@@ -177,12 +200,12 @@ object GymHours {
     /** The closing heads-up goes out once the time left before closing reaches session + travel + 15 min. */
     fun headsUpAt(close: Int, travel: Int, session: Int = SESSION_MIN) = close - (session + travel + HEADS_UP_SPARE)
 
-    /** "Pottruck closes 21:00 · leave by 20:15 (20 min there + 25 min session)". */
-    fun closingText(gym: String, close: Int, travel: Int, session: Int = SESSION_MIN) =
-        "${title(gym)} closes ${hhmm(close)} · leave by ${hhmm(leaveBy(close, travel, session))} ($travel min there + $session min session)"
+    /** "Gym A closes 21:00 · leave by 20:15 (20 min there + 25 min session)". */
+    fun closingText(name: String, close: Int, travel: Int, session: Int = SESSION_MIN) =
+        "$name closes ${hhmm(close)} · leave by ${hhmm(leaveBy(close, travel, session))} ($travel min there + $session min session)"
 
-    fun lastCallText(gym: String, close: Int, travel: Int, session: Int = SESSION_MIN) =
-        "Last call: leave now to fit your session before ${title(gym)} closes at ${hhmm(close)} ($travel min there + $session min session)"
+    fun lastCallText(name: String, close: Int, travel: Int, session: Int = SESSION_MIN) =
+        "Last call: leave now to fit your session before $name closes at ${hhmm(close)} ($travel min there + $session min session)"
 
     /** Which closing-day notice is due at [nowMin]: HEADS_UP from the heads-up time, LAST_CALL from the leave-by time, NONE after it is too late. */
     enum class Closing { NONE, HEADS_UP, LAST_CALL, TOO_LATE }
@@ -201,12 +224,12 @@ object GymHours {
 
     /**
      * The early notice on a special day. [runWindow] is the day's run window text ("11:00–12:00") while today's run is still to do, else null.
-     * Closed: "Pottruck closed today. Iso session at home, or move gym to tomorrow?".
+     * Closed: "Gym A closed today. Iso session at home, or move gym to tomorrow?".
      */
-    fun specialNotice(gym: String, h: Day, travel: Int, runWindow: String?, session: Int = SESSION_MIN): String {
-        if (h.isClosed) return "${title(gym)} closed today. Iso session at home, or move gym to tomorrow?"
+    fun specialNotice(name: String, h: Day, travel: Int, runWindow: String?, session: Int = SESSION_MIN): String {
+        if (h.isClosed) return "$name closed today. Iso session at home, or move gym to tomorrow?"
         val by = hhmm(leaveBy(h.close, travel, session))
-        val head = "${title(gym)} open ${hhmm(h.open)}–${hhmm(h.close)} today (${h.kind.label})"
+        val head = "$name open ${hhmm(h.open)}–${hhmm(h.close)} today (${h.kind.label})"
         return if (runWindow != null) "$head · run $runWindow window, then gym by $by" else "$head · gym by $by"
     }
 
@@ -235,9 +258,9 @@ object GymHours {
         }
     }
 
-    /** "Start your 1h03 run by 18:54: run to Pottruck, 15 min gym before it closes at 20:00, last 12 min after". */
-    fun stackText(gym: String, close: Int, travel: Int, runMin: Int, session: Int = SESSION_MIN) =
-        "Start your ${Fmt.dur(runMin)} run by ${hhmm(stackStartBy(close, travel, runMin, session))}: run to ${title(gym)}, $session min gym before it closes at ${hhmm(close)}, last ${minOf(RUN_TAIL_MIN, runMin)} min after"
+    /** "Start your 1h03 run by 18:54: run to Gym A, 15 min gym before it closes at 20:00, last 12 min after". */
+    fun stackText(name: String, close: Int, travel: Int, runMin: Int, session: Int = SESSION_MIN) =
+        "Start your ${Fmt.dur(runMin)} run by ${hhmm(stackStartBy(close, travel, runMin, session))}: run to $name, $session min gym before it closes at ${hhmm(close)}, last ${minOf(RUN_TAIL_MIN, runMin)} min after"
 
     /**
      * The run window's gym line (only when the gym squeezes the window; the window itself never shrinks, the gym is optional):
@@ -251,8 +274,8 @@ object GymHours {
         else "Gym at risk: to fit it mid-run, start by ${hhmm(by)} (closes ${hhmm(close)})"
     }
 
-    fun stackMissedText(gym: String, close: Int, session: Int = SESSION_MIN) =
-        "${title(gym)} closes ${hhmm(close)}, so it won't fit after the run. Run first anyway, then $session min of holds at home, or move gym to tomorrow"
+    fun stackMissedText(name: String, close: Int, session: Int = SESSION_MIN) =
+        "$name closes ${hhmm(close)}, so it won't fit after the run. Run first anyway, then $session min of holds at home, or move gym to tomorrow"
 
     // ---------------------------------------------------------------- the run-first rule
 
@@ -263,68 +286,131 @@ object GymHours {
      */
     fun nudgesOpen(runPlanned: Boolean, runDone: Boolean, runImpossible: Boolean): Boolean = !runPlanned || runDone || runImpossible
 
-    // ---------------------------------------------------------------- stored settings
+    // ---------------------------------------------------------------- moving older settings (pure, tested)
+
+    const val ISO_PREFIX = "Isometric · "
+
+    /**
+     * The gym names an older version left on this phone, in order: the "Isometric · <gym>" routines this app created in Hevy,
+     * then the default gym you picked, then gyms whose hours or travel time you edited (keys "gymh_<gym>_<0-6>",
+     * "gymh_travel_<gym>"). Slot ids and the new keys are skipped. At most two.
+     */
+    fun legacyNames(routineTitles: List<String>, defaultGym: String?, keys: Collection<String>): List<String> {
+        val out = LinkedHashSet<String>()
+        for (t in routineTitles) if (t.startsWith(ISO_PREFIX)) out += t.removePrefix(ISO_PREFIX).trim()
+        defaultGym?.trim()?.let { out += it }
+        val day = Regex("""^gymh_(.+)_([0-6])$""")
+        val trav = Regex("""^gymh_travel_(.+)$""")
+        for (k in keys.sorted()) {
+            val g = trav.find(k)?.groupValues?.get(1) ?: day.find(k)?.groupValues?.get(1) ?: continue
+            if (g.startsWith("brk_") || g.startsWith("travel_")) continue
+            out += g
+        }
+        return out.filter { it.isNotBlank() && it !in GYMS }.take(2)
+    }
+
+    /** "06:00-23:30" or "closed" → a [Day] of [kind]; null when it can't be read. */
+    fun decodeDay(v: String?, kind: Kind): Day? {
+        if (v == null) return null
+        if (v == "closed") return Day(Kind.CLOSED)
+        val p = v.split("-")
+        val o = p.getOrNull(0)?.let { parseTime(it) }
+        val c = p.getOrNull(1)?.let { parseTime(it) }
+        return if (o != null && c != null && c > o) Day(kind, o, c) else null
+    }
+    fun encodeDay(d: Day) = if (d.isClosed) "closed" else "${hhmm(d.open)}-${hhmm(d.close)}"
+
+    // ---------------------------------------------------------------- stored settings (only on this phone)
 
     object Store {
         private fun sp(ctx: Context) = ctx.getSharedPreferences("training_widget", Context.MODE_PRIVATE)
 
-        fun exceptionsText(ctx: Context): String = sp(ctx).getString("gymh_exceptions", null) ?: DEFAULT_EXCEPTIONS
-        fun setExceptionsText(ctx: Context, text: String) { sp(ctx).edit().putString("gymh_exceptions", text).apply(); runCatching { freezeForNextRelease(ctx) } }
-
-        fun travel(ctx: Context, gym: String): Int = sp(ctx).getInt("gymh_travel_$gym", TRAVEL_DEFAULT)
-        fun setTravel(ctx: Context, gym: String, min: Int) { sp(ctx).edit().putInt("gymh_travel_$gym", min.coerceIn(0, 120)).apply(); runCatching { freezeForNextRelease(ctx) } }
-
-        /** Saved hours for one gym weekday (0 = Monday): "06:00-23:30" or "closed"; the built-in value when nothing is saved. */
-        fun day(ctx: Context, gym: String, dow: Int): Day {
-            val v = sp(ctx).getString("gymh_${gym}_$dow", null) ?: return regularFor(gym)[dow]
-            if (v == "closed") return Day(Kind.CLOSED)
-            val p = v.split("-")
-            val o = p.getOrNull(0)?.let { parseTime(it) }
-            val c = p.getOrNull(1)?.let { parseTime(it) }
-            return if (o != null && c != null && c > o) Day(Kind.REGULAR, o, c) else regularFor(gym)[dow]
+        /**
+         * One-time move to per-phone gym settings. If the bridge release already wrote them ("gyms_v2"), nothing to do.
+         * Otherwise the names an older version left behind (see [legacyNames]) and any hours, travel times and dates you had
+         * edited are copied into slots gym1 / gym2. Nothing is deleted. The setup card stays until you confirm.
+         */
+        fun migrate(ctx: Context) {
+            val p = sp(ctx)
+            if (p.getBoolean("gyms_v2", false)) return
+            val all = p.all
+            val routines = runCatching { org.json.JSONObject(p.getString("gym_routine_ids", "{}") ?: "{}").keys().asSequence().toList() }.getOrDefault(emptyList())
+            val oldDefault = p.getString("gym_default", null)
+            val legacy = legacyNames(routines, oldDefault, all.keys)
+            val e = p.edit()
+            for ((i, old) in legacy.withIndex()) {
+                val s = GYMS[i]
+                e.putString("gym_name_$s", old)
+                for (dow in 0..6) (all["gymh_${old}_$dow"] as? String)?.let { e.putString("gymh_${s}_$dow", it) }
+                (all["gymh_travel_$old"] as? Int)?.let { e.putInt("gymh_travel_$s", it) }
+            }
+            (all["gymh_exceptions"] as? String)?.let { e.putString("gymh_exceptions_v2", it) }
+            oldDefault?.let { d -> legacy.indexOf(d).takeIf { it >= 0 }?.let { e.putString("gym_default_slot", GYMS[it]) } }
+            e.putBoolean("gyms_v2", true).apply()
         }
-        fun setDay(ctx: Context, gym: String, dow: Int, d: Day) {
-            sp(ctx).edit().putString("gymh_${gym}_$dow", if (d.isClosed) "closed" else "${hhmm(d.open)}-${hhmm(d.close)}").apply()
-            runCatching { freezeForNextRelease(ctx) }
-        }
 
+        /** True until you have looked at your gym names and hours once (the one-time card on the Gym card and in Settings). */
+        fun needsSetup(ctx: Context): Boolean { migrate(ctx); return !sp(ctx).getBoolean("gyms_confirmed", false) }
+        fun confirmSetup(ctx: Context) = sp(ctx).edit().putBoolean("gyms_confirmed", true).apply()
+
+        fun name(ctx: Context, gym: String): String { migrate(ctx); return sp(ctx).getString("gym_name_$gym", null)?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_NAMES[gym] ?: gym }
+        /** The name in notifications ("name in alerts"); the short name when not set. */
+        fun title(ctx: Context, gym: String): String = sp(ctx).getString("gym_title_$gym", null)?.trim()?.takeIf { it.isNotEmpty() } ?: name(ctx, gym)
+        fun ownTitle(ctx: Context, gym: String): String = sp(ctx).getString("gym_title_$gym", null)?.trim().orEmpty()
+
+        /** Renames a gym; dated lines that started with the old name follow it. */
+        fun setName(ctx: Context, gym: String, value: String) {
+            val v = value.trim().take(40)
+            if (v.isEmpty()) return
+            val old = name(ctx, gym)
+            val text = exceptionsText(ctx)
+            val renamed = renameInExceptions(text, old, v)
+            val e = sp(ctx).edit().putString("gym_name_$gym", v)
+            if (renamed != text) e.putString("gymh_exceptions_v2", renamed)
+            e.apply()
+        }
+        fun setTitle(ctx: Context, gym: String, value: String) = sp(ctx).edit().putString("gym_title_$gym", value.trim().take(40)).apply()
+
+        fun exceptionsText(ctx: Context): String { migrate(ctx); return sp(ctx).getString("gymh_exceptions_v2", null) ?: DEFAULT_EXCEPTIONS }
+        fun setExceptionsText(ctx: Context, text: String) { migrate(ctx); sp(ctx).edit().putString("gymh_exceptions_v2", text).apply() }
+
+        fun travel(ctx: Context, gym: String): Int { migrate(ctx); return sp(ctx).getInt("gymh_travel_$gym", TRAVEL_DEFAULT) }
+        fun setTravel(ctx: Context, gym: String, min: Int) { migrate(ctx); sp(ctx).edit().putInt("gymh_travel_$gym", min.coerceIn(0, 120)).apply() }
+
+        /** Saved hours for one gym weekday (0 = Monday): "06:00-23:30" or "closed"; the placeholder when nothing is saved. */
+        fun day(ctx: Context, gym: String, dow: Int): Day { migrate(ctx); return decodeDay(sp(ctx).getString("gymh_${gym}_$dow", null), Kind.REGULAR) ?: regularFor(gym)[dow] }
+        fun setDay(ctx: Context, gym: String, dow: Int, d: Day) { migrate(ctx); sp(ctx).edit().putString("gymh_${gym}_$dow", encodeDay(d)).apply() }
+
+        /** Break hours for one weekday (used on dates marked "break"). */
+        fun breakDay(ctx: Context, gym: String, dow: Int): Day { migrate(ctx); return decodeDay(sp(ctx).getString("gymh_brk_${gym}_$dow", null), Kind.BREAK) ?: breakFor(gym)[dow] }
+        fun setBreakDay(ctx: Context, gym: String, dow: Int, d: Day) { migrate(ctx); sp(ctx).edit().putString("gymh_brk_${gym}_$dow", encodeDay(d)).apply() }
+
+        /** Holiday hours (used on dates marked "holiday"). */
+        fun holiday(ctx: Context, gym: String): Day { migrate(ctx); return decodeDay(sp(ctx).getString("gymh_hol_$gym", null), Kind.HOLIDAY) ?: holidayFor(gym) }
+        fun setHoliday(ctx: Context, gym: String, d: Day) { migrate(ctx); sp(ctx).edit().putString("gymh_hol_$gym", encodeDay(d)).apply() }
+
+        /** Clears your hours and dates (names and travel stay): back to the made-up placeholders. */
         fun resetHours(ctx: Context) {
             val e = sp(ctx).edit()
-            for (g in GYMS) for (i in 0..6) e.remove("gymh_${g}_$i")
-            e.remove("gymh_exceptions").apply()
-            runCatching { freezeForNextRelease(ctx) }
+            for (g in GYMS) { for (i in 0..6) { e.remove("gymh_${g}_$i"); e.remove("gymh_brk_${g}_$i") }; e.remove("gymh_hol_$g") }
+            e.remove("gymh_exceptions_v2").apply()
         }
 
-        private fun enc(d: Day) = if (d.isClosed) "closed" else "${hhmm(d.open)}-${hhmm(d.close)}"
+        /** Slot → the names a dated line may start with (name, name in alerts, slot id). */
+        fun aliases(ctx: Context): Map<String, List<String>> = GYMS.associateWith { listOf(name(ctx, it), title(ctx, it), it).distinct() }
 
-        /**
-         * Bridge for the next release, which keeps gym names and hours only on the phone (slots gym1 / gym2): copies what
-         * this phone uses today (names, weekly / break / holiday hours, travel, dates, default gym) into that format, so the
-         * next release needs no re-entry. Runs at each app start and after each gym setting change, so later edits carry over.
-         */
-        fun freezeForNextRelease(ctx: Context) {
-            val cfg = config(ctx)
-            val e = sp(ctx).edit()
-            for ((i, g) in GYMS.withIndex()) {
-                val s = "gym${i + 1}"
-                e.putString("gym_name_$s", g).putString("gym_title_$s", title(g))
-                for (dow in 0..6) {
-                    e.putString("gymh_${s}_$dow", enc(cfg.weekly[g]?.getOrNull(dow) ?: regularFor(g)[dow]))
-                    e.putString("gymh_brk_${s}_$dow", enc(if (g == FOX) FOX_BREAK[dow] else BREAK[dow]))
-                }
-                e.putString("gymh_hol_$s", enc(if (g == FOX) Day(Kind.CLOSED) else HOLIDAY))
-                e.putInt("gymh_travel_$s", cfg.travelMin(g))
-            }
-            e.putString("gymh_exceptions_v2", exceptionsText(ctx))
-            e.putString("gym_default_slot", if (GymStore.defaultGym(ctx) == FOX) "gym2" else "gym1")
-            e.putBoolean("gyms_v2", true).putBoolean("gyms_confirmed", true).apply()
+        fun config(ctx: Context): Config {
+            migrate(ctx)
+            return Config(
+                weekly = GYMS.associateWith { g -> List(7) { day(ctx, g, it) } },
+                exceptions = parseExceptions(exceptionsText(ctx), aliases(ctx)),
+                travel = GYMS.associateWith { travel(ctx, it) },
+                names = GYMS.associateWith { name(ctx, it) },
+                titles = GYMS.associateWith { ownTitle(ctx, it) },
+                breaks = GYMS.associateWith { g -> List(7) { breakDay(ctx, g, it) } },
+                holiday = GYMS.associateWith { holiday(ctx, it) },
+            )
         }
-
-        fun config(ctx: Context) = Config(
-            weekly = GYMS.associateWith { g -> List(7) { day(ctx, g, it) } },
-            exceptions = parseExceptions(exceptionsText(ctx)),
-            travel = GYMS.associateWith { travel(ctx, it) },
-        )
     }
 
     val DOW_NAMES = DayOfWeek.entries.map { it.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH) }

@@ -65,7 +65,7 @@ object TravelStore {
 
     fun isTravelDay(ctx: Context, d: LocalDate = LocalDate.now()): Boolean = phase(ctx, d).phase == TravelPhases.Phase.TRAVEL
 
-    /** Travel turns off the home gym's logic (Pottruck hours, leave-by, run-then-gym, moving missed gym sessions): true on travel days. */
+    /** Travel turns off the home gym's logic (gym hours, leave-by, run-then-gym, moving missed gym sessions): true on travel days. */
     fun isTravelling(ctx: Context, d: LocalDate = LocalDate.now()): Boolean = runCatching { isTravelDay(ctx, d) }.getOrDefault(false)
 
     /**

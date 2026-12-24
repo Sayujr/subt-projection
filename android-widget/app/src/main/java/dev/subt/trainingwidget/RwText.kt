@@ -340,7 +340,7 @@ object RwText {
         return "Night run ${range(w, zone)} · " + listOfNotNull(temp, if (w.wet) "rain" else "dry").joinToString(", ")
     }
 
-    /** "Treadmill at Pottruck · open till 23:30 · leave home by 22:10" (+ " · then gym after"); null when the gym is closed or too late. */
+    /** "Treadmill at Gym A · open till 22:30 · leave home by 21:10" (+ " · then gym after"); null when the gym is closed or too late. */
     fun treadmillLine(gymTitle: String?, closeMin: Int, leaveByMin: Int, nowMin: Int, gymDay: Boolean): String? {
         if (gymTitle == null || nowMin > leaveByMin) return null
         return "Treadmill at $gymTitle · open till ${GymHours.hhmm(closeMin)} · leave home by ${GymHours.hhmm(leaveByMin)}" + if (gymDay) " · then gym after" else ""

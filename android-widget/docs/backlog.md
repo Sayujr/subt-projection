@@ -72,19 +72,18 @@ instead of "Won't pass". Test: race Sat, the next Mon–Sun is fresh → streak 
 4. Run-window heads-up: add a "start by" time. At most 1h30 left: "67 min left (ends 14:00) · start by 12:55 for your 60 min".
    Start by = window end − run length − ready time (Settings, default 5 min). If it can no longer fit: "Too tight now · next 15:00–20:00"
    (ties in with fix 1). Still once per window.
-5. Gym closing heads-up: Settings → Gym gets opening hours per gym (Potrock, Fox; per weekday) and travel time (default 20 min, editable).
+5. Gym closing heads-up: Settings → Gym gets opening hours per gym (Gym A, Gym B; per weekday) and travel time (default 20 min, editable).
    On a gym day not yet logged in Hevy, notify once when the time left before closing reaches session + travel + 15 min:
-   "Potrock closes 21:00 · leave by 20:15 (20 min there + 25 min session)". Uses the gym chosen on the Today card.
+   "Gym A closes 21:00 · leave by 20:15 (20 min there + 25 min session)". Uses the gym chosen on the Today card.
    Skipped when the gym is already logged. Category in Settings → Notifications, on by default.
 
 ## Queued 30 Nov — gym hours, ordering, motivation (ideas pending user pick) (built)
 - Window heads-up re-fires when a shift turns a run from impossible or tight into possible (new or longer window ≥ run + buffer).
-- Built-in, editable gym hours (Penn Campus Rec, 30 Nov):
-  Pottruck: Mon–Thu 06:00–23:30, Fri 06:00–22:00, Sat–Sun 08:00–22:00.
-  Break hours: Mon–Fri 06:00–22:00, Sat–Sun 08:00–20:00. Holiday hours: 08:00–16:00.
-  Dates: 25 Nov 08–16; 26–27 Nov closed; 8–20 Dec break; 21–23 Dec holiday; 24–27 Dec closed; 28–31 Dec holiday;
-  1 Jan closed; 2–3 Jan holiday; 4–17 Jan break.
-  Fox: closed 23 Nov – 17 Jan (renovation) → auto-pick Pottruck and its routine until then.
+- Editable gym hours, kept only on the phone (Settings → Gym → Gyms; the code ships made-up placeholders). Example:
+  Gym A: Mon–Thu 06:30–22:30, Fri 06:30–21:00, Sat–Sun 09:00–19:00.
+  Break hours: Mon–Fri 07:00–20:00, Sat–Sun 09:00–17:00. Holiday hours: 10:00–15:00.
+  Dates, e.g.: 3–5 Mar break; 10 Mar closed; 11 Mar 08:00–12:00.
+  A gym-only closure (e.g. "Gym B 2027-03-01..2027-03-20 closed") → auto-pick the other gym and its routine until then.
 - Order rule: gym is suggested only after the run is done, or when today's run is impossible (no window, or swapped away).
   No gym nudges while the run is pending.
 
@@ -93,9 +92,9 @@ Rules:
 - Run first: no gym nudges while today's run is pending, except the early special-day notice below. Gym nudges start when the run is logged,
   or today's run is impossible (no usable window left or swapped away).
 - Special days (early closing, holiday hours, closed): notify EARLY in the morning (with the morning summary, ~07:30 or the first notification of
-  the day), even if the run isn't done, planning both: "Pottruck closes 16:00 today (holiday hours) · run 11:00–12:00 window, then gym by 15:15".
-  Closed: "Pottruck closed today. Iso session at home, or move gym to tomorrow?"
-- Gym hours built in, editable (see the gym hours section above); Fox closed until 17 Jan → Pottruck auto.
+  the day), even if the run isn't done, planning both: "Gym A closes 15:00 today (holiday hours) · run 11:00–12:00 window, then gym by 14:15".
+  Closed: "Gym A closed today. Iso session at home, or move gym to tomorrow?"
+- Gym hours editable on the phone (see the gym hours section above); a closure of one gym → the other one automatically.
 - Window heads-up re-fires when a shift turns a run from impossible or tight into possible.
 Gym day: (1) after the run is logged: next gym with weights; (2) closing heads-up with leave-by (travel default 20 min, editable per gym);
 (3) last call at the latest feasible time if not logged in Hevy; (4) special-day notices.
@@ -113,8 +112,8 @@ Keep existing saved choices (same keys). Each toggle has a one-line description;
 Tests: rule "run first" gating, special-day early notice, closure parsing for the dated list, re-fire on shift, settings defaults.
 
 Built notes: started windows keep their original span (passed part dotted, usable remainder solid, "missed" when it no longer fits);
-missed-run fallbacks (night window, treadmill with leave-by, "then gym after") under Run windows; Fox regular hours assumed equal to Pottruck's
-(editable); notifications call it "Pottruck" while the app's gym chip stays "Potrock".
+missed-run fallbacks (night window, treadmill with leave-by, "then gym after") under Run windows; each gym has its own
+(editable) hours; a gym can have a separate "name in notifications" next to its short chip name.
 
 ## Backlog: principle lines with substance (queued 1 Dec, not built)
 Coaching principles like "consistency beats heroics" are fine when backed by something concrete: a named study, or your own data.

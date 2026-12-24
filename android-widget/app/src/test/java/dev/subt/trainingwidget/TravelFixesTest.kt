@@ -38,7 +38,7 @@ class TravelFixesTest {
         assertFalse("no trip: never", TravelPhases.travelling(d("2026-01-12"), null, d("2026-01-12")))
         val lines = RwText.travelFallbackLines(null, java.time.ZoneId.of("UTC"))
         assertEquals(listOf("Treadmill or hotel gym · any time"), lines)
-        assertTrue(lines.none { it.contains("Pottruck") }); assertFalse(RwText.TRAVEL_GYM.contains("Pottruck"))
+        assertTrue(lines.none { it.contains("Gym A") }); assertFalse(RwText.TRAVEL_GYM.contains("Gym A"))
         assertEquals("Gym: hotel gym or 15 min of holds", RwText.TRAVEL_GYM)
     }
 

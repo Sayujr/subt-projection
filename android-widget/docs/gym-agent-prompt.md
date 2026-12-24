@@ -9,7 +9,7 @@ You have access to my intervals.icu calendar and my Hevy history. I'm a runner t
 ## 1. Context
 
 - **Me:** about 83 kg (183 lb). I run 5–7 days a week, with SubT/TT workouts usually on **Tue, Thu, Sat** and a long run on **Sun**.
-- **Gyms:** I train at two, **Potrock** and **Fox**. They have different machines (see section 5).
+- **Gyms:** I train at two, **Gym A** and **Gym B**. They have different machines (see section 5).
 - **Time:** every gym session is **25 minutes total**, then I leave. I can't wait for machines, so every slot needs alternatives.
 - **Current calendar:** lots of events named **"Gym#1"** (and similar). These are my isometric sessions. Each has a planned load and duration, and keeps the same day and time unless the rules below change it.
 - **Logging:** I log everything in Hevy in **kg**. Use **lb** in descriptions, with kg in brackets.
@@ -84,7 +84,7 @@ There are 20 compound days, about every 9–10 days, on Tue/Thu/Sat only.
 
 At each step, take whichever option is free.
 
-| # | Muscle | Potrock | Fox |
+| # | Muscle | Gym A | Gym B |
 |---|---|---|---|
 | 1 | Quads | Leg extension (machine) | Leg extension |
 | 2 | Hamstrings | Seated leg curl | Lying leg curl / seated leg curl |

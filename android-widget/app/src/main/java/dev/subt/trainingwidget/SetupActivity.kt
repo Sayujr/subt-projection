@@ -413,7 +413,6 @@ class SetupActivity : Activity() {
         draw()
     }
 
-    private var gymHoursOpen = false
 
     /**
      * Notifications in sections (Run windows, Running load, Gym, Motivation, Other), each with a master switch. Every item has its
@@ -497,7 +496,7 @@ class SetupActivity : Activity() {
                 N.G_RW -> stepper("Ready time", "Minutes you need to get ready: the heads-up's \"start by\" allows for it", N.readyMin(this), "min", 0, 30, 5, { N.setReadyMin(this, it) }, on)
                 N.G_GYM -> {
                     stepper("Ready time", "Same ready time as for runs", N.readyMin(this), "min", 0, 30, 5, { N.setReadyMin(this, it) }, on)
-                    for (gym in GymHours.GYMS) stepper("Travel to ${GymHours.title(gym)}", "Door to door, used for leave-by times (default ${GymHours.TRAVEL_DEFAULT} min)",
+                    for (gym in GymHours.GYMS) stepper("Travel to ${GymHours.Store.title(this, gym)}", "Door to door, used for leave-by times (default ${GymHours.TRAVEL_DEFAULT} min)",
                         GymHours.Store.travel(this, gym), "min", 0, 90, 5, { GymHours.Store.setTravel(this, gym, it) }, on)
                     gymHoursEditor(box)
                 }
@@ -540,68 +539,13 @@ class SetupActivity : Activity() {
         box.addView(r)
     }
 
-    /** Opening hours per gym and weekday (tap a time to change it, tick Closed), and the dated exceptions as text. */
+    /** Gym names, opening hours and dates moved to Settings → Gym → Gyms ([GymSettings]); this line links there. */
     private fun gymHoursEditor(box: android.widget.LinearLayout) {
         val d = resources.displayMetrics.density
-        fun dp(v: Int) = (v * d).toInt()
         box.addView(TextView(this).apply {
-            text = (if (gymHoursOpen) "▾ " else "▸ ") + "Gym opening hours and dates"; textSize = 15f; setTextColor(0xFF4EA1FF.toInt()); setPadding(dp(8), dp(12), 0, dp(4))
-            setOnClickListener { gymHoursOpen = !gymHoursOpen; buildNotifyRows() }
+            text = "Gym names, opening hours and dates: Settings › Gym ›"; textSize = 15f; setTextColor(0xFF4EA1FF.toInt()); setPadding((8 * d).toInt(), (12 * d).toInt(), 0, (4 * d).toInt())
+            setOnClickListener { startActivity(Intent(this@SetupActivity, SetupActivity::class.java).putExtra(EXTRA_OPEN, "gym")) }
         })
-        if (!gymHoursOpen) return
-        fun timeChip(min: Int, onPick: (Int) -> Unit) = TextView(this).apply {
-            text = GymHours.hhmm(min); textSize = 14f; setTextColor(0xFF4EA1FF.toInt()); setBackgroundResource(R.drawable.chip_off); gravity = android.view.Gravity.CENTER
-            setPadding(dp(10), dp(5), dp(10), dp(5))
-            setOnClickListener { android.app.TimePickerDialog(this@SetupActivity, { _, h, m -> onPick(h * 60 + m); buildNotifyRows() }, min / 60, min % 60, true).show() }
-        }
-        for (gym in GymHours.GYMS) {
-            box.addView(TextView(this).apply { text = GymHours.title(gym) + if (gym == GymHours.FOX) " (hours apply after its closure ends)" else ""; setTextColor(0xFFF2F4F8.toInt()); textSize = 14f; setPadding(dp(8), dp(8), 0, dp(2)) })
-            for (dow in 0..6) {
-                val day = GymHours.Store.day(this, gym, dow)
-                val r = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(2), 0, dp(2)) }
-                r.addView(TextView(this).apply { text = GymHours.DOW_NAMES[dow]; setTextColor(0xFF9AA3B2.toInt()); textSize = 13f }, android.widget.LinearLayout.LayoutParams(dp(44), ViewGroup.LayoutParams.WRAP_CONTENT))
-                if (!day.isClosed) {
-                    r.addView(timeChip(day.open) { GymHours.Store.setDay(this, gym, dow, GymHours.Day(GymHours.Kind.REGULAR, it, maxOf(it + 30, day.close))) })
-                    r.addView(TextView(this).apply { text = " – "; setTextColor(0xFF9AA3B2.toInt()) })
-                    r.addView(timeChip(day.close) { GymHours.Store.setDay(this, gym, dow, GymHours.Day(GymHours.Kind.REGULAR, minOf(day.open, it - 30), it)) })
-                } else r.addView(TextView(this).apply { text = "closed"; setTextColor(0xFFFF9A9A.toInt()); textSize = 14f })
-                r.addView(android.widget.CheckBox(this).apply {
-                    text = "Closed"; isChecked = day.isClosed; textSize = 12.5f; setTextColor(0xFF9AA3B2.toInt())
-                    setOnCheckedChangeListener { _, on ->
-                        GymHours.Store.setDay(this@SetupActivity, gym, dow, if (on) GymHours.Day(GymHours.Kind.CLOSED) else GymHours.REGULAR[dow].copy(kind = GymHours.Kind.REGULAR))
-                        buildNotifyRows()
-                    }
-                })
-                box.addView(r)
-            }
-        }
-        box.addView(TextView(this).apply {
-            text = "Dates that differ (holidays, breaks, closures): one per line, a date or date..date then closed, holiday, break or HH:MM-HH:MM. Start with Fox to apply to Fox only."
-            textSize = 12.5f; setTextColor(0xFF9AA3B2.toInt()); setPadding(dp(8), dp(10), 0, dp(2))
-        })
-        val et = EditText(this).apply {
-            setText(GymHours.Store.exceptionsText(this@SetupActivity)); textSize = 12.5f; setTextColor(0xFFF2F4F8.toInt()); setBackgroundResource(R.drawable.input_bg)
-            setPadding(dp(10), dp(8), dp(10), dp(8)); minLines = 6; gravity = android.view.Gravity.TOP
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
-        }
-        box.addView(et)
-        val status = TextView(this).apply { textSize = 12.5f; setTextColor(0xFF9AA3B2.toInt()); setPadding(dp(8), dp(4), 0, 0) }
-        box.addView(status)
-        val btns = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, 0) }
-        btns.addView(Button(this).apply {
-            text = "Save dates"
-            setOnClickListener {
-                val txt = et.text.toString()
-                GymHours.Store.setExceptionsText(this@SetupActivity, txt)
-                val bad = GymHours.badLines(txt)
-                status.text = if (bad.isEmpty()) "Saved: ${GymHours.parseExceptions(txt).size} dates" else "Saved, but couldn't read: " + bad.joinToString("; ")
-            }
-        })
-        btns.addView(Button(this).apply {
-            text = "Reset to built-in"
-            setOnClickListener { GymHours.Store.resetHours(this@SetupActivity); buildNotifyRows() }
-        })
-        box.addView(btns)
     }
 
     /** Version, what's new, check for updates, and one-tap download → install (Android confirms). */
@@ -948,7 +892,7 @@ class SetupActivity : Activity() {
         return out
     }
 
-    private fun gymSub(): String = if (SecureKey.hasHevy(this)) "Hevy key saved · ${GymStore.defaultGym(this)}" else "Hevy key, gym, one-time setup"
+    private fun gymSub(): String = if (GymHours.Store.needsSetup(this)) "⚠ Set your gym names and hours" else if (SecureKey.hasHevy(this)) "Hevy key saved · ${GymStore.defaultGymName(this)}" else "Hevy key, gym, one-time setup"
 
     /** Settings → Gym: the Hevy key (its own encrypted slot), the default gym, and the two one-time buttons (both ask before writing). */
     private fun gymViews(): List<View> {
@@ -956,6 +900,8 @@ class SetupActivity : Activity() {
         fun head(t: String) = TextView(this).apply { text = t.uppercase(); setTextColor(0xFF9AA3B2.toInt()); textSize = 11f; letterSpacing = 0.08f; setPadding(0, (16 * d).toInt(), 0, 0) }
         val out = ArrayList<View>()
         gymStatus = TextView(this).apply { setTextColor(0xFF3DD68C.toInt()); textSize = 13f; setPadding(0, (8 * d).toInt(), 0, 0) }
+        out += head("Gyms")
+        out += GymSettings.block(this)
         out += head("Hevy API key")
         gymKeyLabel = TextView(this).apply { setTextColor(0xFFF2F4F8.toInt()); textSize = 14.5f; setPadding(0, (6 * d).toInt(), 0, (6 * d).toInt()) }
         out += gymKeyLabel!!
@@ -984,8 +930,8 @@ class SetupActivity : Activity() {
         val gymRow = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL; setPadding(0, (8 * d).toInt(), 0, 0) }
         fun gymChips() {
             gymRow.removeAllViews()
-            for (g in listOf("Potrock", "Fox")) gymRow.addView(TextView(this).apply {
-                text = g; textSize = 14f; setTextColor(if (GymStore.defaultGym(this@SetupActivity) == g) 0xFFF2F4F8.toInt() else 0xFF9AA3B2.toInt())
+            for (g in GymHours.GYMS) gymRow.addView(TextView(this).apply {
+                text = GymHours.Store.name(this@SetupActivity, g); textSize = 14f; setTextColor(if (GymStore.defaultGym(this@SetupActivity) == g) 0xFFF2F4F8.toInt() else 0xFF9AA3B2.toInt())
                 setBackgroundResource(if (GymStore.defaultGym(this@SetupActivity) == g) R.drawable.chip_on else R.drawable.chip_off)
                 gravity = android.view.Gravity.CENTER; setPadding((16 * d).toInt(), (9 * d).toInt(), (16 * d).toInt(), (9 * d).toInt())
                 setOnClickListener { GymStore.setDefaultGym(this@SetupActivity, g); gymChips() }
@@ -1012,7 +958,7 @@ class SetupActivity : Activity() {
         out += note("The gym page's Muscle groups card compares each group's sets per week (work sets, iso holds and warm-ups all count) for a month with these aims. Defaults: quads 14, hamstrings 12, glutes 8, calves 8, back 10, chest 8, shoulders 6, core 6, biceps 8, triceps 8.")
         out += head("One-time setup")
         out += smallButton("Set up Hevy routines") { GymSetup.hevy(GymUi(this)) { gymSay(it) } }
-        out += note("Shows what it will create first: a Hevy folder \"Current\" with Isometric · Potrock, Isometric · Fox and four Compound routines. Your logged workouts and your own routines are never changed.")
+        out += note("Shows what it will create first: a Hevy folder \"Current\" with an Isometric routine per gym (named after your gyms above) and four Compound routines. Your logged workouts and your own routines are never changed.")
         out += smallButton("Convert intervals gym events") { GymSetup.convert(GymUi(this)) { gymSay(it) } }
         out += note("Shows every change first: your Gym#1 events are renamed in place (Gym · Isometric, or Gym · Compound · Squat / Deadlift / Press / Bench on SubT, TT and Long days) with a description and planned load, and missing compound days are added. Nothing is deleted. Undo is on the Gym tab.")
         out += smallButton("Fill missing loads on past activities") { HistoryFillUi.again(this, { gymSay(it) }) }
