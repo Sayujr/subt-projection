@@ -443,6 +443,8 @@ class CalendarActivity : Activity() {
         // a gym session planned for today: log it here (the routine comes from its hevy-routine line, or its name)
         if (it.date == LocalDate.now() && (it.type.contains("Weight", true) || it.name.startsWith("Gym", true)))
             act("▶ Start here") { GymLogActivity.open(this, GymLogCalc.routineIdIn(it.description), it.eventId, false) }
+        if (it.eventId != null && !it.date.isBefore(LocalDate.now()) && (it.type.contains("Weight", true) || it.name.startsWith("Gym", true)))
+            act("Warm-up sets ›") { GymDetailActivity.open(this, it.date, it.eventId) }
         act("Move to another day ›") { MoveDay.open(this, it.toWorkout()) { reload() } }
         if (it.eventId != null) act("Edit ›") { WorkoutEditor.open(this, WorkoutEditor.Target.Planned(it), ftp, it.date.plusDays(1)) { reload() } }
         act("Copy to a day ›") { copyTo(it) }

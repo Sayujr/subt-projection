@@ -133,6 +133,8 @@ class GymLogActivity : Activity() {
     private var busy = false
     private var sheetShowing = false
     private val st get() = GymLogLive.st
+    /** Today's gym: its bar, plates and your warm-up steps (read again at every redraw). */
+    private var rig: WarmRig = WarmupStore.defaultRig()
     private var visible = false
     private val onLive: () -> Unit = { if (visible) runOnUiThread { tickViews() } }
     /** The 1 s clock: runs only while the screen is visible (stopped in onStop, started again in onStart). */
@@ -283,14 +285,17 @@ class GymLogActivity : Activity() {
             if (r == null) { runOnUiThread { message("Gym", "Couldn't read that routine from Hevy. Check the connection and try again.") }; return@Thread }
             val p = runCatching { HevyLib.previous(app, l) }.getOrDefault(emptyMap())
             val t = runCatching { GymHevy.templates(app, HevyApi(key)) }.getOrDefault(emptyList())
+            // warm-up sets you saved for this session, if any
+            val warm = runCatching { WarmupStore.find(app, LocalDate.now(), evId, r.id) }.onFailure { DebugLog.error("gym log: reading the saved warm-up sets failed", it) }.getOrNull()
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
                 if (GymLogLive.st != null) { begin(); return@runOnUiThread }
                 lib = l; prev = p; templates = t
                 val s = GymLogCalc.start(r.id, r.title, evId, fromRun, System.currentTimeMillis(), r.plan)
+                val warmed = WarmupPlan.applyTo(s, warm)
                 GymLogLive.st = s
                 GymLogStore.save(this, s)
-                DebugLog.decision(app, "gym log: started '${r.title}' (routine ${r.id}, event $evId, fromRun=$fromRun)")
+                DebugLog.decision(app, "gym log: started '${r.title}' (routine ${r.id}, event $evId, fromRun=$fromRun, saved warm-ups for $warmed exercises)")
                 startLogging()
             }
         }.start()
@@ -331,6 +336,7 @@ class GymLogActivity : Activity() {
         val s = st ?: return
         if (s.endMs != null) { showDone(); return }
         finishedScreen = false
+        rig = WarmupStore.rig(this, LocalDate.now())
         val y = sv.scrollY
         top.removeAllViews(); col.removeAllViews()
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -434,7 +440,9 @@ class GymLogActivity : Activity() {
         h.addView(tv(e.title, 16f, GymColors.LINK, bold = true).apply { maxLines = 2 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         h.addView(tv("${e.doneCount} / ${e.sets.size}" + if (e.complete) " ✓" else "", 13f, if (e.complete) GymColors.GOOD else GymColors.DIM, bold = e.complete))
         c.addView(h)
-        val sub = listOfNotNull(if (!e.inRoutine) "added today" else null, "rest ${GymLogCalc.clock(e.rest)}", e.notes.takeIf { it.isNotBlank() })
+        val gear = WarmupPlan.gear(e)
+        val sub = listOfNotNull(if (!e.inRoutine) "added today" else null, "rest ${GymLogCalc.clock(e.rest)}",
+            if (gear == WarmupPlan.Gear.BAR) "plates each side of a ${Plates.num(rig.barLb)} lb bar" else null, e.notes.takeIf { it.isNotBlank() })
         c.addView(tv(sub.joinToString(" · "), 12f, GymColors.FAINT).apply {
             setPadding(0, ui.dp(2), 0, ui.dp(6))
             setOnClickListener {
@@ -457,8 +465,20 @@ class GymLogActivity : Activity() {
                 setOnClickListener { setMenu(e, i) }
             }, W[0])
             cell(row, tv(prevText(e, i), 12.5f, GymColors.DIM).apply { gravity = Gravity.CENTER; maxLines = 1 }, W[1])
+            // a barbell set: the plates for each side, following the weight as you type; tap the line (or the row) for the picture
+            val plates = if (gear == WarmupPlan.Gear.BAR) tv("", 12f, GymColors.DIM).apply {
+                gravity = Gravity.END; setPadding(ui.dp(6), 0, ui.dp(8), ui.dp(3)); setOnClickListener { WarmupViews.platesDialog(this@GymLogActivity, ui, set.kg, rig) }
+            } else null
+            fun showPlates() {
+                val l = Plates.forKg(set.kg, rig.barLb, rig.plates)
+                plates?.text = l?.let { Plates.text(it) } ?: ""
+                plates?.setTextColor(if (l != null && !l.exact) GymColors.WARN else GymColors.DIM)
+                plates?.visibility = if (l == null) View.GONE else View.VISIBLE
+            }
+            showPlates()
+            if (plates != null) row.setOnClickListener { WarmupViews.platesDialog(this, ui, set.kg, rig) }
             cell(row, numBox(set.kg?.let { GymLogCalc.lbNum(it) } ?: "", "lb", true, set.done) { v ->
-                set.kg = v.replace(',', '.').toDoubleOrNull()?.let { GymLogCalc.kg(it) }; save()
+                set.kg = v.replace(',', '.').toDoubleOrNull()?.let { GymLogCalc.kg(it) }; showPlates(); save()
             }, W[2])
             val repVal = if (e.timed) set.secs ?: set.reps else set.reps
             cell(row, numBox(repVal?.toString() ?: "", if (e.timed) "s" else "reps", false, set.done) { v ->
@@ -482,6 +502,7 @@ class GymLogActivity : Activity() {
                 setOnClickListener { tick(s, e, i) }
             }, W[5])
             c.addView(row)
+            if (plates != null) c.addView(plates)
             val peak = set.hrPeak; val after = set.hrAfterRest
             if (set.done && peak != null && after != null) c.addView(tv("♥ $peak → $after (${after - peak}) in ${GymLogCalc.clock(set.restTakenSec ?: 0)}", 11.5f, GymColors.HEART).apply {
                 setPadding(ui.dp(6), 0, 0, ui.dp(2))
@@ -492,6 +513,14 @@ class GymLogActivity : Activity() {
             setOnClickListener {
                 val last = e.sets.lastOrNull { !it.warmup } ?: e.sets.lastOrNull()
                 e.sets.add(LSet("normal", last?.kg, last?.reps, last?.secs)); save(); render()
+            }
+        })
+        if (WarmupPlan.canSuggest(e) && WarmupPlan.suggest(WarmupPlan.topKg(e), gear, e.title, rig).isNotEmpty()) c.addView(tv("+ Warm-up sets: use suggestion", 13.5f, GymColors.WARN, bold = true).apply {
+            setPadding(0, ui.dp(8), 0, ui.dp(2))
+            setOnClickListener {
+                // worked out again: the weight may have been typed since
+                val sets = WarmupPlan.suggest(WarmupPlan.topKg(e), gear, e.title, rig)
+                if (sets.isEmpty()) ui.toast("No warm-up sets fit under this weight") else { WarmupPlan.insert(s, e, sets); save(); render() }
             }
         })
     }
@@ -621,10 +650,12 @@ class GymLogActivity : Activity() {
         box.addView(tv("Tick what should go into the routine for next time. The workout itself goes to Hevy exactly as you did it either way.", 12.5f, GymColors.DIM).apply { setPadding(0, ui.dp(4), 0, ui.dp(8)) })
         lateinit var saveBtn: TextView
         val title = s.routineTitle
+        val warm = ch.filter { it.kind == GymLogCalc.Kind.WARMUP }
         fun count() = ch.count { it.tickable && it.ticked }
-        fun refreshBtn() { val n = count(); saveBtn.text = if (n > 0) "Save $n change${if (n == 1) "" else "s"} to $title" else "Nothing ticked" }
+        fun refreshBtn() { val n = count(); saveBtn.text = if (n > 0) "Save $n change${if (n == 1) "" else "s"} to $title" else if (warm.isNotEmpty()) "Done, change nothing in $title" else "Nothing ticked" }
         fun tickBox(c: GymLogCalc.Change) = tv(if (c.ticked) "☑" else "☐", 20f, if (c.ticked) GymColors.GOOD else GymColors.DIM).apply { setPadding(0, 0, ui.dp(10), 0) }
         for (c in ch) {
+            if (c.kind == GymLogCalc.Kind.WARMUP) continue   // asked together, below
             if (c.kind == GymLogCalc.Kind.ORDER) {
                 val item = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL; setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(10))
@@ -660,6 +691,8 @@ class GymLogActivity : Activity() {
             } else row.addView(tv("•  " + c.text, 13.5f, GymColors.DIM), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             box.addView(row)
         }
+        if (warm.isNotEmpty()) box.addView(WarmupViews.keepCard(this, ui, warm) { refreshBtn() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(8) })
         lateinit var dlg: AlertDialog
         saveBtn = tv("", 15f, 0xFF0B0E13.toInt(), bold = true).apply {
             gravity = Gravity.CENTER; setPadding(ui.dp(12), ui.dp(14), ui.dp(12), ui.dp(14))

@@ -877,6 +877,8 @@ class SetupActivity : Activity() {
         gymStatus = TextView(this).apply { setTextColor(0xFF3DD68C.toInt()); textSize = 13f; setPadding(0, (8 * d).toInt(), 0, 0) }
         out += head("Gyms")
         out += GymSettings.block(this)
+        out += head("Warm-up sets and plates")
+        out += WarmupSettings.block(this)
         out += head("Hevy API key")
         gymKeyLabel = TextView(this).apply { setTextColor(0xFFF2F4F8.toInt()); textSize = 14.5f; setPadding(0, (6 * d).toInt(), 0, (6 * d).toInt()) }
         out += gymKeyLabel!!
