@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Navigation run screen: precise GPS in a foreground service, only while "Phone navigates" is running -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
@@ -528,6 +530,10 @@
         <service android:name=".WattsonService" android:process=":wattson" android:exported="false"
             android:foregroundServiceType="connectedDevice|microphone" />
         <receiver android:name=".WattsonUploadReceiver" android:exported="false" />
+        <!-- Navigation run screen (opened from the route map), its GPS service (only while navigating) and the check-in reminder -->
+        <activity android:name=".NavRunActivity" android:exported="false" android:launchMode="singleTop" />
+        <service android:name=".NavService" android:exported="false" android:foregroundServiceType="location" />
+        <receiver android:name=".NavCheckInReceiver" android:exported="false" />
         <receiver android:name=".SleepNudgeReceiver" android:exported="false" />
         <receiver android:name=".NotifyDismissReceiver" android:exported="false" />
         <receiver android:name=".WattsonStateReceiver" android:exported="false">
