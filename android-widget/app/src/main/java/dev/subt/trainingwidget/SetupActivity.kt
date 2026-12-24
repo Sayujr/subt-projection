@@ -179,8 +179,7 @@ class SetupActivity : Activity() {
 
     companion object {
         const val EXTRA_OPEN = "open_section"
-        private const val REQ_EXPORT = 41
-        private const val REQ_IMPORT = 42
+        private const val REQ_BACKUP = 41
         private const val REQ_LOC = 43
         private val sentToday = mutableMapOf<String, String>()
         private val sectionOpen = mutableMapOf<String, Boolean>()
@@ -257,7 +256,7 @@ class SetupActivity : Activity() {
         section("home", "Home screen", "Order of the cards on Today", false, homeOrderViews())
         section("wid", "Widgets", if (widgetMode) "This widget's graphs and period" else "Long-press a widget to change it", widgetMode || intent?.getStringExtra(EXTRA_OPEN) == "wid", listOf(galleryLink()) + groups["wid"]!! + planWidgetViews())
         section("coach", "Read-out tone", "Tone of the read-out you take to the Claude app", false, coachViews())
-        section("backup", "Backup", "Save or restore your settings and numbers", false, backupViews())
+        section("backup", "Backup", BackupAuto.sub(this), false, backupViews())
         val crashes = CrashLog.count(this)
         section("crash", "Crash reports", if (crashes == 0) "No crashes recorded" else "⚠ $crashes recorded, last ${CrashLog.lastTime(this)}", false, crashViews())
         section("dbg", "Debug log", if (DebugLog.isOn(this)) "On until you switch it off" else "Off · records requests and decisions for troubleshooting", false, debugViews())
@@ -637,14 +636,8 @@ class SetupActivity : Activity() {
     }
 
     private fun backupViews(): List<View> = listOf(
-        note("Saves your numbers, PBs, rules, widget looks and notification choices to a file you pick (Drive, Downloads…). Your API key isn't included; paste it again after restoring."),
-        smallButton("Save backup…") {
-            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
-                .putExtra(Intent.EXTRA_TITLE, "training-today-backup-${java.time.LocalDate.now()}.json"), REQ_EXPORT)
-        },
-        smallButton("Restore from backup…") {
-            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_IMPORT)
-        },
+        note("Saves everything you entered to a file you pick, by itself or by hand, and restores it. Keys and sign-ins are never saved."),
+        smallButton("Open backup ›") { startActivityForResult(Intent(this, BackupActivity::class.java), REQ_BACKUP) },
     )
 
     private fun debugViews(): List<View> {
@@ -674,25 +667,7 @@ class SetupActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == StepsCheckRun.REQ_STEPS) { sectionOpen["steps"] = true; recreate(); return }
-        val uri = data?.data ?: return
-        if (resultCode != RESULT_OK) return
-        val status = findViewById<TextView>(R.id.status)
-        val r = runCatching {
-            when (requestCode) {
-                REQ_EXPORT -> { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Backup.export(this).toByteArray()) }; "✓ Backup saved" }
-                REQ_IMPORT -> {
-                    val n = Backup.import(this, contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) })
-                    WidgetRenderer.renderAll(this)
-                    "✓ Restored $n settings. Paste your API key if it's empty, then Save."
-                }
-                else -> null
-            }
-        }
-        status.text = r.fold({ it ?: "" }, { "Couldn't ${if (requestCode == REQ_EXPORT) "save" else "restore"}: ${ErrText.shown("SetupActivity", it)}" })
-        if (requestCode == REQ_IMPORT && r.isSuccess) {
-            android.widget.Toast.makeText(this, status.text, android.widget.Toast.LENGTH_LONG).show()
-            recreate()
-        }
+        if (requestCode == REQ_BACKUP && resultCode == RESULT_OK) { sectionOpen["backup"] = true; recreate() }
     }
 
     /** Settings → Busy times: the buffers around a busy time and a link to the Busy times screen. A change redraws the widgets. */

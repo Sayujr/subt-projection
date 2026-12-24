@@ -1,56 +1,186 @@
 package dev.subt.trainingwidget
 
 import android.content.Context
-import org.json.JSONObject
+import android.content.SharedPreferences
+import org.json.JSONArray
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.util.UUID
 
 /**
- * Exports / imports your settings and entered numbers (not cached intervals.icu data, which
- * reloads by itself, and not your API key, which you paste again on a new phone).
+ * Exports and restores everything you entered in the app: settings, numbers, exact stays, trips, gyms, step marks, busy times, Wattson
+ * settings and the change log. What is in it is the allowlist in [BackupStores]; the file itself is [BackupFormat]. Never a key or a
+ * sign-in: you enter those again on a new phone, and the ones on this phone stay through a restore. Nothing here talks to intervals.icu,
+ * Hevy or Strava, and only counts and sizes are ever logged.
  */
 object Backup {
-    private const val PREFS = "training_widget"
-    /** Cached or per-device keys left out of a backup. */
-    private val SKIP_EXACT = setOf(
-        "api_key", "form_miss", "day_totals", "snapshot", "long_history", "long_history_t", "load_index", "subt", "subt_reps", "race_history", "pbs", "tt_dates",
-        "error", "refreshing_since", "history_fetched", "update_info", "update_checked", "update_dl_id", "update_dl_code", "seen_version",
-    )
-    private fun skip(k: String) = k in SKIP_EXACT || k.startsWith("notified_") ||
-        // run windows: the encrypted Rainbow key, cached forecasts, call counts and last-seen windows stay on the phone
-        k.startsWith("rw_key") || k.startsWith("hevy_key") || k.startsWith("icu_key") || k.startsWith("gym_cache") || k.startsWith("rw_cache_") || k.startsWith("rw_calls_") || k.startsWith("rw_sig_") ||
-        k.startsWith("rw_nws_") || k == "rw_chain_next"
+    private const val MAX_NAV_FILE = 2_000_000L
+    private const val MAX_NAV_ALL = 8_000_000L
 
-    fun export(ctx: Context): String {
-        val o = JSONObject().put("app", "training-today").put("version", Updater.currentName(ctx)).put("created", java.time.LocalDateTime.now().toString())
-        val v = JSONObject()
-        for ((k, value) in ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all) {
-            if (skip(k) || value == null) continue
-            val type = when (value) { is Boolean -> "b"; is Int -> "i"; is Long -> "l"; is Float -> "f"; is String -> "s"; else -> continue }
-            v.put(k, JSONObject().put("t", type).put("v", value))
-        }
-        return o.put("values", v).toString(2)
+    private fun prefs(ctx: Context, name: String): SharedPreferences = ctx.getSharedPreferences(name, Context.MODE_PRIVATE)
+    private fun fixes(ctx: Context) = File(ctx.filesDir, "fixes.json")
+    private fun gymlog(ctx: Context) = File(ctx.filesDir, "gymlog/done.json")
+    private fun told(ctx: Context) = File(ctx.filesDir, "wattson/told.json")
+    private fun nav(ctx: Context) = File(ctx.filesDir, "nav")
+
+    /** A random id of this install (says only whether a backup was made on this phone). */
+    fun install(ctx: Context): String {
+        val sp = prefs(ctx, BackupState.PREFS)
+        sp.getString("install", null)?.let { return it }
+        return UUID.randomUUID().toString().also { sp.edit().putString("install", it).commit() }
     }
 
-    /** Returns how many settings were restored. */
-    fun import(ctx: Context, json: String): Int {
-        val o = JSONObject(json)
-        require(o.optString("app") == "training-today") { "Not a Training Today backup file" }
-        val v = o.getJSONObject("values")
-        val e = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-        var n = 0
-        for (k in v.keys()) {
-            if (skip(k)) continue
-            val x = v.getJSONObject(k)
-            when (x.getString("t")) {
-                "b" -> e.putBoolean(k, x.getBoolean("v"))
-                "i" -> e.putInt(k, x.getInt("v"))
-                "l" -> e.putLong(k, x.getLong("v"))
-                "f" -> e.putFloat(k, x.getDouble("v").toFloat())
-                "s" -> e.putString(k, x.getString("v"))
-                else -> continue
+    /** The keys stored on this phone, so any value that happens to hold one is left out too. */
+    private fun secrets(ctx: Context): List<String> = listOfNotNull(
+        runCatching { Prefs.credentials(ctx)?.apiKey }.getOrNull(), runCatching { SecureKey.loadHevy(ctx) }.getOrNull(), runCatching { SecureKey.load(ctx) }.getOrNull(),
+    ) + runCatching { RouteKeys.all(ctx) }.getOrDefault(emptyList())
+
+    private fun array(f: File): JSONArray = runCatching { JSONArray(f.readText()) }.getOrDefault(JSONArray())
+
+    private fun collect(ctx: Context): BackupFormat.Data {
+        val stores = BackupStores.STORES.associate { s -> s.name to prefs(ctx, s.name).all.mapNotNull { (k, v) -> v?.let { k to it } }.toMap() }
+        val nav = LinkedHashMap<String, String>()
+        var total = 0L; var skipped = 0
+        for (g in (nav(ctx).listFiles { f -> f.name.endsWith(".gpx") } ?: emptyArray()).sortedByDescending { it.lastModified() }) {
+            val side = File(g.parentFile, g.nameWithoutExtension + ".json")
+            val size = g.length() + side.length()
+            if (size > MAX_NAV_FILE || total + size > MAX_NAV_ALL) { skipped++; continue }
+            total += size
+            for (f in listOf(g, side)) if (f.isFile) runCatching { nav[f.name] = f.readText() }
+        }
+        return BackupFormat.Data(stores, SafeFile.read(fixes(ctx)).array ?: JSONArray(), array(gymlog(ctx)), array(told(ctx)), nav, skipped)
+    }
+
+    private fun text(ctx: Context, added: Map<String, Set<String>> = emptyMap(), addedNav: Set<String> = emptySet()): String =
+        BackupFormat.encode(Updater.currentName(ctx), LocalDateTime.now(), System.currentTimeMillis(), install(ctx), collect(ctx), secrets(ctx), added, addedNav)
+
+    /** The whole backup as text. Reads files: not on the main thread for the automatic one. */
+    fun export(ctx: Context): String = text(ctx)
+
+    /** Restores [json] and returns how many settings it held. Throws [BackupFormat.BadBackup] with nothing changed when it can't be used. */
+    fun import(ctx: Context, json: String): Int = restore(ctx, BackupFormat.parse(json))
+
+    /**
+     * Puts [p] back. The state now is saved first ([undoRestore]); if anything can't be written, that state is put back and this throws.
+     * Keys on the phone stay as they are.
+     */
+    @Synchronized fun restore(ctx: Context, p: BackupFormat.Parsed): Int {
+        val same = p.install != null && p.install == install(ctx)
+        val changes = changes(ctx, p, same)
+        val newNav = p.data.nav.keys.filter { !File(nav(ctx), it).exists() }.toSet()
+        BackupSpares.keepForUndo(ctx, text(ctx, changes.mapValues { it.value.added }.filterValues { it.isNotEmpty() }, newNav))
+        try { write(ctx, p, changes) } catch (e: Exception) {
+            runCatching { undoRestore(ctx) }
+            throw e
+        }
+        DebugLog.decision(ctx, "backup: restored ${p.data.stores.values.sumOf { it.size }} settings (format ${p.format}, ${if (same) "this phone" else "another phone or an older file"})")
+        return p.data.stores.values.sumOf { it.size }
+    }
+
+    /** Puts back what the last restore replaced. False when there is nothing to undo. */
+    @Synchronized fun undoRestore(ctx: Context): Boolean {
+        val f = BackupSpares.undoFile(ctx)
+        if (!f.isFile) return false
+        val p = BackupFormat.parse(f.readText())
+        write(ctx, p, changes(ctx, p, true))
+        for (n in p.addedNav) if (BackupFormat.navName(n)) File(nav(ctx), n).delete()
+        f.delete()
+        DebugLog.decision(ctx, "backup: restore undone")
+        return true
+    }
+
+    private fun changes(ctx: Context, p: BackupFormat.Parsed, same: Boolean): Map<String, BackupFormat.Change> {
+        val out = LinkedHashMap<String, BackupFormat.Change>()
+        for ((n, file) in p.data.stores) {
+            val s = BackupStores.store(n) ?: continue
+            out[n] = BackupFormat.change(s, prefs(ctx, n).all, file, p.format >= 2, same, p.added[n].orEmpty())
+        }
+        return out
+    }
+
+    private fun write(ctx: Context, p: BackupFormat.Parsed, changes: Map<String, BackupFormat.Change>) {
+        for ((n, c) in changes) {
+            if (c.put.isEmpty() && c.remove.isEmpty()) continue
+            val e = prefs(ctx, n).edit()
+            for (k in c.remove) e.remove(k)
+            for ((k, v) in c.put) when (v) {
+                is Boolean -> e.putBoolean(k, v)
+                is Int -> e.putInt(k, v)
+                is Long -> e.putLong(k, v)
+                is Float -> e.putFloat(k, v)
+                is String -> e.putString(k, v)
+                is Set<*> -> e.putStringSet(k, HashSet(v.filterIsInstance<String>()))
             }
-            n++
+            if (!e.commit()) throw IOException("The phone couldn't save the settings")
         }
-        e.apply()
-        return n
+        if (p.format < 2) return
+        // the change log and gym log: the backup's records are added, none on the phone is lost (Undo needs them)
+        if (p.data.fixes.length() > 0) synchronized(FixLog) {
+            val now = SafeFile.read(fixes(ctx))
+            now.array?.let { a -> val m = BackupFormat.merge(a, p.data.fixes, "id", "at"); if (m.length() != a.length()) SafeFile.write(fixes(ctx), m) }
+        }
+        if (p.data.gymlog.length() > 0) synchronized(GymLogStore) {
+            replace(gymlog(ctx), BackupFormat.merge(array(gymlog(ctx)), p.data.gymlog, "st", "st").toString())
+        }
+        if (p.data.told.length() > 0 || told(ctx).exists()) replace(told(ctx), p.data.told.toString())
+        for ((n, t) in p.data.nav) File(nav(ctx), n).let { if (BackupFormat.navName(n) && !it.exists()) replace(it, t) }
     }
+
+    /** A temp file, flushed, then renamed over [f]: a kill in between leaves the old one. */
+    internal fun replace(f: File, text: String) {
+        f.parentFile?.mkdirs()
+        val t = File(f.path + ".tmp")
+        FileOutputStream(t).use { it.write(text.toByteArray(Charsets.UTF_8)); it.fd.sync() }
+        if (!t.renameTo(f)) { f.delete(); if (!t.renameTo(f)) throw IOException("The phone couldn't save a file") }
+    }
+
+    /** After a restore or its Undo: schedules, alarms and widgets follow the settings now. Slow; not on the main thread. */
+    fun refreshApp(ctx: Context) {
+        val app = ctx.applicationContext
+        runCatching { Refresh.schedulePeriodic(app, update = true) }
+        runCatching { GymSchedule.ensure(app, update = true) }
+        runCatching { RunWindowSchedule.ensure(app, update = true) }
+        runCatching { DailyRefresh.ensure(app) }
+        // the place run windows follow (a trip stop, or home): its forecast is read again when it changed
+        runCatching { TravelStore.syncLocation(app) }
+        runCatching { WidgetRenderer.renderAll(app) }
+    }
+}
+
+/** The copies kept in the app's own storage (filesDir/backups): the last [KEEP] backups, and the state before the last restore. */
+object BackupSpares {
+    const val KEEP = 4
+    private const val DIR = "backups"
+    private const val PRE = "save-"
+
+    class Spare(val file: File, val at: Long)
+
+    fun dir(ctx: Context) = File(ctx.filesDir, DIR).apply { mkdirs() }
+
+    /** Newest first. */
+    fun list(ctx: Context): List<Spare> = (dir(ctx).listFiles() ?: emptyArray()).mapNotNull { f ->
+        f.name.takeIf { it.startsWith(PRE) && it.endsWith(".json") }?.removePrefix(PRE)?.removeSuffix(".json")?.toLongOrNull()?.let { Spare(f, it) }
+    }.sortedByDescending { it.at }
+
+    /** Which copies go (pure): only the newest of a day stays, so saving often on one day keeps the older days; then the newest [KEEP]. */
+    fun drop(at: List<Long>, zone: ZoneId = ZoneId.systemDefault()): Set<Long> {
+        val days = HashSet<LocalDate>(); val keep = ArrayList<Long>()
+        for (t in at.sortedDescending()) if (keep.size < KEEP && days.add(Instant.ofEpochMilli(t).atZone(zone).toLocalDate())) keep += t
+        return at.toSet() - keep.toSet()
+    }
+
+    @Synchronized fun add(ctx: Context, text: String, at: Long = System.currentTimeMillis()) {
+        Backup.replace(File(dir(ctx), "$PRE$at.json"), text)
+        val l = list(ctx)
+        val gone = drop(l.map { it.at })
+        l.filter { it.at in gone }.forEach { it.file.delete() }
+    }
+
+    fun undoFile(ctx: Context) = File(dir(ctx), "before-restore.json")
+    fun keepForUndo(ctx: Context, text: String) = Backup.replace(undoFile(ctx), text)
 }

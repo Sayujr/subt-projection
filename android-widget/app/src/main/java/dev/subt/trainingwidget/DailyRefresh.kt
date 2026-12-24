@@ -44,6 +44,7 @@ object DailyRefresh {
         Refresh.schedulePeriodic(ctx)
         runCatching { RunWindowSchedule.ensure(ctx) }
         runCatching { GymSchedule.ensure(ctx) }
+        runCatching { BackupAuto.ensure(ctx) }
         arm(ctx)
     }
 
