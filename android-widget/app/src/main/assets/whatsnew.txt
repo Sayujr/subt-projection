@@ -1,3 +1,10 @@
+- Audiobook: the coach and navigation voice stops at once, mid-word, if your book starts playing. It waits for a real pause first, and the book resumes only after the voice has finished. ▶ Listen on the morning briefing now pauses your book too.
+- Race week: your start time, power plan and timeline are now open all 7 days before a race.
+- Race course: add a saved route, a Strava route or a GPX file to see its climbs beside your power plan. Tap a climb to split your plan there. You type the watts; the app never suggests them.
+- SubT analysis: a "Vs last time" card puts your latest session next to the last one with the same reps, with watts, heart rate and temperature.
+- Compare: tap "Compare ›" on any run or ride to see two sessions on one chart, lined up rep by rep. Long and easy runs compare too.
+- Gym: add warm-up sets before you go, your own or a suggestion. They're there when you tap Start here, with the plates for each side. At Finish, choose whether to keep them in the Hevy routine. Bar and plates: Settings › Gym.
+- Daily habits (off until you switch it on in Settings): each morning, tap what was true yesterday. Recovery › Habits shows your sleep, HRV and resting HR after yes and no days. It shows a link, not a cause.
 - Automatic backup: Settings › Backup saves what you entered (stays, trips, gyms, busy times, race week, Wattson settings) to one file you pick, such as in Google Drive. Weekly by default. Keys are never saved.
 - Restore shows what's inside a backup before anything changes, and you can undo it.
 - If a backup can't save by itself, you get one silent reminder. Tap it to save.
