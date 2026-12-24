@@ -14,6 +14,8 @@ object StepsStore {
     private const val K_FULL_AT = "full_at"
     private const val K_SYNCED_AT = "synced_at"
     private const val HISTORY_YEARS = 6L
+    private const val K_RUNS = "run_days"
+    private const val K_COUNT_RUN = "count_run_day"
 
     @Volatile private var memo: Pair<String, Map<LocalDate, Int>>? = null
 
@@ -61,6 +63,7 @@ object StepsStore {
             while (!from.isAfter(today)) {
                 val to = minOf(from.plusYears(1).minusDays(1), today)
                 runCatching { got.putAll(api.fetchSteps(from, to)) }.onSuccess { if (to == today) recentOk = true }.onFailure { ok = false }
+                syncRuns(ctx, api, from, to)
                 from = to.plusDays(1)
             }
             merge(ctx, got)
@@ -69,17 +72,86 @@ object StepsStore {
         } else {
             merge(ctx, api.fetchSteps(today.minusDays(21), today))
             sp(ctx).edit().putLong(K_SYNCED_AT, System.currentTimeMillis()).apply()
+            syncRuns(ctx, api, today.minusDays(21), today)
         }
     }
 
+    // ---------------------------------------------------------------- run steps (non-running steps, [NonRunSteps])
+
+    @Volatile private var runMemo: Pair<String, Map<LocalDate, NonRunSteps.Day>>? = null
+
+    /** The steps of each day's runs (intervals.icu's RunSteps field, or the cadence estimate). */
+    fun runDays(ctx: Context): Map<LocalDate, NonRunSteps.Day> {
+        val raw = sp(ctx).getString(K_RUNS, null) ?: return emptyMap()
+        runMemo?.let { if (it.first == raw) return it.second }
+        val m = NonRunSteps.fromJson(raw)
+        runMemo = raw to m
+        return m
+    }
+
+    /** Reads the runs of [from]..[to] from intervals.icu (read-only) and replaces the stored days of that range. A failed read keeps what was stored. */
+    private fun syncRuns(ctx: Context, api: IcuApi, from: LocalDate, to: LocalDate) {
+        runCatching {
+            val runs = api.fetchActivitiesRaw(from, to).mapNotNull { NonRunSteps.fromActivity(it) }
+            val m = NonRunSteps.replaceRange(runDays(ctx), from, to, NonRunSteps.perDay(runs))
+            sp(ctx).edit().putString(K_RUNS, NonRunSteps.toJson(m)).apply()
+        }.onFailure { DebugLog.error("run steps sync failed", it) }
+    }
+
+    /** Non-running steps of every day with a count. */
+    fun nonRunning(ctx: Context, steps: Map<LocalDate, Int> = all(ctx)): Map<LocalDate, Int> = NonRunSteps.nonRunningMap(steps, runDays(ctx))
+
+    /** "Count running steps today" (travel days): on for today only, off again tomorrow. */
+    fun countRunningToday(ctx: Context, today: LocalDate = LocalDate.now()): Boolean =
+        NonRunSteps.countRunningOn(sp(ctx).getString(K_COUNT_RUN, null), today)
+
+    fun setCountRunningToday(ctx: Context, on: Boolean) {
+        sp(ctx).edit().apply { if (on) putString(K_COUNT_RUN, LocalDate.now().toString()) else remove(K_COUNT_RUN) }.apply()
+        runCatching { PlanWidgets.renderAll(ctx) }
+    }
+
+    /** Today is a travel day ([ui]: the travel preview counts too, for drawing screens and widgets). */
+    private fun travelToday(ctx: Context, ui: Boolean): Boolean = runCatching {
+        if (ui) TravelStore.isTravellingForUi(ctx) else TravelStore.isTravelling(ctx)
+    }.getOrDefault(false)
+
+    /** Whether today's step targets count non-running steps only (a travel day without "Count running steps today"). */
+    fun nonRunTargetsToday(ctx: Context, ui: Boolean = true): Boolean =
+        NonRunSteps.useNonRunning(LocalDate.now(), LocalDate.now(), travelToday(ctx, ui), countRunningToday(ctx))
+
+    /**
+     * The steps every step target counts ([steps], default the stored counts): non-running steps on travel days (today unless "Count running
+     * steps today"), all steps at home. [ui]: today follows the travel preview too (screens and widgets; rules and notifications pass false).
+     */
+    fun forTargets(ctx: Context, steps: Map<LocalDate, Int> = all(ctx), ui: Boolean = true): Map<LocalDate, Int> {
+        val runs = runDays(ctx)
+        if (runs.isEmpty()) return steps
+        val today = LocalDate.now()
+        val todayTravel = travelToday(ctx, ui)
+        val phase = runCatching { TravelStore.phaseOf(ctx) }.getOrNull()
+        return NonRunSteps.forTargets(steps, runs, today, { d ->
+            if (d == today) todayTravel else runCatching { phase?.invoke(d) == TravelPhases.Phase.TRAVEL }.getOrDefault(false)
+        }, countRunningToday(ctx, today))
+    }
+
+    /** Today's count for the step targets ([forTargets]), or null with no count today. */
+    fun targetToday(ctx: Context, ui: Boolean = true): Int? {
+        val today = LocalDate.now()
+        val n = all(ctx)[today] ?: return null
+        return if (nonRunTargetsToday(ctx, ui)) NonRunSteps.nonRunning(n, runDays(ctx)[today]?.steps) else n
+    }
+
     /** Everything the Steps views need, worked out once. */
-    class View(val steps: Map<LocalDate, Int>, val today: LocalDate) {
+    class View(val steps: Map<LocalDate, Int>, val today: LocalDate, val runs: Map<LocalDate, NonRunSteps.Day> = emptyMap()) {
         val weeks = Steps.weeks(steps, today)
         val pace = Steps.pace(steps, today, java.time.LocalTime.now().hour)
         val weekStreaks = Steps.LINES.associateWith { Steps.weekStreak(weeks, it) }
         val dayStreaks = Steps.LINES.associateWith { Steps.dayStreak(steps, today, it) }
         val pill = Steps.pill(weeks, pace)
+        /** Non-running steps per day and their 7k day streak (the 10k streaks above stay on all steps). */
+        val nonRun = NonRunSteps.nonRunningMap(steps, runs)
+        val nonRunStreak = NonRunSteps.streak(nonRun, today)
     }
 
-    fun view(ctx: Context): View? = all(ctx).takeIf { it.isNotEmpty() }?.let { View(it, LocalDate.now()) }
+    fun view(ctx: Context): View? = all(ctx).takeIf { it.isNotEmpty() }?.let { View(it, LocalDate.now(), runDays(ctx)) }
 }

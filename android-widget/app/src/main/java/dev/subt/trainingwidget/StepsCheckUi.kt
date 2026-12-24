@@ -127,7 +127,10 @@ object StepsCheckUi {
         ui.text(c, if (StepsHcWrite.granted(a)) "Writes go to intervals.icu and Health Connect ✓" else "Writes go to intervals.icu only: Health Connect writing is off",
             12.5f, if (StepsHcWrite.granted(a)) GymColors.GOOD else GymColors.WARN, top = 2)
         if (!StepsHcWrite.granted(a)) ui.button(c, "Also fix Health Connect (allow writing steps)") { if (!StepsHcWrite.request(a)) ui.toast(HcAsk.failText()) }
-        if (mism.any { it.hc.doubled }) ui.text(c, StepsCheck.DOUBLE_HINT, 12.5f, GymColors.WARN, top = 6)
+        if (mism.any { it.hc.doubled }) {
+            val apps = mism.filter { it.hc.doubled }.flatMap { m -> StepsCheck.adders(m.hc.origins).map { StepsCheckRun.originLabel(it.first) } }.distinct()
+            ui.text(c, StepsCheck.DOUBLE_HINT + if (apps.isEmpty()) "" else " Adding steps: ${apps.joinToString(", ")}.", 12.5f, GymColors.WARN, top = 6)
+        }
 
         val table = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, ui.dp(8), 0, 0) }
         c.addView(table)
@@ -183,9 +186,9 @@ object StepsCheckUi {
                 else -> "Typed by you"
             }
             sub(ui, table, (if (was != null && was != r.icu) "was ${Steps.fmt(was)} · " else "") + "$from · ", "Undo") { confirmUndo(a, ui, fix, onChange) }
-            // the app's day record only wins when Training Today is first in Health Connect's Steps priority; otherwise it adds on top
+            // Health Connect's total still differs: name the apps adding steps that day (its origins)
             if (StepsHcWrite.granted(a) && hcN != null && hcN != r.icu && !(r.hc.garmin && hcN == r.hc.count))
-                ui.text(table, "Health Connect shows ${Steps.fmt(hcN)}: something is adding on top. Check Health Connect › Steps › App priority (Garmin first) · Open ›", 12f, GymColors.WARN)
+                ui.text(table, StepsCheck.addingOnTop(hcN, r.hc.origins) { StepsCheckRun.originLabel(it) } + " · Open ›", 12f, GymColors.WARN)
                     .setOnClickListener { openHc(a, ui) }
             return
         }
@@ -201,7 +204,8 @@ object StepsCheckUi {
         val srcs = r.hc.origins.keys.joinToString(", ") { StepsCheckRun.originLabel(it) }
         when {
             doubled && r.noGarmin -> ui.text(table, "No Garmin · Health Connect counts twice ($srcs) · Open ›", 12f, GymColors.BAD).setOnClickListener { openHc(a, ui) }
-            doubled && (mis || r.fixable) -> ui.text(table, "Health Connect ≈ 2× Garmin: counted twice · Open ›", 12f, GymColors.BAD).setOnClickListener { openHc(a, ui) }
+            doubled && (mis || r.fixable) -> ui.text(table, "Health Connect ≈ 2× Garmin: counted twice" +
+                (StepsCheck.addersText(r.hc.origins) { StepsCheckRun.originLabel(it) }?.let { " ($it)" } ?: "") + " · Open ›", 12f, GymColors.BAD).setOnClickListener { openHc(a, ui) }
             r.fixable -> ui.text(table, "${if (r.hc.count < r.icu) "−" else "+"}${Steps.fmt(kotlin.math.abs(r.icu - r.hc.count))} · tap the right number", 12f, GymColors.FAINT)
             r.noGarmin -> ui.text(table, "No Garmin · " + srcs.ifEmpty { "tap intervals.icu's number to keep it" }, 12f, GymColors.FAINT)
         }
