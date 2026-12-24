@@ -14,6 +14,8 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 
 /** The backup file and the automatic backup's rules (pure). Every value here is made up. */
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [34])
 class BackupFormatTest {
     private val F = BackupFormat
     private val now = LocalDateTime.of(2030, 1, 6, 3, 10)

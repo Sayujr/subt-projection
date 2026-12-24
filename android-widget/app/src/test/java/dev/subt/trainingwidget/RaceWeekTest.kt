@@ -14,6 +14,8 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 
 /** Race week's rules, with an invented race on Sunday 14 March 2027 and made-up numbers. */
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [34])
 class RaceWeekTest {
     private val race = LocalDate.of(2027, 3, 14)
     private fun at(daysBefore: Long, h: Int = 12, m: Int = 0): LocalDateTime = race.minusDays(daysBefore).atTime(h, m)
