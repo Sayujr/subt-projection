@@ -83,12 +83,11 @@ class ReviewFixesTest {
     }
 
     @Test fun firstDownloadQuestion() {
-        val S = MechDataWarn.Step
-        assertEquals(S.GO, MechDataWarn.step(firstLoad = true, mobile = false, choice = null, tapped = false))
-        assertEquals(S.GO, MechDataWarn.step(firstLoad = false, mobile = true, choice = null, tapped = false))
-        assertEquals(S.ASK, MechDataWarn.step(firstLoad = true, mobile = true, choice = null, tapped = false))
-        assertEquals(S.GO, MechDataWarn.step(firstLoad = true, mobile = true, choice = true, tapped = false))
-        assertEquals(S.WAIT, MechDataWarn.step(firstLoad = true, mobile = true, choice = false, tapped = false))
-        assertEquals("Refresh asks again", S.ASK, MechDataWarn.step(firstLoad = true, mobile = true, choice = false, tapped = true))
+        assertEquals(MechDataWarn.Step.GO, MechDataWarn.step(firstLoad = true, mobile = false, choice = null, tapped = false))
+        assertEquals(MechDataWarn.Step.GO, MechDataWarn.step(firstLoad = false, mobile = true, choice = null, tapped = false))
+        assertEquals(MechDataWarn.Step.ASK, MechDataWarn.step(firstLoad = true, mobile = true, choice = null, tapped = false))
+        assertEquals(MechDataWarn.Step.GO, MechDataWarn.step(firstLoad = true, mobile = true, choice = true, tapped = false))
+        assertEquals(MechDataWarn.Step.WAIT, MechDataWarn.step(firstLoad = true, mobile = true, choice = false, tapped = false))
+        assertEquals("Refresh asks again", MechDataWarn.Step.ASK, MechDataWarn.step(firstLoad = true, mobile = true, choice = false, tapped = true))
     }
 }
