@@ -47,6 +47,8 @@ class BodyClockScreensTest {
     @Before fun setUp() {
         ctx = ApplicationProvider.getApplicationContext()
         Fixture.seed(ctx)
+        // no planned runs unless a test adds them: a hard one would bring its own card
+        Prefs.saveSnapshot(ctx, Fixture.snapshot().copy(week = emptyList(), ahead = emptyList()), 400)
         for (p in listOf("body_clock", "answered_cards", "travel")) ctx.getSharedPreferences(p, Context.MODE_PRIVATE).edit().clear().commit()
         clock(today, 8)
     }
