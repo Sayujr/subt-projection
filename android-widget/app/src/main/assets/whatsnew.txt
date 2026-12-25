@@ -1,4 +1,5 @@
 - SubT analysis: medians, trends and sessions per week now use the last 5 weeks, as the labels say. They used about 18 months before, so your numbers will change. "Vs last time" still looks through your full history.
+- Fixed: the long-run Boost card could also refresh Today over and over with no signal on the days before a long run.
 - Audiobook: the coach and navigation voice stops at once, mid-word, if your book starts playing. It waits for a real pause first, and the book resumes only after the voice has finished. ▶ Listen on the morning briefing now pauses your book too.
 - Race week: your start time, power plan and timeline are now open all 7 days before a race.
 - Race course: add a saved route, a Strava route or a GPX file to see its climbs beside your power plan. Tap a climb to split your plan there. You type the watts; the app never suggests them.

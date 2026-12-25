@@ -285,6 +285,7 @@ class BoostReceiver : BroadcastReceiver() {
 /** The card on Today (Fri, Sat and Tue): the same choice as the notification, with all three options, then the result and Undo. */
 object LongBoostUi {
     @Volatile private var loading = false
+    @Volatile private var failedAt = 0L
 
     private fun px(a: Activity, v: Int) = (v * a.resources.displayMetrics.density).toInt()
 
@@ -307,10 +308,13 @@ object LongBoostUi {
         if (o == null || stale) {
             // read the run in the background once (the snapshot says whether that day has a long run at all), then draw again
             val planned = Prefs.snapshot(a)?.week.orEmpty().any { it.date == day.toString() && it.status == WorkoutStatus.PLANNED && LongBoost.isLongRun(it.name, it.type) }
-            if ((planned || o != null) && !loading && stale) {
+            // after a failed read (no signal) it waits before the next try: the redraw below would otherwise start it again at once
+            if ((planned || o != null) && !loading && GymSync.autoDue(stale, failedAt, System.currentTimeMillis())) {
                 loading = true
                 Thread {
                     runCatching { LongBoostRun.prepare(a.applicationContext, today) }
+                    val still = System.currentTimeMillis() - BoostStore.checkedAt(a, day) > 3 * 3_600_000L
+                    failedAt = if (still) System.currentTimeMillis() else 0L
                     loading = false
                     a.runOnUiThread { if (!a.isFinishing) onChange() }
                 }.start()
