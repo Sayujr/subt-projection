@@ -102,6 +102,8 @@ object NotifySettings {
             example = "Stryd CP is 12 W above yours\nStryd 363 W · intervals.icu 351 W.\nYour setting is not changed."),
         Cat("mech_monthly", "Monthly mechanics report", "On the 1st of each month (never in quiet hours): last month's running mechanics in two lines, with Open report and Share", true, 9 * 60 + 10, group = G_OTHER,
             example = "December mechanics report\nSpring 39% → 45% · Hold 42% · form 31.3%\nBest: smoother form. Watch: slip point earlier."),
+        Cat("shoe_miles", "Shoes past your miles", "One silent notice when a pair passes the miles you set for it in Mechanics › Shoes", true, null, group = G_OTHER,
+            example = "Daily pair: past 400 mi\n402 mi (647 km) so far. You asked to be told."),
         // ---- Travel mode (only while a trip is on) and steps
         Cat("travel_plan", "Travel: plan for tomorrow", "The evening before each travel day: mark the busy parts, get run suggestions (nothing is written until you tap Save)", true, 20 * 60,
             group = G_OTHER, example = "What's the plan for tomorrow?"),
@@ -128,7 +130,7 @@ object NotifySettings {
     /** Added later (default on); kept apart from [NEW_KEYS] so other additions merge cleanly. */
     private val BOOST_KEYS = setOf("boost")
     /** Stryd CP alert and monthly mechanics report (default on). */
-    private val MECH_NOTIFY_KEYS = setOf("stryd_cp", "mech_monthly")
+    private val MECH_NOTIFY_KEYS = setOf("stryd_cp", "mech_monthly", "shoe_miles")
     /** The load chooser's reminder (default on); its own set so other additions merge cleanly. */
     private val LOAD_PICK_KEYS = setOf("load_pick")
 

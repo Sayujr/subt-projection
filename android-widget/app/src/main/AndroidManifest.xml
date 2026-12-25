@@ -540,6 +540,7 @@
         <activity android:name=".CompareActivity" android:exported="false" />
         <activity android:name=".RouteMapActivity" android:exported="false" />
         <activity android:name=".MechanicsActivity" android:exported="false" />
+        <activity android:name=".ShoesActivity" android:exported="false" />
         <activity android:name=".BackupActivity" android:exported="false" />
         <activity android:name=".LongRunActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".GymLogActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />

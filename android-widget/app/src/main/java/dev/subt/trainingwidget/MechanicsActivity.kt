@@ -408,7 +408,8 @@ class MechanicsActivity : Activity() {
         val list = MechMath.shoes(all, p0, data?.gear.orEmpty(), data?.gearKm.orEmpty())
         val c = card()
         ui.label(c, "Shoes", "Shoes from intervals.icu gear (names from your gear list). Ground time and impact at the same power: each shoe's first 5 runs against its last 5.")
-        if (list.isEmpty()) { ui.text(c, "No shoes on your runs in intervals.icu (or under 3 runs each).", 13f, GymColors.DIM, top = 4); return }
+        fun more() = ui.text(c, "All shoes and miles ›", Ui.BODY, GymColors.LINK, top = 10).setOnClickListener { ShoesActivity.open(this) }
+        if (list.isEmpty()) { ui.text(c, "No shoes on your runs in intervals.icu (or under 3 runs each).", 13f, GymColors.DIM, top = 4); more(); return }
         for (s in list.take(4)) {
             ui.text(c, s.name, 15f, GymColors.TEXT, bold = true, top = 8)
             ui.text(c, "${s.runs} runs" + (s.km?.let { " · ${MechMath.miKm(it)} in all" } ?: ""), 12.5f, GymColors.DIM)
@@ -420,6 +421,7 @@ class MechanicsActivity : Activity() {
                 .mapNotNull { r -> val d = r.day ?: return@mapNotNull null; r.at(MechMath.M.GCT, p0)?.let { MechLine.Pt(d, it, "${s.name.take(22)} · ${r.name.take(22)}") { openRun(r) } } }
             if (pts.size >= 3) c.addView(MechLine(this, pts, GymColors.LINK, "ms", 0), lp(90, 4))
         }
+        more()
     }
 
     private fun stride(runs: List<MechMath.Run>) {

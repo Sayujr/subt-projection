@@ -82,6 +82,8 @@ object BackupStores {
         Store("travel_writes", default = Keep.GUARD),                                     // walks already added to intervals.icu, the saved plan
         Store("travel_removed", default = Keep.GUARD),                                    // sessions a trip took off the calendar, for Undo
         Store("busy_times"),
+        // the miles you want to be told at, per pair; the list itself is read again from intervals.icu
+        Store("shoes", default = Keep.SKIP, rules = rules(Keep.ADD to listOf("at_*", "told_*"))),
         Store("body_clock", rules = rules(Keep.ADD to listOf("c_*"))),                    // the time zone plan: wake and bed times, switches, short-trip answers
         // the switch, the list and a_<day> answers; an older backup without them leaves the phone's as they are
         Store("habits", default = Keep.ADD),

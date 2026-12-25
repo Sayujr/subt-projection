@@ -113,6 +113,7 @@ object NotifyChannels {
         177 -> REPORTS                            // long-run report
         191 -> REPORTS                            // Stryd CP above yours
         192 -> REPORTS                            // monthly mechanics report
+        193 -> REPORTS                            // shoes past the miles you set ([ShoesNotify.NOTIFY_ID])
         195 -> REPORTS                            // backup due, or not saved for 14 days
         // Motivation
         81, 82, 89 -> MOTIVATION                  // lift progress, why it matters, missed-day recovery
@@ -151,7 +152,7 @@ object NotifyChannels {
     /** Every notification id the app posts today (see [channelOrNull]). */
     val KNOWN_IDS: List<Int> = listOf(1, 2, 3, 4, 5, 6, 7, 8, 20, 21, 22, 23, 24, 25, 40, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69,
         70, 71, 72, 73, 74, 75, 76, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121,
-        130, 131, 140, 141, 150, 160, 161, 177, 178, 191, 192, 195, 0x4E41, 0x4E44, 0x4E45, 0x4E51)
+        130, 131, 140, 141, 150, 160, 161, 177, 178, 191, 192, 193, 195, 0x4E41, 0x4E44, 0x4E45, 0x4E51)
 
     /** The old channels whose types now go out on [newChannel]. */
     fun sourcesOf(newChannel: String): List<String> =
