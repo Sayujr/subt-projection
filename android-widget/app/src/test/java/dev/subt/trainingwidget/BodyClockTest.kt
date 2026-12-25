@@ -99,6 +99,14 @@ class BodyClockTest {
         // home as a stop of the trip gives the same plan
         val listed = legs(trip(stop(d0, 8, "America/New_York"), stop(d0.plusDays(9), 0, "America/Los_Angeles", city = "Town A, ST")))
         assertEquals(listOf(180, -180), listed.map { it.gap }); assertTrue(listed[1].toHome)
+        // an evening flight home without an arrival time, and "I'm home" tapped that same day: the plan starts the next morning
+        val night = trip(stop(d0, 8, "America/Los_Angeles"), stop(d0.plusDays(9), 0, "America/New_York", "21:00", null, "Town A, ST"))
+        for (on in listOf(null, d0.plusDays(9), d0.plusDays(10))) {
+            val back = legs(night, homeOn = on, home = east)
+            assertEquals(listOf(-180, 180), back.map { it.gap })
+            assertEquals(d0.plusDays(10), back[1].days.first().date)
+            assertEquals("Your body is 3 h behind home time", B.behind(back[1], back[1].days.first()))
+        }
         // back before the body had shifted by 3 hours: nothing to undo
         assertEquals(1, legs(t, homeOn = d0.plusDays(2)).size)
     }

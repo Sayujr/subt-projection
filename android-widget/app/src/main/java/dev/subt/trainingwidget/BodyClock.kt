@@ -131,8 +131,10 @@ object BodyClock {
         var zone = homeZone; var from = "home"
         val home = homeOn?.takeIf { !it.isBefore(trip.start) }
         for (s in trip.stops.sortedBy { it.from }) {
-            if (home != null && !s.from.isBefore(home)) break
+            if (home != null && s.from.isAfter(home)) break
             val z = s.zone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: continue
+            // "I'm home" tapped on the day of the flight home: that flight still counts, any other stop from that day on doesn't
+            if (home == s.from && offset(z, at(home, 0, homeZone)) != offset(homeZone, at(home, 0, homeZone))) break
             // the same times as the run windows on a move day ([MoveSplit]); an arrival before the departure is the next morning
             val dep = at(s.from, Travel.minuteOf(s.depart) ?: MoveSplit.DEFAULT_DEPART, zone)
             val arr = Travel.minuteOf(s.arrive)?.let { m -> at(s.from, m, z).let { if (it.isBefore(dep)) at(s.from.plusDays(1), m, z) else it } } ?: dep
