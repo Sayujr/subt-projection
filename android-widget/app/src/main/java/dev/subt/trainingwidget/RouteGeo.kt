@@ -118,8 +118,8 @@ object RGeo {
     }
 
     /** Strava's global heatmap (running, dark, hot) centred on [lat]/[lon], rounded to 3 decimals; opened in the browser. */
-    fun heatmapUrl(lat: Double, lon: Double, zoom: Int): String =
-        "https://www.strava.com/maps/global-heatmap?style=dark&sport=Run&gColor=hot&gOpacity=100#${zoom.coerceIn(14, 16)}/${fmt3(lat)}/${fmt3(lon)}"
+    fun heatmapUrl(lat: Double, lon: Double, zoom: Int, sport: String = "Run"): String =
+        "https://www.strava.com/maps/global-heatmap?style=dark&sport=$sport&gColor=hot&gOpacity=100#${zoom.coerceIn(14, 16)}/${fmt3(lat)}/${fmt3(lon)}"
 
     /** Google Maps turn-by-turn to [lat]/[lon] (the join point, not the stay): walking or driving. */
     fun mapsNavUri(lat: Double, lon: Double, drive: Boolean): String =

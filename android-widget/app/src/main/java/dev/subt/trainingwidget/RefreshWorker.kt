@@ -90,6 +90,7 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         runCatching { LongRunNotify.checkIfDue(ctx) }.onFailure { DebugLog.error("long-run notice failed", it) }
         runCatching { StrydCpAlert.checkIfDue(ctx) }.onFailure { DebugLog.error("Stryd CP alert failed", it) }
         runCatching { ShoesNotify.checkIfDue(ctx) }.onFailure { DebugLog.error("shoe miles notice failed", it) }
+        runCatching { HikeNotify.checkIfDue(ctx) }.onFailure { DebugLog.error("hikes reminder failed", it) }
         runCatching { MechMonthlyNotify.checkIfDue(ctx) }.onFailure { DebugLog.error("monthly mechanics notice failed", it) }
         runCatching { BackupAuto.notifyIfDue(ctx) }.onFailure { DebugLog.error("backup notice failed", it) }
         runCatching { RaceMorning.run(ctx) }.onFailure { DebugLog.error("race morning notification failed", it) }
@@ -133,6 +134,7 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         }
         // Travel mode (the itinerary note, the place run windows follow) and step counts: read-only on intervals.icu
         runCatching { TravelStore.sync(ctx, creds, force = force) }.onFailure { DebugLog.error("travel sync failed", it) }
+        if (creds != null) runCatching { HikeStore.sync(ctx, creds, force) }.onFailure { DebugLog.error("hikes note not read", it) }
         if (creds != null) runCatching { StepsStore.sync(ctx, creds) }.onFailure { DebugLog.error("steps sync failed", it) }
         healthConnect(ctx, force)
         // walks from steps of the last 7 days: their activities and planned runs, read only, only while a day may be due

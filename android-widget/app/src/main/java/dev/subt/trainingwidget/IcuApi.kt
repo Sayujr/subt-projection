@@ -750,12 +750,12 @@ class IcuApi(private val creds: Credentials) {
         return out
     }
 
-    /** The "Travel itinerary" NOTE events from [start] to [end] (date, event id, description, version = updated time + text hash), oldest first. Read-only. */
-    fun fetchItineraryNotes(start: LocalDate, end: LocalDate): List<TravelSync.Note> {
+    /** The NOTE events called [name] ("Travel itinerary", or "Hikes" for [HikeStore]) from [start] to [end] (date, event id, description, version = updated time + text hash), oldest first. Read-only. */
+    fun fetchItineraryNotes(start: LocalDate, end: LocalDate, name: String = TravelStore.NOTE_NAME): List<TravelSync.Note> {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
         val arr = runCatching { getArray("/athlete/$ath/events", mapOf("oldest" to start.toString(), "newest" to end.toString(), "category" to "NOTE")) }
             .getOrElse { if (it is AuthException) throw it; getArray("/athlete/$ath/events", mapOf("oldest" to start.toString(), "newest" to end.toString())) }
-        return arr.objects().filter { it.optString("category") == "NOTE" && it.optString("name").trim().equals(TravelStore.NOTE_NAME, ignoreCase = true) && it.has("id") && !it.isNull("id") }
+        return arr.objects().filter { it.optString("category") == "NOTE" && it.optString("name").trim().equals(name, ignoreCase = true) && it.has("id") && !it.isNull("id") }
             .map {
                 val text = if (it.isNull("description")) "" else it.optString("description")
                 val upd = if (it.isNull("updated")) "" else it.optString("updated")

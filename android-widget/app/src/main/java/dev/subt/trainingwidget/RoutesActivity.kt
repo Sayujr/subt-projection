@@ -42,6 +42,10 @@ class RoutesActivity : Activity() {
 
         /** Live location for this session only (never stored). */
         @Volatile private var liveFix: LL? = null
+        private const val HOME = "home"
+        private const val OTHER = "other"
+        /** "Other place…", for this session only: its name and where it is. */
+        @Volatile private var otherAt: Pair<String, LL>? = null
     }
 
     private lateinit var ui: GymUi
@@ -111,7 +115,54 @@ class RoutesActivity : Activity() {
     private fun place(): RouteInputs.Place? = when (val s = sel) {
         null -> null
         RouteInputs.LIVE -> liveFix?.let { RouteInputs.Place(RouteInputs.liveKey(it), "Live", null, LocalDate.now()) }
+        // home (about 1 km, as in Run windows) or a place you looked up: worked out like Live, from their own point
+        HOME -> HikeFinder.home(this)?.let { RouteInputs.Place(RouteInputs.liveKey(it.at), "Home", null, LocalDate.now()) }
+        OTHER -> otherAt?.let { RouteInputs.Place(RouteInputs.liveKey(it.second), it.first, null, LocalDate.now()) }
         else -> places.firstOrNull { it.key == s }
+    }
+
+    /** Where a place without a trip stop starts from. */
+    private fun fixFor(): LL? = when (sel) { HOME -> HikeFinder.home(this)?.at; OTHER -> otherAt?.second; else -> liveFix }
+
+    /** The input for [p]; the words under "From" say home or the place's name instead of "Live location". */
+    private fun inputFor(ctx: Context, p: RouteInputs.Place): RouteEngine.Input? = RouteInputs.build(ctx, p, fixFor(), nightOverride, runMin, allTimes = timeMode == TimeMode.ALL)
+
+    /** Where hikes are looked for: the place chosen here, else where you are on your trip, else home. */
+    private fun hikeBase(): HikeBase? {
+        val p = place()
+        return when {
+            p == null -> HikeFinder.baseOn(this, LocalDate.now())
+            p.stop != null -> HikeFinder.stop(this, p.stop)
+            sel == HOME -> HikeFinder.home(this)
+            else -> fixFor()?.let { HikeBase(if (sel == OTHER) p.label else "Where you are", it, false) }
+        }
+    }
+
+    private fun hikes() {
+        val b = runCatching { hikeBase() }.getOrNull() ?: return
+        runCatching { HikeUi.routesCard(this, col, b) { if (detail == null) render() } }.onFailure { DebugLog.error("routes: hikes", it) }
+    }
+
+    /** "Other place…": a town or address, for this session only. */
+    private fun otherPlace() {
+        val et = EditText(this).apply {
+            hint = "Town, park or address"; setTextColor(GymColors.TEXT); setHintTextColor(GymColors.FAINT); isSingleLine = true
+            setBackgroundResource(R.drawable.input_bg); setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
+        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(20), ui.dp(8), ui.dp(20), 0); addView(et) }
+        AlertDialog.Builder(this).setTitle("Routes near").setView(box).setNegativeButton("Cancel", null).setPositiveButton("Search") { _, _ ->
+            val q = et.text.toString().trim()
+            if (q.isEmpty()) return@setPositiveButton
+            ui.toast("Searching…")
+            Thread {
+                val l = runCatching { LocPrompt.search(this, q) }.getOrDefault(emptyList()).take(6)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    fun use(x: LocPrompt.Place) { otherAt = x.label.substringBefore(',').trim() to LL(x.lat, x.lon); sel = OTHER; out = null; runMin = null; compute() }
+                    when (l.size) { 0 -> ui.toast("Nothing found for \"$q\""); 1 -> use(l[0]); else -> AlertDialog.Builder(this).setTitle("Which one?").setItems(l.map { it.label }.toTypedArray()) { _, i -> use(l[i]) }.show() }
+                }
+            }.start()
+        }.show()
     }
 
     /**
@@ -121,7 +172,7 @@ class RoutesActivity : Activity() {
      */
     private fun compute() {
         val p = place() ?: run { render(); return }
-        val input = RouteInputs.build(this, p, liveFix, nightOverride, runMin, allTimes = timeMode == TimeMode.ALL) ?: run { error = "This stop has no place yet"; render(); return }
+        val input = inputFor(this, p) ?: run { error = "This stop has no place yet"; render(); return }
         val my = ++gen
         loading = true; refining = false; error = null
         render()
@@ -142,7 +193,7 @@ class RoutesActivity : Activity() {
                 if (o.speed == null) {
                     runCatching { RoutePace.fetchFallback(applicationContext) }
                     if (RoutePace.speed(applicationContext) != null)
-                        RouteInputs.build(applicationContext, p, liveFix, nightOverride, runMin, allTimes = timeMode == TimeMode.ALL)?.let { RouteEngine.run(applicationContext, it) } ?: o
+                        inputFor(applicationContext, p)?.let { RouteEngine.run(applicationContext, it) } ?: o
                     else o
                 } else o
             }
@@ -198,14 +249,19 @@ class RoutesActivity : Activity() {
         for (pl in places) row.addView(ui.chip(pl.label, sel == pl.key) { if (sel != pl.key) { sel = pl.key; out = null; runMin = null; compute() } },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = ui.dp(6) })
         row.addView(ui.chip("Live ◎", sel == RouteInputs.LIVE) { useLive() })
+        fun gap() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = ui.dp(6) }
+        if (HikeFinder.home(this) != null) row.addView(ui.chip("Home", sel == HOME) { if (sel != HOME) { sel = HOME; out = null; runMin = null; compute() } }, gap())
+        otherAt?.let { (n, _) -> row.addView(ui.chip(n, sel == OTHER) { if (sel != OTHER) { sel = OTHER; out = null; runMin = null; compute() } }, gap()) }
+        row.addView(ui.chip("Other place…", false) { otherPlace() }, gap())
         col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row); setPadding(0, 0, 0, ui.dp(6)) })
         ui.text(col, "My Strava routes ›", 13.5f, GymColors.LINK).apply { setPadding(ui.dp(4), 0, 0, ui.dp(8)); setOnClickListener { StravaRoutesActivity.open(this@RoutesActivity) } }
 
         if (p == null) {
-            ui.text(ui.card(col), if (places.isEmpty()) "No trip stop with a place yet. Tap Live ◎ to use where you are now." else "Pick a stop above.", 14f, GymColors.DIM)
+            ui.text(ui.card(col), if (places.isEmpty()) "No trip stop with a place yet. Tap Home, Live ◎ (where you are now) or Other place…" else "Pick a stop above.", 14f, GymColors.DIM)
+            hikes()
             return
         }
-        val input = o?.input ?: RouteInputs.build(this, p, liveFix, nightOverride, runMin, allTimes = timeMode == TimeMode.ALL)
+        val input = o?.input ?: inputFor(this, p)
         if (input != null) {
             val win = if (input.windowKnown) RGeo.hhmm(minOfDay(input.startMs)) + "–" + RGeo.hhmm(minOfDay(input.endMs)) else "no window yet (07:00 shown)"
             val cloud = o?.cloudPct?.let { if (it >= 80) "cloudy $it%" else if (it <= 25) "clear" else "cloud $it%" }
@@ -216,7 +272,7 @@ class RoutesActivity : Activity() {
         // from
         val fb = box(col, RouteColors.BLUE_BG, RouteColors.LINK)
         val fr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        fr.addView(TextView(this).apply { text = "From: ${input?.from ?: "—"}"; textSize = 14.5f; setTextColor(GymColors.TEXT) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        fr.addView(TextView(this).apply { text = "From: ${if (sel == HOME) "home (about 1 km)" else if (sel == OTHER) "${p.label} (approximate)" else input?.from ?: "—"}"; textSize = 14.5f; setTextColor(GymColors.TEXT) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         if (p.stop != null) fr.addView(TextView(this).apply { text = "Set stay ›"; textSize = 13.5f; setTextColor(GymColors.LINK); setPadding(ui.dp(8), ui.dp(4), 0, ui.dp(4)); setOnClickListener { setStay(p) } })
         fb.addView(fr)
         if (sel != RouteInputs.LIVE) ui.text(fb, "use live location ›", 13f, GymColors.LINK, top = 4).setOnClickListener { useLive() }
@@ -257,7 +313,7 @@ class RoutesActivity : Activity() {
                     "Parks closed at night, unlit trails and routes nobody runs are left out.\n\nChange the order in Settings → Routes.").setPositiveButton("OK", null).show() }
         }
 
-        if (o == null) return
+        if (o == null) { hikes(); return }
         o.note?.takeIf { o.picks.isNotEmpty() }?.let { ui.text(ui.card(col), it, 13.5f, GymColors.DIM) }
         if (o.speed == null) ui.text(col, "Easy pace unknown: no recent easy runs in intervals.icu, so turn distances and run-in aren't shown.", 12.5f, GymColors.WARN).apply { setPadding(ui.dp(4), 0, 0, ui.dp(8)) }
         if (o.picks.isEmpty()) emptyCard(p)
@@ -280,6 +336,7 @@ class RoutesActivity : Activity() {
             val why = o.excluded.groupBy { it.second }.entries.joinToString("; ") { (w, l) -> "$w: " + l.take(2).joinToString(", ") { it.first.name } }
             ui.text(b, "Not suggested in the dark — $why", 13f, GymColors.BAD)
         }
+        hikes()
         ui.text(col, "Map data © OpenStreetMap contributors" + (if (o.popularityKnown) " · popularity: Strava segments" else "") + (if (o.orsUsed) " · access: openrouteservice.org" else "") +
             (o.paceFrom?.let { " · pace: $it" } ?: ""), 11.5f, GymColors.FAINT, top = 4).apply { setPadding(ui.dp(4), 0, 0, 0) }
     }

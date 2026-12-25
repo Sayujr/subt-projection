@@ -10,6 +10,7 @@ object HomeOrder {
         "habits" to "Yesterday's habits (mornings)",
         "today" to "Today (workouts, Fitness chart)",
         "power" to "Today's power targets",
+        "hikes" to "Hikes (trips, and weekends you ask for)",
         "window" to "Best run window",
         "busy" to "Busy today (times you can't run)",
         "boost" to "Long-run boost (Fri, Sat, Tue)",
@@ -20,11 +21,11 @@ object HomeOrder {
         "checklist" to "This week's checklist",
         "streak" to "Streak",
     )
-    val DEFAULT = listOf("verdict", "habits", "today", "power", "window", "busy", "boost", "coach", "gym", "deviations", "recent", "checklist", "streak")
+    val DEFAULT = listOf("verdict", "habits", "today", "power", "window", "busy", "hikes", "boost", "coach", "gym", "deviations", "recent", "checklist", "streak")
     private const val K = "home_order"
 
-    /** The order; the habits card is only in it while Settings › Daily habits is on. */
-    fun load(ctx: Context): List<String> = saved(ctx).let { if (HabitsStore.on(ctx)) it else it - "habits" }
+    /** The order; the habits card is only in it while Settings › Daily habits is on, the hikes card only on its days ([HikeStore.onToday]). */
+    fun load(ctx: Context): List<String> = saved(ctx).let { if (HabitsStore.on(ctx)) it else it - "habits" }.let { if (HikeStore.onToday(ctx)) it else it - "hikes" }
 
     /** Saved order; cards added in later versions are appended in their default place, unknown keys dropped. */
     private fun saved(ctx: Context): List<String> {

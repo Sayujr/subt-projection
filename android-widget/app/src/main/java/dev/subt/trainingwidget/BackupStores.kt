@@ -87,6 +87,8 @@ object BackupStores {
         Store("body_clock", rules = rules(Keep.ADD to listOf("c_*"))),                    // the time zone plan: wake and bed times, switches, short-trip answers
         // the switch, the list and a_<day> answers; an older backup without them leaves the phone's as they are
         Store("habits", default = Keep.ADD),
+        // saved hikes and plans, the rule for a long drive, when Today shows them; the note is read again
+        Store("hikes", rules = rules(Keep.SKIP to listOf("note_*"))),
         Store("phases", rules = rules(Keep.ADD to listOf("pre_trip_fit*"))),
         Store("long_run", rules = rules(Keep.ADD to listOf("stomach_*", "skip_*"),
             Keep.SKIP to listOf("runs_at", "engine", "engine_at", "notify_checked", "notified", "notify_init"))),

@@ -552,6 +552,7 @@
         <activity android:name=".CompareActivity" android:exported="false" />
         <activity android:name=".RouteMapActivity" android:exported="false" />
         <activity android:name=".RoutePhotoActivity" android:exported="false" />
+        <activity android:name=".HikesActivity" android:exported="false" />
         <activity android:name=".MechanicsActivity" android:exported="false" />
         <activity android:name=".ShoesActivity" android:exported="false" />
         <activity android:name=".BackupActivity" android:exported="false" />

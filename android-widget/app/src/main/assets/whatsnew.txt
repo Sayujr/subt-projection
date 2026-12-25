@@ -1,3 +1,15 @@
+- Hikes (☰ More › Hikes): hikes for this weekend, for each town of your trip, and the ones you saved. Every hike shows the drive time and distance, up to 2 hours away. Further away needs a better rating; you can change that rule on the page.
+- Ratings, reviews and closures come from AllTrails through a note called "Hikes" in intervals.icu, which Claude can fill for you. Without one, you see named trails from OpenStreetMap, without ratings.
+- Pick by kids, stroller, short, shade, waterfall, beach or no closures, and sort by worth the drive, closest, best rated, kids, shade or shortest.
+- The better day: Saturday or Sunday, from the weather, sunset and the runs you have planned.
+- Your day for a hike: set the start, when to be back and extra time with kids. You see when to leave, when you're back, the time to spare and the total distance on foot and by car. Save the plan, open the drive in Google Maps, or add the hike to intervals.icu (it asks first, with undo).
+- Shade through the day for a hike, from the trees on the map, and playgrounds, zoos, trains, beaches and ice cream near it that you can add to your day.
+- On a trip: hikes on the way between two towns, with how much longer the drive gets.
+- Hikes on Today while you travel. For normal weekends, switch on This weekend, Next weekend or Every weekend at the bottom of the Hikes page. A Friday reminder is there too, off until you switch it on.
+- Routes: Home and Other place… next to Live, so it works without a trip, and "Worth a hike" under the runs.
+- Route map: a full-screen button (the four corners). Back or ✕ closes it.
+- Route map: street and trail names along the lines, more as you zoom in. Tap one for its type, surface, where it is on your route and the climb. Switch them off in Layers.
+- Route map: Popular runs in Layers colours the stretches many people run, from Strava. Tap one to make a route from it.
 - On a move day the app now changes town by itself. When you leave, Today, the weather, run times and routes switch to the next town. It uses the time in your trip note, or 12:00 when there is none. "See (town) now ›" and "Still in (town)? ›" correct it.
 - Trip note: end a stop's line with "@ street, city" and the app sets your exact stay by itself, nothing to type in the app. A new address in the note replaces the old stay. On a trip the app reads the note at every refresh, not every 3 hours.
 - Photos of the route: free pictures from Wikimedia taken along the way, on the route card and under "What you'll see". Numbered pins show where. Where nobody has shared any, you see none.

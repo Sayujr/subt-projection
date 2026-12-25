@@ -124,6 +124,14 @@ class RouteMapActivity : Activity() {
     private var reliefPause = 0L
     private var reliefBusy = false
     private lateinit var layersBox: LinearLayout
+    /** What was tapped: a street, a trail or a popular run (hidden until then). */
+    private lateinit var infoBox: LinearLayout
+    private lateinit var page: ScrollView
+    private lateinit var frame: FrameLayout
+    private lateinit var fullB: MapSizeButton
+    /** The full-screen map while it is open; the page's own views move into it and back. */
+    private var fullBox: LinearLayout? = null
+    private var popBusy = false
     private lateinit var northB: TextView
     private lateinit var tiltB: TextView
     private lateinit var playB: TextView
@@ -165,6 +173,7 @@ class RouteMapActivity : Activity() {
         val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; fitsSystemWindows = true }
         col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(24)) }
         scroll.addView(col)
+        page = scroll
         setContentView(scroll)
         title = intent?.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: "Route"
         startMs = intent?.getLongExtra(EXTRA_START, 0L)?.takeIf { it > 0 } ?: nextQuarter()
@@ -200,7 +209,7 @@ class RouteMapActivity : Activity() {
         col.addView(hr)
 
         // the map with the buttons on the right, Strava-style
-        val frame = FrameLayout(this)
+        frame = FrameLayout(this)
         map = ReliefMapView(this)
         map.layers = loadLayers()
         frame.addView(map, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -212,6 +221,9 @@ class RouteMapActivity : Activity() {
             setPadding(ui.dp(14), 0, ui.dp(14), 0)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(44)).apply { bottomMargin = ui.dp(10) }
         })
+        fullB = MapSizeButton(this) { setFull(fullBox == null) }
+        fullB.layoutParams = LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)).apply { bottomMargin = ui.dp(10) }
+        btns.addView(fullB)
         tiltB = roundButton("3D", "Tilt the map") { map.tilt = !map.tilt; tiltB.setTextColor(if (map.tilt) RouteColors.LINK else GymColors.TEXT) }
         btns.addView(tiltB)
         btns.addView(roundButton("◎", "Where am I (one GPS fix)") { locateOnce() })
@@ -226,6 +238,8 @@ class RouteMapActivity : Activity() {
         map.onBearing = { b -> northB.rotation = -b }
         map.onRouteTap = { i -> stopFlyover(); setCursor(i) }
         map.onLabelTap = { labelActions() }
+        map.onNameTap = { showName(it) }
+        map.onPopularTap = { showPopular(it) }
         map.onPinTap = { i -> openPhoto(i) }
         map.onMoved = { handler.removeCallbacks(reliefLater); handler.postDelayed(reliefLater, 500) }
         statusT = ui.text(col, "", Ui.SMALL, GymColors.DIM, top = 6)
@@ -234,6 +248,8 @@ class RouteMapActivity : Activity() {
         layersBox = ui.card(col).also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(8) }
         layersBox.visibility = View.GONE
         drawLayers()
+        infoBox = ui.card(col).also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(8) }
+        infoBox.visibility = View.GONE
 
         // the profile
         val pc = ui.card(col).also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(8) }
@@ -282,19 +298,104 @@ class RouteMapActivity : Activity() {
                 map.layers = if (on) map.layers - l else map.layers + l
                 saveLayers(map.layers)
                 if (l == MapLayer.RELIEF || l == MapLayer.CONTOURS) repaintRelief()
+                if (l == MapLayer.POPULAR && !on) loadPopular()
                 drawLayers()
             })
         }
         layersBox.addView(f, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(8) })
-        ui.text(layersBox, "Relief: pale = high, green = low; off shows shading only. Shade is at the time you'd pass each point.", Ui.SMALL, GymColors.FAINT, top = 6)
+        ui.text(layersBox, "Relief: pale = high, green = low; off shows shading only. Shade is at the time you'd pass each point. Tap a name or a popular run for more.", Ui.SMALL, GymColors.FAINT, top = 6)
     }
 
     private fun loadLayers(): Set<MapLayer> {
         val s = getSharedPreferences(PREFS, MODE_PRIVATE).getStringSet("layers", null) ?: return MapLayer.entries.filter { it.default }.toSet()
-        return MapLayer.entries.filter { it.name in s }.toSet()
+        // names came later: on until you switch them off
+        val seen = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("names_seen", false)
+        return MapLayer.entries.filter { it.name in s || (it == MapLayer.NAMES && !seen) }.toSet()
     }
 
-    private fun saveLayers(l: Set<MapLayer>) = getSharedPreferences(PREFS, MODE_PRIVATE).edit().putStringSet("layers", l.map { it.name }.toSet()).apply()
+    private fun saveLayers(l: Set<MapLayer>) = getSharedPreferences(PREFS, MODE_PRIVATE).edit().putStringSet("layers", l.map { it.name }.toSet()).putBoolean("names_seen", true).apply()
+
+    // ================================================================ full screen, names, popular runs
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() { if (fullBox != null) setFull(false) else @Suppress("DEPRECATION") super.onBackPressed() }
+
+    /** The map over the whole screen with a small profile under it, and back; nothing is loaded again. */
+    private fun setFull(on: Boolean) {
+        if (on == (fullBox != null)) return
+        fun move(v: View, to: LinearLayout, lp: LinearLayout.LayoutParams, at: Int = -1) { (v.parent as? ViewGroup)?.removeView(v); to.addView(v, at, lp) }
+        fun wide(h: Int, top: Int = 0) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h).apply { topMargin = ui.dp(top) }
+        if (on) {
+            places = listOf(frame, layersBox, infoBox, profile).map { v -> Spot(v, v.parent as LinearLayout, (v.parent as LinearLayout).indexOfChild(v), v.layoutParams as LinearLayout.LayoutParams) }
+            val b = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; fitsSystemWindows = true }
+            map.fillParent = true; profile.heightDp = 92
+            move(frame, b, wide(0).apply { weight = 1f })
+            (map.layoutParams as FrameLayout.LayoutParams).height = ViewGroup.LayoutParams.MATCH_PARENT
+            move(layersBox, b, wide(ViewGroup.LayoutParams.WRAP_CONTENT, 6)); move(infoBox, b, wide(ViewGroup.LayoutParams.WRAP_CONTENT, 6)); move(profile, b, wide(ViewGroup.LayoutParams.WRAP_CONTENT, 4))
+            fullBox = b
+            setContentView(b)
+        } else {
+            map.fillParent = false; profile.heightDp = 170
+            (map.layoutParams as FrameLayout.LayoutParams).height = ViewGroup.LayoutParams.WRAP_CONTENT
+            // in page order, so each goes back to its own place
+            for (s in places) move(s.v, s.parent, s.lp, s.at)
+            fullBox = null
+            setContentView(page)
+        }
+        fullB.open = on
+    }
+    private class Spot(val v: View, val parent: LinearLayout, val at: Int, val lp: LinearLayout.LayoutParams)
+    private var places: List<Spot> = emptyList()
+
+    private fun showInfo(title: String, lines: List<String>, act: Pair<String, () -> Unit>? = null) {
+        infoBox.removeAllViews(); infoBox.visibility = View.VISIBLE; layersBox.visibility = View.GONE
+        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        r.addView(TextView(this).apply { text = title; textSize = Ui.HEAD; setTextColor(GymColors.TEXT); typeface = Typeface.create("sans-serif-medium", Typeface.BOLD) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        r.addView(TextView(this).apply { text = "✕"; textSize = 16f; setTextColor(GymColors.DIM); contentDescription = "Close"; setPadding(ui.dp(14), ui.dp(4), ui.dp(4), ui.dp(4)); setOnClickListener { infoBox.visibility = View.GONE } })
+        infoBox.addView(r)
+        for (l in lines) ui.text(infoBox, l, Ui.BODY_S, GymColors.DIM, top = 2)
+        act?.let { (t, f) -> ui.text(infoBox, "$t ›", Ui.BODY, GymColors.LINK, top = 8).setOnClickListener { f() } }
+    }
+
+    private fun showName(l: RouteNames.Line) = showInfo(l.name, listOf("${RouteNames.kind(l)} · ${RouteNames.surface(l)}".replaceFirstChar { it.uppercase() }, RouteNames.onRoute(l.name, pts)))
+
+    /** Strava's segments round the route, once per map (cached 14 days). */
+    private fun loadPopular() {
+        if (popBusy || map.popular.isNotEmpty() || src.isEmpty()) return
+        if (!RouteApis.stravaConnected(this)) { statusT.text = "Popular runs need Strava: connect it on the Routes page."; return }
+        if (Net.offline) return
+        popBusy = true; statusT.text = "Loading popular runs…"
+        val my = gen; val s = src
+        Thread {
+            val r = runCatching { RouteApis.stravaSegments(applicationContext, RGeo.BBox.of(s.map { it.lat to it.lon })!!.pad(1200.0), s.filterIndexed { i, _ -> i % (s.size / 40 + 1) == 0 }) }
+            onUi(my) {
+                popBusy = false
+                r.onFailure { DebugLog.error("route map: popular runs", it); statusT.text = "Popular runs couldn't load: ${ErrText.plain(it)}" }
+                    .onSuccess { l -> map.popular = l.orEmpty().filter { it.athletes > 0 && it.pts.size > 1 }; statusT.text = if (map.popular.isEmpty()) "No popular runs found round this route." else "Popular runs: Strava segments, by number of runners" }
+            }
+        }.start()
+    }
+
+    private fun showPopular(sg: RouteFinder.Segment) {
+        val od = data
+        fun show(surface: String) = showInfo(sg.name.ifBlank { "Popular run" }, listOf("${Hikes.fmt(sg.athletes)} runners · $surface", "${RouteProfile.miKm(RouteProfile.length(sg.pts))} · Strava segment"),
+            "Make a route from this" to { useSegment(sg) })
+        show("surface…")
+        val my = gen
+        Thread {
+            val w = runCatching {
+                val p = RouteMatch.points(sg.pts); if (od != null) RouteMatch.match(p, od)
+                p.zipWithNext().groupBy({ it.first.surface }, { it.second.d - it.first.d }).maxByOrNull { it.value.sum() }?.key
+            }.getOrNull() ?: Surface.UNKNOWN
+            onUi(my) { if (infoBox.visibility == View.VISIBLE) show(w.word) }
+        }.start()
+    }
+
+    /** The stretch as its own route on a new map: a loop as it is, else out and back. */
+    private fun useSegment(sg: RouteFinder.Segment) {
+        runCatching { startActivity(intent(this, writeRouteFile(this, sg.name.ifBlank { "Popular run" }, RouteNames.course(sg.pts)).path, sg.name.ifBlank { "Popular run" }, startMs)) }
+            .onFailure { DebugLog.error("route map: popular run", it); ui.toast("Couldn't open that run") }
+    }
 
     private fun drawStart() {
         startT.text = "Start ${RouteProfile.hhmm(startMs, zone)} · change ›" + if (speed == null) "  (easy pace unknown: no ETA)" else ""
@@ -385,6 +486,7 @@ class RouteMapActivity : Activity() {
                 along = (res.along + res.peaks + RouteProfile.turns(pts)).sortedBy { it.d }
                 statusT.text = ""
                 refreshModel(); computeSun()
+                if (MapLayer.POPULAR in map.layers) loadPopular()
             }
         }
     }
@@ -844,5 +946,25 @@ class RouteMapActivity : Activity() {
         if (runCatching { lm.requestSingleUpdate(provider, listener, Looper.getMainLooper()) }.isFailure) { cb(null); return }
         fixListener = listener
         handler.postDelayed({ if (!done) { done = true; runCatching { lm.removeUpdates(listener) }; if (fixListener === listener) fixListener = null; cb(null) } }, 20_000L)
+    }
+}
+
+/** The round button that opens and closes the full-screen map: four corners, or a cross. */
+class MapSizeButton(ctx: Context, tap: () -> Unit) : View(ctx) {
+    private val d = resources.displayMetrics.density
+    var open = false
+        set(v) { field = v; contentDescription = if (v) "Close full screen" else "Full screen"; invalidate() }
+    init {
+        contentDescription = "Full screen"
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xF0000000.toInt()); setStroke((1 * d).toInt().coerceAtLeast(1), 0xFF2A3040.toInt()) }
+        setOnClickListener { tap() }
+    }
+    override fun onDraw(c: android.graphics.Canvas) {
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = GymColors.TEXT; style = android.graphics.Paint.Style.STROKE; strokeWidth = 2 * d; strokeCap = android.graphics.Paint.Cap.ROUND }
+        val x = width / 2f; val y = height / 2f; val r = 7 * d
+        if (open) { c.drawLine(x - r, y - r, x + r, y + r, p); c.drawLine(x - r, y + r, x + r, y - r, p); return }
+        for (sx in listOf(-1, 1)) for (sy in listOf(-1, 1)) {
+            c.drawLine(x + sx * r, y + sy * r, x + sx * (r - 5 * d), y + sy * r, p); c.drawLine(x + sx * r, y + sy * r, x + sx * r, y + sy * (r - 5 * d), p)
+        }
     }
 }

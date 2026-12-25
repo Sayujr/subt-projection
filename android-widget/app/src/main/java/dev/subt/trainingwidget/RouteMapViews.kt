@@ -44,6 +44,7 @@ class RouteMapModel(
 enum class MapLayer(val label: String, val default: Boolean) {
     RELIEF("Relief colours", true), CONTOURS("Contours", true), SURFACE("Surface", true), SHADE("Shade", true),
     SIDEWALKS("Sidewalks", true), LIGHTS("Lights", false), WATER("Water/WC", true), CROSSINGS("Crossings", false),
+    NAMES("Names", true), POPULAR("Popular runs", false),
 }
 
 /**
@@ -85,6 +86,18 @@ class ReliefMapView(ctx: Context) : View(ctx) {
         set(v) { field = v; invalidate() }
     var fix: LL? = null
         set(v) { field = v; invalidate() }
+    /** Fills its parent (the full-screen map) instead of the fixed height on the page. */
+    var fillParent = false
+        set(v) { field = v; requestLayout() }
+    /** Stretches many people run, coloured by how many (layer Popular runs). */
+    var popular: List<RouteFinder.Segment> = emptyList()
+        set(v) { field = v; popRange = (v.minOfOrNull { it.athletes } ?: 0) to (v.maxOfOrNull { it.athletes } ?: 0); invalidate() }
+    private var popRange = 0 to 0
+    var onPopularTap: ((RouteFinder.Segment) -> Unit)? = null
+    var onNameTap: ((RouteNames.Line) -> Unit)? = null
+    private var names = emptyList<RouteNames.Line>()
+    /** The names' lines in world units, in the order of [names]. */
+    private var nameXY = emptyList<FloatArray>()
     var onLabelTap: (() -> Unit)? = null
     var onRouteTap: ((Int) -> Unit)? = null
     var onBearing: ((Float) -> Unit)? = null
@@ -97,7 +110,7 @@ class ReliefMapView(ctx: Context) : View(ctx) {
 
     init { contentDescription = "Route map" }
 
-    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(getDefaultSize(0, w), (400 * d).roundToInt())
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(getDefaultSize(0, w), if (fillParent) getDefaultSize(0, h) else (400 * d).roundToInt())
 
     // ---------------------------------------------------------------- world ↔ screen
 
@@ -157,7 +170,7 @@ class ReliefMapView(ctx: Context) : View(ctx) {
         val s = min((width - 2 * pad) / max(1f, x1 - x0), (height - pad - topPad) / max(1f, y1 - y0))
         m.reset(); m.postTranslate(-(x0 + x1) / 2, -(y0 + y1) / 2); m.postScale(s, s)
         m.postTranslate(width / 2f, topPad + (height - topPad - pad) / 2f)
-        fitted = true
+        fitted = true; atFit = true
         onBearing?.invoke(0f); invalidate(); onMoved?.invoke()
     }
 
@@ -169,12 +182,18 @@ class ReliefMapView(ctx: Context) : View(ctx) {
 
     /** Keeps the scale and turn, moves point [i] to the middle (flyover, locate-me). */
     fun centerOn(lat: Double, lon: Double) {
+        atFit = false
         val pt = floatArrayOf(wx(lon), wy(lat)); m.mapPoints(pt)
         m.postTranslate(width / 2f - pt[0], height * (if (tilt) 0.62f else 0.55f) - pt[1])
         invalidate(); onMoved?.invoke()
     }
 
-    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { updateTilt(); if (!fitted || ow == 0) fit() }
+    /** Still showing the whole route: a new size fits it again; otherwise the middle of the map stays the middle. */
+    private var atFit = false
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        updateTilt()
+        if (!fitted || ow == 0 || atFit) fit() else { m.postTranslate((w - ow) / 2f, (h - oh) / 2f); invalidate(); onMoved?.invoke() }
+    }
 
     // ---------------------------------------------------------------- paths (world units)
 
@@ -183,6 +202,8 @@ class ReliefMapView(ctx: Context) : View(ctx) {
     private val roadP = Path(); private val pathP = Path(); private val waterL = Path(); private val waterA = Path(); private val greenA = Path(); private val litP = Path()
     private val bldA = Path()
     private val lamps = ArrayList<Pair<Float, Float>>()
+
+    private var namesOf: Osm.Data? = null
 
     private fun buildPaths() {
         roadP.reset(); pathP.reset(); waterL.reset(); waterA.reset(); greenA.reset(); litP.reset(); bldA.reset(); lamps.clear()
@@ -199,7 +220,9 @@ class ReliefMapView(ctx: Context) : View(ctx) {
             } else cur.lineTo(x, y)
         }
         segs = out
-        val data = mo.data ?: return
+        val data = mo.data ?: run { names = emptyList(); nameXY = emptyList(); namesOf = null; return }
+        if (namesOf !== data) { names = RouteNames.lines(data); namesOf = data }
+        nameXY = names.map { n -> FloatArray(n.lat.size * 2) { i -> if (i % 2 == 0) wx(n.lon[i / 2]) else wy(n.lat[i / 2]) } }
         fun add(path: Path, la: DoubleArray, lo: DoubleArray, close: Boolean) {
             if (la.isEmpty()) return
             path.moveTo(wx(lo[0]), wy(la[0])); for (i in 1 until la.size) path.lineTo(wx(lo[i]), wy(la[i])); if (close) path.close()
@@ -255,6 +278,10 @@ class ReliefMapView(ctx: Context) : View(ctx) {
             val lp = fill(0xFFFFE082.toInt())
             for ((x, y) in lamps) c.drawCircle(x, y, 2.2f * d / s, lp)
         }
+        if (MapLayer.POPULAR in layers) for (sg in popular.sortedBy { it.athletes }) {
+            val p = Path(); sg.pts.forEachIndexed { i, q -> if (i == 0) p.moveTo(wx(q.lon), wy(q.lat)) else p.lineTo(wx(q.lon), wy(q.lat)) }
+            c.drawPath(p, stroke(0xAA0B0E13.toInt(), 12f, s)); c.drawPath(p, stroke(RouteNames.heat(sg.athletes, popRange.first, popRange.second), 9f, s))
+        }
         // shade along the route at the time you'd pass
         val sun = mo.sun
         if (MapLayer.SHADE in layers && sun != null) {
@@ -284,8 +311,50 @@ class ReliefMapView(ctx: Context) : View(ctx) {
             c.drawPath(sp, stroke(0x99FFFFFF.toInt(), 12f, s))
         }
         c.restore()
+        if (MapLayer.NAMES in layers) drawNames(c, w, h)
         drawMarks(c, mo, w, h)
     }
+
+    private val nameP = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f * resources.displayMetrics.density; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
+    private val nameEdge = Paint(nameP).apply { style = Paint.Style.STROKE; strokeWidth = 3.2f * resources.displayMetrics.density; strokeJoin = Paint.Join.ROUND; color = 0xE60B0E13.toInt() }
+
+    /** A line of [nameXY] on the screen: x and y apart. */
+    private fun onScreen(world: FloatArray): Pair<FloatArray, FloatArray> {
+        val p = FloatArray(world.size); full.mapPoints(p, world)
+        return FloatArray(p.size / 2) { p[2 * it] } to FloatArray(p.size / 2) { p[2 * it + 1] }
+    }
+
+    /** Names along their streets and trails; a name shows once its line is long enough on the screen, so more appear as you zoom in. */
+    private fun drawNames(c: Canvas, w: Float, h: Float) {
+        val used = ArrayList<RectF>()
+        labelRect?.let { used += RectF(it) }
+        val gap = 6 * d
+        var n = 0
+        for ((k, l) in names.withIndex()) {
+            if (n >= 60) break
+            val (x, y) = onScreen(nameXY[k])
+            if (x.max() < 0 || x.min() > w || y.max() < 0 || y.min() > h) continue
+            val tw = nameP.measureText(l.name)
+            fun box(mx: Float, my: Float) = RectF(mx - tw / 2 - gap, my - 9 * d - gap, mx + tw / 2 + gap, my + 9 * d + gap)
+            val at = RouteNames.place(x, y, tw, w - 56 * d, h - 26 * d) { mx, my -> val b = box(mx, my); used.none { RectF.intersects(it, b) } } ?: continue
+            val pts = RouteNames.piece(x, y, at.first, at.second)
+            if (pts.size < 2) continue
+            val p = Path(); pts.forEachIndexed { i, q -> if (i == 0) p.moveTo(q.first, q.second) else p.lineTo(q.first, q.second) }
+            nameP.color = if (l.trail) 0xFFFFD08A.toInt() else 0xFFF2F4F8.toInt()
+            c.drawTextOnPath(l.name, p, 0f, 4 * d, nameEdge); c.drawTextOnPath(l.name, p, 0f, 4 * d, nameP)
+            val mid = pts[pts.size / 2].let { q -> if (pts.size == 2) (pts[0].first + pts[1].first) / 2 to (pts[0].second + pts[1].second) / 2 else q }
+            used += box(mid.first, mid.second); n++
+        }
+    }
+
+    /** The named street or trail within 18 dp of a tap. */
+    private fun nameAt(x: Float, y: Float): RouteNames.Line? = if (MapLayer.NAMES !in layers) null else
+        names.indices.map { i -> i to onScreen(nameXY[i]).let { (a, b) -> RouteNames.away(a, b, x, y) } }.minByOrNull { it.second }?.takeIf { it.second < 18 * d }?.let { names[it.first] }
+
+    private fun popularAt(x: Float, y: Float): RouteFinder.Segment? = if (MapLayer.POPULAR !in layers) null else popular.map { sg ->
+        val w = FloatArray(sg.pts.size * 2) { i -> if (i % 2 == 0) wx(sg.pts[i / 2].lon) else wy(sg.pts[i / 2].lat) }
+        sg to onScreen(w).let { (a, b) -> RouteNames.away(a, b, x, y) }
+    }.filter { it.second < 18 * d }.minByOrNull { it.second }?.first
 
     private fun drawMarks(c: Canvas, mo: RouteMapModel, w: Float, h: Float) {
         val pts = mo.pts
@@ -381,6 +450,12 @@ class ReliefMapView(ctx: Context) : View(ctx) {
         // legend
         val leg = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10.5f * d; color = 0xFFF2F4F8.toInt(); setShadowLayer(3 * d, 0f, 0f, 0xFF000000.toInt()) }
         c.drawText(if (MapLayer.SURFACE in layers) "━ paved  ┅ trail/unpaved  ━ grey unknown  ▲ steep" else "━ route  ▲ steep", 10 * d, h - 10 * d, leg)
+        if (MapLayer.POPULAR in layers && popular.isNotEmpty()) {
+            val y = h - 28 * d; var x = 10 * d
+            c.drawText("few", x, y, leg); x += leg.measureText("few") + 6 * d
+            for (k in 0 until 24) { c.drawRect(x, y - 7 * d, x + 3.2f * d, y, fill(RouteNames.heat(1 + k, 1, 24))); x += 3 * d }
+            c.drawText("many runners", x + 6 * d, y, leg)
+        }
         // the label (top-left, clear of the buttons on the right)
         labelRect = null
         if (label.isNotEmpty()) {
@@ -466,9 +541,15 @@ class ReliefMapView(ctx: Context) : View(ctx) {
                     val pin = pinAt(e.x, e.y)
                     if (r != null && r.contains(e.x, e.y)) { onLabelTap?.invoke(); performClick() }
                     else if (pin != null && onPinTap != null) { onPinTap?.invoke(pin); performClick() }
-                    else nearestRoute(e.x, e.y)?.let { onRouteTap?.invoke(it) }
+                    else {
+                        // near both, the route wins
+                        val on = nearestRoute(e.x, e.y); val pop = if (on == null) popularAt(e.x, e.y) else null
+                        if (on != null) onRouteTap?.invoke(on)
+                        else if (pop != null) { onPopularTap?.invoke(pop); performClick() }
+                        else nameAt(e.x, e.y)?.let { onNameTap?.invoke(it); performClick() }
+                    }
                 }
-                if (moved) onMoved?.invoke()
+                if (moved) { atFit = false; onMoved?.invoke() }
                 two = false
             }
             MotionEvent.ACTION_CANCEL -> two = false
@@ -512,7 +593,10 @@ class RouteProfileView(ctx: Context) : View(ctx) {
     var onCursor: ((Int) -> Unit)? = null
     var onStretch: ((Int, Int) -> Unit)? = null
 
-    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(getDefaultSize(0, w), (170 * d).roundToInt())
+    /** Its height: less under the full-screen map. */
+    var heightDp = 170
+        set(v) { field = v; requestLayout() }
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(getDefaultSize(0, w), (heightDp * d).roundToInt())
 
     private val left get() = 6 * d
     private val right get() = width - 6 * d

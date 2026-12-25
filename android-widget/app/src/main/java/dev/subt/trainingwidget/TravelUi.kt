@@ -502,6 +502,9 @@ object TravelUi {
         // where: mini-map of the top pick, the other two, the tip
         runCatching { RouteUi.whereCard(a, col, onChange) }.onFailure { DebugLog.error("travel focus: where to run", it) }
 
+        // hikes near the stop (Hikes › When Today shows them)
+        runCatching { if (HikeStore.onToday(a)) HikeUi.todayCard(a, col, onChange) }.onFailure { DebugLog.error("travel focus: hikes", it) }
+
         // run windows at the stop: compact, with the travel hours (05–23), the shade row and what's dry outside the window
         runCatching { AppScreens(a, wDp, onChange).runWindowCard(col, travel = true) }.onFailure { DebugLog.error("travel focus: run windows", it) }
         runCatching { BodyClockUi.card(a, col, onChange) }.onFailure { DebugLog.error("travel focus: body clock", it) }

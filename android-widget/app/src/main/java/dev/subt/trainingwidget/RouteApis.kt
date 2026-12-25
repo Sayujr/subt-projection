@@ -310,13 +310,13 @@ object RouteApis {
         RouteKeys.putStr(ctx, K_ORS_DAY, "$today|${if (d == today) n + 1 else 1}")
     }
 
-    /** Walking (green and quiet) or driving directions between two points rounded to 3 decimals; cached 14 days. Null without a key. */
-    fun ors(ctx: Context, from: LL, to: LL, foot: Boolean): Directions? {
+    /** Walking (green and quiet) or driving directions between two points rounded to 3 decimals; cached 14 days. Null without a key, or with [net] off and nothing cached. */
+    fun ors(ctx: Context, from: LL, to: LL, foot: Boolean, net: Boolean = true): Directions? {
         val key = RouteKeys.load(ctx, RouteKeys.ORS) ?: return null
         val body = RouteReq.orsBody(from, to, foot)
         val ck = "ors|" + RouteReq.orsUrl(foot) + "|" + body
         val text = RouteStore.cacheGet(ctx, ck) ?: run {
-            if (!orsOk(ctx)) return null
+            if (!net || !orsOk(ctx)) return null
             val r = http(RouteReq.orsUrl(foot), "POST", body, "application/json", mapOf("Authorization" to key, "Accept" to "application/json, application/geo+json"))
             orsCount(ctx)
             if (r.code != 200) return null

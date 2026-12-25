@@ -316,6 +316,7 @@ class MainActivity : Activity() {
                 pm.menu.add(0, 89, 93, "◔   Mechanics")
                 pm.menu.add(0, 92, 92, "⚠   Needs a look")
                 pm.menu.add(0, 87, 97, "📍   Routes")   // near you (Live) without a trip; your trip's stops when travelling
+                pm.menu.add(0, 86, 97, "⛰   Hikes")
                 pm.menu.add(0, 90, 90, "↕   Reorder Today")
                 pm.menu.add(0, 96, 96, "▤   Years")
                 pm.menu.add(0, 95, 95, "▦   Widgets")
@@ -333,6 +334,7 @@ class MainActivity : Activity() {
                     else if (item.itemId == 89) MechanicsActivity.open(this@MainActivity)
                     else if (item.itemId == 92) Issues.openNow(this@MainActivity)
                     else if (item.itemId == 87) startActivity(RoutesActivity.intent(this@MainActivity).putExtra(RoutesActivity.EXTRA_LIVE, true))
+                    else if (item.itemId == 86) startActivity(HikesActivity.intent(this@MainActivity))
                     else if (item.itemId == 90) HomeReorder.open(this@MainActivity) { if (tab == Tab.HOME) drawContent() }
                     else if (item.itemId == 99) startActivity(Intent(this@MainActivity, SetupActivity::class.java))
                     else { tab = Tab.entries[item.itemId]; show() }
@@ -1300,6 +1302,7 @@ class MainActivity : Activity() {
                             runCatching { screens.runWindowCard(col) }
                             runCatching { BodyClockUi.card(this, col) { content.post { drawContent() } } }.onFailure { DebugLog.error("body clock card", it) }
                         }
+                        "hikes" -> runCatching { HikeUi.todayCard(this, col) { content.post { drawContent() } } }.onFailure { DebugLog.error("hikes card", it) }
                         "busy" -> runCatching { BusyUi.todayCard(this, col) }.onFailure { DebugLog.error("busy today card", it) }
                         "coach" -> screens.coachRepliedCard(col)
                         "boost" -> runCatching { LongBoostUi.card(this, col) { content.post { drawContent() } } }.onFailure { DebugLog.error("long-run boost card", it) }
