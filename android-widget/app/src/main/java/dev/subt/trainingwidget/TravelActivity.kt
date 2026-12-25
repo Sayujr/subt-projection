@@ -132,6 +132,7 @@ class TravelActivity : Activity() {
                     listOf(s.kind.label, times, where).filter { it.isNotBlank() }.joinToString(" · "))
             }
             if (trip.stops.any { it.located }) ui.button(c, "📍 Routes ›") { RouteUi.open(this) }
+            if (runCatching { BodyClockStore.legs(this).isNotEmpty() }.getOrDefault(false)) ui.button(c, "Time zone plan ›") { BodyClockUi.open(this) }
             if (trip.stops.any { !it.located }) ui.button(c, "Look up places again") { bg({ "Found ${TravelStore.geocodeMissing(this)} place(s)".also { TravelStore.syncLocation(this) } }) }
             // exact stay per stop (on this phone only) and "Use live location now"
             runCatching { StayUi.stopsCard(this, col, trip) { render() } }.onFailure { DebugLog.error("travel: trip stops", it) }

@@ -252,6 +252,7 @@ class SetupActivity : Activity() {
             RouteUi.settingsViews(this, { note(it) }, { t, f -> smallButton(t, f) }) { android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_LONG).show() })
         section("strava", "Strava", StravaUi.settingsSub(this), intent?.getStringExtra(EXTRA_OPEN) == "strava",
             StravaUi.settingsViews(this, { note(it) }, { t, f -> smallButton(t, f) }) { android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_LONG).show() })
+        section("travel", "Travel", BodyClockUi.settingsSub(this), intent?.getStringExtra(EXTRA_OPEN) == "travel", BodyClockUi.settingsViews(this))
         section("tpreview", "Travel mode preview", PreviewStore.sub(this), false, previewViews())
         section("whatif", "What-if pages", "Swipe the Today chart: skip a run, miss days, doubles", false, whatIfViews())
         section("home", "Home screen", "Order of the cards on Today", false, homeOrderViews())

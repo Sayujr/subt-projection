@@ -113,6 +113,8 @@ object NotifySettings {
             example = "Home again?"),
         Cat("travel_upnext", "Travel: up next", "A run or session from your saved travel plan, up to an hour before it", true, null, group = G_OTHER,
             example = "Up next: Easy run 30m\nEarly · from 05:30"),
+        Cat("travel_clock", "Travel: time zone plan", "On a trip of 3 or more time zones: when light time starts, and before the last coffee (also in Settings › Travel)", false, null,
+            group = G_OTHER, example = "Get outside 07:00–10:00\nDay 1 of 3 · Your body is 3 h behind Town B"),
         Cat("race_morning", "Race morning", "On race day, only when the conditions at the start are good: the weather and when to warm up. From 4 days before a race through race day only positive notices go out (and the notices of the app's own changes, with Undo); in the rest of the taper no \"more load\" pushes (load gap, week-at-risk fixes, missed-session fit-ins, steps)", true, null,
             group = G_OTHER, example = "Race day: Half\nCool and calm at the start, 48°F (9°C): great conditions. Start 08:00.\nWarm up 07:25–07:45: easy, a few strides. Enjoy it!"),
         Cat("widget_nudge", "Add-a-widget reminders", "Travel: when travel mode turns on, then once a day from this time while no travel widget is on your home screen (at most 3 a trip). Normal days: once, the day after the Widgets page arrived, if no plan widget is placed. Never on race day",
@@ -122,7 +124,7 @@ object NotifySettings {
     )
     private val NEW_KEYS = setOf("load_wed", "load_gap", "load_trend", "load_outlook", "gym_after", "gym_closing", "gym_last", "gym_special", "gym_roll",
         "mot_streak", "mot_lift", "mot_why", "mot_wins", "mot_recap", "mot_missed", "mot_usual",
-        "travel_plan", "travel_long", "travel_steps", "travel_home", "travel_upnext", "steps_risk", "race_morning", "widget_nudge")
+        "travel_plan", "travel_long", "travel_steps", "travel_home", "travel_upnext", "travel_clock", "steps_risk", "race_morning", "widget_nudge")
     /** Added later (default on); kept apart from [NEW_KEYS] so other additions merge cleanly. */
     private val BOOST_KEYS = setOf("boost")
     /** Stryd CP alert and monthly mechanics report (default on). */

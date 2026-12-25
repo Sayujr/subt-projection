@@ -61,7 +61,11 @@ object CompareUi {
                 val l = CompareData.listing(app)
                 Compare.tempPair(CompareData.temps(app, now.id, l?.find(now.id)), CompareData.temps(app, then.id, l?.find(then.id)))
             }.getOrDefault(Compare.TempPair(null, null, false))
-            a.runOnUiThread { temp.text = listOfNotNull(Compare.tempLine(pair), Compare.tempNote(pair)).joinToString("\n") }
+            a.runOnUiThread {
+                val t = listOfNotNull(Compare.tempLine(pair), Compare.tempNote(pair)).joinToString("\n")
+                temp.text = t
+                if (t.isEmpty()) temp.visibility = View.GONE
+            }
         }.start()
     }
 

@@ -1,3 +1,5 @@
+- Time zone plan: on a trip across 3 or more time zones, Today shows when to get outside, when to stay dark, your last coffee, nap and bed, until your body clock has caught up. If a hard run falls in the first 3 days there, you can move it or keep it. Nothing moves unless you say so. Set your wake and bed times in Settings › Travel.
+- "Vs last time" hides the temperature line when neither session has one.
 - SubT analysis: medians, trends and sessions per week now use the last 5 weeks, as the labels say. They used about 18 months before, so your numbers will change. "Vs last time" still looks through your full history.
 - Fixed: the long-run Boost card could also refresh Today over and over with no signal on the days before a long run.
 - Audiobook: the coach and navigation voice stops at once, mid-word, if your book starts playing. It waits for a real pause first, and the book resumes only after the voice has finished. ▶ Listen on the morning briefing now pauses your book too.

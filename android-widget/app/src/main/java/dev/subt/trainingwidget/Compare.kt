@@ -176,8 +176,8 @@ object Compare {
     }
 
     fun tempText(c: Double?): String = c?.let { Fmt.temp(it) } ?: "–"
-    /** "48°F (9°C) now · 52°F (11°C) then". */
-    fun tempLine(t: TempPair): String = "${tempText(t.now)} now · ${tempText(t.then)} then"
+    /** "48°F (9°C) now · 52°F (11°C) then"; null when neither session has a temperature. */
+    fun tempLine(t: TempPair): String? = if (t.now == null && t.then == null) null else "${tempText(t.now)} now · ${tempText(t.then)} then"
 
     /** "Warmer day, so heart rate may differ" when the two days are 9 °F (5 °C) or more apart. */
     fun tempNote(t: TempPair): String? {

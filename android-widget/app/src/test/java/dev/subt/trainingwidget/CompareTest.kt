@@ -125,6 +125,7 @@ class CompareTest {
         val none = Compare.tempPair(Compare.Temps(), Compare.Temps(weather = 11.0))
         assertEquals("– now · 52°F (11°C) then", Compare.tempLine(none))
         assertNull(Compare.tempNote(none))
+        assertNull("neither has one: no line", Compare.tempLine(Compare.TempPair(null, null, false)))
     }
 
     // ---------------------------------------------------------------- tables

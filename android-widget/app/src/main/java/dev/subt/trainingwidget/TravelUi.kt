@@ -504,6 +504,7 @@ object TravelUi {
 
         // run windows at the stop: compact, with the travel hours (05–23), the shade row and what's dry outside the window
         runCatching { AppScreens(a, wDp, onChange).runWindowCard(col, travel = true) }.onFailure { DebugLog.error("travel focus: run windows", it) }
+        runCatching { BodyClockUi.card(a, col, onChange) }.onFailure { DebugLog.error("travel focus: body clock", it) }
 
         // this week: steps vs 20k, week load vs floor, long run; SubT minutes
         runCatching { TravelHome.rings(a, col, c, lands, onChange) }.onFailure { DebugLog.error("travel focus: rings", it) }
@@ -536,6 +537,7 @@ object TravelUi {
 
         // busy times today (a quick way to say "not then"): at the very bottom, never on top
         runCatching { BusyUi.todayCard(a, col) }.onFailure { DebugLog.error("travel focus: busy today", it) }
+        runCatching { BodyClockUi.lines(a, col, onChange) }.onFailure { DebugLog.error("travel focus: body clock lines", it) }
     }
 
     // ---------------------------------------------------------------- small views

@@ -40,7 +40,7 @@ class NotifyChannelsTest {
     @Test fun everyIdThatExistsMapsToAChannel() {
         val fromCode = listOf(IcuUndo.RESULT_ID, IcuUndo.CHANGES_ID, WidgetNudge.TRAVEL_ID, WidgetNudge.NORMAL_ID, StepsCheckRun.NOTICE_ID,
             StrydCpAlert.NOTIFY_ID, MechMonthlyNotify.NOTIFY_ID, WattsonService.NOTE_ID, WattsonService.END_NOTE_ID, WattsonWatchPrompt.ID,
-            PastWalksRun.NOTICE_ID, GymRollRun.NOTIFY_ID, TravelNotify.PLAN_ID, TravelNotify.LONG_ID, TravelNotify.STEPS_ID, TravelNotify.HOME_ID,
+            BodyClockAlarm.NOTE_ID, PastWalksRun.NOTICE_ID, GymRollRun.NOTIFY_ID, TravelNotify.PLAN_ID, TravelNotify.LONG_ID, TravelNotify.STEPS_ID, TravelNotify.HOME_ID,
             TravelNotify.UPNEXT_ID, TravelNotify.PROXY_ID, TravelNotify.STEPS_RISK_ID, LongBoostNotify.ASK_ID, LongBoostNotify.RESULT_ID,
             LongRunNotify.REPORT_ID, LongRunNotify.ASK_ID, PhaseNotify.RACE_MORNING_ID, PhaseNotify.MORNING_CHECK_ID, PhaseNotify.LOAD_ADD_RESULT_ID,
             NavService.NOTE_ID, NavService.STOPPED_ID, NavService.CUE_ID, NavCheckIn.NOTE_ID) +

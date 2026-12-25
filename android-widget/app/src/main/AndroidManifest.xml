@@ -188,6 +188,11 @@
             android:name=".HabitsActivity"
             android:exported="false" />
 
+        <!-- Time zone plan: light, sleep and coffee times after a long flight, day by day -->
+        <activity
+            android:name=".BodyClockActivity"
+            android:exported="false" />
+
         <!-- Travel mode: trip, changes, plan ahead; itinerary text can be shared here from any app -->
         <activity
             android:name=".TravelActivity"
@@ -504,6 +509,10 @@
 
         <receiver
             android:name=".TravelAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".BodyClockReceiver"
             android:exported="false" />
 
         <receiver

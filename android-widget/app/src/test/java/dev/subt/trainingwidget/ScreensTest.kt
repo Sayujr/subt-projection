@@ -545,7 +545,7 @@ class ScreensTest {
         val t = rwTexts(col)
         // after 20:00 (or with today's run done) the card leads with tomorrow and today's buttons are not there
         val leadsToday = java.time.LocalTime.now().hour < 20 && !p.run.done && !p.noData
-        for (b in listOf("☁ Cloudy", "☀ Sunny", "💧 Raining")) assertEquals("$b on the Today card: $t", leadsToday, t.contains(b))
+        for (b in listOf("☁ Cloudy", "☀ Clear", "💧 Raining")) assertEquals("$b on the Today card: $t", leadsToday, t.contains(b))
         assertEquals(leadsToday, t.contains("Right now:"))
     }
 

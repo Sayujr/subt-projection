@@ -1296,7 +1296,10 @@ class MainActivity : Activity() {
                     if (!focus) for (key in HomeOrder.load(this)) { val from = col.childCount; when (key) {
                         "verdict" -> screens.verdictCard(col)
                         "habits" -> runCatching { HabitsUi.todayCard(this, col) { content.post { drawContent() } } }.onFailure { DebugLog.error("habits card", it) }
-                        "window" -> runCatching { screens.runWindowCard(col) }
+                        "window" -> {
+                            runCatching { screens.runWindowCard(col) }
+                            runCatching { BodyClockUi.card(this, col) { content.post { drawContent() } } }.onFailure { DebugLog.error("body clock card", it) }
+                        }
                         "busy" -> runCatching { BusyUi.todayCard(this, col) }.onFailure { DebugLog.error("busy today card", it) }
                         "coach" -> screens.coachRepliedCard(col)
                         "boost" -> runCatching { LongBoostUi.card(this, col) { content.post { drawContent() } } }.onFailure { DebugLog.error("long-run boost card", it) }
@@ -1343,6 +1346,7 @@ class MainActivity : Activity() {
                     }; if (col.childCount > from) groups[key] = from until col.childCount }
                     // Long-press a card (where the card has no long-press of its own) and drag it up or down: the new order is saved
                     if (!focus) runCatching { HomeDrag.attach(this, col, groups) { content.post { drawContent() } } }.onFailure { DebugLog.error("home drag", it) }
+                    if (!focus) runCatching { BodyClockUi.lines(this, col) { content.post { drawContent() } } }.onFailure { DebugLog.error("body clock lines", it) }
                     // Food from Cadence: one line at the very bottom (only once a day has come in)
                     runCatching { CoachUi.todayStrip(this, col) }.onFailure { DebugLog.error("coach today strip", it) }
                     runCatching { FoodUi.todayLine(this, col) }.onFailure { DebugLog.error("food today line", it) }
