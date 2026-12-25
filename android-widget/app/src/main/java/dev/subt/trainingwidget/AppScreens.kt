@@ -1153,7 +1153,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
 
     // ---------------------------------------------------------------- SubT analysis
 
-    fun subtAnalysis(col: LinearLayout, reps: List<SubtRep>?, fetchedAt: Long?, loading: Boolean, error: String?, onRefresh: () -> Unit) {
+    fun subtAnalysis(col: LinearLayout, all: List<SubtRep>?, fetchedAt: Long?, loading: Boolean, error: String?, onRefresh: () -> Unit) {
         val top = card(col)
         label(top, "SubT analysis · last 5 weeks")
         val status = when {
@@ -1164,8 +1164,14 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         }
         text(top, status, 13f, if (error != null) WARN else FAINT, top = 2).setOnClickListener { onRefresh() }
         info(top, "Laps count as SubT with your projection page's filter: average HR over 160, max HR up to 172, 1.5–15 min long.")
-        if (reps == null) return
-        if (reps.isEmpty()) { text(top, "No SubT laps found in the last 5 weeks.", 15f, DIM, top = 8); return }
+        if (all == null) return
+        // the saved list goes back about 18 months: everything on this page is the last 5 weeks, only "Vs last time" looks further back
+        val reps = SubtRep.lastWeeks(all, LocalDate.now(), 5)
+        if (reps.isEmpty()) {
+            text(top, "No SubT laps found in the last 5 weeks.", 15f, DIM, top = 8)
+            if (all.isNotEmpty()) CompareUi.vsLastCard(a, col, all)
+            return
+        }
 
         val sessions = reps.groupBy { it.activityId }.values.sortedBy { it.first().date }
         val latest = sessions.last().sortedBy { it.index }
@@ -1175,7 +1181,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         val medHr = allHr[allHr.size / 2]
 
         // ---- Vs last time (the last session with the same reps)
-        CompareUi.vsLastCard(a, col, reps)
+        CompareUi.vsLastCard(a, col, all)
 
         // ---- Latest session
         val ls = card(col)

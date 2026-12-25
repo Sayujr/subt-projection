@@ -233,7 +233,7 @@ class CompareActivity : Activity() {
             val h = Compare.halvesTable(a.halves, b.halves, a.ride)
             if (h.isNotEmpty()) {
                 val c = ui.card(col)
-                CompareUi.table(this, c, "Each half", dayA, dayB, h, weights = listOf(1.7f, 1.05f, 1.05f, 0.5f))
+                CompareUi.table(this, c, "Each half", dayA, dayB, h, weights = listOf(1.5f, 1.05f, 1.05f, 0.7f))
                 ui.text(c, if (a.ride) "Halves by time." else "Halves by time, without stops.", 12f, GymColors.FAINT, top = 6)
             }
         }

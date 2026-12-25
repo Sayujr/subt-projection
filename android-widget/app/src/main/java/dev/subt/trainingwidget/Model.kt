@@ -415,6 +415,12 @@ data class SubtRep(
     val efficiency: Double get() = (1000.0 / pace) / avgHr
 
     companion object {
+        /** The reps of the last [weeks] weeks, today included (5 weeks = 35 days). */
+        fun lastWeeks(all: List<SubtRep>, today: java.time.LocalDate, weeks: Int): List<SubtRep> {
+            val from = today.minusDays(weeks * 7L - 1).toString(); val to = today.toString()
+            return all.filter { it.date.take(10) in from..to }
+        }
+
         fun listToJson(list: List<SubtRep>, fetchedAt: Long): String = JSONObject().put("t", fetchedAt).put("r", JSONArray().apply {
             list.forEach {
                 put(
