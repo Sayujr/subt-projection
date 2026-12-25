@@ -31,6 +31,7 @@ object TravelNotify {
     fun run(ctx: Context) {
         runCatching { TravelAlarm.arm(ctx) }
         runCatching { BodyClockAlarm.arm(ctx) }
+        runCatching { TownSwitch.arm(ctx) }
         val now = LocalTime.now()
         if (QuietHours.isQuiet(now)) return
         val today = LocalDate.now()

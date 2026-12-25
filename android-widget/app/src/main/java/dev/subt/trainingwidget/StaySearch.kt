@@ -9,7 +9,7 @@ import java.util.Locale
 /**
  * Address search for your stay: the phone's own Geocoder first, then OpenStreetMap's Nominatim as a second lookup (it finds addresses
  * the Geocoder misses, e.g. some "… Court" streets). Nominatim's usage policy is kept: a generic app name as User-Agent, at most one
- * request a second, only on your tap, never in bulk or in the background. The address you type is never logged; only the places found
+ * request a second, only on your tap or once for an address you wrote in the trip note ([NoteStay]), never in bulk. The address you type is never logged; only the places found
  * are shown, on this phone.
  */
 object StaySearch {

@@ -56,7 +56,7 @@ object TravelUi {
         ui.text(c, "${Gym.dayLabel(first)} – ${Gym.dayLabel(last)} · ${stops.size} stop${if (stops.size == 1) "" else "s"}", 12.5f, GymColors.DIM, top = 2)
         ui.button(c, "Use it", primary = true) {
             TravelStore.acceptOffer(a)
-            Thread { runCatching { TravelStore.geocodeMissing(a); TravelStore.syncLocation(a) }; a.runOnUiThread { onChange() } }.start()
+            Thread { runCatching { TravelStore.geocodeMissing(a); NoteStay.apply(a); TravelStore.syncLocation(a) }; a.runOnUiThread { onChange() } }.start()
         }
         ui.button(c, "Not now") { TravelStore.dismissOffer(a); onChange() }
     }
@@ -462,7 +462,7 @@ object TravelUi {
     fun travelBar(a: Activity, col: LinearLayout, onChange: () -> Unit) {
         if (!runCatching { TravelStore.isTravelDay(a) }.getOrDefault(false) || focusActive(a)) return
         val ui = GymUi(a)
-        val stop = TravelStore.trip(a)?.stopOn(LocalDate.now())
+        val stop = TravelStore.town(a)?.stop
         val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(ui.dp(4), ui.dp(2), ui.dp(4), ui.dp(8)) }
         r.addView(TextView(a).apply { text = "✈ Travel" + (stop?.let { " · ${it.city}" } ?: "") + " · Focus off until 06:00"; textSize = 13f; setTextColor(GymColors.DIM) },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))

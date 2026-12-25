@@ -198,7 +198,7 @@ object PlanMore {
         val day = if (!today.isBefore(trip.start) && !today.isAfter(trip.end)) (ChronoUnit.DAYS.between(trip.start, today) + 1).toInt() else null
         val next = generateSequence(today.plusDays(1)) { it.plusDays(1) }.takeWhile { !it.isAfter(trip.end) }.firstOrNull { trip.isMoveDay(it) }
         val moveText = next?.let { m ->
-            val s = trip.stopOn(m)
+            val s = trip.moveDest(m)
             val dm = Travel.minuteOf(s?.depart); val am = Travel.minuteOf(s?.arrive)
             val how = if (s?.kind == Travel.Kind.FLIGHT) "flight" else "drive"
             if (dm != null && am != null && am > dm) "$how ${Fmt.dur(am - dm)}" else null

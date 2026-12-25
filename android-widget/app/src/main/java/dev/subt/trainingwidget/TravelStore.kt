@@ -24,6 +24,8 @@ object TravelStore {
     private const val K_OFFER = "note_offer"
     private const val K_NORMAL = "normal_loads"
     private const val K_HOME_ZONE = "home_zone"
+    /** Your own word on when you left today ([Travel.Left]). */
+    private const val K_LEFT = "left_today"
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences("travel", Context.MODE_PRIVATE)
 
@@ -31,19 +33,52 @@ object TravelStore {
 
     fun trip(ctx: Context): Travel.Trip? {
         val raw = sp(ctx).getString(K_TRIP, null) ?: return null
-        memo?.let { if (it.first == raw) return it.second }
-        val t = Travel.Trip.fromJson(raw)
-        memo = raw to t
+        val left = sp(ctx).getString(K_LEFT, null)
+        val key = "$left|$raw"
+        memo?.let { if (it.first == key) return it.second }
+        val t = Travel.Trip.fromJson(raw)?.copy(left = Travel.Left.of(left))
+        memo = key to t
         return t
+    }
+
+    /** Where you are now on the trip, by the clock where you leave from ([Travel.Trip.townAt]); null without a trip. */
+    fun town(ctx: Context, nowMs: Long = System.currentTimeMillis()): Travel.Town? {
+        val t = trip(ctx) ?: return null
+        val today = LocalDate.now()
+        val legs = t.legsOn(today)
+        return t.townAt(today, if (legs.isEmpty()) 0 else TownSwitch.minuteAt(nowMs, today, MoveSplit.zoneOf(legs.last().from, homeZone(ctx))))
+    }
+
+    /** "See Town B now": the app switches to today's destination at once, everywhere. */
+    fun leaveNow(ctx: Context) {
+        val t = trip(ctx) ?: return
+        val today = LocalDate.now()
+        val z = MoveSplit.zoneOf(t.originOn(today), homeZone(ctx))
+        setLeft(ctx, Travel.Left(today, TownSwitch.minuteAt(System.currentTimeMillis(), today, z).coerceIn(0, Travel.STAY - 1)))
+    }
+
+    /** "Still in Town A?": back to it, until the note's time when that is still ahead, else until you say you've left. */
+    fun stillHere(ctx: Context) {
+        val today = LocalDate.now()
+        val plan = trip(ctx)?.copy(left = null) ?: return
+        val z = MoveSplit.zoneOf(plan.originOn(today), homeZone(ctx))
+        val ahead = !plan.townAt(today, TownSwitch.minuteAt(System.currentTimeMillis(), today, z)).left
+        setLeft(ctx, if (ahead) null else Travel.Left(today, Travel.STAY))
+    }
+
+    private fun setLeft(ctx: Context, l: Travel.Left?) {
+        sp(ctx).edit().apply { if (l == null) remove(K_LEFT) else putString(K_LEFT, l.toString()) }.apply()
+        TownSwitch.apply(ctx)
     }
 
     fun saveTrip(ctx: Context, t: Travel.Trip?) {
         if (t == null) sp(ctx).edit().remove(K_TRIP).remove(K_HOME).apply() else sp(ctx).edit().putString(K_TRIP, t.toJson()).apply()
         widgets(ctx)
+        runCatching { TownSwitch.arm(ctx) }.onFailure { DebugLog.error("travel: town switch not set", it) }
     }
 
     /** Travel widgets follow travel mode at once (on / off / trip over). */
-    private fun widgets(ctx: Context) { runCatching { PlanWidgets.renderAll(ctx) }; runCatching { WidgetNudge.run(ctx) } }
+    internal fun widgets(ctx: Context) { runCatching { PlanWidgets.renderAll(ctx) }; runCatching { WidgetNudge.run(ctx) } }
 
     fun buildIn(ctx: Context): Int = sp(ctx).getInt(K_IN, TravelPhases.DEFAULT_LENGTH)
     fun buildOut(ctx: Context): Int = sp(ctx).getInt(K_OUT, TravelPhases.DEFAULT_LENGTH)
@@ -69,7 +104,8 @@ object TravelStore {
     fun isTravelling(ctx: Context, d: LocalDate = LocalDate.now()): Boolean = runCatching { isTravelDay(ctx, d) }.getOrDefault(false)
 
     /**
-     * The stop that run windows and the weather follow on [date] ([Travel.Trip.forecastStop]: the origin on a move day), or null for home
+     * The stop that run windows and the weather follow on [date] (today: where you are now, [town]; another day: [Travel.Trip.forecastStop],
+     * the origin on a move day), or null for home
      * (not travelling, a leg that starts at home, or a place not found yet). After travel ended on its own with "Home again?" unanswered,
      * the last stop is kept until you answer (or the build-out window is over).
      */
@@ -78,7 +114,7 @@ object TravelStore {
     /** [stopFor] with the stop's city-centre place, as the trip has it (the exact stay not applied). */
     fun rawStopFor(ctx: Context, date: LocalDate): Travel.Stop? {
         val t = trip(ctx) ?: return null
-        if (isTravelDay(ctx, date)) return t.forecastStop(date)?.takeIf { it.located }
+        if (isTravelDay(ctx, date)) return (if (date == LocalDate.now()) town(ctx)?.stop else t.forecastStop(date))?.takeIf { it.located }
         if (date.isAfter(t.end) && awaitingHome(ctx)) return t.stopOn(t.end)?.takeIf { it.located }
         return null
     }
@@ -126,9 +162,9 @@ object TravelStore {
     fun uiStop(ctx: Context, date: LocalDate = LocalDate.now()): Travel.Stop? =
         if (date == LocalDate.now() && PreviewStore.active(ctx)) PreviewStore.stop(ctx) else stopFor(ctx, date)
 
-    /** Display only: the trip's stop today (as the Focus header shows it), or the preview's. */
+    /** Display only: the town you're in now (as the Focus header shows it; null = home), or the preview's. */
     fun uiTripStop(ctx: Context): Travel.Stop? =
-        if (PreviewStore.active(ctx)) PreviewStore.stop(ctx) else trip(ctx)?.stopOn(LocalDate.now())
+        if (PreviewStore.active(ctx)) PreviewStore.stop(ctx) else town(ctx)?.stop
 
     /** Display only: [phase], with a travel day shown while previewing today. */
     fun uiPhase(ctx: Context, d: LocalDate = LocalDate.now()): TravelPhases.Info =
@@ -184,6 +220,10 @@ object TravelStore {
         return n
     }
 
+    /** How long the note may go unread: 10 minutes on a trip or in the 3 days before it (plans change on the road), else 3 hours. */
+    internal fun noteGapMs(t: Travel.Trip?, today: LocalDate): Long =
+        if (t != null && t.stops.isNotEmpty() && !today.isBefore(t.start.minusDays(3)) && !today.isAfter(t.end)) 10 * 60_000L else 3 * 3600_000L
+
     /**
      * On refresh: reads the "Travel itinerary" note from intervals.icu (when it changed) unless you pasted a trip since, looks up new places,
      * and points run windows at the current stop (or back home). A note you cleared or finished is not read again; an edited one is only
@@ -193,7 +233,7 @@ object TravelStore {
         runCatching { homeZone(ctx) }   // remember home's time zone while at home
         if (creds != null) {
             val last = sp(ctx).getLong(K_NOTE_AT, 0L)
-            if (force || System.currentTimeMillis() - last > 3 * 3600_000L) {
+            if (force || System.currentTimeMillis() - last > noteGapMs(trip(ctx), LocalDate.now())) {
                 runCatching {
                     val today = LocalDate.now()
                     val notes = IcuApi(creds).fetchItineraryNotes(today.minusDays(60), today.plusDays(365))
@@ -222,6 +262,7 @@ object TravelStore {
             runCatching { recordNormalLoads(ctx, creds) }.onFailure { DebugLog.error("travel: normal week loads not recorded", it) }
         }
         runCatching { geocodeMissing(ctx) }.onFailure { DebugLog.error("travel: place lookup failed", it) }
+        runCatching { NoteStay.apply(ctx) }.onFailure { DebugLog.log(ctx, DebugLog.NET, "travel: address in the note not looked up (${it.javaClass.simpleName})") }
         syncLocation(ctx)
     }
 
@@ -297,19 +338,26 @@ object TravelStore {
         w.keys().asSequence().map { LocalDate.parse(it) to w.getDouble(it) }.toMap()
     }.getOrDefault(emptyMap())
 
+    /** A screen is being drawn: when the town switched since run windows last followed a place, they follow it now; [done] redraws. */
+    fun followTown(ctx: Context, done: () -> Unit) { if (sp(ctx).contains(K_LOC)) syncLocation(ctx, done) }
+
     /** When the place run windows follow changes (a new stop, or home again), the old forecasts are dropped and fetched for the new one. */
-    fun syncLocation(ctx: Context) {
+    fun syncLocation(ctx: Context, done: () -> Unit = {}) {
         val s = activeStop(ctx)
         val live = if (s == null) runCatching { Stays.forDate(ctx, LocalDate.now()) }.getOrNull() else null
         val key = s?.let { "${it.lat},${it.lon}" } ?: live?.let { "live,${it.weatherLat},${it.weatherLon}" } ?: "home"
         if (sp(ctx).getString(K_LOC, "home") == key) return
         sp(ctx).edit().putString(K_LOC, key).apply()
+        // the new place's forecast, when it was fetched ahead for a move day: used until the full one arrives (also with no signal)
+        val la = s?.lat; val lo = s?.lon
+        val ahead = if (la != null && lo != null) RwStore.cache(ctx, RunWindows.locId(la, lo)) else null
         for (id in listOf("om", "om15", "nws", "rainbow", "nowcast", "aqi")) RwStore.drop(ctx, id)
+        if (ahead != null) RwStore.putCache(ctx, "om", ahead.first, ahead.second)
         val today = LocalDate.now()
         for (i in 0..1) RwStore.putStr(ctx, "rw_sig_${today.plusDays(i.toLong())}", "")
         runCatching { Scoring.clearForecasts(ctx) }
         DebugLog.decision(ctx, "travel: run windows now follow ${if (s != null) "the trip stop" else if (live != null) "your live location" else "home"}")
-        runCatching { RunWindows.refreshAsync(ctx, manual = true) { } }
+        runCatching { RunWindows.refreshAsync(ctx, manual = true) { done() } }
     }
 
     /**

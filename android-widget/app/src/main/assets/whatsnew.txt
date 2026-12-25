@@ -1,3 +1,10 @@
+- On a move day the app now changes town by itself. When you leave, Today, the weather, run times and routes switch to the next town. It uses the time in your trip note, or 12:00 when there is none. "See (town) now ›" and "Still in (town)? ›" correct it.
+- Trip note: end a stop's line with "@ street, city" and the app sets your exact stay by itself, nothing to type in the app. A new address in the note replaces the old stay. On a trip the app reads the note at every refresh, not every 3 hours.
+- Photos of the route: free pictures from Wikimedia taken along the way, on the route card and under "What you'll see". Numbered pins show where. Where nobody has shared any, you see none.
+- Go to start: from a route, open Google Maps directions to where it begins, by car or on foot.
+- Open in…: send a route to Google Maps, Google Earth, Garmin Connect, OsmAnd, komoot, Strava or another app. Each one says whether you get the exact line.
+- Route map: the hills are now shaded over the whole map, not just round the route.
+- Fixed: some out & back routes were called a loop on the map page.
 - Shoe mileage: Mechanics › Shoes shows each pair with its miles from intervals.icu and how your ground time has changed in it. Tap a pair for its graph by miles, and to be told once when it passes a number you choose. New pairs need "update gear from Strava" on intervals.icu's connections page first.
 - Time zone plan: on a trip across 3 or more time zones, Today shows when to get outside, when to stay dark, your last coffee, nap and bed, until your body clock has caught up. If a hard run falls in the first 3 days there, you can move it or keep it. Nothing moves unless you say so. Set your wake and bed times in Settings › Travel.
 - "Vs last time" hides the temperature line when neither session has one.

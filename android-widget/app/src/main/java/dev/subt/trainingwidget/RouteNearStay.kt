@@ -36,6 +36,10 @@ object RouteNearStay {
         return if (pk.kind == RouteFinder.Kind.LOOP) runIn + pk.trail + runIn.reversed() else runIn + pk.trail + pk.trail.reversed() + runIn.reversed()
     }
 
+    /** The way out of a pick (or once round the loop), with the run-in when it is run. */
+    fun way(pk: RouteFinder.Pick): List<LL> =
+        (if (pk.access.mode == RouteFinder.Mode.RUN || pk.access.mode == RouteFinder.Mode.DOOR) pk.access.path else emptyList()) + pk.trail
+
     /** Is the route's highest point a top: nothing more than 8 m higher within 250 m of it (terrain). */
     fun isSummit(g: ElevGrid, pts: List<RPoint>): Boolean {
         val top = pts.filter { it.ele != null }.maxByOrNull { it.ele!! } ?: return false
@@ -135,12 +139,23 @@ object RouteNearStay {
         val kind = when (pk.kind) { RouteFinder.Kind.LOOP -> "Loop"; else -> "Out & back" }
         val acc = if (pk.access.mode == RouteFinder.Mode.WALK || pk.access.mode == RouteFinder.Mode.DRIVE) " · " + RouteEngine.accessText(pk.access).lowercase() + " to the start" else ""
         ui.text(c, "$kind · ${RouteProfile.miKm(x.totalM)}$acc", Ui.BODY_S, GymColors.DIM, top = 2)
+        // photos along the way, once they're here (no row and no empty boxes without them)
+        val ph = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        c.addView(ph)
+        val way = way(pk)
+        RoutePhotos.load(a, way, 4) { l ->
+            if (a.isFinishing || a.isDestroyed) return@load
+            RoutePhotoUi.strip(ui, ph, l, null) { i ->
+                runCatching { a.startActivity(RoutePhotoActivity.intent(a, l.map { it.first }, i, map = RouteMapActivity.pickIntent(a, o, pk))) }.onFailure { DebugLog.error("route photos: open", it) }
+            }
+        }
         ui.addView(c, OffroadBar(a, x.offroad), h = ui.dp(10), top = 10)
         ui.text(c, RouteCats.line(x), Ui.BODY_S, GymColors.GOOD, top = 8)
         x.totals?.let { t -> ui.text(c, RouteProfile.streetText(t), Ui.BODY_S, if (t.streetM < 30) GymColors.GOOD else RouteProfile.streetTone(t), top = 2) }
         val f = FlowRow(a, ui.dp(14))
         f.addView(link(a, "Map ›") { RouteMapActivity.openPick(a, o, pk) })
         f.addView(link(a, "▶ Flyover") { RouteMapActivity.openPick(a, o, pk, flyover = true) })
+        f.addView(link(a, "Go to start ›") { RouteOut.toStart(a, pk.join, pk.access.mode == RouteFinder.Mode.DRIVE) })
         f.addView(link(a, "→ Send to watch") { RouteMapActivity.sendToWatch(a, "${pk.name} ${PlanCalc.dur(o.input.runMin)}", course(pk)) })
         c.addView(f, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(8) })
         c.setOnClickListener { RouteMapActivity.openPick(a, o, pk) }

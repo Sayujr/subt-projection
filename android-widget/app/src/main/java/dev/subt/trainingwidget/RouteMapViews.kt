@@ -59,10 +59,19 @@ class ReliefMapView(ctx: Context) : View(ctx) {
     var z = 14; var ox = 0.0; var oy = 0.0
     var relief: Bitmap? = null
         set(v) { field = v; invalidate() }
+    /** Where the relief picture lies: its own zoom and top-left pixel there. */
+    private var rz = 14; private var rx = 0.0; private var ry = 0.0
+    fun setRelief(b: Bitmap, g: ElevGrid) { rz = g.z; rx = g.x0.toDouble(); ry = g.y0.toDouble(); relief = b }
+    /** Numbered photo pins on the route. */
+    var pins: List<LL> = emptyList()
+        set(v) { field = v; invalidate() }
+    var onPinTap: ((Int) -> Unit)? = null
+    /** The view moved or was fitted (called often; the caller waits until it rests). */
+    var onMoved: (() -> Unit)? = null
     var layers: Set<MapLayer> = MapLayer.entries.filter { it.default }.toSet()
         set(v) { field = v; invalidate() }
     var tilt = false
-        set(v) { field = v; updateTilt(); invalidate() }
+        set(v) { field = v; updateTilt(); invalidate(); onMoved?.invoke() }
     var cursor: Int? = null
         set(v) { field = v; invalidate() }
     var stretch: Pair<Int, Int>? = null
@@ -91,6 +100,17 @@ class ReliefMapView(ctx: Context) : View(ctx) {
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(getDefaultSize(0, w), (400 * d).roundToInt())
 
     // ---------------------------------------------------------------- world ↔ screen
+
+    /** The part of the world on the screen (north-up box round it; more than that while tilted), or null before the first layout. */
+    fun visible(): RGeo.BBox? {
+        if (width == 0 || !fitted) return null
+        val back = Matrix(); if (!m.invert(back)) return null
+        val far = if (tilt) height * 0.6f else 0f; val side = if (tilt) width * 0.4f else 0f
+        val c = floatArrayOf(-side, -far, width + side, -far, width + side, height.toFloat(), -side, height.toFloat())
+        back.mapPoints(c)
+        val xs = listOf(c[0], c[2], c[4], c[6]); val ys = listOf(c[1], c[3], c[5], c[7])
+        return RGeo.BBox(Terrain.latOf(ys.max() + oy, z), Terrain.lonOf(xs.min() + ox, z), Terrain.latOf(ys.min() + oy, z), Terrain.lonOf(xs.max() + ox, z))
+    }
 
     fun wx(lon: Double) = (Terrain.px(lon, z) - ox).toFloat()
     fun wy(lat: Double) = (Terrain.py(lat, z) - oy).toFloat()
@@ -138,7 +158,7 @@ class ReliefMapView(ctx: Context) : View(ctx) {
         m.reset(); m.postTranslate(-(x0 + x1) / 2, -(y0 + y1) / 2); m.postScale(s, s)
         m.postTranslate(width / 2f, topPad + (height - topPad - pad) / 2f)
         fitted = true
-        onBearing?.invoke(0f); invalidate()
+        onBearing?.invoke(0f); invalidate(); onMoved?.invoke()
     }
 
     fun northUp() {
@@ -151,7 +171,7 @@ class ReliefMapView(ctx: Context) : View(ctx) {
     fun centerOn(lat: Double, lon: Double) {
         val pt = floatArrayOf(wx(lon), wy(lat)); m.mapPoints(pt)
         m.postTranslate(width / 2f - pt[0], height * (if (tilt) 0.62f else 0.55f) - pt[1])
-        invalidate()
+        invalidate(); onMoved?.invoke()
     }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { updateTilt(); if (!fitted || ow == 0) fit() }
@@ -217,7 +237,11 @@ class ReliefMapView(ctx: Context) : View(ctx) {
         val s = scale()
         c.save()
         c.concat(full)
-        relief?.let { c.drawBitmap(it, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG)) }
+        relief?.let { b ->
+            val k = Math.pow(2.0, (z - rz).toDouble())
+            val l = (rx * k - ox).toFloat(); val t = (ry * k - oy).toFloat()
+            c.drawBitmap(b, null, RectF(l, t, l + (b.width * k).toFloat(), t + (b.height * k).toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
+        }
         val reliefOn = relief != null
         c.drawPath(greenA, fill(if (reliefOn) 0x2A3DD68C else 0xFF1F3A2A.toInt()))
         c.drawPath(waterA, fill(0xCC2E6FA8.toInt()))
@@ -339,6 +363,12 @@ class ReliefMapView(ctx: Context) : View(ctx) {
             val (ex, ey) = toScreen(wx(e.lon), wy(e.lat))
             if (hypot(ex - sx, ey - sy) > 12 * d) { c.drawCircle(ex, ey, 7 * d, fill(RouteColors.TURN)) }
         }
+        for ((n, pin) in pins.withIndex()) {
+            val (x, y) = pinXY(pin)
+            c.drawLine(x, y, x, y + 22 * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF0B0E13.toInt(); strokeWidth = 2 * d })
+            c.drawCircle(x, y, 12 * d, fill(0xFF0B0E13.toInt())); c.drawCircle(x, y, 10.5f * d, fill(RouteColors.LINK))
+            c.drawText("${n + 1}", x, y + 4 * d, Paint(txt).apply { color = 0xFF0B0E13.toInt(); textAlign = Paint.Align.CENTER })
+        }
         fix?.let { f ->
             val (fx, fy) = toScreen(wx(f.lon), wy(f.lat))
             c.drawCircle(fx, fy, 16 * d, fill(0x334EA1FF)); c.drawCircle(fx, fy, 7 * d, fill(0xFFF2F4F8.toInt())); c.drawCircle(fx, fy, 5 * d, fill(RouteColors.LINK))
@@ -433,9 +463,12 @@ class ReliefMapView(ctx: Context) : View(ctx) {
             MotionEvent.ACTION_UP -> {
                 if (!moved && System.currentTimeMillis() - downAt < 500) {
                     val r = labelRect
+                    val pin = pinAt(e.x, e.y)
                     if (r != null && r.contains(e.x, e.y)) { onLabelTap?.invoke(); performClick() }
+                    else if (pin != null && onPinTap != null) { onPinTap?.invoke(pin); performClick() }
                     else nearestRoute(e.x, e.y)?.let { onRouteTap?.invoke(it) }
                 }
+                if (moved) onMoved?.invoke()
                 two = false
             }
             MotionEvent.ACTION_CANCEL -> two = false
@@ -444,6 +477,10 @@ class ReliefMapView(ctx: Context) : View(ctx) {
     }
 
     override fun performClick(): Boolean { super.performClick(); return true }
+
+    /** Where a pin is drawn: just above its place on the route. */
+    private fun pinXY(p: LL): Pair<Float, Float> = toScreen(wx(p.lon), wy(p.lat)).let { it.first to it.second - 22 * d }
+    private fun pinAt(x: Float, y: Float): Int? = pins.indices.map { it to pinXY(pins[it]).let { (a, b) -> hypot(a - x, b - y) } }.filter { it.second < 20 * d }.minByOrNull { it.second }?.first
 
     /** The route point drawn nearest the screen point, within 32 dp. */
     private fun nearestRoute(x: Float, y: Float): Int? {

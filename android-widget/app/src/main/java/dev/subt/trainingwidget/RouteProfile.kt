@@ -151,6 +151,8 @@ object RouteProfile {
         if (n < 6) return null
         if (RGeo.dist(pts[0].lat, pts[0].lon, pts[n - 1].lat, pts[n - 1].lon) > 80) return null
         val far = (0 until n).maxBy { RGeo.dist(pts[0].lat, pts[0].lon, pts[it].lat, pts[it].lon) }
+        // the same way there and back, wherever its furthest point is (a trail that curls back towards the start)
+        mirrored(pts)?.let { return it }
         if (far < 2 || far > n - 3) return null
         val out = pts.subList(0, far + 1); val back = pts.subList(far, n).reversed()
         val ro = resample(out, 25.0); val rb = resample(back, 25.0)
@@ -159,6 +161,23 @@ object RouteProfile {
         var sum = 0.0
         for (k in 0 until m) sum += RGeo.dist(ro[k].first.lat, ro[k].first.lon, rb[k].first.lat, rb[k].first.lon)
         return if (sum / m <= 30.0 && abs(ro.last().second - rb.last().second) < max(100.0, 0.08 * ro.last().second)) far else null
+    }
+
+    /** The middle of a course whose way back is its way out: 95 % of the points at the same distance from either end are within 30 m. */
+    private fun mirrored(pts: List<LL>): Int? {
+        val half = length(pts) / 2
+        val a = resample(pts, 25.0).filter { it.second <= half }; val b = resample(pts.reversed(), 25.0).filter { it.second <= half }
+        val m = min(a.size, b.size)
+        if (m < 3) return null
+        val same = (0 until m).count { RGeo.dist(a[it].first.lat, a[it].first.lon, b[it].first.lat, b[it].first.lon) <= 30.0 }
+        if (same < 0.95 * m) return null
+        var d = 0.0
+        for (k in 1 until pts.size) {
+            val s = RGeo.dist(pts[k - 1].lat, pts[k - 1].lon, pts[k].lat, pts[k].lon)
+            if (d + s >= half) return if (half - d < s / 2) k - 1 else k
+            d += s
+        }
+        return null
     }
 
     fun isLoop(pts: List<LL>): Boolean = pts.size >= 4 && turnaround(pts) == null &&

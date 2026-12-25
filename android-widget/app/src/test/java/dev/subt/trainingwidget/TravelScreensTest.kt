@@ -91,7 +91,13 @@ class TravelScreensTest {
             Travel.Stop(today, today.plusDays(3), "Other Town, ST", Travel.Kind.ROAD, depart = "10:00", arrive = "16:00", lat = 39.74, lon = -104.99),
         ), "paste", "placeholder"))
         val t = render("travel_home_move")
-        assertTrue("A → B: $t", t.contains("Example City → Other Town"))
+        // before 10:00 it shows Example City and the drive; after it Other Town, with the way back
+        if (t.any { it.startsWith("You left Example City at 10:00") }) {
+            assertTrue("the town now: $t", t.contains("Other Town"))
+            assertTrue("a way back: $t", t.any { "Still in Example City?" in it })
+            return
+        }
+        assertTrue("when it switches: $t", t.any { it.startsWith("Leaving at 10:00 for Other Town") } && t.contains("Example City"))
         assertTrue("the drive: $t", t.any { it.startsWith("🚗 drive ~6h · 10:00–16:00") })
         assertTrue("run before you leave, or why not: $t", t.any { it.startsWith("Run before you leave") || it.startsWith("No window before you leave") || it.startsWith("✓ ") || it.startsWith("Rest day") })
         assertTrue("the move-day card is in the hero, not separate: $t", t.none { it.contains("· move to ") })

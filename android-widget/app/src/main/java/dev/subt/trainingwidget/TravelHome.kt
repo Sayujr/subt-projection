@@ -265,8 +265,6 @@ object FocusToday {
 
 /** The hero on a move day: the same data as the move-day card and widget F, as words. Pure. */
 object MoveHero {
-    fun title(origin: String?, dest: String) = "${origin ?: "Home"} → $dest"
-
     /** "6h", "1h40". */
     fun hours(min: Int) = if (min >= 60 && min % 60 == 0) "${min / 60}h" else Fmt.dur(min)
 
@@ -331,8 +329,8 @@ object TravelHome {
     // ---------------------------------------------------------------- hero
 
     /**
-     * The hero: the pill (✈ Day N of M · kind ▾, opens the trip timeline inside the hero), the city (A → B on a move day), its weather (the
-     * drive and the destination's weather on a move day), sunrise / sunset, mini rings (tap: This week) and Focus ✓; at the bottom a dark
+     * The hero: the pill (✈ Day N of M · kind ▾, opens the trip timeline inside the hero), the city you are in now, its weather (on a move
+     * day also the drive and the destination's weather), sunrise / sunset, mini rings (tap: This week) and Focus ✓; at the bottom a dark
      * panel with today's sessions, Where, Today's plan › and Heatmap ›, or the move day. Tap the sky: Trip & changes.
      */
     fun hero(a: Activity, col: LinearLayout, info: TravelPhases.Info, stop: Travel.Stop?, previewing: Boolean,
@@ -341,9 +339,13 @@ object TravelHome {
         val now = System.currentTimeMillis()
         val today = LocalDate.now()
         val trip = runCatching { TravelStore.trip(a) }.getOrNull()
-        // a move day of the real trip (as widget F): A → B, the drive, the destination's weather; never in the preview of another stop
-        val move = if (!previewing && trip != null && trip.isMoveDay(today)) trip.stopOn(today) else null
-        val origin = if (move != null) trip?.originOn(today) else null
+        // a move day of the real trip: the town you're in, and the next one until you leave; never in the preview of another stop
+        val town = if (previewing) null else runCatching { TravelStore.town(a) }.onFailure { DebugLog.error("travel focus: town now", it) }.getOrNull()
+        val leg = town?.leg
+        val move = if (leg != null && !town.left) leg.to else null
+        val origin = if (move != null) leg?.from else null
+        val staying = trip?.staying(today) == true
+        if (leg != null) runCatching { TravelStore.followTown(a, onChange) }.onFailure { DebugLog.error("travel focus: town switch", it) }
         val zone = runCatching { ZoneId.of(stop?.zone ?: ZoneId.systemDefault().id) }.getOrDefault(ZoneId.systemDefault())
         val la = stop?.lat; val lo = stop?.lon
         val rs = if (la != null && lo != null) runCatching { SolarPos.riseSet(today.atStartOfDay(zone).toInstant().toEpochMilli(), la, lo) }.getOrNull() else null
@@ -381,24 +383,24 @@ object TravelHome {
         }
         left.addView(pill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        val (city, region) = stop?.let { Travel.splitCity(it.city) } ?: ("On the road" to null)
-        val title = if (move != null) MoveHero.title(origin?.let { Travel.splitCity(it.city).first }, Travel.splitCity(move.city).first)
-            else if (stop == null) "📍 $city" else city
+        val (city, region) = stop?.let { Travel.splitCity(it.city) } ?: ((if (move != null) "Home" else "On the road") to null)
+        val title = if (stop == null && move == null) "📍 $city" else city
         heroText(a, left, title, 30f, 0xFFFFFFFF.toInt(), bold = true, top = ui.dp(8)).apply {
             maxLines = 2
             setAutoSizeTextTypeUniformWithConfiguration(18, 30, 1, TypedValue.COMPLEX_UNIT_SP)
         }
+        if (wx != null) heroText(a, left, StopWeather.line(wx), 14.5f, 0xFFFFFFFF.toInt(), bold = true, top = ui.dp(2))
         if (move != null) {
             val dwx = if (move === stop) wx else weatherAt(move)
             val short = dwx?.let { n -> n.icon + (n.tempC?.let { " " + PlanCalc.temp(it) } ?: "") }
             heroText(a, left, MoveHero.travelLine(move.kind == Travel.Kind.FLIGHT, move.depart, move.arrive, Travel.splitCity(move.city).first, short),
-                14.5f, 0xFFFFFFFF.toInt(), bold = true, top = ui.dp(2))
-        } else if (wx != null) heroText(a, left, StopWeather.line(wx), 14.5f, 0xFFFFFFFF.toInt(), bold = true, top = ui.dp(2))
+                13.5f, 0xFFFFFFFF.toInt(), top = ui.dp(2))
+        }
         val fmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
         val sun = listOfNotNull(
             rs?.let { "sunrise " + Instant.ofEpochMilli(it.first).atZone(zone).format(fmt) + " · sunset " + Instant.ofEpochMilli(it.second).atZone(zone).format(fmt) },
             TravelStore.zoneLabel(stop), region,
-            stop?.let { s -> "until ${s.to.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)} ${s.to.dayOfMonth}" },
+            stop?.takeIf { move == null }?.let { s -> "until ${s.to.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)} ${s.to.dayOfMonth}" },
         )
         heroText(a, left, sun.joinToString(" · "), 12.5f, 0xE6FFFFFF.toInt(), top = ui.dp(3))
         if (stop != null && !stop.located) heroText(a, left, "place not found: run windows stay at home", 12.5f, GymColors.WARN, top = ui.dp(2))
@@ -429,7 +431,11 @@ object TravelHome {
             background = GradientDrawable().apply { cornerRadius = ui.dp(14).toFloat(); setColor(0xF0121620.toInt()) }
             setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
         }
-        runCatching { if (move != null) movePanel(a, panel, move, origin, onChange) else todayPanel(a, panel, onChange) }
+        if (town != null) runCatching { townLine(a, panel, town, staying, onChange) }.onFailure { DebugLog.error("travel focus: town line", it) }
+        runCatching {
+            if (move != null) movePanel(a, panel, move, origin, onChange)
+            else { todayPanel(a, panel, onChange); if (leg != null) moveSteps(a, panel) }
+        }
             .onFailure { DebugLog.error("travel focus: hero panel", it); panel.visibility = View.GONE }
         h.bar = panel
         h.addView(panel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -585,6 +591,38 @@ object TravelHome {
      * A move day: run before you leave (green), the run with its route at the origin, the backup at the destination and the treadmill
      * (amber), move a lot with a steps bar; other sessions; links. The same data as the move-day card and widget F.
      */
+    /** Move a lot: steps against 20k, per hour to 21:00, a bar. */
+    private fun moveSteps(a: Activity, panel: LinearLayout) {
+        if (StepsStore.view(a) == null) return
+        val st = StepsStore.targetToday(a) ?: 0   // travel: non-running steps unless "Count running steps today"
+        val met = st >= Steps.TRAVEL_LINE
+        val nowMin = LocalTime.now().let { it.hour * 60 + it.minute }
+        panelText(a, panel, MoveHero.steps(st, Steps.TRAVEL_LINE, nowMin), 13.5f, if (met) GymColors.GOOD else RouteColors.WATER, topDp = 10)
+        GymUi(a).addView(panel, TravelUi.ProgressView(a, st / Steps.TRAVEL_LINE.toDouble(), if (met) GymColors.GOOD else RouteColors.WATER), GymUi(a).dp(7), 6)
+    }
+
+    /**
+     * On a move day, the panel's first lines: "Leaving at 12:00 for Town B" with "See Town B now ›", or "You left Town A at 12:00" with
+     * "Still in Town A? ›". An open screen switches by itself at that time.
+     */
+    private fun townLine(a: Activity, panel: LinearLayout, t: Travel.Town, staying: Boolean, onChange: () -> Unit) {
+        val (line, link) = TownSwitch.words(t, staying) ?: return
+        val ui = GymUi(a)
+        val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        ui.text(box, line, 15f, GymColors.TEXT, bold = true)
+        if (link != null) ui.text(box, link, 14f, GymColors.LINK).apply {
+            setPadding(0, ui.dp(6), ui.dp(16), ui.dp(12))
+            setOnClickListener { if (t.left) TravelStore.stillHere(a) else TravelStore.leaveNow(a); onChange() }
+        } else box.setPadding(0, 0, 0, ui.dp(10))
+        val wait = if (t.left || staying) null else TownSwitch.next(a)?.let { it - System.currentTimeMillis() }?.takeIf { it in 0L..24 * 3600_000L }
+        if (wait != null) box.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            private val tick = Runnable { onChange() }
+            override fun onViewAttachedToWindow(v: View) { v.postDelayed(tick, wait + 1_000L) }
+            override fun onViewDetachedFromWindow(v: View) { v.removeCallbacks(tick) }
+        })
+        panel.addView(box)
+    }
+
     private fun movePanel(a: Activity, panel: LinearLayout, dest: Travel.Stop, origin: Travel.Stop?, onChange: () -> Unit) {
         val today = LocalDate.now()
         val zone = ZoneId.systemDefault()
@@ -635,13 +673,7 @@ object TravelHome {
             panelText(a, panel, MoveHero.backup(destCity, range, dPick?.name, shade17), 13.5f, GymColors.WARN, topDp = 6).setOnClickListener { RouteUi.open(a, dKey) }
         }
 
-        // move a lot: steps against 20k, per hour to 21:00, a bar
-        StepsStore.view(a)?.let { v ->
-            val st = StepsStore.targetToday(a) ?: 0   // travel: non-running steps unless "Count running steps today"
-            val met = st >= Steps.TRAVEL_LINE
-            panelText(a, panel, MoveHero.steps(st, Steps.TRAVEL_LINE, nowMin), 13.5f, if (met) GymColors.GOOD else RouteColors.WATER, topDp = 10)
-            GymUi(a).addView(panel, TravelUi.ProgressView(a, st / Steps.TRAVEL_LINE.toDouble(), if (met) GymColors.GOOD else RouteColors.WATER), GymUi(a).dp(7), 6)
-        }
+        moveSteps(a, panel)
 
         // other sessions today (gym, a second run): the same rows as a normal day
         val others = FocusToday.shown(todays) { GymPlan.isGym(it) }.filter { it !== runW && (FocusToday.isRun(it) || GymPlan.isGym(it) || it.type.contains("Ride", true)) }

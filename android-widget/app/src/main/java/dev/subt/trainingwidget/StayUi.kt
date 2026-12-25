@@ -82,14 +82,14 @@ object StayUi {
     /** The stop whose "Set exact stay" panel is open (its key), this session. */
     private var open: String? = null
 
-    const val NOTE = "Your exact stay is kept on this phone only and never logged. Run windows and the weather use it (rounded to about 1 km); " +
+    const val NOTE = "Set your exact stay here, or end the stop's line in the trip note with \"@ street, city\". It is never logged, and one you set here stays on this phone only. Run windows and the weather use it (rounded to about 1 km); " +
         "routes and the Routes page start from it. A later stop in the same city reuses it. Without one, the city centre is used."
 
     fun stopsCard(a: Activity, col: LinearLayout, trip: Travel.Trip, onChange: () -> Unit) {
         val ui = GymUi(a)
         val c = ui.card(col)
         ui.label(c, "Trip stops", NOTE)
-        ui.text(c, "Exact stay per stop · on this phone only", 12.5f, GymColors.DIM, top = 2)
+        ui.text(c, "Exact stay per stop · set here or in the trip note", 12.5f, GymColors.DIM, top = 2)
         val today = LocalDate.now()
         val last = trip.stops.maxByOrNull { it.from }
         var openStop: Travel.Stop? = null

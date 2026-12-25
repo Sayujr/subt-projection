@@ -52,6 +52,14 @@
         <package android:name="com.google.android.apps.healthdata" />
         <package android:name="ai.rainbow.weather" />
         <package android:name="app.rainbow.weather" />
+        <!-- Open in… (a route): only the apps that are here are listed -->
+        <package android:name="com.google.android.apps.maps" />
+        <package android:name="com.google.earth" />
+        <package android:name="com.garmin.android.apps.connectmobile" />
+        <package android:name="net.osmand" />
+        <package android:name="net.osmand.plus" />
+        <package android:name="de.komoot.android" />
+        <package android:name="com.strava" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <category android:name="android.intent.category.BROWSABLE" />
@@ -516,6 +524,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".TownSwitchReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".LoadAddReceiver"
             android:exported="false" />
 
@@ -539,6 +551,7 @@
         <activity android:name=".CadenceActivity" android:exported="false" />
         <activity android:name=".CompareActivity" android:exported="false" />
         <activity android:name=".RouteMapActivity" android:exported="false" />
+        <activity android:name=".RoutePhotoActivity" android:exported="false" />
         <activity android:name=".MechanicsActivity" android:exported="false" />
         <activity android:name=".ShoesActivity" android:exported="false" />
         <activity android:name=".BackupActivity" android:exported="false" />

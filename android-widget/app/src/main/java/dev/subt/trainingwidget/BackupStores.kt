@@ -78,7 +78,7 @@ object BackupStores {
         Store("routemap", rules = rules(Keep.ADD to listOf("marks_*"))),
         Store("nav_run", rules = rules(Keep.SKIP to listOf("checkin_at", "checkin_finish", "checkin_fired"))),
         // the trip, its phases and home zone
-        Store("travel", rules = rules(Keep.SKIP to listOf("note_at", "note_offer", "loc_applied", "focus_off_until"))),
+        Store("travel", rules = rules(Keep.SKIP to listOf("note_at", "note_offer", "loc_applied", "focus_off_until", "left_today"))),
         Store("travel_writes", default = Keep.GUARD),                                     // walks already added to intervals.icu, the saved plan
         Store("travel_removed", default = Keep.GUARD),                                    // sessions a trip took off the calendar, for Undo
         Store("busy_times"),

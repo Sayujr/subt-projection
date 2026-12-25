@@ -169,7 +169,7 @@ object RunWindows {
             if (mv != null) {
                 val useDest = MoveSplit.destNow(mv.split, now)
                 val part = if (useDest) mv.split.dest else mv.split.origin
-                val ps = if (useDest) mv.destSettings else sd0
+                val ps = if (useDest) mv.destSettings else mv.originSettings
                 partPlan(ctx, date, if (travelHours) TravelStore.travelHours(ps) else ps, part, s, d, week, run, now)
             } else {
             val sd = if (travelHours) TravelStore.travelHours(sd0) else sd0
@@ -186,21 +186,25 @@ object RunWindows {
 
     // ---------------------------------------------------------------- travel: the move-day split
 
-    /** A move day's two sides: the split ([MoveSplit]) and the destination's run-window settings (its exact stay when set). */
-    class MoveParts(val split: MoveSplit.Split, val destSettings: RwSettings)
+    /** A move day's two sides: the split ([MoveSplit]) and each side's run-window settings (at its exact stay when set). */
+    class MoveParts(val split: MoveSplit.Split, val originSettings: RwSettings, val destSettings: RwSettings)
 
     /** The destination of a move day, at its exact place when one is set; null when [date] is not a move day. */
     private fun moveDest(ctx: Context, date: LocalDate): Travel.Stop? {
         val t = TravelStore.trip(ctx) ?: return null
         if (!TravelStore.isTravelDay(ctx, date) || !t.isMoveDay(date)) return null
-        val dest = t.stopOn(date)?.takeIf { it.located } ?: return null
+        val dest = t.moveDest(date)?.takeIf { it.located } ?: return null
         return TravelStore.placed(ctx, dest, date)
     }
 
     private fun moveParts(ctx: Context, trip: Travel.Trip, date: LocalDate): MoveParts? {
         val dest = moveDest(ctx, date) ?: return null
         val sp = MoveSplit.of(trip, date, TravelStore.homeZone(ctx)) ?: return null
-        return MoveParts(sp, TravelStore.overlayStop(RwStore.loadHome(ctx), dest))
+        val home = RwStore.loadHome(ctx)
+        val origin = sp.origin.stop?.takeIf { it.located }?.let { TravelStore.placed(ctx, it, date) }
+        // the origin by name, not "today's place": that is the destination once you've left
+        val os = if (origin != null) TravelStore.overlayStop(home, origin) else if (TravelStore.rawStopFor(ctx, date) == null) RwStore.loadFor(ctx, date) else home
+        return MoveParts(sp, os, TravelStore.overlayStop(home, dest))
     }
 
     /** One side's plan: that place's forecast, in that side's time zone, cut to its hours (before leaving / after arriving). */
@@ -227,8 +231,7 @@ object RunWindows {
         val run = Weather.runOf(week, date.toString())
         val nowSec = System.currentTimeMillis() / 1000
         val now = if (date == LocalDate.now()) nowSec else null
-        val sd0 = runCatching { RwStore.loadFor(ctx, date) }.getOrDefault(s)
-        return MoveDayPlans(mv.split, partPlan(ctx, date, sd0, mv.split.origin, s, d, week, run, now), partPlan(ctx, date, mv.destSettings, mv.split.dest, s, d, week, run, now))
+        return MoveDayPlans(mv.split, partPlan(ctx, date, mv.originSettings, mv.split.origin, s, d, week, run, now), partPlan(ctx, date, mv.destSettings, mv.split.dest, s, d, week, run, now))
     }
 
     /**

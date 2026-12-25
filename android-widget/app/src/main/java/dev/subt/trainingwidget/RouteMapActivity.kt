@@ -51,7 +51,17 @@ class RouteMapActivity : Activity() {
         const val EXTRA_START = "startMs"
         /** Start the flyover as soon as the route is drawn. */
         const val EXTRA_FLYOVER = "flyover"
+        /** Metres along the route to show first (a photo's "Show on map"). */
+        const val EXTRA_ALONG = "along"
+        /** Where to go to for the start when the course itself begins at your stay (a run-in): lat, lon. */
+        private const val EXTRA_JOIN = "join"
+        private const val EXTRA_DRIVE = "drive"
         private const val REQ_LOC = 0x5252
+        private const val REQ_FAR = 0x5253
+        private const val REQ_PHOTO = 0x5254
+        private const val AT_START_M = 150.0
+        /** Relief is painted at most this many cells across. */
+        private const val RELIEF_PX = 1600
         private const val PREFS = "routemap"
 
         fun intent(ctx: Context, gpxPath: String, title: String, startMs: Long? = null, flyover: Boolean = false): Intent =
@@ -68,10 +78,14 @@ class RouteMapActivity : Activity() {
 
         /** Opens a route-finder pick on the map: its course (the run-in when run, out and back or the loop) written as GPX first. */
         fun openPick(a: Activity, o: RouteEngine.Output, pk: RouteFinder.Pick, flyover: Boolean = false) {
-            runCatching {
-                val f = writeRouteFile(a, pk.name, RouteNearStay.course(pk))
-                a.startActivity(intent(a, f.path, pk.name, o.input.startMs, flyover))
-            }.onFailure { DebugLog.error("route map: open pick", it); android.widget.Toast.makeText(a, "Couldn't open the map: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+            runCatching { a.startActivity(pickIntent(a, o, pk, flyover)) }.onFailure { DebugLog.error("route map: open pick", it); android.widget.Toast.makeText(a, "Couldn't open the map: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+        }
+
+        fun pickIntent(a: Context, o: RouteEngine.Output, pk: RouteFinder.Pick, flyover: Boolean = false): Intent {
+            val f = writeRouteFile(a, pk.name, RouteNearStay.course(pk))
+            val runIn = pk.access.mode == RouteFinder.Mode.RUN || pk.access.mode == RouteFinder.Mode.DOOR
+            return intent(a, f.path, pk.name, o.input.startMs, flyover).putExtra(EXTRA_DRIVE, pk.access.mode == RouteFinder.Mode.DRIVE)
+                .apply { if (runIn) putExtra(EXTRA_JOIN, doubleArrayOf(pk.join.lat, pk.join.lon)) }
         }
 
         /**
@@ -101,6 +115,14 @@ class RouteMapActivity : Activity() {
     private lateinit var startT: TextView
     private lateinit var statusT: TextView
     private lateinit var summary: LinearLayout
+    private lateinit var photosBox: LinearLayout
+    private lateinit var startBox: LinearLayout
+    private var photos: List<RoutePhoto> = emptyList()
+    private var awayM: Double? = null
+    private var drive: Boolean? = null
+    /** No new relief until then, after tiles couldn't be loaded. */
+    private var reliefPause = 0L
+    private var reliefBusy = false
     private lateinit var layersBox: LinearLayout
     private lateinit var northB: TextView
     private lateinit var tiltB: TextView
@@ -204,6 +226,8 @@ class RouteMapActivity : Activity() {
         map.onBearing = { b -> northB.rotation = -b }
         map.onRouteTap = { i -> stopFlyover(); setCursor(i) }
         map.onLabelTap = { labelActions() }
+        map.onPinTap = { i -> openPhoto(i) }
+        map.onMoved = { handler.removeCallbacks(reliefLater); handler.postDelayed(reliefLater, 500) }
         statusT = ui.text(col, "", Ui.SMALL, GymColors.DIM, top = 6)
 
         // Layers
@@ -222,6 +246,10 @@ class RouteMapActivity : Activity() {
         startT = ui.text(pc, "", Ui.BODY_S, GymColors.LINK, top = 8).apply { setOnClickListener { pickStart() } }
         drawStart()
 
+        // photos along the way (hidden until there are some), and getting to the start
+        photosBox = ui.card(col).apply { visibility = View.GONE }
+        startBox = ui.card(col).apply { visibility = View.GONE }
+
         // This route
         summary = ui.card(col)
         ui.text(summary, "This route", Ui.LEAD, GymColors.TEXT, bold = true)
@@ -231,6 +259,7 @@ class RouteMapActivity : Activity() {
         val bc = ui.card(col)
         ui.button(bc, "Start navigation", primary = true) { startNavigation() }
         ui.button(bc, "→ Send to watch") { sendCourse() }
+        ui.button(bc, "Open in…") { openIn() }
         ui.text(bc, "Send to watch opens the share list: pick Garmin Connect and it saves the route as a course; then send it to your watch.", Ui.SMALL, GymColors.DIM, top = 6)
         ui.text(col, "Map data © OpenStreetMap contributors · terrain: AWS Terrain Tiles (Mapzen, USGS and others) · sun: NOAA", Ui.LABEL, GymColors.FAINT, top = 4)
     }
@@ -285,6 +314,7 @@ class RouteMapActivity : Activity() {
         val path = intent?.getStringExtra(EXTRA_GPX)
         if (path.isNullOrBlank()) { subT.text = "No route given"; return }
         val my = ++gen
+        reliefBusy = false
         val layers = map.layers
         Thread {
             // nothing in the background may crash the app (a big route can run out of memory): say so plainly instead
@@ -306,6 +336,7 @@ class RouteMapActivity : Activity() {
             val autoM = autoIdx?.let { RouteProfile.length(s.subList(0, it + 1)) }
             val b = RGeo.BBox.of(s.map { it.lat to it.lon })!!.pad(400.0).outward(3)
             val z = Terrain.zoomToFit(b.s, b.w, b.n, b.e, 1200).coerceIn(10, Terrain.MAX_Z)
+            val out = autoIdx?.let { s.subList(0, it + 1) } ?: s
             onUi(my) {
                 map.z = z; map.ox = Math.floor(Terrain.px(b.w, z)); map.oy = Math.floor(Terrain.py(b.n, z))
                 src = s; pts = base; autoTurnM = autoM
@@ -313,13 +344,16 @@ class RouteMapActivity : Activity() {
                 marks = loadMarks()
                 setup()
                 refreshModel()
+                drawStartBox(); lastPlace()
+                loadPhotos(out)
+                intent?.getDoubleExtra(EXTRA_ALONG, -1.0)?.takeIf { it >= 0 }?.let { m -> handler.postDelayed({ showAlong(m) }, 300) }
                 if (intent?.getBooleanExtra(EXTRA_FLYOVER, false) == true) handler.postDelayed({ flyover() }, 600)
             }
             val ctx = applicationContext
             // heights: the file's own, else terrain tiles at zoom 14 (about 7 m), else the map's grid
             if (destroyed) return
             val g = runCatching { TerrainTiles.grid(ctx, b, z, allowNet = true, maxTiles = 49) }.getOrNull()
-            onUi(my) { grid = g }
+            onUi(my) { grid = g; map.onMoved?.invoke() }
             if (destroyed) return
             val ll = base.map { LL(it.lat, it.lon) }
             val haveEle = base.count { it.ele != null } >= base.size * 0.8
@@ -397,13 +431,136 @@ class RouteMapActivity : Activity() {
     private fun paintRelief(g: ElevGrid, my: Int, lat: Double, layers: Set<MapLayer>) {
         val px = runCatching { ReliefPaint.pixels(g, lat, MapLayer.RELIEF in layers, MapLayer.CONTOURS in layers) }.getOrNull() ?: return
         val bm = runCatching { Bitmap.createBitmap(px, g.w, g.h, Bitmap.Config.ARGB_8888) }.getOrNull() ?: return
-        onUi(my) { map.relief = bm; if (map.layers != layers) repaintRelief() }
+        // a wider picture may have come in the meantime: that one stays
+        onUi(my) { if (grid === g) { map.setRelief(bm, g); if (map.layers != layers) repaintRelief() } }
     }
 
     private fun repaintRelief() {
         val g = grid ?: return
         val my = gen; val lat = pts.firstOrNull()?.lat ?: 0.0; val layers = map.layers
         Thread { try { paintRelief(g, my, lat, layers) } catch (t: Throwable) { DebugLog.error("route map: relief", t) } }.start()
+    }
+
+    private val reliefLater = Runnable { coverView() }
+
+    /** Relief for the whole visible map, not just round the route: loads it when the view rests outside what is painted. */
+    private fun coverView() {
+        val g = grid ?: return
+        val v = map.visible() ?: return
+        if (reliefBusy || destroyed || fly?.isRunning == true || System.currentTimeMillis() < reliefPause) return
+        fun lon(x: Int) = Terrain.lonOf(x.toDouble(), g.z)
+        fun lat(y: Int) = Terrain.latOf(y.toDouble(), g.z)
+        val have = RGeo.BBox(lat(g.y0 + g.h), lon(g.x0), lat(g.y0), lon(g.x0 + g.w))
+        val vz = Terrain.zoomToFit(v.s, v.w, v.n, v.e, RELIEF_PX * 2 / 3)
+        if (have.covers(v) && g.z >= minOf(vz, 13) - 1) return
+        // a margin round it, so a small drag doesn't load again
+        val dLat = (v.n - v.s) * 0.2; val dLon = (v.e - v.w) * 0.2
+        val b = RGeo.BBox((v.s - dLat).coerceAtLeast(-85.0), (v.w - dLon).coerceAtLeast(-180.0), (v.n + dLat).coerceAtMost(85.0), (v.e + dLon).coerceAtMost(180.0))
+        val z = Terrain.zoomToFit(b.s, b.w, b.n, b.e, RELIEF_PX).coerceIn(5, Terrain.MAX_Z)
+        val my = gen; val layers = map.layers; val lat0 = pts.firstOrNull()?.lat ?: 0.0
+        reliefBusy = true
+        Thread {
+            val w = try { TerrainTiles.grid(applicationContext, b, z, allowNet = true, maxTiles = 64) } catch (t: Throwable) { DebugLog.error("route map: wider relief", t); null }
+            val whole = w != null && w.e.none { it.isNaN() }
+            onUi(my) { reliefBusy = false; if (w != null) grid = w; if (!whole) reliefPause = System.currentTimeMillis() + 60_000L }
+            if (w != null) try { paintRelief(w, my, lat0, layers) } catch (t: Throwable) { DebugLog.error("route map: relief", t) }
+            // moved on while it loaded
+            onUi(my) { handler.removeCallbacks(reliefLater); handler.postDelayed(reliefLater, 500) }
+        }.start()
+    }
+
+    // ================================================================ photos and the start
+
+    /** Where the route's top is, when it climbs enough to have one. */
+    private fun topM(): Double? {
+        val e = pts.filter { it.ele != null }
+        val hi = e.maxByOrNull { it.ele!! } ?: return null
+        return hi.d.takeIf { hi.ele!! - e.minOf { p -> p.ele!! } > 30 }
+    }
+
+    private fun loadPhotos(out: List<LL>) {
+        val my = gen
+        RoutePhotos.load(this, out, PhotoRules.MAX_PHOTOS) { l ->
+            if (my != gen || destroyed || isFinishing) return@load
+            photos = l.map { it.first }
+            map.pins = photos.map { it.on }
+            RoutePhotoUi.grid(ui, photosBox, l, topM()) { openPhoto(it) }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun openPhoto(i: Int) {
+        val mo = map.model ?: return
+        startActivityForResult(RoutePhotoActivity.intent(this, photos, i, photos.map { p -> pts.getOrNull(mo.indexAt(p.alongM))?.ele }), REQ_PHOTO)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_PHOTO) return
+        // one was hidden: the list again, from what is on the phone
+        if (photos.any { it.id in RoutePhotos.hidden(this) }) {
+            photos = emptyList(); map.pins = emptyList(); photosBox.visibility = View.GONE
+            loadPhotos(turnaroundOut())
+        }
+        data?.getDoubleExtra(RoutePhotoActivity.RESULT_ALONG, -1.0)?.takeIf { it >= 0 }?.let { showAlong(it) }
+    }
+
+    private fun turnaroundOut(): List<LL> = RouteProfile.turnaround(src)?.let { src.subList(0, it + 1) } ?: src
+
+    private fun showAlong(m: Double) {
+        val i = map.model?.indexAt(m) ?: return
+        stopFlyover(); setCursor(i)
+        map.centerOn(pts[i].lat, pts[i].lon)
+        (col.parent as? ScrollView)?.smoothScrollTo(0, 0)
+    }
+
+    private fun startAt(): LL? = intent?.getDoubleArrayExtra(EXTRA_JOIN)?.let { LL(it[0], it[1]) } ?: src.firstOrNull()
+
+    /** "The start is 1.2 mi (1.9 km) away": Go to start, by car or on foot. The distance needs a location: the last one the phone has, or one fix when you ask. */
+    private fun drawStartBox() {
+        val at = startAt() ?: return
+        startBox.removeAllViews(); startBox.visibility = View.VISIBLE
+        val fromDoor = intent?.hasExtra(EXTRA_JOIN) == true
+        val what = if (fromDoor) "The trail" else "The start"
+        val m = awayM
+        val here = m != null && m <= AT_START_M
+        ui.text(startBox, when { here -> if (fromDoor) "You're at the trail" else "You're at the start"; m != null -> "$what is ${RouteProfile.miKm(m)} away"; else -> "Get to ${what.lowercase()}" },
+            Ui.LEAD, GymColors.TEXT, bold = true)
+        if (fromDoor) ui.text(startBox, "This route is run from your stay; this takes you to where the trail begins.", Ui.SMALL, GymColors.DIM, top = 2)
+        if (here) return
+        if (m == null) ui.text(startBox, "How far is it? ›", Ui.BODY_S, GymColors.LINK).apply { setPadding(0, ui.dp(6), ui.dp(16), ui.dp(6)); setOnClickListener { askFar() } }
+        val byCar = drive ?: intent?.takeIf { it.hasExtra(EXTRA_DRIVE) }?.getBooleanExtra(EXTRA_DRIVE, false)?.takeIf { it || m == null } ?: (m == null || m > 2_000)
+        ui.button(startBox, "Go to start", primary = true) { RouteOut.toStart(this, at, byCar) }
+        ui.chipRow(startBox, listOf(ui.chip("Drive", byCar) { drive = true; drawStartBox() }, ui.chip("Walk", !byCar) { drive = false; drawStartBox() }))
+    }
+
+    private fun setAway(ll: LL?) { val at = startAt(); if (ll != null && at != null) { awayM = RGeo.dist(ll.lat, ll.lon, at.lat, at.lon); drawStartBox() } }
+
+    /** The last place the phone already knows (under 15 minutes old); nothing is switched on for it. */
+    @Suppress("MissingPermission")
+    private fun lastPlace() {
+        if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
+        val lm = getSystemService(LocationManager::class.java) ?: return
+        val l = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER).mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
+            .filter { System.currentTimeMillis() - it.time < 15 * 60_000L }.maxByOrNull { it.time } ?: return
+        setAway(LL(l.latitude, l.longitude))
+    }
+
+    private fun askFar() {
+        val fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!fine && !coarse) { requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), REQ_FAR); return }
+        ui.toast("Getting one location fix…")
+        fun got(ll: LL?) { if (destroyed) return; if (ll == null) ui.toast("No location fix. Turn location on and try again.") else setAway(ll) }
+        if (fine) oneFix { got(it) } else LocPrompt.coarseFix(this) { l -> got(l?.let { LL(it.latitude, it.longitude) }) }
+    }
+
+    private fun openIn() {
+        if (src.size < 2) { ui.toast("The route isn't loaded yet"); return }
+        val (c, e) = courseWithHeights()
+        val i = RouteProfile.turnaround(c)
+        RouteOut.show(this, RouteOut.Course(title, c, e, i?.let { c.subList(0, it + 1) }))
     }
 
     // ================================================================ model and screen
@@ -655,11 +812,13 @@ class RouteMapActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_LOC && grantResults.any { it == PackageManager.PERMISSION_GRANTED }) locateOnce()
+        if (requestCode == REQ_FAR && grantResults.any { it == PackageManager.PERMISSION_GRANTED }) askFar()
     }
 
     private fun showFix(ll: LL?) {
         if (ll == null) { ui.toast("No location fix. Turn location on and try again."); return }
         map.fix = ll
+        setAway(ll)
         val near = pts.minOfOrNull { RGeo.dist(it.lat, it.lon, ll.lat, ll.lon) } ?: 0.0
         if (near < 8000) map.centerOn(ll.lat, ll.lon) else ui.toast("You're ${RouteProfile.mi(near)} from this route")
     }

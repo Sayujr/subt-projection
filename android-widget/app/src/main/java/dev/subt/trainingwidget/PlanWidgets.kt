@@ -219,7 +219,10 @@ object PlanWidgets {
         val trip = runCatching { TravelStore.trip(ctx) }.getOrNull()
         val travelling = runCatching { TravelStore.isTravellingForUi(ctx, today) }.getOrDefault(false)   // display: the real trip or the preview
         val preview = runCatching { PreviewStore.active(ctx) }.getOrDefault(false)
-        val stop = if (preview) PreviewStore.stop(ctx) else trip?.stopOn(today)
+        private val town = if (preview) null else runCatching { TravelStore.town(ctx) }.getOrNull()
+        /** A move day, and you haven't left yet. */
+        val moving = town?.leg != null && !town.left
+        val stop = if (preview) PreviewStore.stop(ctx) else town?.stop
         val info by lazy { TravelStore.uiPhase(ctx, today) }
         val tctx by lazy { snap?.let { s -> runCatching { TravelWrites.ctx(ctx, s, today) }.getOrNull() } }
         val lands by lazy { tctx?.let { c -> runCatching { TravelPlan.weekLands(c, TravelWrites.savedPlan(ctx).filter { !it.date.isBefore(today) }) }.getOrNull() } }
@@ -359,7 +362,7 @@ object PlanWidgets {
             Kind.SMART -> smart(ctx, v, wDp, hDp, d)
             Kind.WEEK_STRIP -> weekStrip(ctx, v, wDp, hDp, d)
             Kind.TRIP_STRIP -> tripStrip(ctx, v, wDp, hDp, d)
-            Kind.AUTO -> when (PlanMore.autoMode(d.travelling, d.trip?.isMoveDay(d.today) == true && !d.preview, d.t.auto)) {
+            Kind.AUTO -> when (PlanMore.autoMode(d.travelling, d.moving, d.t.auto)) {
                 PlanMore.AutoMode.NORMAL -> smart(ctx, v, wDp, hDp, d)
                 PlanMore.AutoMode.TRAVEL -> travelFocus(ctx, v, wDp, hDp, d, compact = true)
                 PlanMore.AutoMode.MOVE -> moveDay(ctx, v, wDp, hDp, d)
@@ -416,7 +419,7 @@ object PlanWidgets {
             return
         }
         val travel = kind.travel || kind == Kind.MOVE_NORMAL ||
-            (kind == Kind.AUTO && PlanMore.autoMode(d.travelling, d.trip?.isMoveDay(d.today) == true && !d.preview, d.t.auto) != PlanMore.AutoMode.NORMAL)
+            (kind == Kind.AUTO && PlanMore.autoMode(d.travelling, d.moving, d.t.auto) != PlanMore.AutoMode.NORMAL)
         // the parts every wide widget shares
         v.setOnClickPendingIntent(R.id.pw_steps_bar, stepsTap(ctx))
         v.setOnClickPendingIntent(R.id.pw_steps_text, stepsTap(ctx))
@@ -981,7 +984,7 @@ object PlanWidgets {
     private fun moveDay(ctx: Context, v: RemoteViews, wDp: Int, hDp: Int, d: Data) {
         val trip = d.trip
         if (trip == null || !trip.isMoveDay(d.today)) { travelFocus(ctx, v, wDp, hDp, d, compact = true); return }
-        val dest = trip.stopOn(d.today) ?: run { travelFocus(ctx, v, wDp, hDp, d, compact = true); return }
+        val dest = trip.moveDest(d.today) ?: run { travelFocus(ctx, v, wDp, hDp, d, compact = true); return }
         val origin = trip.originOn(d.today)
         val times = listOfNotNull(dest.depart, dest.arrive).joinToString("–")
         // a move day: get the run in, and move a lot

@@ -300,7 +300,7 @@ object RouteUi {
         val trip = runCatching { TravelStore.trip(a) }.getOrNull() ?: return
         val today = LocalDate.now()
         val day = listOf(today, today.plusDays(1)).firstOrNull { trip.isMoveDay(it) } ?: return
-        val dest = trip.stopOn(day) ?: return
+        val dest = trip.moveDest(day) ?: return
         val origin = trip.originOn(day)
         val ui = GymUi(a)
         val c = ui.card(col)

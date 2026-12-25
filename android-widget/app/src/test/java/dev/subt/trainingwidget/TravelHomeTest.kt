@@ -201,8 +201,6 @@ class TravelHomeTest {
     }
 
     @Test fun moveDayHero() {
-        assertEquals("Town A → Town B", MoveHero.title("Town A", "Town B"))
-        assertEquals("Home → Town B", MoveHero.title(null, "Town B"))
         assertEquals("🚗 drive ~6h · 10:00–16:00 · Town B ☀ 66°F (19°C)", MoveHero.travelLine(false, "10:00", "16:00", "Town B", "☀ 66°F (19°C)"))
         assertEquals("✈ flight ~1h40 · 09:20–11:00", MoveHero.travelLine(true, "09:20", "11:00", "Town B", null))
         assertEquals("🚗 drive · 10:00", MoveHero.travelLine(false, "10:00", null, "Town B", null))

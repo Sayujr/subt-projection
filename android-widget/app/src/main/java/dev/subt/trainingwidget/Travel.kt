@@ -10,7 +10,7 @@ import java.time.temporal.ChronoUnit
  * (build-in before it, the travel days, build-out after it). Stored on the device only ([TravelStore]); never in the repo.
  *
  * Itinerary lines (one stop per line, from an intervals.icu NOTE named "Travel itinerary" or pasted / shared into the app):
- *   `YYYY-MM-DD[..YYYY-MM-DD] [flight|road] <City, ST> [family|hotel] [depart HH:MM] [arrive HH:MM]`
+ *   `YYYY-MM-DD[..YYYY-MM-DD] [flight|road] <City, ST> [family|hotel] [depart HH:MM] [arrive HH:MM] [@ exact address]`
  * Blank lines and lines starting with # are skipped; a line that can't be read is reported, never guessed.
  */
 object Travel {
@@ -21,12 +21,14 @@ object Travel {
         val from: LocalDate, val to: LocalDate, val city: String, val kind: Kind,
         val depart: String? = null, val arrive: String? = null,
         val lat: Double? = null, val lon: Double? = null, val zone: String? = null,
+        /** The stay's street address, when the line ends with "@ …" ([NoteStay]). Never logged. */
+        val address: String? = null,
     ) {
         fun contains(d: LocalDate) = !d.isBefore(from) && !d.isAfter(to)
         val located get() = lat != null && lon != null
 
         fun toJson(): JSONObject = JSONObject().put("f", from.toString()).put("t", to.toString()).put("c", city).put("k", kind.name)
-            .putOpt("dp", depart).putOpt("ar", arrive).putOpt("la", lat).putOpt("lo", lon).putOpt("z", zone)
+            .putOpt("dp", depart).putOpt("ar", arrive).putOpt("la", lat).putOpt("lo", lon).putOpt("z", zone).putOpt("ad", address)
 
         companion object {
             fun fromJson(o: JSONObject): Stop? = runCatching {
@@ -35,13 +37,34 @@ object Travel {
                     o.optString("dp").ifBlank { null }, o.optString("ar").ifBlank { null },
                     if (o.has("la") && !o.isNull("la")) o.getDouble("la") else null,
                     if (o.has("lo") && !o.isNull("lo")) o.getDouble("lo") else null,
-                    o.optString("z").ifBlank { null })
+                    o.optString("z").ifBlank { null }, o.optString("ad").ifBlank { null })
             }.getOrNull()
         }
     }
 
-    /** A trip: its stops in date order. [source] "note" (intervals.icu) or "paste". [raw] is the text it was read from. */
-    data class Trip(val stops: List<Stop>, val source: String, val raw: String) {
+    /** Your own word for one day: you left at [minute] ("See Town B now"), or haven't left yet ([STAY]: "Still in Town A?"). */
+    data class Left(val date: LocalDate, val minute: Int) {
+        override fun toString() = "$date|$minute"
+        companion object {
+            fun of(s: String?): Left? = runCatching { val (a, b) = s!!.split('|'); Left(LocalDate.parse(a), b.toInt()) }.getOrNull()
+        }
+    }
+
+    /** "Not left yet": the last minute of the day. */
+    const val STAY = 23 * 60 + 59
+
+    /** One move: [from] (null = home) to [to] (its kind road or flight, with the leg's times); the app switches at minute [at]. */
+    data class Leg(val from: Stop?, val to: Stop, val at: Int)
+
+    /** Where you are now ([stop], null = home); [leg] the move just made ([left]) or the next one, null on a normal day; [last] the day's last. */
+    data class Town(val stop: Stop?, val leg: Leg?, val left: Boolean, val last: Boolean)
+
+    fun sameTown(a: Stop, b: Stop) = a.city.trim().equals(b.city.trim(), ignoreCase = true)
+
+    private fun hhmm(min: Int) = String.format(java.util.Locale.US, "%02d:%02d", min / 60, min % 60)
+
+    /** A trip: its stops in date order. [source] "note" (intervals.icu) or "paste". [raw] is the text it was read from. [left] is your own word for today, kept apart from the trip. */
+    data class Trip(val stops: List<Stop>, val source: String, val raw: String, val left: Left? = null) {
         val start: LocalDate get() = stops.minOf { it.from }
         val end: LocalDate get() = stops.maxOf { it.to }
         val days: Int get() = (ChronoUnit.DAYS.between(start, end) + 1).toInt()
@@ -54,30 +77,82 @@ object Travel {
             return stops.filter { it.to.isBefore(d) }.maxByOrNull { it.to }
         }
 
-        /** A move day: a road or flight stop starts on [d] (you leave the previous place that day). */
-        fun isMoveDay(d: LocalDate): Boolean = stopOn(d)?.let { it.from == d && (it.kind == Kind.ROAD || it.kind == Kind.FLIGHT) } == true
-
-        /** On a move day, where you start from: the previous stop (the one ending latest before the move), or null = home (the trip's first leg). */
-        fun originOn(d: LocalDate): Stop? {
-            val dest = stopOn(d) ?: return null
-            return stops.filter { it !== dest && it.from.isBefore(d) }.maxWithOrNull(compareBy<Stop>({ it.to }, { it.from }))
-        }
-
         /**
-         * Where you are on [d] at [minute] (minutes after midnight). On a move day: the origin until the departure time (or, without one, the
-         * arrival time), the destination after it; with neither time known, morning (before 12:00) at the origin, afternoon and evening at the
-         * destination. A null result on a move day means home (the trip's first leg starts there). Any other day: [stopOn].
+         * The towns you reach on [d], in the note's order, each with where you leave from and when the app switches to it. A town is reached by
+         * a "road" or "flight" line that day (also when a stay in the same town starts the same day, as in "road X" + "X hotel"), or when a stay
+         * starts while the one before still covers the day. The switch: the departure time, else the arrival time, else 12:00. A town you only
+         * pass through in the morning ("road A", then "road B depart 12:00") counts from midnight; without any time or stay it is left out.
+         * Your own word for the day ([left]) replaces the last leg's time.
          */
-        fun stopAt(d: LocalDate, minute: Int): Stop? {
-            val dest = stopOn(d) ?: return null
-            if (!isMoveDay(d)) return dest
-            val switch = minuteOf(dest.depart) ?: minuteOf(dest.arrive) ?: 12 * 60
-            return if (minute < switch) originOn(d) else dest
+        fun legsOn(d: LocalDate): List<Leg> {
+            val end = stopOn(d) ?: return emptyList()
+            if (end.from != d) return emptyList()
+            val groups = ArrayList<MutableList<Stop>>()
+            for (s in stops) if (s.from == d) {
+                val g = groups.lastOrNull()
+                if (g != null && sameTown(g.last(), s)) g += s else groups += mutableListOf(s)
+            }
+            class Raw(var from: Stop?, val to: Stop, val road: Stop?, val stay: Boolean)
+            val raw = ArrayList<Raw>()
+            var prev = stops.filter { it.from.isBefore(d) }.maxWithOrNull(compareBy<Stop>({ it.to }, { it.from }))
+            for (g in groups) {
+                val road = g.firstOrNull { it.kind == Kind.ROAD || it.kind == Kind.FLIGHT }
+                val p = prev
+                if (road != null || (p != null && p.contains(d) && !sameTown(p, g.last())))
+                    raw += Raw(p, g.last(), road, g.any { it.kind == Kind.HOTEL || it.kind == Kind.FAMILY })
+                prev = g.last()
+            }
+            fun timed(r: Raw) = minuteOf(r.road?.depart ?: r.to.depart) ?: minuteOf(r.road?.arrive ?: r.to.arrive)
+            // a town driven through, with no stay and no time on either side, isn't a place you were
+            var i = 0
+            while (i < raw.size - 1) {
+                val r = raw[i]
+                if (r.stay || timed(r) != null || timed(raw[i + 1]) != null) { i++; continue }
+                raw[i + 1].from = r.from; raw.removeAt(i)
+            }
+            val mine = left?.takeIf { it.date == d }?.minute
+            var at = 0
+            return raw.mapIndexed { k, r ->
+                val last = k == raw.lastIndex
+                val t = if (last && mine != null) mine else maxOf(at, timed(r) ?: if (last) 12 * 60 else 0)
+                at = t
+                var dep = r.road?.depart ?: r.to.depart; var arr = r.road?.arrive ?: r.to.arrive
+                if (last && mine != null) { dep = hhmm(t); if ((minuteOf(arr) ?: 0) <= t) arr = null }
+                Leg(r.from, r.to.copy(kind = r.road?.kind ?: Kind.ROAD, depart = dep, arrive = arr), t)
+            }
+        }
+
+        /** A move day: you reach another town on [d] ([legsOn]). */
+        fun isMoveDay(d: LocalDate): Boolean = legsOn(d).isNotEmpty()
+
+        /** On a move day, the town you end it at, with that leg's departure, arrival and kind (road or flight); null on any other day. */
+        fun moveDest(d: LocalDate): Stop? = legsOn(d).lastOrNull()?.to
+
+        /** On a move day, where you start from: the previous stop (or the morning's town), or null = home (the trip's first leg). */
+        fun originOn(d: LocalDate): Stop? = legsOn(d).lastOrNull()?.from
+
+        /** Where you are on [d] at [minute] (minutes after midnight, where you leave from), and the leg that matters now. */
+        fun townAt(d: LocalDate, minute: Int): Town {
+            val legs = legsOn(d)
+            if (legs.isEmpty()) return Town(stopOn(d), null, false, false)
+            val i = legs.indexOfLast { minute >= it.at }
+            return if (i == legs.lastIndex) Town(legs[i].to, legs[i], true, true)
+            else Town(if (i < 0) legs[0].from else legs[i].to, legs[i + 1], false, i + 1 == legs.lastIndex)
         }
 
         /**
-         * The stop whose forecast a day's run windows use. The window engine plans a whole day at one place, so on a move day it uses the origin
-         * (where you are before you leave: the morning, when most runs happen); null on a move day means home. Every other day: [stopOn].
+         * Where you are on [d] at [minute]: on a move day the origin until the switch ([legsOn]), the destination after it. A null result on a
+         * move day means home (the trip's first leg starts there). Any other day: [stopOn].
+         */
+        fun stopAt(d: LocalDate, minute: Int): Stop? = townAt(d, minute).stop
+
+        /** You said you haven't left yet on [d] ("Still in …?"). */
+        fun staying(d: LocalDate): Boolean = left?.let { it.date == d && it.minute >= STAY } == true
+
+        /**
+         * The stop whose forecast another day's run windows use. The window engine plans a whole day at one place, so on a move day it uses the
+         * origin (where you are before you leave: the morning, when most runs happen); null on a move day means home. Every other day:
+         * [stopOn]. Today follows the clock instead ([townAt]).
          */
         fun forecastStop(d: LocalDate): Stop? = if (isMoveDay(d)) originOn(d) else stopOn(d)
 
@@ -112,13 +187,15 @@ object Travel {
     fun parse(text: String): Parsed {
         val stops = ArrayList<Stop>(); val errors = ArrayList<String>()
         for (raw in text.lines()) {
-            val line = raw.trim().trimStart('-', '•', '*').trim()
+            val whole = raw.trim().trimStart('-', '•', '*').trim()
+            val line = whole.substringBefore(" @ ").trim()
+            val address = whole.substringAfter(" @ ", "").trim().take(160).ifBlank { null }
             if (line.isEmpty() || line.startsWith("#")) continue
             val m = LINE.find(line)
-            if (m == null) { errors += line; continue }
+            if (m == null) { errors += whole; continue }
             val from = runCatching { LocalDate.parse(m.groupValues[1]) }.getOrNull()
             val to = if (m.groupValues[2].isBlank()) from else runCatching { LocalDate.parse(m.groupValues[2]) }.getOrNull()
-            if (from == null || to == null || to.isBefore(from) || ChronoUnit.DAYS.between(from, to) > 120) { errors += line; continue }
+            if (from == null || to == null || to.isBefore(from) || ChronoUnit.DAYS.between(from, to) > 120) { errors += whole; continue }
             var rest = m.groupValues[3].trim()
             var kind: Kind? = null
             val first = rest.substringBefore(' ').lowercase()
@@ -128,7 +205,7 @@ object Travel {
             }
             val kw = KEYWORD.find(rest)
             val city = (if (kw == null) rest else rest.substring(0, kw.range.first)).trim().trimEnd(',', ';', '-', '·').trim()
-            if (city.isEmpty()) { errors += line; continue }
+            if (city.isEmpty()) { errors += whole; continue }
             val tail = if (kw == null) "" else rest.substring(kw.range.first)
             if (kind == null) kind = when {
                 Regex("\\bfamily\\b", RegexOption.IGNORE_CASE).containsMatchIn(tail) -> Kind.FAMILY
@@ -141,7 +218,7 @@ object Travel {
                 val hhmm = String.format(java.util.Locale.US, "%02d:%02d", h, mi)
                 if (t.groupValues[1].lowercase().startsWith("depart")) depart = hhmm else arrive = hhmm
             }
-            stops += Stop(from, to, city, kind, depart, arrive)
+            stops += Stop(from, to, city, kind, depart, arrive, address = address)
         }
         return Parsed(stops.sortedBy { it.from }, errors)
     }

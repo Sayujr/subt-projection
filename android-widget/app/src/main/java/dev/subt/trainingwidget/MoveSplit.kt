@@ -32,7 +32,7 @@ object MoveSplit {
      */
     fun of(trip: Travel.Trip, date: LocalDate, homeZone: ZoneId, dayFrom: Int = TravelStore.TRAVEL_FROM, dayTo: Int = TravelStore.TRAVEL_TO): Split? {
         if (!trip.isMoveDay(date)) return null
-        val dest = trip.stopOn(date) ?: return null
+        val dest = trip.moveDest(date) ?: return null
         val origin = trip.originOn(date)
         val oz = zoneOf(origin, homeZone)
         val dz = zoneOf(dest, homeZone)

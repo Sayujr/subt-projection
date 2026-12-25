@@ -168,7 +168,7 @@ class TravelActivity : Activity() {
 
         // paste / share
         val p = ui.card(col)
-        ui.label(p, "Itinerary", "One line per stop: YYYY-MM-DD[..YYYY-MM-DD] [flight|road] City, ST [family|hotel] [depart HH:MM] [arrive HH:MM]. " +
+        ui.label(p, "Itinerary", "One line per stop: YYYY-MM-DD[..YYYY-MM-DD] [flight|road] City, ST [family|hotel] [depart HH:MM] [arrive HH:MM] [@ street, city]. An address after @ sets your exact stay. " +
             "Lines starting with # are skipped. You can also share text to Training Today from any app. Kept on this phone only.")
         val et = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
@@ -191,7 +191,7 @@ class TravelActivity : Activity() {
             val r = TravelStore.applyText(this, text, "paste")
             pasted = null; preview = null
             ui.toast("Trip saved: ${r.stops.size} stops")
-            bg({ TravelStore.geocodeMissing(this); TravelStore.syncLocation(this); null })
+            bg({ TravelStore.geocodeMissing(this); NoteStay.apply(this); TravelStore.syncLocation(this); null })
         }
         ui.button(p, "Read the \"${TravelStore.NOTE_NAME}\" note") {
             val creds = Prefs.credentials(this) ?: run { ui.toast("Connect intervals.icu first"); return@button }
