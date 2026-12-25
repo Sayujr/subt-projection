@@ -82,7 +82,10 @@ object HikeStore {
 }
 
 /** Where hikes are looked for: home, a trip stop, where you are, or another place. [exact] false: only about there. */
-class HikeBase(val name: String, val at: LL, val exact: Boolean, val from: LocalDate? = null, val to: LocalDate? = null, val home: Boolean = false) {
+class HikeBase(val name: String, val at: LL, val exact: Boolean, val from: LocalDate? = null, val to: LocalDate? = null, val home: Boolean = false,
+               /** The town's own time zone from the trip, when known; its sunset, shade and weather hours use it. */
+               val zoneId: String? = null) {
+    val zone: ZoneId get() = zoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
     val word: String get() = if (home) "home" else name
 }
 
@@ -107,9 +110,9 @@ object HikeFinder {
 
     fun stop(ctx: Context, s: Travel.Stop): HikeBase? {
         val town = Travel.splitCity(s.city).first
-        runCatching { Stays.forStop(ctx, s, s.from) }.getOrNull()?.let { return HikeBase(town, it.ll, true, s.from, s.to) }
+        runCatching { Stays.forStop(ctx, s, s.from) }.getOrNull()?.let { return HikeBase(town, it.ll, true, s.from, s.to, zoneId = s.zone) }
         val la = s.lat ?: return null; val lo = s.lon ?: return null
-        return HikeBase(town, LL(la, lo), false, s.from, s.to)
+        return HikeBase(town, LL(la, lo), false, s.from, s.to, zoneId = s.zone)
     }
 
     /** The trip's stops from today on, in order. */
@@ -195,9 +198,9 @@ object HikeFinder {
     }
 
     /** The day's weather and the run intervals.icu has planned for it. */
-    fun day(ctx: Context, d: LocalDate, at: LL, h: List<Weather.Combined>): Hikes.DayWx {
+    fun day(ctx: Context, d: LocalDate, at: LL, h: List<Weather.Combined>, zone: ZoneId = ZoneId.systemDefault()): Hikes.DayWx {
         val r = runCatching { Weather.runOf(RunWindows.weekRuns(ctx), d.toString()) }.getOrNull()?.takeIf { it.planned && it.minutes > 0 }
-        return Hikes.dayWx(d, h, ZoneId.systemDefault(), sunset(d, at), r?.minutes ?: 0, r?.name)
+        return Hikes.dayWx(d, h, zone, sunset(d, at, zone), r?.minutes ?: 0, r?.name)
     }
 
     // ---------------------------------------------------------------- places for kids, shade, toilets and water
@@ -212,11 +215,11 @@ object HikeFinder {
     /** [byHour]: how much of the trails near the start is in the shade at each hour; empty when no trees or buildings are mapped. */
     class Around(val byHour: Map<Int, Double>, val named: Boolean, val toilets: Boolean, val water: Boolean)
 
-    fun around(ctx: Context, h: Hike, at: LL, date: LocalDate, net: Boolean): Around? {
+    fun around(ctx: Context, h: Hike, at: LL, date: LocalDate, net: Boolean, zone: ZoneId = ZoneId.systemDefault()): Around? {
         val box = RGeo.BBox.around(at.lat, at.lon, 1100.0).outward(3)
         val key = "rmap|" + box.key
         val t = RouteStore.cacheGet(ctx, key) ?: if (!net || Net.offline) return null else RouteApis.overpass(RouteMapReq.query(box)).also { RouteStore.cachePut(ctx, key, it) }
-        return shade(RouteApis.parse(t), h.name, at, date, ZoneId.systemDefault())
+        return shade(RouteApis.parse(t), h.name, at, date, zone)
     }
 
     /** Pure: the trails with the hike's name when there are any, else every trail within about 0.6 mi of the start. */

@@ -34,11 +34,15 @@ import java.time.LocalDate
 class HikesScreensTest {
     @get:org.junit.Rule val stuck = StuckWatch(60)
     private lateinit var ctx: Context
-    private val today: LocalDate = LocalDate.now()
+    private val today: LocalDate get() = LocalDate.now()
     private val outDir = File(System.getProperty("screens.dir") ?: "build/screens").apply { mkdirs() }
     private val lake = LL(40.12, -105.0)
 
+    private val zone = java.util.TimeZone.getDefault()
+
     @Before fun setUp() {
+        // the made-up places are there: 09:30 is morning
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/Denver"))
         ctx = ApplicationProvider.getApplicationContext()
         Fixture.seed(ctx)
         HikeUi.forget()
@@ -69,7 +73,7 @@ class HikesScreensTest {
             .put(el(40.1201, -105.0, "amenity" to "toilets").put("id", 5))).toString())
     }
 
-    @After fun tearDown() { TravelStore.saveTrip(ctx, null); HikeUi.forget() }
+    @After fun tearDown() { java.util.TimeZone.setDefault(zone); TravelStore.saveTrip(ctx, null); HikeUi.forget() }
 
     private fun way(id: Int, p: List<Pair<Double, Double>>, vararg t: Pair<String, String>) = JSONObject().put("type", "way").put("id", id)
         .put("nodes", JSONArray(p.indices.map { if (it == p.lastIndex && p[it] == p[0]) id * 100 else id * 100 + it }))

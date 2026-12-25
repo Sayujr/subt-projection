@@ -97,7 +97,7 @@ object HikeUi {
         val best = best(f.items, 2)
         for (i in best) hikeLines(ui, c, i, null, true) { a.startActivity(HikesActivity.intent(a, b, i.hike.id)) }
         if (best.isEmpty()) ui.text(c, if (f.rated) "No hike near ${b.word} passes your rule. See all shows the rest." else "No rated hikes for ${b.word} yet. See all shows the trails on the map.", 13f, GymColors.DIM, top = 4)
-        val w = HikeFinder.day(a, today, b.at, hours(a, b))
+        val w = HikeFinder.day(a, today, b.at, hours(a, b), b.zone)
         ui.text(c, Hikes.dayText(w).replaceFirstChar { it.uppercase() }, 12.5f, GymColors.DIM, top = 6)
     }
 
@@ -151,7 +151,7 @@ object HikeNotify {
         Notifier.once(ctx, CAT, today.toString()) {
             val i = HikeUi.best(HikeFinder.load(ctx, b, true).items, 1).firstOrNull() ?: return@once
             val h = HikeFinder.hours(ctx, b.at, true)
-            post(ctx, b, i, Hikes.better(listOf(sat, sun).map { HikeFinder.day(ctx, it, b.at, h) }))
+            post(ctx, b, i, Hikes.better(listOf(sat, sun).map { HikeFinder.day(ctx, it, b.at, h, b.zone) }))
         }
     }
 

@@ -24,7 +24,7 @@ class HikesActivity : Activity() {
     companion object {
         private const val REQ_LOC = 0x5253
         fun intent(ctx: Context, base: HikeBase? = null, hikeId: String? = null): Intent = Intent(ctx, HikesActivity::class.java).apply {
-            base?.let { putExtra("n", it.name).putExtra("la", it.at.lat).putExtra("lo", it.at.lon).putExtra("e", it.exact).putExtra("h", it.home).putExtra("f", it.from?.toString()).putExtra("t", it.to?.toString()) }
+            base?.let { putExtra("n", it.name).putExtra("la", it.at.lat).putExtra("lo", it.at.lon).putExtra("e", it.exact).putExtra("h", it.home).putExtra("f", it.from?.toString()).putExtra("t", it.to?.toString()).putExtra("z", it.zoneId) }
             hikeId?.let { putExtra("id", it) }
         }
     }
@@ -58,7 +58,7 @@ class HikesActivity : Activity() {
         scroll.addView(col); setContentView(scroll)
         if (intent.hasExtra("n")) {
             fun d(k: String) = intent.getStringExtra(k)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-            val b = HikeBase(intent.getStringExtra("n")!!, LL(intent.getDoubleExtra("la", 0.0), intent.getDoubleExtra("lo", 0.0)), intent.getBooleanExtra("e", false), d("f"), d("t"), intent.getBooleanExtra("h", false))
+            val b = HikeBase(intent.getStringExtra("n")!!, LL(intent.getDoubleExtra("la", 0.0), intent.getDoubleExtra("lo", 0.0)), intent.getBooleanExtra("e", false), d("f"), d("t"), intent.getBooleanExtra("h", false), intent.getStringExtra("z"))
             if (b.from != null) { tab = Tab.TRIP; base = b } else { other = b; base = b }
             wantId = intent.getStringExtra("id")
         }
@@ -118,7 +118,7 @@ class HikesActivity : Activity() {
     private fun better(b: HikeBase) {
         val h = HikeUi.hours(this, b)
         val (sat, sun) = Hikes.weekend(LocalDate.now())
-        val days = listOf(sat, sun).filter { !it.isBefore(LocalDate.now()) }.map { HikeFinder.day(this, it, b.at, h) }
+        val days = listOf(sat, sun).filter { !it.isBefore(LocalDate.now()) }.map { HikeFinder.day(this, it, b.at, h, b.zone) }
         val best = Hikes.better(days)
         val c = ui.card(col)
         for (d in days) ui.row(c, "${Hikes.dayName(d.date)}  ${Hikes.dayText(d)}", if (d === best) "better day" else "", GymColors.GOOD)
@@ -299,7 +299,7 @@ class HikesActivity : Activity() {
         item = i; base = b
         funs = null; around = null; detailError = null; stop = null
         val old = HikeStore.plans(this).firstOrNull { it.hikeId == i.hike.id && !it.date.isBefore(LocalDate.now()) }
-        date = old?.date ?: days(b).let { l -> val h = HikeUi.hours(this, b); Hikes.better(l.take(2).map { HikeFinder.day(this, it, b.at, h) })?.date?.takeIf { l.size >= 2 } ?: l.first() }
+        date = old?.date ?: days(b).let { l -> val h = HikeUi.hours(this, b); Hikes.better(l.take(2).map { HikeFinder.day(this, it, b.at, h, b.zone) })?.date?.takeIf { l.size >= 2 } ?: l.first() }
         start = old?.start ?: (9 * 60 + 30); backBy = old?.backBy; stop = old?.stop; stopMin = old?.stopMin ?: 45
         draw(); scroll.scrollTo(0, 0)
         loadDetail()
@@ -320,11 +320,11 @@ class HikesActivity : Activity() {
         val k = "${i.hike.id}|$date"
         if (asked == k && around != null) return
         asked = k
-        val d = date
+        val d = date; val z = base?.zone ?: java.time.ZoneId.systemDefault()
         Thread {
             for (net in listOf(false, true)) {
                 if (net && Net.offline) break
-                val s = runCatching { HikeFinder.around(applicationContext, i.hike, at, d, net) }
+                val s = runCatching { HikeFinder.around(applicationContext, i.hike, at, d, net, z) }
                 val f = runCatching { HikeFinder.pair(applicationContext, at, net) }
                 val e = (s.exceptionOrNull() ?: f.exceptionOrNull())?.let { DebugLog.error("hike: map data not read", it); ErrText.plain(it) }
                 runOnUiThread { if (!isDestroyed && item === i && asked == k) { s.getOrNull()?.let { around = it }; f.getOrNull()?.let { funs = it }; detailError = e; draw() } }
@@ -373,7 +373,7 @@ class HikesActivity : Activity() {
         val l = days(b).let { if (date in it) it else (it + date).sorted() }
         val f = FlowRow(this, ui.dp(6)); for (d in l) f.addView(ui.chip(Gym.dayLabel(d), d == date) { date = d; around = null; draw(); loadDetail() })
         ui.addView(c, f, top = 6)
-        val w = HikeFinder.day(this, date, i.start ?: b.at, HikeUi.hours(this, b))
+        val w = HikeFinder.day(this, date, i.start ?: b.at, HikeUi.hours(this, b), b.zone)
         ui.text(c, listOfNotNull(Hikes.dayText(w).replaceFirstChar { it.uppercase() }, w.runName?.let { "run planned: $it" }).joinToString(" · "), 12.5f, GymColors.DIM, top = 6)
         setRow(c, "Start hike", RGeo.hhmm(start)) { TimePickerDialog(this, { _, h, m -> start = h * 60 + m; draw() }, start / 60, start % 60, true).show() }
         setRow(c, "Back by", backBy?.let { RGeo.hhmm(it) } ?: "not set") {
