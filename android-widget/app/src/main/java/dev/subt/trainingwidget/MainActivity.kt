@@ -379,6 +379,15 @@ class MainActivity : Activity() {
     /** The bell on Today, and in the travel view the last update's time with ⟳ (tap: update; with ⚠: why it failed). */
     private fun drawTop(focus: Boolean) {
         findViewById<View>(R.id.open_notices).visibility = if (tab == Tab.HOME) View.VISIBLE else View.GONE
+        val travel = tab == Tab.HOME && TravelSwitch.shown(this)
+        findViewById<View>(R.id.travel_switch_row).visibility = if (travel) View.VISIBLE else View.GONE
+        if (tab == Tab.HOME) findViewById<TextView>(R.id.screen_title).text = if (travel) "Today" else tab.title   // room for the switch
+        findViewById<TextView>(R.id.travel_switch_label).text = TravelSwitch.label(resources.configuration.screenWidthDp)
+        findViewById<android.widget.Switch>(R.id.travel_switch).apply {
+            setOnCheckedChangeListener(null)
+            isChecked = focus
+            setOnCheckedChangeListener { _, on -> TravelSwitch.set(this@MainActivity, on) { if (!isFinishing && !isDestroyed) content.post { drawContent() } } }
+        }
         findViewById<TextView>(R.id.update_now).apply {
             visibility = if (tab == Tab.HOME && focus && Prefs.credentials(this@MainActivity) != null) View.VISIBLE else View.GONE
             val failed = Prefs.error(this@MainActivity) != null && !Prefs.isRefreshing(this@MainActivity)
@@ -1330,10 +1339,7 @@ class MainActivity : Activity() {
                     // Travel mode: on travel days with Focus on, the focus view replaces the cards; otherwise the ticker, steps pill and walk card on top
                     val focus = TravelUi.focusActive(this)
                     if (focus) runCatching { TravelUi.focus(this, col, wDp) { content.post { drawContent() } } }.onFailure { DebugLog.error("travel focus view", it) }
-                    else {
-                        runCatching { TravelUi.travelBar(this, col) { content.post { drawContent() } } }
-                        runCatching { TravelUi.homeTop(this, col) { content.post { drawContent() } } }
-                    }
+                    else runCatching { TravelUi.homeTop(this, col) { content.post { drawContent() } } }
                     // Cards in the order set in Settings → Home screen
                     val groups = LinkedHashMap<String, IntRange>()
                     if (!focus) for (key in HomeOrder.load(this)) { val from = col.childCount; when (key) {

@@ -417,15 +417,9 @@ object TravelHome {
         if (stop != null && !stop.located) heroText(a, left, "place not found: run windows stay at home", 12.5f, GymColors.WARN, top = ui.dp(2))
         top.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-        // top right: mini rings (tap: This week) and Travel view ✓
+        // top right: mini rings (tap: This week)
         val right = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END; setPadding(ui.dp(6), 0, 0, 0) }
         runCatching { miniRings(a, right, c, lands, today) }.onFailure { DebugLog.error("travel focus: mini rings", it) }
-        if (!previewing) right.addView(TextView(a).apply {
-            text = "Travel view ✓"; setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f); setTextColor(GymColors.TEXT)
-            background = GradientDrawable().apply { cornerRadius = ui.dp(12).toFloat(); setColor(0xB30B0E13.toInt()) }
-            setPadding(ui.dp(9), ui.dp(4), ui.dp(9), ui.dp(4))
-            setOnClickListener { TravelUi.viewOff(a, onChange) }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(8); gravity = Gravity.END })
         if (right.childCount > 0) top.addView(right, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         h.addView(top)
 

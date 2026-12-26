@@ -87,6 +87,11 @@ class RoutesActivity : Activity() {
         }
         handleCallback(intent)
         render()
+        // an address in the trip note that isn't used yet: look it up now, then work the routes out from there
+        Thread {
+            val got = runCatching { NoteStay.apply(applicationContext) }.onFailure { DebugLog.log(null, DebugLog.NET, "routes: address in the note not looked up (${it.javaClass.simpleName})") }.getOrDefault(false)
+            runOnUiThread { if (!isFinishing && !isDestroyed) { if (got && sel != null) { out = null; compute() } else if (place()?.stop?.let { NoteStay.notFound(it) } == true) render() } }
+        }.start()
         if (sel != null) compute()
         else if (intent?.getBooleanExtra(EXTRA_LIVE, false) == true) useLive()
     }
@@ -280,7 +285,7 @@ class RoutesActivity : Activity() {
             loading -> "Finding routes… (OpenStreetMap data near ${input?.place ?: p.label}, cached for 14 days)"
             error != null -> "Couldn't work it out: $error"
             o != null && refining -> "Picks ready · adding shade from buildings…"
-            o != null -> "Updated ${ago(o.at)} for this spot · area data for ${RGeo.mi(o.radiusM)} around" + if (input?.exact == false) " · set your stay for better picks" else ""
+            o != null -> "Updated ${ago(o.at)} for this spot · area data for ${RGeo.mi(o.radiusM)} around" + if (input?.exact == false) (if (p.stop?.let { NoteStay.notFound(it) } == true) " · the address in your trip note wasn't found on the map: tap Set stay" else " · set your stay for better picks") else ""
             else -> ""
         }
         ui.text(fb, status, 12f, if (error != null) GymColors.BAD else GymColors.DIM, top = 4)

@@ -458,23 +458,6 @@ object TravelUi {
     /** Whether Today shows the focus view instead of the normal cards. */
     fun focusActive(ctx: Context) = runCatching { TravelStore.focusOnForUi(ctx) }.getOrDefault(false)
 
-    /** Travel view off for today, with Undo at the bottom of the screen (and "Back to travel view" on top of Today while it is off). */
-    fun viewOff(a: Activity, onChange: () -> Unit) {
-        TravelStore.setFocus(a, false); onChange()
-        UndoBar.show(a, "Travel view is off until 06:00 tomorrow") { TravelStore.setFocus(a, true); onChange() }
-    }
-
-    /** On travel days with the travel view off: a clear button back to it. */
-    fun travelBar(a: Activity, col: LinearLayout, onChange: () -> Unit) {
-        if (!runCatching { TravelStore.isTravelDay(a) }.getOrDefault(false) || focusActive(a)) return
-        val ui = GymUi(a)
-        val stop = TravelStore.town(a)?.stop
-        val c = ui.card(col)
-        ui.text(c, "✈ On your trip" + (stop?.let { " · ${it.city}" } ?: ""), 13f, GymColors.DIM)
-        ui.button(c, "Back to travel view", primary = true) { TravelStore.setFocus(a, true); onChange() }
-        ui.text(c, "It also comes back by itself at 06:00.", 12f, GymColors.FAINT, top = 6)
-    }
-
     /**
      * The travel Focus home, top to bottom: the preview banner; the hero (sky by time of day and weather, the sun on its arc, the stop,
      * its weather, sunrise / sunset, mini rings, the pill that drops down the trip timeline, and a panel with today's sessions, Where,

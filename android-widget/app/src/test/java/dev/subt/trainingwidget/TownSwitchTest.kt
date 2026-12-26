@@ -77,6 +77,16 @@ class TownSwitchTest {
         assertEquals("1 Depart Road, Town B, ST 00000", Travel.carryLocations(listOf(s), listOf(s.copy(address = null, lat = 1.0, lon = 2.0)))[0].address)
     }
 
+    /** A trip saved before the app knew addresses still has them in the note's text. */
+    @Test fun anAddressIsFoundInTheTextOfAnOlderTrip() {
+        val raw = "2030-03-03 road Town B, ST depart 12:00\n2030-03-03..2030-03-05 Town B, ST hotel @ 1 Example Street, Town B, ST 00000"
+        val old = Travel.Trip(Travel.parse(raw).stops.map { it.copy(address = null) }, "note", raw)
+        assertNull("the road line has none", NoteStay.addressOf(old, old.stops.first { it.kind == Travel.Kind.ROAD }))
+        assertEquals("1 Example Street, Town B, ST 00000", NoteStay.addressOf(old, old.stops.first { it.kind == Travel.Kind.HOTEL }))
+        assertEquals(listOf("1 Example Street, Town B, ST 00000", "1 Example Street, Town B, ST"), NoteStay.queries("1 Example Street, Town B, ST 00000", "Town B, ST"))
+        assertEquals(listOf("1 Example Street, Town B, ST"), NoteStay.queries("1 Example Street", "Town B, ST"))
+    }
+
     @Test fun theNoteIsReadOftenOnATrip() {
         val t = trip("2030-03-03..2030-03-05 Town B, ST hotel")
         assertEquals(600_000L, TravelStore.noteGapMs(t, d("2030-03-04")))

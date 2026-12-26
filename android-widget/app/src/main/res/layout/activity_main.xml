@@ -35,6 +35,30 @@
             android:textColor="@color/text"
             android:textSize="20sp" />
 
+        <!-- The travel view switch: on a trip, or every day when that is on in Settings › Travel -->
+        <LinearLayout
+            android:id="@+id/travel_switch_row"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/travel_switch_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:textColor="@color/text"
+                android:textSize="14sp" />
+
+            <Switch
+                android:id="@+id/travel_switch"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:contentDescription="Travel view" />
+        </LinearLayout>
+
         <!-- Travel view only: when the numbers were last updated (the normal Today has it on its card); a tap updates -->
         <TextView
             android:id="@+id/update_now"

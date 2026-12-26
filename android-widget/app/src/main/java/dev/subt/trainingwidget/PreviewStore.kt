@@ -93,9 +93,10 @@ object PreviewUi {
         }.setNegativeButton("Cancel", null).show()
     }
 
-    private fun live(a: Activity, done: () -> Unit) {
+    /** At where you are (approximate, when allowed), else at home; [failed] when neither is known. */
+    fun live(a: Activity, done: () -> Unit, failed: () -> Unit = {}) {
         fun go(lat: Double?, lon: Double?) {
-            if (lat == null || lon == null) { GymUi(a).toast("No location yet. Allow location or set your home place first."); return }
+            if (lat == null || lon == null) { GymUi(a).toast("No location yet. Allow location or set your home place first."); failed(); return }
             PreviewStore.start(a, null, lat, lon); GymUi(a).toast("Preview on until midnight (approximate place). Nothing is saved."); done()
         }
         val home = runCatching { RwStore.loadHome(a) }.getOrNull()

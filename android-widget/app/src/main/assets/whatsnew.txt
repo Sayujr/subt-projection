@@ -1,6 +1,7 @@
+- Trips: the address in your trip note is now used for routes, run windows and gyms also when the trip was first read by an older version. If it can't be found on the map, Routes says so.
 - Today: pull down to update. While you travel there is also ⟳ with the time of the last update at the top. If an update failed, tap ⚠ to see why and what to do.
 - Today: a bell at the top opens your last 30 notifications, with time and text. Tap one to open its page.
-- "Focus" is now called "Travel view". Turning it off shows Undo, and "Back to travel view" stays at the top of Today while it is off.
+- "Focus" is now called "Travel view", with a switch at the top of Today while you travel. Off lasts until 06:00 the next day. Settings › Travel can show the switch every day; at home it goes off at midnight and nothing is saved.
 - Hikes: a Food tab. Near you (only when you tap it), in your trip towns, at a hike or anywhere else; Indian, kid-friendly, vegetarian, any or coffee. Places from your Hikes note have ratings, more come from OpenStreetMap without ratings.
 - Hikes: each hike shows where to eat after it, and "Food after the hike" on its page puts a place in your day. Your usual food comes first; change it at the bottom of the Food tab.
 - Hikes you did: marked by themselves when you record one as "Hike", or by you. Rate it with stars, "Kids liked it" and "Would do again". The rating stays on the phone unless you add it to intervals.icu (it asks first, with undo).

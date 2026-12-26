@@ -252,7 +252,7 @@ class SetupActivity : Activity() {
             RouteUi.settingsViews(this, { note(it) }, { t, f -> smallButton(t, f) }) { android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_LONG).show() })
         section("strava", "Strava", StravaUi.settingsSub(this), intent?.getStringExtra(EXTRA_OPEN) == "strava",
             StravaUi.settingsViews(this, { note(it) }, { t, f -> smallButton(t, f) }) { android.widget.Toast.makeText(this, it, android.widget.Toast.LENGTH_LONG).show() })
-        section("travel", "Travel", BodyClockUi.settingsSub(this), intent?.getStringExtra(EXTRA_OPEN) == "travel", BodyClockUi.settingsViews(this))
+        section("travel", "Travel", BodyClockUi.settingsSub(this), intent?.getStringExtra(EXTRA_OPEN) == "travel", BodyClockUi.settingsViews(this) + travelSwitchViews())
         section("tpreview", "Travel mode preview", PreviewStore.sub(this), false, previewViews())
         section("whatif", "What-if pages", "Swipe the Today chart: skip a run, miss days, doubles", false, whatIfViews())
         section("home", "Home screen", "Order of the cards on Today, menu on the app's icon", false, homeOrderViews() + iconMenuViews())
@@ -311,6 +311,14 @@ class SetupActivity : Activity() {
         out += nums
         out += note("Projection only: nothing here writes to intervals.icu. Swipe left on the Today chart; the dots under it show the pages.")
         return out
+    }
+
+    /** Settings → Travel: the "Travel view" switch at the top of Today, also on days without a trip. */
+    private fun travelSwitchViews(): List<View> {
+        val box = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        row2(box, "Show the travel view switch any time", "It's always at the top of Today on a trip. With this on it's there every day: at home it shows the travel view for where you are, nothing is saved, and it goes off at midnight.",
+            TravelSwitch.any(this)) { TravelSwitch.setAny(this, it) }
+        return listOf(box)
     }
 
     /** Settings → Travel mode preview: try the travel screens and widgets today, read only, off at midnight. */
