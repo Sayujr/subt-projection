@@ -212,7 +212,7 @@ object FoodWeeksUi {
         val a = ui.a
         ui.text(c, "Weigh-in reminder", 14f, top = 10)
         ui.chipRow(c, FoodWeeks.Weigh.entries.map { m -> ui.chip(m.label, m == FoodAlerts.weigh(a)) { FoodAlerts.setWeigh(a, m); redraw() } })
-        ui.text(c, "On, off and time: Settings › Notifications › Other (weigh in, close the day, last week's food).", 12.5f, GymColors.FAINT, top = 2)
+        ui.text(c, "On, off and time: Settings › Notifications › Other (weigh in, close the day, goal no longer fits, last week's food).", 12.5f, GymColors.FAINT, top = 2)
         val l = FoodAlerts.link(a)
         ui.smallButtons(c, listOf(Triple(if (l == null) "Set Cadence link from clipboard" else "Change Cadence link", false) {
             val clip = (a.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip?.getItemAt(0)?.coerceToText(a)?.toString()
