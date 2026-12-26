@@ -121,7 +121,8 @@ object HikeUi {
         val f = list(a, b, onChange)
         if (f == null) { ui.text(c, "Looking for hikes near ${b.word}…", 13f, GymColors.DIM, top = 6); return }
         val best = best(f.items, 3)
-        for (i in best) hikeLines(ui, c, i, null, true) { a.startActivity(HikesActivity.intent(a, b, i.hike.id)) }
+        val places = HikeStore.note(a).places; val did = HikeDone.byHike(a)
+        for (i in best) hikeLines(ui, c, i, null, true, eat = EatFinder.forHike(a, i, places), did = did[i.hike.id]) { a.startActivity(HikesActivity.intent(a, b, i.hike.id)) }
         if (best.isEmpty()) ui.text(c, if (f.rated) "None near ${b.word} passes your rule." else "No rated hikes for ${b.word} yet. Ask Claude for hikes there, or see the trails on the map.", 13f, GymColors.DIM, top = 6)
     }
 

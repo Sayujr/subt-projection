@@ -1191,7 +1191,7 @@ class RulesTest {
         // A saved order from before a card existed gets that card back in its default place
         val merged = HomeOrder.merge(listOf("window", "verdict"))
         assertEquals(HomeOrder.DEFAULT.size, merged.size)
-        assertEquals("window", merged[0])
+        assertEquals(listOf("tomorrow", "window"), merged.take(2))   // the new card goes to its own place at the top; yours keep their order
     }
 
     @Test fun rwParseCoords() {

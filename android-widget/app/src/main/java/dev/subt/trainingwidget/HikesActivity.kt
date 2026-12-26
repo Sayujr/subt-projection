@@ -381,6 +381,7 @@ class HikesActivity : Activity() {
         if (i.approx && i.drive != null) ui.text(c, "The exact start isn't known: measured to about there.", 12.5f, GymColors.DIM, top = 2)
         Hikes.facts(h).takeIf { it.isNotEmpty() }?.let { ui.text(c, it, 13.5f, top = 4) }
         if (h.features.isNotEmpty()) ui.text(c, h.features.joinToString(" · "), 13f, GymColors.LINK, top = 4)
+        EatsUi.line(ui, c, EatFinder.forHike(this, i, HikeStore.note(this).places))
         h.closed?.let { ui.text(c, "⚠ $it. Check before you go.", 13f, if (h.fullyClosed) GymColors.BAD else GymColors.WARN, top = 4) }
         ui.smallButtons(c, listOfNotNull(Triple("Drive there", true, { HikeUi.open(this, Hikes.mapsUrl(i.start.takeIf { !i.approx }, HikeUi.mapsName(h), null, null)) }),
             HikeStore.isSaved(this, h).let { s -> Triple(if (s) "Saved ✓" else "Save", false, { HikeStore.setSaved(this, h.copy(start = i.start ?: h.start), !s); draw() }) },
@@ -470,7 +471,7 @@ class HikesActivity : Activity() {
             more.isEmpty() -> ui.text(m, "Nothing more here.", 13f, GymColors.DIM, top = 6)
             else -> for (n in more.take(15)) EatsUi.row(ui, m, n, "Maps ›", GymColors.LINK) { EatsUi.sheet(this, n, add(n)) }
         }
-        ui.text(col, "Tap a place to call, drive there" + (if (h != null) " or add it to your day" else "") + ". Check opening hours in Google Maps. Drive times are about, without traffic. Places: © OpenStreetMap contributors.", 12f, GymColors.FAINT, top = 8)
+        ui.text(col, "Tap a place to " + (if (h != null) "call, drive there or add it to your day" else "call or drive there") + ". Check opening hours in Google Maps. Drive times are about, without traffic. Places: © OpenStreetMap contributors.", 12f, GymColors.FAINT, top = 8)
         usual()
         if (mapError[key] == null && (onMap[key] == null || picks.any { it.drive == null }) && RouteStore.due("foodtab|$key", if (onMap[key] == null) 3_000L else 60_000L)) loadMap(key, at, from.filter { tabKind.ok(it) })
     }
