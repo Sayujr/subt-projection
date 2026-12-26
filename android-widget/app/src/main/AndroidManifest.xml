@@ -549,6 +549,11 @@
             android:name=".BoostReceiver"
             android:exported="false" />
 
+        <!-- Weigh-in alert: Weighed in / Not on this trip (remembered on the phone only) -->
+        <receiver
+            android:name=".FoodAlertReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".LoadPickReceiver"
             android:exported="false" />

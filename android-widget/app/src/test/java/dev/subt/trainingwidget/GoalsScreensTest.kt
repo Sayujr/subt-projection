@@ -146,4 +146,22 @@ class GoalsScreensTest {
         GoalsStore.setSync(ctx, false); assertEquals(listOf(G.STEPS), GoalsStore.order(ctx, false, Goals.View.DAY))
         byText(root, "Back to default")!!.performClick(); settle(); assertEquals(Goals.MAIN, GoalsStore.order(ctx, false, Goals.View.WEEK))
     }
+
+    @Test fun foodPageShowsTheWeekAndAlertsGoOut() {
+        val a = Robolectric.buildActivity(FoodActivity::class.java, Intent(ctx, FoodActivity::class.java)).setup().get(); settle()
+        val t = texts(a.window.decorView)
+        assertTrue("$t", t.any { it.equals("This week's calories", true) }); assertTrue("$t", t.any { it.equals("Week in, week out", true) })
+        save("food_weeks", a)
+        shadowOf(ctx as android.app.Application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val nm = shadowOf(ctx.getSystemService(android.app.NotificationManager::class.java))
+        FoodAlerts.setLink(ctx, "https://claude.ai/artifact/example")
+        assertFalse("only Claude addresses", FoodAlerts.setLink(ctx, "https://example.com"))
+        FoodAlerts.run(ctx, today, java.time.LocalTime.of(7, 20))
+        val n = nm.getNotification(FoodAlerts.WEIGH_ID)
+        assertNotNull("12 days since the last weigh-in", n); assertEquals(listOf("Weighed in", "Open Cadence"), n.actions.map { it.title.toString() })
+        FoodAlertReceiver().onReceive(ctx, Intent("food.weighed").putExtra("id", FoodAlerts.WEIGH_ID))
+        assertEquals(java.time.LocalDate.now(), FoodAlerts.last(ctx, emptyMap()))
+        FoodAlerts.run(ctx, today, java.time.LocalTime.of(21, 5))
+        assertNotNull(nm.getNotification(FoodAlerts.CLOSE_ID))
+    }
 }

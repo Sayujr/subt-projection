@@ -1,3 +1,6 @@
+- New alerts: weigh in (morning), close the day in Cadence (evening) and last week's food (Monday). Switches and times in Settings › Notifications › Other; how often to weigh in on the Food page.
+- Food: this week's calories day by day against Cadence's target, with the weeks before.
+- Food: week in, week out. Calories and weight side by side, and when you reach the goal at this pace.
 - New: Goals (☰ More › Goals). All your goals as rings in one: load, steps, SubT, sleep, food and weight, for a day, a week or a month. Tap a ring for the rings inside it.
 - Goals: a ring closes when the goal is reached, more than the goal starts a second lap, and weight going up shows as thin red dots that go out as it comes down.
 - Goals: SubT opens to easy and LT1 minutes too. Their goals follow your best five weeks in a row, race weeks left out.

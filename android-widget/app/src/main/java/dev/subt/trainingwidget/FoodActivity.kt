@@ -105,12 +105,17 @@ class FoodActivity : Activity() {
         if (requestCode == FoodHc.REQ && !isFinishing) afterHc()
     }
 
+    /** A day of the week shown on the calories card. */
+    private var weekDay: LocalDate = LocalDate.now()
+
     /** The page, top to bottom. Reorder or drop sections here. */
     private val sections: List<(FoodUi.Data) -> Unit> get() = listOf(
         { d -> sharedCard() },
         { d -> allRunCard() },
         { d -> waitingCard(d) },
         { d -> FoodCheckUi.card(this, ui, col) { render() } },
+        { d -> FoodWeeksUi.days(ui, col, d, weekDay, { weekDay = it; render() }) { showDay(it) } },
+        { d -> FoodWeeksUi.weeks(ui, col, d) },
         { d -> FoodUi.goal(ui, col, d) },
         { d -> FoodUi.yesterday(ui, col, d) { showDay(it) } },
         { d -> FoodUi.week(ui, col, d) { showDay(it) } },
@@ -230,6 +235,7 @@ class FoodActivity : Activity() {
         val c = ui.card(col)
         ui.label(c, "Settings")
         switchRow(c, "Reminder at 11:00", "once, when yesterday's food isn't in yet", FoodStore.reminder(this)) { FoodStore.setReminder(this, it) }
+        FoodWeeksUi.settings(ui, c) { render() }
         switchRow(c, "Food into intervals.icu", "kcal, carbs, protein, fat; \"${FoodIcu.NOTE}\" on guess days", FoodIcu.foodOn(this)) { FoodIcu.setFoodOn(this, it) }
         switchRow(c, "Weigh-ins into intervals.icu", "only on days you weighed in; never over another source's weight", FoodIcu.weightOn(this)) { FoodIcu.setWeightOn(this, it) }
         val hc = when { !FoodHc.available(this) -> "Health Connect: not on this phone" ; FoodHc.granted(this) -> "Health Connect: nutrition write ✓"; else -> "Health Connect: not allowed yet" }

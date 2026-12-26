@@ -49,7 +49,7 @@ object NotifyChannels {
         Channel(RW_AHEAD, "Run windows · ahead", IMP_LOW, "Tomorrow's windows · window changed · at-risk days · missed-session options"),
         Channel(GYM, "Gym", IMP_DEFAULT, "After your run · closing · last call · special hours · missed gym moved"),
         Channel(WATCH, "Answer from watch", IMP_DEFAULT, "Yesterday's load pick · long-run boost · carbs/RPE · 7pm bike check"),
-        Channel(HEALTH, "Health alerts", IMP_DEFAULT, "Resting HR spike · race morning · not back from a run (check-in)"),
+        Channel(HEALTH, "Health alerts", IMP_DEFAULT, "Resting HR spike · race morning · not back from a run (check-in) · weigh in · close the day"),
         Channel(BEDTIME, "Bedtime before an early run", IMP_DEFAULT, "When tomorrow's run needs an early night"),
         Channel(WATTSON_END, "Wattson run ended", IMP_HIGH, "Run ended · Undo (60 s) · watch prompts"),
         Channel(WATTSON_LIVE, "Wattson live run", IMP_LOW, "The live coach while you run"),
@@ -57,7 +57,7 @@ object NotifyChannels {
         Channel(NAV_ALERT, "Navigation alerts", IMP_DEFAULT, "Turn, off route or turnaround when the voice can't speak over your book"),
         Channel(RECOVERY, "Recovery & daily checks", IMP_LOW, "Morning check · steps week at risk · food check"),
         Channel(CHANGES, "Changes & data fixes", IMP_LOW, "Numbers differ · notices of the app's own changes (Undo)"),
-        Channel(REPORTS, "Reports & insights", IMP_LOW, "Long-run report · eFTP high · Stryd CP · weekly streak · wins · monthly recap · mechanics report · backup reminders"),
+        Channel(REPORTS, "Reports & insights", IMP_LOW, "Long-run report · eFTP high · Stryd CP · weekly streak · wins · monthly recap · mechanics report · last week's food · backup reminders"),
         Channel(MOTIVATION, "Motivation", IMP_LOW, "Why it matters · lift progress · missed-day recovery · usual gym time"),
         Channel(TRAVEL, "Travel", IMP_LOW, "Plan for tomorrow · long run due · steps to 20k · home again · up next · Friday hikes"),
         Channel(APP, "App", IMP_LOW, "Update ready · add-a-widget reminders"),
@@ -89,6 +89,7 @@ object NotifyChannels {
         // Health alerts
         2 -> HEALTH                               // resting HR spike
         120 -> HEALTH                             // race morning ([PhaseNotify.RACE_MORNING_ID])
+        123, 124 -> HEALTH                        // weigh in, close the day in Cadence ([FoodAlerts])
         0x4E51 -> HEALTH                          // not back yet? check-in reminder ([NavCheckIn.NOTE_ID])
         // Navigation
         0x4E41, 0x4E44 -> NAV                     // live next-turn card ([NavService.NOTE_ID]), navigation stopped ([NavService.STOPPED_ID])
@@ -115,6 +116,7 @@ object NotifyChannels {
         191 -> REPORTS                            // Stryd CP above yours
         192 -> REPORTS                            // monthly mechanics report
         193 -> REPORTS                            // shoes past the miles you set ([ShoesNotify.NOTIFY_ID])
+        125 -> REPORTS                            // last week's food ([FoodAlerts.WEEK_ID])
         195 -> REPORTS                            // backup due, or not saved for 14 days
         // Motivation
         81, 82, 89 -> MOTIVATION                  // lift progress, why it matters, missed-day recovery
