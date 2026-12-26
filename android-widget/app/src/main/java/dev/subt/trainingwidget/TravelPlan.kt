@@ -375,14 +375,14 @@ object TravelPlan {
 
     /**
      * When the reminder for a plan pick starting at [startMin] goes out (minutes after midnight), or null for none: [REMIND_BEFORE] minutes
-     * before it. Quiet hours (23:00–06:00) apply: a reminder that falls before 06:00 moves to 06:00 if that's still before the start, else
+     * before it. Quiet hours ([QuietHours], 23:00–06:00 unless you changed them) apply: a reminder that falls in them moves to their end if that's still before the start, else
      * none, unless you set the start time yourself ([chosen]): then 05:00–06:00 is allowed (never earlier than 05:00).
      */
     fun reminderAt(startMin: Int, chosen: Boolean): Int? {
         val r = (startMin - REMIND_BEFORE).coerceAtLeast(0)
-        val quietTo = QuietHours.TO_HOUR * 60; val quietFrom = QuietHours.FROM_HOUR * 60
-        if (r in quietTo until quietFrom) return r
-        if (r >= quietFrom) return null
+        val quietTo = QuietHours.to
+        if (!QuietHours.isQuiet(r)) return r
+        if (QuietHours.overnight && r >= QuietHours.from) return null
         if (chosen && startMin >= 5 * 60) return maxOf(r, 5 * 60)
         return if (quietTo <= startMin) quietTo else null
     }

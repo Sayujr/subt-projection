@@ -17,14 +17,14 @@ import java.time.ZoneId
  * fresh data. Re-armed after every alarm, reboot, app update and clock/time-zone change.
  */
 object DailyRefresh {
-    /** 00:05 only redraws the widgets for the new day (quiet hours: no fetch); 06:00 is the first refresh of the day. */
-    private val TIMES = listOf(LocalTime.of(0, 5), LocalTime.of(6, 0), LocalTime.of(9, 0))
+    /** 00:05 redraws the widgets for the new day (in quiet hours: no fetch); the first refresh of the day is when quiet hours end (06:00). */
+    private fun fixed() = listOf(LocalTime.of(0, 5), QuietHours.firstRefresh(), QuietHours.shift(LocalTime.of(9, 0)))
 
     fun arm(ctx: Context) {
         val now = LocalDateTime.now()
         // Fixed refreshes plus your notification times (a minute early, so data is fresh when they're due)
-        // (times in quiet hours, 23:00-06:00, wake at 06:00 instead; the 00:05 redraw stays)
-        val times = (TIMES + NotifySettings.wakeTimes(ctx).map { QuietHours.shift(it.minusMinutes(1)) }).distinct()
+        // (times in quiet hours wake when those end instead; the 00:05 redraw stays)
+        val times = (fixed() + NotifySettings.wakeTimes(ctx).map { QuietHours.shift(it.minusMinutes(1)) }).distinct()
         val next = (times.map { LocalDate.now().atTime(it) } + times.map { LocalDate.now().plusDays(1).atTime(it) })
             .filter { it.isAfter(now) }.minOrNull() ?: return
         val at = next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()

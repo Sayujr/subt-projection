@@ -19,7 +19,7 @@ object HikeStore {
 
     fun note(ctx: Context): Hikes.Note {
         val n = (sp(ctx).getString(K_NOTE, null) ?: return Hikes.Note(emptyList(), emptyList(), null, 0)).split(SEP).map { Hikes.parse(it) }
-        return Hikes.Note(n.flatMap { it.hikes }.distinctBy { it.id }, n.flatMap { it.today }, n.mapNotNull { it.updated }.maxOrNull(), n.sumOf { it.unread })
+        return Hikes.Note(n.flatMap { it.hikes }.distinctBy { it.id }, n.flatMap { it.today }, n.mapNotNull { it.updated }.maxOrNull(), n.sumOf { it.unread }, n.flatMap { it.places }.distinctBy { it.id })
     }
 
     /** Changes when the note or the rule does, so lists kept in memory are made again. */

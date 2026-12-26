@@ -68,7 +68,7 @@ object SleepNudge {
         return Why(lines, main?.name ?: raceSoon?.name ?: "your run", startMin, kind)
     }
 
-    private fun hm(min: Int): String { val m = ((min % 1440) + 1440) % 1440; val h = m / 60; val r = m % 60; val h12 = if (h % 12 == 0) 12 else h % 12; return "$h12:${r.toString().padStart(2, '0')}" }
+    private fun hm(min: Int): String { val m = ((min % 1440) + 1440) % 1440; return "%02d:%02d".format(m / 60, m % 60) }
     private fun hours(min: Int): String { val m = min.coerceAtLeast(0); return "${m / 60} h" + if (m % 60 >= 5) " ${m % 60}" else "" }
 
     /** Title and text for the reminder at [slot] (0..4), given [w] and the time now. */

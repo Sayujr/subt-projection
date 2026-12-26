@@ -270,7 +270,7 @@ object BodyClockUi {
             toggle("Start before the flight", "Up to 3 nights before: bed and wake up to 1 h earlier each day going east, later going west", s.preFrom != null) {
                 BodyClockStore.setPre(a, it, LocalDate.now()) }
             val cat = NotifySettings.cat(BodyClockAlarm.CAT)
-            toggle("Reminders", "One when light time starts, one for the last coffee. None from 23:00 to 06:00.", NotifySettings.ownOn(a, cat)) { NotifySettings.setOn(a, cat, it) }
+            toggle("Reminders", "One when light time starts, one for the last coffee. None in quiet hours (${QuietHours.text()}).", NotifySettings.ownOn(a, cat)) { NotifySettings.setOn(a, cat, it) }
             if (NotifySettings.ownOn(a, cat) && !NotifySettings.groupOn(a, cat.group))
                 ui.text(box, "\"Other\" notifications are switched off in Settings › Notifications & refresh, so none will come.", Ui.NOTE, GymColors.WARN, top = 4)
             ui.text(box, "Saved on this phone and in your backup.", Ui.NOTE, GymColors.DIM, top = 10)
