@@ -29,7 +29,8 @@ class GoalsApp extends Application.AppBase {
         return [v, new RingsDelegate(v)];
     }
 
-    (:glance)
+    // left out of the screenshot build, so the simulator starts in the app itself
+    (:glance, :real)
     function getGlanceView() { return [new GoalsGlance()]; }
 
     function getServiceDelegate() { return [new GoalsService()]; }
