@@ -144,7 +144,7 @@ class GoalsActivity : Activity() {
             "goals" to listOf("view: $view $date", "rings: ${order.joinToString { it.name }}", "days read: ${calc?.i?.days?.size}", "runs with zones: ${calc?.i?.zones?.size}", "best weeks: ${calc?.i?.peak?.weeks?.firstOrNull()}")
         })
         segments(); dates()
-        msg?.let { ui.text(col, it, 13f, GymColors.WARN, top = 4) }
+        msg?.let { ui.text(col, it, 13f, GymColors.WARN, top = 4); col.addView(View(this), lp(h = ui.dp(8))) }
         val c = calc
         if (c == null) { ui.text(col, "Working your goals out…", 14f, GymColors.DIM, top = 20); return }
         val s = sub
@@ -180,7 +180,7 @@ class GoalsActivity : Activity() {
                 val w = lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { if (j == k) marginEnd = ui.dp(4) else marginStart = ui.dp(4) }
                 if (j >= l.size) { r.addView(View(this), w); continue }
                 val q = l[j]
-                val b = row().apply { background = round(0xFF222735.toInt()); setPadding(ui.dp(9), ui.dp(8), ui.dp(8), ui.dp(8)); contentDescription = GoalRingsView.describe(q); if (tap != null) setOnClickListener { tap(j) } }
+                val b = row().apply { background = round(0xFF2C3345.toInt()); setPadding(ui.dp(9), ui.dp(8), ui.dp(8), ui.dp(8)); contentDescription = GoalRingsView.describe(q); if (tap != null) setOnClickListener { tap(j) } }
                 b.addView(tv(q.icon, 13f).apply { gravity = Gravity.CENTER; background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(q.a, q.b)).apply { shape = GradientDrawable.OVAL } }, lp(ui.dp(28), ui.dp(28)).apply { marginEnd = ui.dp(8) })
                 val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
                 t.addView(tv(q.label, 13.5f, GoalPaint.mix(q.b, 0xFFFFFFFF.toInt(), 0.15), true))
@@ -222,7 +222,7 @@ class GoalsActivity : Activity() {
     }
 
     private fun actionRow(parent: LinearLayout, t: String, act: String, f: () -> Unit) {
-        val r = row().apply { background = round(0xFF222735.toInt()); setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10)); setOnClickListener { f() }; contentDescription = "$t. $act" }
+        val r = row().apply { background = round(0xFF2C3345.toInt()); setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10)); setOnClickListener { f() }; contentDescription = "$t. $act" }
         r.addView(tv(t, 13f), lp(0, weight = 1f)); r.addView(tv(act, 13f, GymColors.LINK))
         parent.addView(r, lp().apply { topMargin = ui.dp(8) })
     }
@@ -277,7 +277,7 @@ class GoalsActivity : Activity() {
         line("", "now", "this $per", "best weeks", bold = true)
         line("Easy", Goals.mins(m.easy), m.goalEasy?.let { Goals.mins(it) } ?: "—", Goals.mins(p.easy), Goals.EASY_C.second)
         line("LT1", Goals.mins(m.lt1), m.goalLt1?.let { Goals.mins(it) } ?: "—", Goals.mins(p.lt1), Goals.LT1_C.second)
-        line("SubT", Goals.mins(m.subt), if (planned.na) "—" else planned.text.substringAfter("/ ").substringBefore(","), Goals.mins(p.subt), G.SUBT.b)
+        line("SubT", Goals.mins(m.subt), if (planned.na || "/ " !in planned.text) "—" else planned.text.substringAfter("/ ").substringBefore(","), Goals.mins(p.subt), G.SUBT.b)
         fun share(t: String, a: Double, b: Double, x: Double) {
             val s = a + b + x; if (s <= 0) return
             ui.text(card, t, 12.5f, GymColors.DIM, top = 10)

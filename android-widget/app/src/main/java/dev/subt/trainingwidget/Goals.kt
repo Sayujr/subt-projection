@@ -530,7 +530,7 @@ object Goals {
             return (ChronoUnit.DAYS.between(s, today) * 100.0 / all).roundToInt().coerceIn(0, 100)
         }
         fun weightSub(v: View, d: LocalDate): List<Ring> {
-            val wk = weight(View.WEEK, d).copy(label = "Week"); val dy = weight(View.DAY, if (v == View.DAY) d else minOf(today, range(v, d).second)).copy(label = "Day", icon = "☀️", a = G.SUBT.a, b = G.SUBT.b)
+            val wk = weight(View.WEEK, d).copy(label = "Week").let { if (it.na) it.copy(word = "Week") else it }; val dy = weight(View.DAY, if (v == View.DAY) d else minOf(today, range(v, d).second)).copy(label = "Day", icon = "☀️", a = G.SUBT.a, b = G.SUBT.b).let { if (it.na) it.copy(word = "Day") else it }
             return listOf(whole(View.MONTH, d, G.WHOLE).copy(label = "Whole goal"), wk, dy)
         }
 

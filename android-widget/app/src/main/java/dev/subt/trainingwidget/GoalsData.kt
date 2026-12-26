@@ -80,7 +80,6 @@ object GoalsStore {
 
 /** Reads what the Goals page needs out of the app's caches, and fetches past weeks and the runs' zones (reads only). */
 object GoalsData {
-    private fun file(ctx: Context, n: String) = File(ctx.filesDir, n)
     private const val DAYS = "goals_days.json"
     private const val ZONES = "goals_zones.json"
     private const val BEDS = "goals_beds.json"
@@ -88,7 +87,7 @@ object GoalsData {
     // ---- caches
     @Volatile private var zoneMem: Pair<String, Map<String, Goals.Zone>>? = null
     fun zones(ctx: Context): Map<String, Goals.Zone> {
-        val f = file(ctx, ZONES); val k = "${f.path}:${f.lastModified()}:${f.length()}"
+        val f = File(ctx.filesDir, ZONES); val k = "${f.path}:${f.lastModified()}:${f.length()}"
         zoneMem?.takeIf { it.first == k }?.let { return it.second }
         if (!f.exists()) return emptyMap()
         val m = runCatching {
@@ -102,12 +101,12 @@ object GoalsData {
     }
     fun saveZones(ctx: Context, m: Map<String, Goals.Zone>) {
         val r = JSONObject(); m.forEach { (id, z) -> r.put(id, JSONArray().put(z.date).put(z.subt).put(z.easy).put(z.lt1).put(z.run)) }
-        runCatching { file(ctx, ZONES).writeText(JSONObject().put("lt1", Prefs.lt1(ctx)).put("r", r).toString()) }
+        runCatching { File(ctx.filesDir, ZONES).writeText(JSONObject().put("lt1", Prefs.lt1(ctx)).put("r", r).toString()) }
         zoneMem = null
     }
 
     fun days(ctx: Context): Map<LocalDate, Goals.DayInfo> = runCatching {
-        val f = file(ctx, DAYS); if (!f.exists()) return emptyMap()
+        val f = File(ctx.filesDir, DAYS); if (!f.exists()) return emptyMap()
         val o = JSONObject(f.readText())
         o.keys().asSequence().associate { k ->
             val x = o.getJSONObject(k); val rs = x.optJSONArray("r") ?: JSONArray()
@@ -119,11 +118,11 @@ object GoalsData {
         val o = JSONObject()
         for ((d, x) in m) o.put(d.toString(), JSONObject().put("d", x.done).put("p", x.plan).put("sp", x.subtPlan).put("n", x.sessions).put("np", x.sessionsPlan).put("g", x.gym).put("gp", x.gymPlan)
             .put("rp", x.runPlanSec).put("r", JSONArray().apply { x.runs.forEach { r -> put(JSONObject().putOpt("id", r.id).put("n", r.name).put("s", r.seconds)) } }))
-        runCatching { file(ctx, DAYS).writeText(o.toString()) }
+        runCatching { File(ctx.filesDir, DAYS).writeText(o.toString()) }
     }
 
     private fun beds(ctx: Context): Map<LocalDate, Int> = runCatching {
-        val f = file(ctx, BEDS); if (!f.exists()) return emptyMap()
+        val f = File(ctx.filesDir, BEDS); if (!f.exists()) return emptyMap()
         val o = JSONObject(f.readText()); o.keys().asSequence().associate { LocalDate.parse(it) to o.getInt(it) }
     }.getOrDefault(emptyMap())
 
@@ -143,12 +142,12 @@ object GoalsData {
             }
             true
         }
-        if (read) file(ctx, BEDS).writeText(JSONObject().apply { out.forEach { (d, m) -> put(d.toString(), m) } }.toString())
+        if (read) File(ctx.filesDir, BEDS).writeText(JSONObject().apply { out.forEach { (d, m) -> put(d.toString(), m) } }.toString())
     }
 
     /** Average steps a minute per day, from the runs the Cadence page has read. */
     private fun cadence(ctx: Context): Map<LocalDate, Double> = runCatching {
-        val f = file(ctx, "cadence_trend.json"); if (!f.exists()) return emptyMap()
+        val f = File(ctx.filesDir, "cadence_trend.json"); if (!f.exists()) return emptyMap()
         val a = JSONObject(f.readText()).optJSONArray("runs") ?: return emptyMap()
         (0 until a.length()).mapNotNull { a.optJSONObject(it) }.groupBy { it.optString("d").take(10) }.mapNotNull { (d, rs) ->
             var w = 0.0; var s = 0.0
@@ -200,7 +199,7 @@ object GoalsData {
         // the best five weeks: week loads of the last year and the races, from the caches when another page has them
         if (yearLoads(ctx).size < 40) {
             val l = api.fetchWeekTotals(Goals.monday(today).minusWeeks(52), today).mapValues { it.value.load }
-            file(ctx, YEAR).writeText(JSONObject().apply { l.forEach { (d, v) -> put(d, v) } }.toString()); got = true
+            File(ctx.filesDir, YEAR).writeText(JSONObject().apply { l.forEach { (d, v) -> put(d, v) } }.toString()); got = true
         }
         if (Prefs.raceHistory(ctx) == null) { Prefs.saveRaceHistory(ctx, api.fetchRaceHistory()); got = true }
         Goals.bestWeeks(yearLoads(ctx), raceWeeks(ctx), today)?.let { w -> if (now - GoalsStore.syncedAt(ctx, w.first().minusDays(1)) > 7 * 86400_000L) { runs(w.first(), w.last().plusDays(6)); GoalsStore.setSynced(ctx, w.first().minusDays(1)) } }
@@ -210,7 +209,7 @@ object GoalsData {
     private const val YEAR = "goals_year.json"
     /** Week loads of the last year: the app's own index, else the copy fetched for this page; the recent weeks as last refreshed. */
     fun yearLoads(ctx: Context): Map<LocalDate, Int> {
-        val own = runCatching { val f = file(ctx, YEAR); if (!f.exists()) emptyMap() else JSONObject(f.readText()).let { o -> o.keys().asSequence().associate { LocalDate.parse(it) to o.getInt(it) } } }.getOrDefault(emptyMap())
+        val own = runCatching { val f = File(ctx.filesDir, YEAR); if (!f.exists()) emptyMap() else JSONObject(f.readText()).let { o -> o.keys().asSequence().associate { LocalDate.parse(it) to o.getInt(it) } } }.getOrDefault(emptyMap())
         return own + weekLoads(ctx, Prefs.snapshot(ctx))
     }
 

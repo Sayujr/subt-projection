@@ -54,8 +54,8 @@ object GoalPaint {
         c.save()
         c.clipPath(Path().apply { fillType = Path.FillType.EVEN_ODD; addCircle(cx, cy, r + w / 2, Path.Direction.CW); addCircle(cx, cy, r - w / 2, Path.Direction.CW) })
         p.reset(); p.isAntiAlias = true; p.color = 0x2E000000
-        val (x, y) = pt(cx, cy, r, deg + Math.toDegrees((w * 0.18f / r).toDouble()).toFloat())
-        for (k in 1..5) c.drawCircle(x, y, w / 2 + w * 0.07f * k, p)
+        // each layer reaches further ahead of the tip and never behind it
+        for (k in 1..5) { val g = w * 0.07f * k; val (x, y) = pt(cx, cy, r, deg + Math.toDegrees((g / r).toDouble()).toFloat()); c.drawCircle(x, y, w / 2 + g, p) }
         c.restore()
     }
 
@@ -105,10 +105,13 @@ object GoalPaint {
         val a = from ?: (mid!! - deg / 2)
         val box = RectF(cx - rr, cy - rr, cx + rr, cy + rr)
         val path = Path().apply { if (low) addArc(box, a + deg - 90 + 2, -(deg + 4)) else addArc(box, a - 90, deg + 4) }
-        val fill = if (q.frac >= 1 - 1e-9) 360f else (360 * q.frac).toFloat()
+        // as far as ring() draws it, round end included
+        val cap = Math.toDegrees((w / r).toDouble()).toFloat()
+        val tip = if (q.frac >= 1 - 1e-9) 360f else min(360 * q.frac.toFloat(), 360f - cap * 1.35f)
+        val fill = if (tip <= 0f || tip >= 360f) tip else tip + cap / 2
         // light on the dark track; where the ring has got that far, the ink that reads on its colour
         val off = if (low) Math.toRadians(2.0).toFloat() * rr else 0f
-        val pie = Path().apply { if (fill >= 360f) addCircle(cx, cy, r + w, Path.Direction.CW) else { moveTo(cx, cy); arcTo(RectF(cx - r - w, cy - r - w, cx + r + w, cy + r + w), -90f, fill, false); close() } }
+        val pie = Path().apply { if (fill >= 360f) addCircle(cx, cy, r + w, Path.Direction.CW) else { moveTo(cx, cy); arcTo(RectF(cx - r - w, cy - r - w, cx + r + w, cy + r + w), -90f, tip.coerceAtLeast(0f), false); close(); if (tip > 0f) { val (x, y) = pt(cx, cy, r, tip); addCircle(x, y, w / 2, Path.Direction.CW) } } }
         if (fill < a + deg) {
             c.save(); if (fill > a) c.clipOutPath(pie)
             tp.color = mix(q.b, Color.WHITE, 0.35); c.drawTextOnPath(t, path, off, 0f, tp); c.restore()
