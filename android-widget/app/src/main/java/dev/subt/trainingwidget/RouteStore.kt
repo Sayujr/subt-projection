@@ -67,17 +67,22 @@ object RouteStore {
 
     // ---------------------------------------------------------------- limits
 
-    enum class Lim(val key: String, val label: String) { RUN("run", "Run in"), WALK("walk", "Walk"), DRIVE("drive", "Drive") }
+    enum class Lim(val key: String, val label: String) { RUN("runmi", "Run there"), WALK("walk", "Walk"), DRIVE("drive", "Drive") }
 
     val CHOICES = listOf(5, 10, 15, 20, 25, 30, 40)
+    /** Run there: tenths of a mile. */
+    val RUN_CHOICES = listOf(5, 10, 15, 20, 30)
 
-    /** The minutes offered for [l]: walking 5 / 10 / 15 / 20, run in and drive up to 40. */
-    fun choices(l: Lim): List<Int> = if (l == Lim.WALK) RouteFinder.Limits.WALK_CHOICES else CHOICES
+    /** What is offered for [l]: running there 0.5 to 3 mi (in tenths), walking 5 / 10 / 15 / 20 min, driving up to 40 min. */
+    fun choices(l: Lim): List<Int> = when (l) { Lim.RUN -> RUN_CHOICES; Lim.WALK -> RouteFinder.Limits.WALK_CHOICES; Lim.DRIVE -> CHOICES }
 
-    /** Defaults: walk ≤ 10 min only; run in and drive off until you switch them on. */
-    private fun defOf(l: Lim) = when (l) { Lim.RUN -> 0; Lim.WALK -> 10; Lim.DRIVE -> 0 }
+    /** "≤ 2 mi", "≤ 10 min". */
+    fun limitWord(l: Lim, v: Int): String = if (l == Lim.RUN) "≤ " + (if (v % 10 == 0) "${v / 10}" else "${v / 10}.${v % 10}") + " mi" else "≤ $v min"
 
-    /** Default minutes for [l], or null when off. */
+    /** Defaults: run there ≤ 2 mi, walk ≤ 10 min; drive off until you switch it on. */
+    private fun defOf(l: Lim) = when (l) { Lim.RUN -> 20; Lim.WALK -> 10; Lim.DRIVE -> 0 }
+
+    /** The default for [l] (minutes; running there: tenths of a mile), or null when off. */
     fun defaultLimit(ctx: Context, l: Lim): Int? { migrate(ctx); return sp(ctx).getInt("lim_${l.key}", defOf(l)).takeIf { it > 0 } }
 
     /**
@@ -102,7 +107,7 @@ object RouteStore {
     fun limits(ctx: Context, date: LocalDate): RouteFinder.Limits {
         val o = runCatching { JSONObject(sp(ctx).getString("limd_$date", "{}")) }.getOrDefault(JSONObject())
         fun v(l: Lim): Int? = if (o.has(l.key)) o.optInt(l.key).takeIf { it > 0 } else defaultLimit(ctx, l)
-        return RouteFinder.Limits(v(Lim.RUN), v(Lim.WALK), v(Lim.DRIVE))
+        return RouteFinder.Limits(v(Lim.RUN)?.let { it * 160.9344 }, v(Lim.WALK), v(Lim.DRIVE))
     }
 
     fun setDayLimit(ctx: Context, date: LocalDate, l: Lim, min: Int?) {
@@ -146,7 +151,9 @@ object RouteStore {
     data class Brief(val name: String, val access: String, val shadePct: Int?, val tags: String, val lat: Double, val lon: Double, val zoom: Int,
                      val byHour: List<Int>, val night: Boolean, val kindWord: String,
                      /** For the mini-map on the travel Focus home (kept on this phone): the trail, the way there (walk / run in), one way along. */
-                     val trail: List<Pair<Double, Double>> = emptyList(), val way: List<Pair<Double, Double>> = emptyList(), val outM: Double? = null)
+                     val trail: List<Pair<Double, Double>> = emptyList(), val way: List<Pair<Double, Double>> = emptyList(), val outM: Double? = null,
+                     /** Times out and back or laps, and how much of the run is on the path (%; null when not known). */
+                     val reps: Int = 1, val nicePct: Int? = null)
 
     /** At most [max] points, evenly picked (first and last kept), rounded to 5 decimals. */
     fun thin(pts: List<Pair<Double, Double>>, max: Int = 40): List<Pair<Double, Double>> {
@@ -162,14 +169,16 @@ object RouteStore {
     data class Summary(val key: String, val date: LocalDate, val at: Long, val window: String?, val startMin: Int, val night: Boolean,
                        val picks: List<Brief>, val tip: String?, val nightLine: String?)
 
+    private const val SUM_V = 2
+
     fun saveSummary(ctx: Context, s: Summary) {
         val o = JSONObject().put("k", s.key).put("d", s.date.toString()).put("at", s.at).putOpt("w", s.window).put("sm", s.startMin)
-            .put("n", s.night).putOpt("tip", s.tip).putOpt("nl", s.nightLine)
+            .put("v", SUM_V).put("n", s.night).putOpt("tip", s.tip).putOpt("nl", s.nightLine)
             .put("p", JSONArray().apply {
                 s.picks.forEach { b ->
                     put(JSONObject().put("n", b.name).put("a", b.access).putOpt("s", b.shadePct).put("t", b.tags).put("la", b.lat).put("lo", b.lon)
                         .put("z", b.zoom).put("h", JSONArray(b.byHour)).put("ni", b.night).put("kw", b.kindWord)
-                        .apply { if (b.trail.isNotEmpty()) put("tr", ptsJson(b.trail)); if (b.way.isNotEmpty()) put("wy", ptsJson(b.way)); b.outM?.let { put("om", it) } })
+                        .apply { if (b.trail.isNotEmpty()) put("tr", ptsJson(b.trail)); if (b.way.isNotEmpty()) put("wy", ptsJson(b.way)); b.outM?.let { put("om", it) }; put("rp", b.reps); b.nicePct?.let { put("np", it) } })
                 }
             })
         sp(ctx).edit().putString("sum_${s.key}", o.toString()).apply()
@@ -178,6 +187,7 @@ object RouteStore {
 
     fun summary(ctx: Context, key: String): Summary? = runCatching {
         val o = JSONObject(sp(ctx).getString("sum_$key", null) ?: return null)
+        if (o.optInt("v") < SUM_V) return null   // worked out before the turn point followed the path: again
         val a = o.getJSONArray("p")
         Summary(o.getString("k"), LocalDate.parse(o.getString("d")), o.getLong("at"), o.optString("w").ifBlank { null }, o.optInt("sm"), o.optBoolean("n"),
             (0 until a.length()).map { i ->
@@ -185,7 +195,7 @@ object RouteStore {
                 val h = b.optJSONArray("h")
                 Brief(b.getString("n"), b.optString("a"), if (b.has("s")) b.getInt("s") else null, b.optString("t"), b.getDouble("la"), b.getDouble("lo"),
                     b.optInt("z", 15), if (h == null) emptyList() else (0 until h.length()).map { h.getInt(it) }, b.optBoolean("ni"), b.optString("kw"),
-                    ptsOf(b.optJSONArray("tr")), ptsOf(b.optJSONArray("wy")), if (b.has("om")) b.getDouble("om") else null)
+                    ptsOf(b.optJSONArray("tr")), ptsOf(b.optJSONArray("wy")), if (b.has("om")) b.getDouble("om") else null, b.optInt("rp", 1), if (b.has("np")) b.getInt("np") else null)
             }, o.optString("tip").ifBlank { null }, o.optString("nl").ifBlank { null })
     }.getOrNull()
 

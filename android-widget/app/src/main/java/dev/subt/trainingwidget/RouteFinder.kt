@@ -21,9 +21,11 @@ object RouteFinder {
     enum class Mode(val word: String) { DOOR("from the door"), RUN("run in"), WALK("walk"), DRIVE("drive") }
     enum class Kind { OUT_BACK, LOOP, DOOR }
 
-    /** Getting-there limits in minutes (null = off). Run-in counts in the run. */
-    /** Default: walk up to 10 min only; run in and drive are off until you switch them on. */
-    data class Limits(val runIn: Int? = null, val walk: Int? = 10, val drive: Int? = null) {
+    /** Most times a path is run out and back, or laps of a loop; one that needs more is "too short for this run". */
+    const val MAX_REPS = 3
+
+    /** Getting-there limits (null = off): how far you'd run to the start in metres (it counts in the run), minutes on foot and by car. */
+    data class Limits(val runInM: Double? = null, val walk: Int? = 10, val drive: Int? = null) {
         companion object {
             val DEFAULT = Limits()
             /** Walking limits offered (minutes). */
@@ -50,7 +52,7 @@ object RouteFinder {
     data class Metrics(
         val shade: Double = 0.0,
         val nature: Double = 0.0,
-        /** How much of the out-and-back fits on the corridor without repeating (loops: 1). */
+        /** 1 for once out and back or one lap, less for each repeat. */
         val outBack: Double = 0.0,
         val crossings: Int = 0,
         val lit: Double = 0.0,
@@ -61,6 +63,8 @@ object RouteFinder {
         /** Closed at the run's time (opening_hours or access on its ways or the park it is in). */
         val closed: Boolean = false,
         val accessMin: Int = 0,
+        /** Share of the run on the path itself; the rest is running there and back. */
+        val nice: Double = 1.0,
     )
 
     class Pick(
@@ -74,7 +78,7 @@ object RouteFinder {
         /** The way out from the join point to the turn point (or round the loop). */
         val trail: List<LL>,
         val turn: LL,
-        /** One way along the trail, metres (a loop: once round). */
+        /** One way along the trail to the turn point, metres (a loop: once round). */
         val outM: Double,
         /** The most the corridor allows one way from the join point (a loop: its length). */
         val availM: Double,
@@ -90,15 +94,26 @@ object RouteFinder {
         val amenities: List<Amenity>,
         val gainM: Double?,
         val surface: String?,
+        /** Times out and back, or laps, to fill the planned run. */
+        val reps: Int = 1,
         var popularity: Int? = null,
         var segments: Int = 0,
         var shade: RouteShade.Result? = null,
         var shadeAt: Double? = null,
     ) {
         val bbox: RGeo.BBox get() = RGeo.BBox.of((trail + access.path + join).map { it.lat to it.lon })!!
+        /** The way there is part of the run (run from where you stay). */
+        val runThere: Boolean get() = access.mode == Mode.RUN || access.mode == Mode.DOOR
+        /** Metres run to the path and back (0 when you walk or drive there). */
+        val thereM: Double get() = if (runThere) 2 * access.meters else 0.0
+        /** Metres run on the path itself. */
+        val niceM: Double get() = reps * (if (kind == Kind.LOOP) availM else 2 * outM)
+        val totalM: Double get() = thereM + niceM
+        val niceFrac: Double get() = if (totalM > 0) niceM / totalM else 1.0
+        val tooShort: Boolean get() = reps > MAX_REPS
         fun metrics(): Metrics = Metrics(
             shade = shadeAt ?: 0.0, nature = max(waterFrac, greenFrac).coerceAtMost(1.0),
-            outBack = if (kind == Kind.LOOP) 1.0 else if (outM <= 0) 0.0 else (availM / outM).coerceAtMost(1.0),
+            outBack = (1.0 - 0.15 * (reps - 1)).coerceAtLeast(0.0), nice = niceFrac,
             crossings = crossings.size, lit = litFrac, popularity = popularity, traffic = trafficIdx, closed = closed, accessMin = access.minutes,
         )
     }
@@ -111,8 +126,25 @@ object RouteFinder {
      */
     fun turnDistance(runMin: Int, speed: Double, runInM: Double): Double = max(0.0, (runMin * 60.0 * speed - 2 * runInM) / 2)
 
+    /** How a path fills a run: [reps] times out and back turning at [outM], or [reps] laps of [outM]. */
+    data class Shape(val reps: Int, val outM: Double)
+
+    /**
+     * [targetM] is half of what is left of the run on the path ([turnDistance]); the path goes on for [availM] one way (a loop: once round).
+     * A path a little short (10 %) isn't repeated for the rest.
+     */
+    fun shape(loop: Boolean, availM: Double, targetM: Double): Shape {
+        if (availM <= 0 || targetM <= 0) return Shape(1, 0.0)
+        if (loop) return Shape(max(1, (2 * targetM / availM - 0.1).roundToInt()), availM)
+        val n = max(1, kotlin.math.ceil(targetM / availM - 0.1).toInt())
+        return Shape(n, min(targetM / n, availM))
+    }
+
+    /** Streets wind: running [m] metres gets you about this far in a straight line. */
+    private fun straight(m: Double) = m / 1.25
+
     fun reach(limits: Limits, speed: Double?): Map<Mode, Double> = buildMap {
-        if (limits.runIn != null && speed != null) put(Mode.RUN, limits.runIn * 60.0 * speed)
+        if (limits.runInM != null && speed != null) put(Mode.RUN, limits.runInM)
         if (limits.walk != null) put(Mode.WALK, limits.walk * 60.0 * WALK_MS)
         if (limits.drive != null) put(Mode.DRIVE, limits.drive * 60.0 * DRIVE_MS)
     }
@@ -121,12 +153,15 @@ object RouteFinder {
     const val CORRIDOR_ROOM_M = 1200.0
 
     /** Radius of the area to fetch: the farthest you may get to, plus room for the corridor, at most 8 km (walk 10 min ≈ 800 m + 1.2 km). */
-    fun radius(limits: Limits, speed: Double?): Double = min(MAX_RADIUS_M, (reach(limits, speed).values.maxOrNull() ?: 800.0) + CORRIDOR_ROOM_M)
+    fun radius(limits: Limits, speed: Double?): Double = min(MAX_RADIUS_M, (reach(limits, speed).map { (k, v) -> if (k == Mode.RUN) straight(v) else v }.maxOrNull() ?: 800.0) + CORRIDOR_ROOM_M)
 
-    /** Radius of the box where every street is fetched (the walk graph to the paths): what you may reach on foot plus 300 m, 900 m–3 km. */
+    /**
+     * Radius of the box where every street is fetched (the walk graph to the paths): what you may walk plus 300 m, 900 m–3 km; for a longer
+     * run there at most 1.6 km, and beyond it main streets and paths are enough.
+     */
     fun streetRadius(limits: Limits, speed: Double?): Double {
         val r = reach(limits, speed)
-        return (max(r[Mode.RUN] ?: 0.0, r[Mode.WALK] ?: 0.0) + 300.0).coerceIn(900.0, 3000.0)
+        return (max(min(r[Mode.RUN] ?: 0.0, 1300.0), r[Mode.WALK] ?: 0.0) + 300.0).coerceIn(900.0, 3000.0)
     }
 
     /**
@@ -136,7 +171,7 @@ object RouteFinder {
         val w = limits.walk
         val nextWalk = w?.let { cur -> Limits.WALK_CHOICES.firstOrNull { it > cur } }
         val reach = listOfNotNull(
-            w?.let { "a $it-min walk" }, limits.runIn?.let { "a $it-min run in" }, limits.drive?.let { "a $it-min drive" },
+            w?.let { "a $it-min walk" }, limits.runInM?.let { "a ${RGeo.mi(it)} run" }, limits.drive?.let { "a $it-min drive" },
         )
         val tries = listOfNotNull(
             nextWalk?.let { "try $it min" } ?: if (w == null) "turn on Walk (10 min)" else null,
@@ -154,7 +189,7 @@ object RouteFinder {
         val opts = ArrayList<Pair<Mode, Double>>()
         if (walkM != null && walkM < 60) opts += Mode.DOOR to walkM
         else {
-            if (walkM != null && limits.runIn != null && speed != null && walkM / speed <= limits.runIn * 60.0) opts += Mode.RUN to walkM
+            if (walkM != null && limits.runInM != null && speed != null && walkM <= limits.runInM) opts += Mode.RUN to walkM
             if (walkM != null && limits.walk != null && walkM / WALK_MS <= limits.walk * 60.0) opts += Mode.WALK to walkM
             if (driveM != null && limits.drive != null && driveM / DRIVE_MS <= limits.drive * 60.0) opts += Mode.DRIVE to driveM
         }
@@ -377,11 +412,46 @@ object RouteFinder {
         val maxReach = (reach.values.maxOrNull() ?: 0.0) + 200
         val all = corridors(walk).filter { c -> c.nodes.any { hypot(walk.xs[it], walk.ys[it]) <= maxReach } }
         val picks = ArrayList<Pick>()
-        for (c in all) runCatching { corridorPick(c, walk, drive, wt, dt, snapM, dSnap, f, p, tags, startMin, sunrise, sunset) }.getOrNull()?.let { picks += it }
+        // paths that can only be too short for this run: the nearest few are enough for the "Too short" list
+        val total = p.speed?.let { p.runMin * 60.0 * it }
+        fun walkTo(c: Corridor): Double? = c.nodes.filter { wt.reached(it) }.minOfOrNull { wt.len[it] }
+        val (tiny, fits) = if (total == null) emptyList<Corridor>() to all else all.partition { c ->
+            val w = walkTo(c) ?: 0.0
+            val left = total - if (p.limits.runInM != null && w <= p.limits.runInM && fitsRunThere(w, total)) 2 * w else 0.0
+            c.length * (MAX_REPS + 0.1) < left / 2
+        }
+        for (c in fits + tiny.sortedBy { walkTo(it) ?: Double.MAX_VALUE }.take(MAX_SHORT)) runCatching { corridorPick(c, walk, drive, wt, dt, snapM, dSnap, f, p, tags, startMin, sunrise, sunset) }.getOrNull()?.let { picks += it }
         runCatching { doorPick(walk, start, snapM, f, p, tags, startMin, sunrise, sunset) }.getOrNull()?.let { picks += it }
         // one per name: the nearer join wins
-        val best = picks.groupBy { it.name.lowercase() }.values.map { l -> l.minBy { it.access.minutes * 10 - it.availM / 1000 } }
+        val best = picks.groupBy { it.name.lowercase() }.values.map { l -> l.minBy { (if (it.tooShort) 1e6 else 0.0) + it.access.minutes * 10 - it.availM / 1000 } }
         return Found(best, all.size, if (best.isEmpty()) emptyMessage(p.limits) else null)
+    }
+
+    /** Paths kept for the "Too short for this run" list. */
+    const val MAX_SHORT = 8
+
+    /** Running [m] there and back leaves at least a fifth of the run for the path. */
+    fun fitsRunThere(m: Double, totalM: Double): Boolean = 2 * m <= 0.8 * totalM
+
+    /** "No path within 2 mi is long enough for 1h00." */
+    fun shortMessage(limits: Limits, runMin: Int): String =
+        "No path ${limits.runInM?.let { "within ${RGeo.mi(it)}" } ?: "near here"} is long enough for ${PlanCalc.dur(runMin)}."
+
+    /** The line through [nodes], cut at [m] metres. */
+    private fun cut(g: RGraph, nodes: List<Int>, m: Double): List<LL> {
+        val out = arrayListOf(g.ll(nodes[0]))
+        var d = 0.0
+        for (k in 1 until nodes.size) {
+            val a = nodes[k - 1]; val b = nodes[k]
+            val s = hypot(g.xs[a] - g.xs[b], g.ys[a] - g.ys[b])
+            if (d + s >= m && s > 0) {
+                val f = ((m - d) / s).coerceIn(0.0, 1.0)
+                out += LL(g.lat[a] + (g.lat[b] - g.lat[a]) * f, g.lon[a] + (g.lon[b] - g.lon[a]) * f)
+                return out
+            }
+            d += s; out += g.ll(b)
+        }
+        return out
     }
 
     private fun corridorPick(
@@ -401,7 +471,9 @@ object RouteFinder {
                 if (driveM == null || m < driveM) { driveM = m; jd = n }
             }
         }
-        val choice = chooseAccess(walkM, driveM, p.limits, p.speed) ?: return null
+        // running there must leave something of the run for the path; else it's a walk or a drive
+        val lim = if (p.speed != null && walkM != null && !fitsRunThere(walkM, p.runMin * 60.0 * p.speed)) p.limits.copy(runInM = null) else p.limits
+        val choice = chooseAccess(walkM, driveM, lim, p.speed) ?: return null
         val (mode, accM) = choice.first
         val join = if (mode == Mode.DRIVE) jd!! else jw!!
         val accPath = if (mode == Mode.DRIVE) listOf(p.stay, g.ll(join)) else listOf(p.stay) + g.path(wt, join).map { g.ll(it) }
@@ -416,18 +488,22 @@ object RouteFinder {
         val kind: Kind
         val trailNodes: List<Int>
         val outM: Double
-        if (c.ring && target != null && c.length in target * 1.2..target * 2.4) {
+        val reps: Int
+        if (c.ring && target != null && c.length <= target * 2.4) {
             kind = Kind.LOOP
             trailNodes = ringFrom(g, c, join)
             outM = c.length
+            reps = shape(true, c.length, target).reps
         } else {
             kind = Kind.OUT_BACK
-            val want = target ?: min(avail, 2500.0)
-            val turn = c.nodes.filter { ct.reached(it) }.minBy { abs(ct.len[it] - want) + (if (ct.len[it] < want * 0.85) 5000.0 else 0.0) }
+            val sh = target?.let { shape(false, avail, it) }
+            reps = sh?.reps ?: 1
+            outM = sh?.outM ?: min(avail, 2500.0)
+            // the first point of the path at or past the turn; the line is cut at the turn itself
+            val turn = c.nodes.filter { ct.reached(it) && ct.len[it] >= outM - 0.5 }.minBy { ct.len[it] }
             trailNodes = g.path(ct, turn)
-            outM = target ?: ct.len[turn]
         }
-        val trail = trailNodes.map { g.ll(it) }
+        val trail = if (kind == Kind.LOOP) trailNodes.map { g.ll(it) } else cut(g, trailNodes, outM)
         if (trail.size < 2) return null
         val fullPath = (if (mode == Mode.RUN) g.path(wt, join) else emptyList()) + trailNodes.drop(if (mode == Mode.RUN) 1 else 0)
         val cr = crossings(g, fullPath, tags)
@@ -438,7 +514,7 @@ object RouteFinder {
             joinWhere = joinWhere(g, f, join), trail = trail, turn = trail.last(), outM = outM,
             availM = if (kind == Kind.LOOP) c.length else avail, corridorM = c.length, crossings = cr,
             water = m.water, waterFrac = m.waterFrac, greenFrac = m.greenFrac, litFrac = m.lit, unlitFrac = m.unlit,
-            trafficIdx = m.traffic, closed = m.closed, amenities = amenities(f, g, trailNodes), gainM = m.gain, surface = m.surface,
+            trafficIdx = m.traffic, closed = m.closed, amenities = amenities(f, g, trailNodes), gainM = m.gain, surface = m.surface, reps = reps,
         )
     }
 
@@ -469,7 +545,7 @@ object RouteFinder {
         return Pick(
             id = "door", name = "From the door" + (m.place.takeIf { !it.startsWith("Unnamed") }?.let { " · $it" } ?: ""), kind = Kind.DOOR,
             access = Access(Mode.DOOR, 0, snapM, listOf(p.stay, g.ll(start))), alt = null, join = g.ll(start), joinWhere = null,
-            trail = nodes.map { g.ll(it) }, turn = g.ll(turn), outM = target, availM = t.len[turn], corridorM = t.len[turn],
+            trail = nodes.map { g.ll(it) }, turn = g.ll(turn), outM = t.len[turn], availM = t.len[turn], corridorM = t.len[turn],
             crossings = crossings(g, nodes, tags), water = m.water, waterFrac = m.waterFrac, greenFrac = m.greenFrac,
             litFrac = m.lit, unlitFrac = m.unlit, trafficIdx = m.traffic, closed = m.closed, amenities = amenities(f, g, nodes), gainM = m.gain, surface = m.surface,
         )
@@ -612,7 +688,7 @@ object RouteFinder {
         else -> null
     }
 
-    /** The score of [order] (40 / 30 / 20 / 10 %) over [keep], 0..1 less a little per minute of access. */
+    /** The score of [order] (40 / 30 / 20 / 10 %) over [keep], 0..1 less a little per minute of access and for the share spent getting there. */
     private fun <T> scorer(keep: List<T>, metrics: (T) -> Metrics, order: List<Crit>, cloudy: Boolean, popularityKnown: Boolean): (Metrics) -> Double {
         val maxPop = keep.maxOfOrNull { metrics(it).popularity ?: 0 }?.coerceAtLeast(1) ?: 1
         val crits = order.filter { it != Crit.POPULAR || popularityKnown }
@@ -629,7 +705,7 @@ object RouteFinder {
                 Crit.POPULAR -> (m.popularity ?: 0).toDouble() / maxPop
                 Crit.TRAFFIC -> 1.0 - m.traffic
             }
-            s / wsum - 0.002 * m.accessMin
+            s / wsum - 0.002 * m.accessMin - 0.2 * (1.0 - m.nice)
         }
     }
 

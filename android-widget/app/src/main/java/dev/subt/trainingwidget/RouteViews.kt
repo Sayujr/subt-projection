@@ -115,17 +115,67 @@ class RouteMapView(ctx: Context, private val o: RouteEngine.Output, private val 
         color = col; strokeWidth = sw * d; style = if (fill) Paint.Style.FILL else Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
 
+    // two fingers zoom and move; one finger moves while zoomed in, else the page scrolls; a double tap shows the whole route again
+    private var zoom = 1f; private var tx = 0f; private var ty = 0f
+    private var under: android.graphics.Bitmap? = null
+    private var uz = 1f; private var ux = 0f; private var uy = 0f
+    private var moving = false
+
+    /** For tests and the buttons: zoom by [f] around ([fx], [fy]). */
+    fun zoomBy(f: Float, fx: Float, fy: Float) {
+        val z = (zoom * f).coerceIn(1f, 12f); val k = z / zoom
+        zoom = z; tx = fx - (fx - tx) * k; ty = fy - (fy - ty) * k
+        clamp(); invalidate()
+    }
+    private fun clamp() { tx = tx.coerceIn(width * (1 - zoom), 0f); ty = ty.coerceIn(height * (1 - zoom), 0f) }
+    val zoomed: Boolean get() = zoom > 1.01f
+
+    private val scaler = android.view.ScaleGestureDetector(ctx, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScale(g: android.view.ScaleGestureDetector): Boolean { zoomBy(g.scaleFactor, g.focusX, g.focusY); return true }
+    })
+    private val mover = android.view.GestureDetector(ctx, object : android.view.GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: android.view.MotionEvent) = true
+        override fun onScroll(e1: android.view.MotionEvent?, e2: android.view.MotionEvent, dx: Float, dy: Float): Boolean { tx -= dx; ty -= dy; clamp(); invalidate(); return true }
+        override fun onDoubleTap(e: android.view.MotionEvent): Boolean { if (zoomed) { zoom = 1f; tx = 0f; ty = 0f; invalidate() } else zoomBy(3f, e.x, e.y); return true }
+    })
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (e.pointerCount > 1 || zoomed) parent?.requestDisallowInterceptTouchEvent(true)
+        scaler.onTouchEvent(e); mover.onTouchEvent(e)
+        moving = e.actionMasked != android.view.MotionEvent.ACTION_UP && e.actionMasked != android.view.MotionEvent.ACTION_CANCEL
+        if (!moving) invalidate()   // drawn sharp again when the fingers are off
+        return true
+    }
+
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
-        c.drawRoundRect(RectF(0f, 0f, w, h), 14 * d, 14 * d, paint(RouteColors.MAP_BG, fill = true))
+        // the streets are drawn once and moved as a picture while your fingers are on the map
+        var u = under
+        if (u == null || u.width != width || u.height != height || (!moving && (uz != zoom || ux != tx || uy != ty))) {
+            if (u == null || u.width != width || u.height != height) u = android.graphics.Bitmap.createBitmap(max(1, width), max(1, height), android.graphics.Bitmap.Config.ARGB_8888)
+            else u.eraseColor(0)
+            draw(Canvas(u), w, h, streets = true)
+            under = u; uz = zoom; ux = tx; uy = ty
+        }
+        c.save()
+        c.clipPath(Path().apply { addRoundRect(RectF(0f, 0f, w, h), 14 * d, 14 * d, Path.Direction.CW) })
+        c.drawColor(RouteColors.MAP_BG)
+        val k = zoom / uz
+        c.drawBitmap(u, null, RectF(tx - ux * k, ty - uy * k, tx - ux * k + w * k, ty - uy * k + h * k), Paint(Paint.FILTER_BITMAP_FLAG))
+        draw(c, w, h, streets = false)
+        c.restore()
+    }
+
+    private fun draw(c: Canvas, w: Float, h: Float, streets: Boolean) {
         val pts = p.trail + p.access.path.takeIf { p.access.mode != RouteFinder.Mode.DRIVE }.orEmpty() + p.join
         val b = RGeo.BBox.of(pts.map { it.lat to it.lon })!!.pad(120.0)
         val proj = RGeo.Proj(b.centerLat, b.centerLon)
         val bx0 = proj.x(b.w); val bx1 = proj.x(b.e); val by0 = proj.y(b.s); val by1 = proj.y(b.n)
-        val pad = 16 * d; val topPad = 30 * d
-        val s = min((w - 2 * pad) / (bx1 - bx0), (h - pad - topPad) / (by1 - by0)).toFloat()
-        val ox = w / 2 - ((bx0 + bx1) / 2).toFloat() * s
-        val oy = topPad + (h - topPad - pad) / 2 + ((by0 + by1) / 2).toFloat() * s
+        val pad = 24 * d; val topPad = 24 * d
+        val s = zoom * min((w - 2 * pad) / (bx1 - bx0), (h - pad - topPad) / (by1 - by0)).toFloat()
+        val ox = tx + zoom * w / 2 - ((bx0 + bx1) / 2).toFloat() * s
+        val oy = ty + zoom * (topPad + (h - topPad - pad) / 2) + ((by0 + by1) / 2).toFloat() * s
         fun X(lon: Double) = ox + proj.x(lon).toFloat() * s
         fun Y(lat: Double) = oy - proj.y(lat).toFloat() * s
         fun inView(la: Double, lo: Double) = b.pad(300.0).contains(la, lo)
@@ -135,8 +185,7 @@ class RouteMapView(ctx: Context, private val o: RouteEngine.Output, private val 
             for (i in 1 until lat.size) path.lineTo(X(lon[i]), Y(lat[i]))
             return path
         }
-        c.save()
-        c.clipRect(0f, 0f, w, h)
+        if (streets) {
         // green and water areas
         for (a in o.data.areas) {
             val k = Osm.kind(a)
@@ -169,6 +218,8 @@ class RouteMapView(ctx: Context, private val o: RouteEngine.Output, private val 
             }
             line(wy.lat, wy.lon)?.let { c.drawPath(it, paint(col, sw)) }
         }
+        return
+        }
         // the way there (dashed), the trail (green)
         if (p.access.path.size >= 2) {
             val ap = Path(); ap.moveTo(X(p.access.path[0].lon), Y(p.access.path[0].lat))
@@ -191,12 +242,9 @@ class RouteMapView(ctx: Context, private val o: RouteEngine.Output, private val 
         c.drawCircle(X(p.join.lon), Y(p.join.lat), 9 * d, paint(0xFFF2F4F8.toInt(), fill = true))
         c.drawText(if (p.access.mode == RouteFinder.Mode.DOOR) "Start" else "Join", X(p.join.lon) + 12 * d, Y(p.join.lat) + 4 * d, txt)
         c.drawCircle(X(p.turn.lon), Y(p.turn.lat), 9 * d, paint(RouteColors.TURN, fill = true))
-        val turnLab = if (p.kind == RouteFinder.Kind.LOOP) "Loop" else "Turn " + RGeo.miKm(p.outM)
+        val turnLab = if (p.kind == RouteFinder.Kind.LOOP) "Loop" else "Turn at " + RGeo.miKm(p.outM)
         c.drawText(turnLab, (X(p.turn.lon) + 12 * d).coerceAtMost(w - txt.measureText(turnLab) - 6 * d), Y(p.turn.lat) + 22 * d,
             Paint(txt).apply { color = RouteColors.TURN })
-        c.restore()
-        val leg = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11.5f * d; color = GymColors.DIM }
-        c.drawText("dark green = trees · blue = water · green = suggested trail · □ = crossing", 12 * d, 18 * d, leg)
     }
 }
 

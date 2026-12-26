@@ -59,6 +59,8 @@ class RoutesActivity : Activity() {
     private val nightOverride: Boolean? get() = when (timeMode) { TimeMode.ALL -> null; TimeMode.DAY -> false; TimeMode.NIGHT -> true }
     /** True while building shade, Strava and OpenRouteService are still being added to picks already shown. */
     private var refining = false
+    /** "Too short for this run" at the bottom is open. */
+    private var showShort = false
     private val handler = Handler(Looper.getMainLooper())
     private var runMin: Int? = null
     private var out: RouteEngine.Output? = null
@@ -222,7 +224,7 @@ class RoutesActivity : Activity() {
         if (isFinishing || isDestroyed) return
         col.removeAllViews()
         runCatching { PreviewUi.banner(this, col) { render() } }
-        runCatching { val d = detail; val o = out; val pk = o?.picks?.firstOrNull { it.id == d } ?: o?.otherPicks?.firstOrNull { it.id == d }; if (d != null && o != null && pk != null) detailPage(o, pk) else listPage() }
+        runCatching { val d = detail; val o = out; val pk = o?.picks?.firstOrNull { it.id == d } ?: o?.otherPicks?.firstOrNull { it.id == d } ?: o?.short?.firstOrNull { it.id == d }; if (d != null && o != null && pk != null) detailPage(o, pk) else listPage() }
             .onFailure { DebugLog.error("routes screen", it); ui.text(col, "Couldn't draw this screen: ${it.message}", 14f, GymColors.BAD) }
     }
 
@@ -341,7 +343,23 @@ class RoutesActivity : Activity() {
             val why = o.excluded.groupBy { it.second }.entries.joinToString("; ") { (w, l) -> "$w: " + l.take(2).joinToString(", ") { it.first.name } }
             ui.text(b, "Not suggested in the dark — $why", 13f, GymColors.BAD)
         }
+        if (o.picks.none { it.kind != RouteFinder.Kind.DOOR } && o.short.isNotEmpty() && RouteStore.limits(this, p.date).drive == null)
+            ui.button(col, "Longer paths a short drive away (≤ 15 min) ${dayWord(p)}") { RouteStore.setDayLimit(this, p.date, RouteStore.Lim.DRIVE, 15); compute() }
         hikes()
+        if (o.short.isNotEmpty()) {
+            ui.text(col, "Too short for this run (${o.short.size}) ${if (showShort) "▴" else "›"}", 14f, GymColors.DIM, top = 6).apply {
+                setPadding(ui.dp(4), ui.dp(10), ui.dp(4), ui.dp(10)); setOnClickListener { showShort = !showShort; render() }
+            }
+            if (showShort) {
+                ui.text(col, "You'd have to repeat these more than ${RouteFinder.MAX_REPS} times.", 12.5f, GymColors.FAINT).apply { setPadding(ui.dp(4), 0, 0, ui.dp(8)) }
+                for (pk in o.short) {
+                    val c = ui.card(col)
+                    ui.text(c, pk.name, 15f, GymColors.TEXT, bold = true)
+                    ui.text(c, RouteEngine.accessText(pk.access) + " · path goes on for ${RGeo.mi(pk.availM)} · ${pk.reps} times", 13f, GymColors.DIM, top = 3)
+                    c.setOnClickListener { detail = pk.id; render(); scroll.scrollTo(0, 0) }
+                }
+            }
+        }
         ui.text(col, "Map data © OpenStreetMap contributors" + (if (o.popularityKnown) " · popularity: Strava segments" else "") + (if (o.orsUsed) " · access: openrouteservice.org" else "") +
             (o.paceFrom?.let { " · pace: $it" } ?: ""), 11.5f, GymColors.FAINT, top = 4).apply { setPadding(ui.dp(4), 0, 0, 0) }
     }
@@ -366,18 +384,18 @@ class RoutesActivity : Activity() {
     /** Run in / Walk / Drive with today's limits; tap one to change it for that day. */
     private fun gettingThere(p: RouteInputs.Place) {
         val c = ui.card(col)
-        ui.label(c, "Getting there", "Run in counts in the run (there and back). Walk and drive don't. Join the trail at the nearest good point, not the trailhead.")
+        ui.label(c, "Getting there", "You run there from where you stay, and it counts in the run (there and back). Walk and drive don't. Join the trail at the nearest good point, not the trailhead.")
         val lim = RouteStore.limits(this, p.date)
         val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(8), 0, 0) }
         for (l in RouteStore.Lim.entries) {
-            val v = when (l) { RouteStore.Lim.RUN -> lim.runIn; RouteStore.Lim.WALK -> lim.walk; RouteStore.Lim.DRIVE -> lim.drive }
+            val v = when (l) { RouteStore.Lim.RUN -> lim.runInM?.let { (it / 160.9344).roundToInt() }; RouteStore.Lim.WALK -> lim.walk; RouteStore.Lim.DRIVE -> lim.drive }
             val b = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(ui.dp(10), ui.dp(8), ui.dp(8), ui.dp(8))
                 setBackgroundResource(if (v != null) R.drawable.chip_on else R.drawable.chip_off)
                 setOnClickListener { pickLimit(p, l) }
             }
             b.addView(TextView(this).apply { text = l.label; textSize = 14.5f; setTextColor(if (v != null) GymColors.TEXT else GymColors.FAINT); typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL) })
-            b.addView(TextView(this).apply { text = v?.let { "≤ $it min" } ?: "off today"; textSize = 12f; setTextColor(if (v != null) GymColors.DIM else GymColors.FAINT) })
+            b.addView(TextView(this).apply { text = v?.let { RouteStore.limitWord(l, it) } ?: "off today"; textSize = 12f; setTextColor(if (v != null) GymColors.DIM else GymColors.FAINT) })
             r.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = ui.dp(6) })
         }
         c.addView(r)
@@ -386,7 +404,7 @@ class RoutesActivity : Activity() {
 
     private fun pickLimit(p: RouteInputs.Place, l: RouteStore.Lim) {
         val ch = RouteStore.choices(l)
-        val items = listOf("Off") + ch.map { "≤ $it min" }
+        val items = listOf("Off") + ch.map { RouteStore.limitWord(l, it) }
         AlertDialog.Builder(this).setTitle("${l.label} · ${if (p.date == LocalDate.now()) "today" else Gym.dayLabel(p.date)}")
             .setItems(items.toTypedArray()) { _, i -> RouteStore.setDayLimit(this, p.date, l, if (i == 0) null else ch[i - 1]); compute() }
             .setNegativeButton("Cancel", null).show()
@@ -405,11 +423,12 @@ class RoutesActivity : Activity() {
         c.addView(hr)
         ui.text(c, RouteEngine.describe(pk), 13f, GymColors.DIM, top = 6)
         val acc = RouteEngine.accessText(pk.access) + (pk.joinWhere?.takeIf { pk.access.mode != RouteFinder.Mode.DOOR }?.let { " · join at $it" } ?: "") +
-            (pk.alt?.let { " · or " + RouteEngine.accessText(it).replaceFirstChar { ch -> ch.lowercase() } } ?: "")
+            (if (pk.access.mode == RouteFinder.Mode.RUN) " · ${RouteFinder.minutes(RouteFinder.Mode.WALK, pk.access.meters, null)} min walk" else "") +
+            (pk.alt?.takeIf { it.mode != RouteFinder.Mode.WALK }?.let { " · or " + RouteEngine.accessText(it).replaceFirstChar { ch -> ch.lowercase() } } ?: "")
         ui.text(c, acc, 14f, RouteColors.WATER, bold = true, top = 4)
         val f = flow(c)
         for ((t, color) in RouteEngine.tags(pk, o)) f.addView(FlowRow.tag(this, t, color))
-        RouteEngine.fitText(pk, o.input.runMin, o.speed)?.let { ui.text(c, it, 12.5f, GymColors.DIM, top = 6) }
+        RouteSplitUi.small(ui, c, pk, o.speed != null)
         val b = flow(c, 10)
         b.addView(FlowRow.tag(this, "Map & shade ›", GymColors.LINK) { detail = pk.id; render(); scroll.scrollTo(0, 0) })
         b.addView(FlowRow.tag(this, "Route map ›", GymColors.LINK) { RouteMapActivity.openPick(this, o, pk) })
@@ -431,7 +450,15 @@ class RoutesActivity : Activity() {
             ch.addView(View(this), LinearLayout.LayoutParams(ui.dp(6), 1))
         }
         col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(ch) })
-        ui.addView(col, RouteMapView(this, o, pk), top = 0)
+        // two fingers zoom; the button opens the full-screen map
+        val mf = android.widget.FrameLayout(this)
+        mf.addView(RouteMapView(this, o, pk), android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        mf.addView(MapSizeButton(this) { RouteMapActivity.openPick(this, o, pk, full = true) },
+            android.widget.FrameLayout.LayoutParams(ui.dp(44), ui.dp(44), Gravity.TOP or Gravity.END).apply { topMargin = ui.dp(10); rightMargin = ui.dp(10) })
+        ui.addView(col, mf, top = 0)
+        ui.text(col, "Two fingers zoom · double tap: whole route · " + (if (pk.access.mode == RouteFinder.Mode.DOOR) "" else "dashed: getting there · ") +
+            "green: the path · dark green: trees" + (if (pk.crossings.isNotEmpty()) " · red □: road crossing" else ""), 12f, GymColors.DIM, top = 6)
+        if (o.speed != null) RouteSplitUi.card(ui, col, pk, o.input.runMin)
 
         // for the planned run
         val win = if (o.input.windowKnown) RouteEngine.window(o) else "07:00 (no window yet)"

@@ -964,7 +964,7 @@ object PlanWidgets {
         v.setImageViewBitmap(R.id.pw_route_img, PlanMoreDraw.map(ctx, b, px(ctx, 104f), px(ctx, 68f)))
         v.setOnClickPendingIntent(R.id.pw_route, appTap(ctx))
         set(v, R.id.pw_route1, b.name, TEXT)
-        set(v, R.id.pw_route2, PlanMore.routeDist(b.outM, b.kindWord), DIM)
+        set(v, R.id.pw_route2, PlanMore.routeDist(b.outM, b.kindWord, b.reps), DIM)
         set(v, R.id.pw_route3, if (b.night) null else PlanMore.shadeShort(b.byHour), GREEN)
         set(v, R.id.pw_route4, FocusText.rest(b.name, b.access).ifEmpty { null }, DIM)
     }

@@ -257,7 +257,7 @@ object RouteUi {
                 r.addView(fr, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(6) })
             }
             r.addView(TextView(a).apply {
-                text = listOfNotNull(FocusText.turn(best.outM, best.kindWord), "Map ›").joinToString(" · "); textSize = 13f; setTextColor(GymColors.LINK); setPadding(0, ui.dp(8), 0, 0)
+                text = listOfNotNull(FocusText.turn(best.outM, best.kindWord, best.reps), best.nicePct?.let { "$it% nice part" }, "Map ›").joinToString(" · "); textSize = 13f; setTextColor(GymColors.LINK); setPadding(0, ui.dp(8), 0, 0)
             })
             row.addView(r, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.58f))
             c.addView(row)
@@ -369,7 +369,7 @@ object RouteUi {
 
     fun settingsSub(ctx: Context): String = runCatching {
         val l = RouteStore.limits(ctx, LocalDate.of(2000, 1, 1))
-        "Routes · run in ${l.runIn ?: "off"}, walk ${l.walk ?: "off"}, drive ${l.drive ?: "off"}" + if (RouteApis.stravaConnected(ctx)) " · Strava ✓" else ""
+        "Routes · run there ${l.runInM?.let { RGeo.mi(it) } ?: "off"}, walk ${l.walk ?: "off"}, drive ${l.drive ?: "off"}" + if (RouteApis.stravaConnected(ctx)) " · Strava ✓" else ""
     }.getOrDefault("Routes while travelling")
 
     /** Settings → Routes: getting-there limits, the day and night ranking orders, Strava and OpenRouteService. */
@@ -406,16 +406,16 @@ object RouteUi {
         out += head("Getting there (default for every day)")
         for (l in RouteStore.Lim.entries) {
             out += TextView(a).apply {
-                text = when (l) { RouteStore.Lim.RUN -> "Run in (counts in the run)"; RouteStore.Lim.WALK -> "Walk to the start"; RouteStore.Lim.DRIVE -> "Drive to the start" }
+                text = when (l) { RouteStore.Lim.RUN -> "Run there (counts in the run)"; RouteStore.Lim.WALK -> "Walk to the start"; RouteStore.Lim.DRIVE -> "Drive to the start" }
                 setTextColor(GymColors.TEXT); textSize = 14f; setPadding(0, dp(10), 0, 0)
             }
             val ch = RouteStore.choices(l)
-            val items = listOf("Off") + ch.map { "≤$it min" }
+            val items = listOf("Off") + ch.map { RouteStore.limitWord(l, it) }
             out += chipRow(items, { RouteStore.defaultLimit(a, l)?.let { ch.indexOf(it) + 1 } ?: 0 }) { i ->
                 RouteStore.setDefaultLimit(a, l, if (i == 0) null else ch[i - 1])
             }
         }
-        out += note("Default: walk ≤ 10 min; run in and drive are off until you switch them on. Change them for one day on the Routes page. Without an OpenRouteService key, driving time is the road distance at 22 mph (35 km/h).")
+        out += note("Default: run there ≤ 2 mi, walk ≤ 10 min (used only when running there is off or takes too much of the run); drive is off until you switch it on. Change them for one day on the Routes page. Without an OpenRouteService key, driving time is the road distance at 22 mph (35 km/h).")
 
         // ---- ranking orders
         for (night in listOf(false, true)) {

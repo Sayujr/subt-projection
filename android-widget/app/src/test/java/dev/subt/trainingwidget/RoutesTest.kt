@@ -149,24 +149,51 @@ class RoutesTest {
     }
 
     @Test fun joinsAtTheNearestPointNotTheTrailhead() {
-        val p = RouteFinder.Params(at(0.0, 0.0), 60, 3.0, RouteFinder.Limits(runIn = 15, walk = 10, drive = 15))
+        val p = RouteFinder.Params(at(0.0, 0.0), 60, 3.0, RouteFinder.Limits(runInM = 3218.7, walk = 10, drive = 15))
         val f = RouteFinder.find(area(), p, 7 * 60, 6 * 60, 18 * 60)
         val pk = f.picks.first { it.name == "Creek Trail" }
         // the join is where Oak Ave meets the trail (600 m east), not its southern end
         assertEquals(600.0, RGeo.dist(lat0, lon0, pk.join.lat, pk.join.lon), 5.0)
         assertEquals(RouteFinder.Mode.RUN, pk.access.mode)
         assertEquals(3, pk.access.minutes)            // 600 m at 3 m/s
-        assertEquals(RouteFinder.turnDistance(60, 3.0, 600.0), pk.outM, 1e-6)
+        // 4,800 m each way are left but the path goes on for 1,500 m: 4 times, so too short for an hour
+        assertEquals(4, pk.reps); assertTrue(pk.tooShort); assertEquals(1200.0, pk.outM, 1e-6)
+        assertEquals("the turn is on the path itself", 1200.0, RGeo.dist(pk.join.lat, pk.join.lon, pk.turn.lat, pk.turn.lon), 5.0)
+        assertEquals(10_800.0, pk.totalM, 1.0); assertEquals(1200.0, pk.thereM, 1.0)
         assertEquals("creek", pk.water)
         assertEquals("Oak Ave", pk.joinWhere)
     }
 
+    /** How a path fills the run, with the way there and back counted when it's run. */
+    @Test fun pathsAreRepeatedThreeTimesAtMost() {
+        assertEquals(RouteFinder.Shape(1, 4400.0), RouteFinder.shape(false, 9000.0, 4400.0))     // longer than needed: turn on the way
+        assertEquals(RouteFinder.Shape(1, 4100.0), RouteFinder.shape(false, 4100.0, 4400.0))     // a little short: once, not twice
+        assertEquals(RouteFinder.Shape(3, 1500.0), RouteFinder.shape(false, 1600.0, 4500.0))
+        assertTrue(RouteFinder.shape(false, 300.0, 4500.0).reps > RouteFinder.MAX_REPS)
+        assertEquals(RouteFinder.Shape(2, 3000.0), RouteFinder.shape(true, 3000.0, 3000.0))      // 6 km on a 3 km loop
+        assertTrue(RouteFinder.shape(true, 800.0, 4500.0).reps > RouteFinder.MAX_REPS)
+        // 30 min hold: 600 m away leaves 2,100 m each way of 1,500 m of path: twice, 1,050 m out
+        val f = RouteFinder.find(area(), RouteFinder.Params(at(0.0, 0.0), 30, 3.0, RouteFinder.Limits(runInM = 3218.7)), 7 * 60, 6 * 60, 18 * 60)
+        val pk = f.picks.first { it.name == "Creek Trail" }
+        assertEquals(2, pk.reps); assertEquals(1050.0, pk.outM, 1.0); assertFalse(pk.tooShort)
+        assertEquals(78, RouteEngine.nicePct(pk))
+        assertEquals("78% nice part" to "22% getting there and back", RouteEngine.splitText(pk))
+        assertEquals("2 times out and back · turn at 0.7 mi (1.1 km)", RouteEngine.howText(pk))
+        assertEquals("1h00 → path too short", RouteEngine.fitText(pk, 60, 3.0))
+        assertEquals("Run there 0.4 mi", RouteEngine.accessText(pk.access))
+        // the way there would eat the run: walk it instead
+        val short = RouteFinder.find(area(), RouteFinder.Params(at(0.0, 0.0), 7, 3.0, RouteFinder.Limits(runInM = 3218.7)), 7 * 60, 6 * 60, 18 * 60)
+        assertEquals(RouteFinder.Mode.WALK, short.picks.first { it.name == "Creek Trail" }.access.mode)
+        assertEquals("3 × out & back, turn at 0.6 mi (1.0 km)", FocusText.turn(1000.0, "out & back", 3))
+        assertEquals("≤ 2 mi" to "≤ 1.5 mi", RouteStore.limitWord(RouteStore.Lim.RUN, 20) to RouteStore.limitWord(RouteStore.Lim.RUN, 15))
+    }
+
     @Test fun accessLimitsDecideTheWay() {
-        val lim = RouteFinder.Limits(runIn = 15, walk = 10, drive = 15)
+        val lim = RouteFinder.Limits(runInM = 2700.0, walk = 10, drive = 15)
         // 600 m: run in (3 min at 3 m/s)
         assertEquals(RouteFinder.Mode.RUN, RouteFinder.chooseAccess(600.0, 900.0, lim, 3.0)!!.first.first)
         // run-in off: walk (600 m at 1.33 m/s ≈ 7.5 min ≤ 10)
-        assertEquals(RouteFinder.Mode.WALK, RouteFinder.chooseAccess(600.0, 900.0, lim.copy(runIn = null), 3.0)!!.first.first)
+        assertEquals(RouteFinder.Mode.WALK, RouteFinder.chooseAccess(600.0, 900.0, lim.copy(runInM = null), 3.0)!!.first.first)
         // 4 km on foot: too far to run in 15 min or walk 10; 5 km by road ≈ 8.6 min drive
         val c = RouteFinder.chooseAccess(4000.0, 5000.0, lim, 3.0)!!
         assertEquals(RouteFinder.Mode.DRIVE, c.first.first)
@@ -180,7 +207,7 @@ class RoutesTest {
     }
 
     @Test fun tooFarIsLeftOut() {
-        val p = RouteFinder.Params(at(0.0, 0.0), 60, 3.0, RouteFinder.Limits(runIn = 2, walk = 2, drive = null))
+        val p = RouteFinder.Params(at(0.0, 0.0), 60, 3.0, RouteFinder.Limits(runInM = 360.0, walk = 2, drive = null))
         val f = RouteFinder.find(area(), p, 7 * 60, 6 * 60, 18 * 60)
         assertTrue(f.picks.none { it.name == "Creek Trail" })
     }

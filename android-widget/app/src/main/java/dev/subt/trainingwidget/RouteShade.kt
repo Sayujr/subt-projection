@@ -168,20 +168,21 @@ object RouteShade {
 
     /**
      * Visits of an out-and-back: [access] (run there and back, when it is run) and the [trail] out and back, every [step] m, at [speed] m/s.
-     * Points are local metres; [access] may be empty. A loop ([loop]) is run once round instead of out and back.
+     * Points are local metres; [access] may be empty. A loop ([loop]) is run round instead of out and back; [reps] times or laps.
      */
-    fun visits(access: List<Pair<Double, Double>>, trail: List<Pair<Double, Double>>, speed: Double, step: Double = 20.0, loop: Boolean = false): List<Visit> {
+    fun visits(access: List<Pair<Double, Double>>, trail: List<Pair<Double, Double>>, speed: Double, step: Double = 20.0, loop: Boolean = false, reps: Int = 1): List<Visit> {
         val a = resample(access, step)
         val t = resample(trail, step)
         val aLen = a.lastOrNull()?.third ?: 0.0
         val tLen = t.lastOrNull()?.third ?: 0.0
         val out = ArrayList<Visit>()
         for ((x, y, d) in a) out += Visit(x, y, d / speed)
-        for ((x, y, d) in t) {
-            out += Visit(x, y, (aLen + d) / speed)
-            if (!loop) out += Visit(x, y, (aLen + 2 * tLen - d) / speed)
+        val once = if (loop) tLen else 2 * tLen
+        for (k in 0 until reps) for ((x, y, d) in t) {
+            out += Visit(x, y, (aLen + k * once + d) / speed)
+            if (!loop) out += Visit(x, y, (aLen + k * once + 2 * tLen - d) / speed)
         }
-        val back = if (loop) aLen + tLen else aLen + 2 * tLen
+        val back = aLen + reps * once
         for ((x, y, d) in a) out += Visit(x, y, (back + aLen - d) / speed)
         return out
     }

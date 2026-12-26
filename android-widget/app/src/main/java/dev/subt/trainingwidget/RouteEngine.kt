@@ -51,6 +51,8 @@ object RouteEngine {
         val dayStartMs: Long,
         val sunrise: Int?,
         val sunset: Int?,
+        /** Paths you'd have to repeat more than [RouteFinder.MAX_REPS] times for this run (never among the picks). */
+        val short: List<RouteFinder.Pick> = emptyList(),
         val at: Long = System.currentTimeMillis(),
     ) {
         val heavyCloud get() = (cloudPct ?: 0) >= 80
@@ -71,17 +73,34 @@ object RouteEngine {
      * view and this screen together, or a quick tap on another chip) waits for it and reads the cache instead of asking the server again.
      */
     fun area(ctx: Context, stay: LL, limits: RouteFinder.Limits, speed: Double?, allowNet: Boolean): Pair<Osm.Data, Double>? {
+        val small = limits.copy(runInM = limits.runInM?.coerceAtMost(SMALL_RUN_M))
+        if (small == limits || speed == null) return areaOf(ctx, stay, limits, speed, allowNet, 75_000L)
+        // the wide area is a big question for a busy server: when it doesn't answer in time, the near one
+        return try { areaOf(ctx, stay, limits, speed, allowNet, 45_000L) } catch (e: RouteApis.MapDataException) {
+            DebugLog.log(null, "NET", "routes: the wide area didn't load, trying the near one")
+            areaOf(ctx, stay, small, speed, allowNet, 38_000L)
+        }
+    }
+
+    private const val SMALL_RUN_M = 1000.0
+
+    internal fun areaKey(inner: RGeo.BBox, outer: RGeo.BBox) = "osm|" + outer.key + "|" + inner.key
+
+    /** Coarse boxes (2 decimals, about 1 km): the stay can't be read back from them, and nearby spots share one cache. Streets, area, radius. */
+    internal fun boxes(stay: LL, limits: RouteFinder.Limits, speed: Double?): Triple<RGeo.BBox, RGeo.BBox, Double> {
         val radius = RouteFinder.radius(limits, speed)
         val innerR = minOf(radius, RouteFinder.streetRadius(limits, speed))
-        // coarse boxes (2 decimals, about 1 km): the stay can't be read back from them, and nearby spots share one cache
-        val outer = RGeo.BBox.around(stay.lat, stay.lon, radius).outward(2)
-        val inner = RGeo.BBox.around(stay.lat, stay.lon, innerR).outward(2)
-        val key = "osm|" + outer.key + "|" + inner.key
+        return Triple(RGeo.BBox.around(stay.lat, stay.lon, innerR).outward(2), RGeo.BBox.around(stay.lat, stay.lon, radius).outward(2), radius)
+    }
+
+    private fun areaOf(ctx: Context, stay: LL, limits: RouteFinder.Limits, speed: Double?, allowNet: Boolean, deadlineMs: Long): Pair<Osm.Data, Double>? {
+        val (inner, outer, radius) = boxes(stay, limits, speed)
+        val key = areaKey(inner, outer)
         val text = RouteStore.cacheGet(ctx, key) ?: synchronized(lockFor(key)) {
             RouteStore.cacheGet(ctx, key) ?: run {
                 if (!allowNet) return null
                 val t0 = System.currentTimeMillis()
-                RouteApis.overpass(RouteReq.overpassArea(inner, outer)).also {
+                RouteApis.overpass(RouteReq.overpassArea(inner, outer), deadlineMs).also {
                     RouteStore.cachePut(ctx, key, it)
                     DebugLog.log(null, "NET", "routes: map data ${it.length / 1024} KB in ${(System.currentTimeMillis() - t0) / 1000}s (radius ${radius.roundToInt()} m)")
                 }
@@ -109,6 +128,8 @@ object RouteEngine {
         val set = rs?.let { ((it.second - dayStart) / 60_000L).toInt() }
         val startMin = ((input.startMs - dayStart) / 60_000L).toInt()
         val found = RouteFinder.find(data, RouteFinder.Params(input.stay, input.runMin, speed, limits), startMin, rise, set)
+        val (short, fits) = found.picks.partition { it.tooShort }
+        val note = if (short.isNotEmpty() && fits.none { it.kind != RouteFinder.Kind.DOOR }) RouteFinder.shortMessage(limits, input.runMin) else found.note
         val proj = RGeo.Proj(input.stay.lat, input.stay.lon)
         val model = baseModel(data, proj)
         val autoNight = RouteFinder.isNight(input.startMs, input.stay.lat, input.stay.lon)
@@ -119,19 +140,19 @@ object RouteEngine {
         fun visits(p: RouteFinder.Pick): List<RouteShade.Visit> {
             val sp = speed ?: RouteFinder.WALK_MS * 2
             val acc = if (p.access.mode == RouteFinder.Mode.RUN || p.access.mode == RouteFinder.Mode.DOOR) p.access.path.map { proj.x(it.lon) to proj.y(it.lat) } else emptyList()
-            return RouteShade.visits(acc, p.trail.map { proj.x(it.lon) to proj.y(it.lat) }, sp, loop = p.kind == RouteFinder.Kind.LOOP)
+            return RouteShade.visits(acc, p.trail.map { proj.x(it.lon) to proj.y(it.lat) }, sp, loop = p.kind == RouteFinder.Kind.LOOP, reps = p.reps.coerceAtMost(RouteFinder.MAX_REPS))
         }
         // the ranking: day, night, or all times (both, blended); the other list feeds the dawn / night box
         fun ranking(popKnown: Boolean): Triple<RouteFinder.Ranked<RouteFinder.Pick>, RouteFinder.Ranked<RouteFinder.Pick>, Map<String, List<String>>> {
-            val other = RouteFinder.rank(found.picks, { it.metrics() }, RouteStore.order(ctx, !night), !night, cloudy, popKnown)
-            if (!input.allTimes) return Triple(RouteFinder.rank(found.picks, { it.metrics() }, RouteStore.order(ctx, night), night, cloudy, popKnown), other, emptyMap())
-            val b = RouteFinder.blend(found.picks, { it.metrics() }, RouteStore.order(ctx, false), RouteStore.order(ctx, true), cloudy, popKnown)
+            val other = RouteFinder.rank(fits, { it.metrics() }, RouteStore.order(ctx, !night), !night, cloudy, popKnown)
+            if (!input.allTimes) return Triple(RouteFinder.rank(fits, { it.metrics() }, RouteStore.order(ctx, night), night, cloudy, popKnown), other, emptyMap())
+            val b = RouteFinder.blend(fits, { it.metrics() }, RouteStore.order(ctx, false), RouteStore.order(ctx, true), cloudy, popKnown)
             val tags = b.associate { x -> x.item.id to RouteFinder.whenTags(x, x.item.litFrac, x.item.shade?.byHour) }
             return Triple(RouteFinder.Ranked(b.map { it.item }, emptyList()), other, tags)
         }
         fun output(r: Triple<RouteFinder.Ranked<RouteFinder.Pick>, RouteFinder.Ranked<RouteFinder.Pick>, Map<String, List<String>>>, popKnown: Boolean, orsUsed: Boolean, partial: Boolean) =
-            Output(input, r.first.picks, r.first.excluded, r.second.picks, r.second.excluded, night, autoNight, cloud?.roundToInt(), found.note,
-                speed, pace?.second, popKnown, orsUsed, radius, partial, r.third, data, model, dayStart, rise, set)
+            Output(input, r.first.picks, r.first.excluded, r.second.picks, r.second.excluded, night, autoNight, cloud?.roundToInt(), note,
+                speed, pace?.second, popKnown, orsUsed, radius, partial, r.third, data, model, dayStart, rise, set, short.sortedByDescending { it.availM })
 
         // first pass: trees and woods only, at the planned start
         for (p in found.picks) p.shadeAt = RouteShade.fraction(model, visits(p), input.startMs, p.join.lat, p.join.lon).first
@@ -154,8 +175,8 @@ object RouteEngine {
         // Strava popularity (optional)
         var popKnown = false
         if (allowNet && RouteApis.stravaConnected(ctx)) runCatching {
-            val area = found.picks.map { it.bbox }.reduceOrNull { a, b -> a.union(b) }
-            if (area != null) RouteApis.stravaSegments(ctx, area, pre.map { it.join })?.let { segs -> RouteFinder.popularity(found.picks, segs); popKnown = true }
+            val area = fits.map { it.bbox }.reduceOrNull { a, b -> a.union(b) }
+            if (area != null) RouteApis.stravaSegments(ctx, area, pre.map { it.join })?.let { segs -> RouteFinder.popularity(fits, segs); popKnown = true }
         }.onFailure { DebugLog.error("routes: strava", it) }
         val ranked = ranking(popKnown)
         // OpenRouteService for the top three (optional): green and quiet on foot, driving-car
@@ -198,10 +219,10 @@ object RouteEngine {
 
     // ---------------------------------------------------------------- words
 
-    /** "Run in 8 min", "Walk 9 min", "Drive 9 min", "From the door". */
+    /** "Run there 0.5 mi", "Walk 9 min", "Drive 9 min", "From the door". */
     fun accessText(a: RouteFinder.Access): String = when (a.mode) {
         RouteFinder.Mode.DOOR -> "From the door"
-        RouteFinder.Mode.RUN -> "Run in ${a.minutes} min"
+        RouteFinder.Mode.RUN -> "Run there ${RGeo.mi(a.meters)}"
         RouteFinder.Mode.WALK -> "Walk ${a.minutes} min"
         RouteFinder.Mode.DRIVE -> "Drive ${a.minutes} min"
     }
@@ -216,9 +237,9 @@ object RouteEngine {
         p.water?.let { out += it to RouteColors.WATER }
         if (p.water == null && p.greenFrac >= 0.5) out += "nature" to GymColors.GOOD
         out += when (p.kind) {
-            RouteFinder.Kind.LOOP -> "loop ${RGeo.mi(p.availM)}" to RouteColors.LINK
+            RouteFinder.Kind.LOOP -> ((if (p.reps > 1) "${p.reps} laps of " else "loop ") + RGeo.mi(p.availM)) to RouteColors.LINK
             RouteFinder.Kind.DOOR -> "out & back" to RouteColors.LINK
-            RouteFinder.Kind.OUT_BACK -> (if (p.availM >= p.outM * 0.95) "out & back" else "out & back · repeat") to RouteColors.LINK
+            RouteFinder.Kind.OUT_BACK -> (if (p.reps > 1) "${p.reps} × out & back" else "out & back") to RouteColors.LINK
         }
         val nc = p.crossings.size
         val sig = p.crossings.count { it.signal }
@@ -244,20 +265,43 @@ object RouteEngine {
             else -> "Path"
         }
         val surf = p.surface?.let { s -> when (s) { "asphalt", "paved", "concrete" -> "paved"; "gravel", "fine_gravel", "compacted", "dirt", "ground", "earth" -> "packed dirt / gravel"; else -> s.replace('_', ' ') } }
-        val len = if (p.kind == RouteFinder.Kind.DOOR) null else "${RGeo.mi(p.corridorM)} of path"
+        val len = if (p.kind == RouteFinder.Kind.DOOR) null else if (p.kind == RouteFinder.Kind.LOOP) "${RGeo.mi(p.availM)} round" else "goes on for ${RGeo.mi(p.availM)}"
         return listOfNotNull(what, surf, len, if (p.kind == RouteFinder.Kind.LOOP) "a loop" else null).joinToString(" · ")
     }
 
     /** "60m → turn 3.4 mi (5.5 km)" for [min] minutes, or null without a pace. */
     fun fitText(p: RouteFinder.Pick, min: Int, speed: Double?): String? {
         val sp = speed ?: return null
-        if (p.kind == RouteFinder.Kind.LOOP) {
-            val laps = (min * 60 * sp - if (p.access.mode == RouteFinder.Mode.RUN) 2 * p.access.meters else 0.0) / p.availM
-            return "${PlanCalc.dur(min)} → ${String.format(java.util.Locale.US, "%.1f", laps.coerceAtLeast(0.0))} laps"
+        val t = RouteFinder.turnDistance(min, sp, if (p.runThere) p.access.meters else 0.0)
+        if (t <= 0) return "${PlanCalc.dur(min)} → too short to get there"
+        val loop = p.kind == RouteFinder.Kind.LOOP
+        val s = if (p.kind == RouteFinder.Kind.DOOR) RouteFinder.Shape(1, t) else RouteFinder.shape(loop, p.availM, t)
+        return "${PlanCalc.dur(min)} → " + when {
+            s.reps > RouteFinder.MAX_REPS -> "path too short"
+            loop -> "${s.reps} lap${if (s.reps == 1) "" else "s"}"
+            s.reps > 1 -> "${s.reps} × out & back, turn at ${RGeo.miKm(s.outM)}"
+            else -> "turn at ${RGeo.miKm(s.outM)}"
         }
-        val runIn = if (p.access.mode == RouteFinder.Mode.RUN || p.access.mode == RouteFinder.Mode.DOOR) p.access.meters else 0.0
-        val t = RouteFinder.turnDistance(min, sp, runIn)
-        return "${PlanCalc.dur(min)} → turn ${RGeo.miKm(t)}" + if (t > p.availM * 1.02 && p.kind != RouteFinder.Kind.DOOR) " (path ends at ${RGeo.mi(p.availM)}: repeat)" else ""
+    }
+
+    /** "Once out and back · turn at 2.3 mi (3.7 km)", "3 times out and back · turn at 0.7 mi (1.1 km)", "2 laps of 1.9 mi (3.1 km)". */
+    fun howText(p: RouteFinder.Pick): String = when {
+        p.kind == RouteFinder.Kind.LOOP -> "${p.reps} lap${if (p.reps == 1) "" else "s"} of ${RGeo.miKm(p.availM)}"
+        p.reps == 1 -> "Once out and back · turn at ${RGeo.miKm(p.outM)}"
+        else -> "${p.reps} times out and back · turn at ${RGeo.miKm(p.outM)}"
+    }
+
+    fun nicePct(p: RouteFinder.Pick): Int = (p.niceFrac * 100).roundToInt()
+
+    /** "82% nice part" and "18% getting there and back"; the second is null when none of the run is spent on it. */
+    fun splitText(p: RouteFinder.Pick): Pair<String, String?> {
+        val n = nicePct(p)
+        return when {
+            p.kind == RouteFinder.Kind.DOOR -> "All on quiet streets from your door" to null
+            n < 100 -> "$n% nice part" to "${100 - n}% getting there and back"
+            p.runThere -> "All of it on the path" to null
+            else -> "All of the run on the path" to null
+        }
     }
 
     fun window(o: Output): String = RGeo.hhmm(o.startMin) + "–" + RGeo.hhmm(o.startMin + ((o.input.endMs - o.input.startMs) / 60_000L).toInt())
@@ -284,6 +328,8 @@ object RouteEngine {
             if (other != null && until != null) "; ${other.name} stays shaded until ${RGeo.hhmm(until * 60)}." else "."
     }
 
+    private fun speed0(o: Output) = o.speed != null
+
     fun summarize(o: Output): RouteStore.Summary {
         val briefs = o.picks.take(3).map { p ->
             val c = center(p)
@@ -292,7 +338,8 @@ object RouteEngine {
                 (6..18).map { h -> p.shade?.byHour?.get(h)?.let { (it * 100).roundToInt() } ?: -1 }, o.night,
                 if (p.kind == RouteFinder.Kind.LOOP) "loop" else if (p.kind == RouteFinder.Kind.DOOR) "from the door" else "out & back",
                 RouteStore.thin(p.trail.map { it.lat to it.lon }),
-                if (p.access.mode == RouteFinder.Mode.DRIVE) emptyList() else RouteStore.thin(p.access.path.map { it.lat to it.lon }, 20), p.outM)
+                if (p.access.mode == RouteFinder.Mode.DRIVE) emptyList() else RouteStore.thin(p.access.path.map { it.lat to it.lon }, 20), p.outM, p.reps,
+                if (speed0(o) && p.kind != RouteFinder.Kind.DOOR) nicePct(p) else null)
         }
         val nightLine = if (!o.night && !o.allTimes) o.otherPicks.take(2).joinToString(" or ") { it.name }.ifBlank { null }?.let { "Dawn / night: $it" } else null
         return RouteStore.Summary(o.input.key, o.input.date, o.at, if (o.input.windowKnown) window(o) else null, o.startMin, o.night, briefs, shadeTip(o), nightLine)

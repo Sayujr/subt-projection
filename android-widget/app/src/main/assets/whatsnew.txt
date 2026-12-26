@@ -1,3 +1,7 @@
+- Routes: you now run to the path when it's within 2 mi, and that counts in the run. Each route shows how much is the nice part and how much is getting there and back, in % and miles.
+- Routes: a path is repeated 3 times at most, out and back or laps. Shorter ones are only in "Too short for this run" at the very bottom.
+- Routes: the turn point is now where you really turn on the path, with how many times you'd run it.
+- Routes: zoom the map with two fingers, or tap the corners button for the full screen.
 - Trips: the address in your trip note is now used for routes, run windows and gyms also when the trip was first read by an older version. If it can't be found on the map, Routes says so.
 - Today: pull down to update. While you travel there is also ⟳ with the time of the last update at the top. If an update failed, tap ⚠ to see why and what to do.
 - Today: a bell at the top opens your last 30 notifications, with time and text. Tap one to open its page.

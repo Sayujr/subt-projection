@@ -80,7 +80,7 @@ object RouteNearStay {
             out[pk.id] = RouteCats.Info(
                 totalM = t.totalM, offroad = t.offroadFrac, climbM = climb, shade = pk.shadeAt, loop = pk.kind == RouteFinder.Kind.LOOP,
                 lit = pk.litFrac, closedAtNight = pk.id in nightClosed || (o.night && pk.closed), street = t.street,
-                fit = planned?.takeIf { it > 0 }?.let { t.totalM / it },
+                fit = planned?.takeIf { it > 0 }?.let { pk.totalM / it },
                 accessMin = if (pk.access.mode == RouteFinder.Mode.WALK || pk.access.mode == RouteFinder.Mode.DRIVE) pk.access.minutes else 0,
                 summit = g != null && isSummit(g, pts), totals = t,
             )
@@ -138,7 +138,8 @@ object RouteNearStay {
         ui.text(c, "$n. ${pk.name}", Ui.LEAD, GymColors.TEXT, bold = true)
         val kind = when (pk.kind) { RouteFinder.Kind.LOOP -> "Loop"; else -> "Out & back" }
         val acc = if (pk.access.mode == RouteFinder.Mode.WALK || pk.access.mode == RouteFinder.Mode.DRIVE) " · " + RouteEngine.accessText(pk.access).lowercase() + " to the start" else ""
-        ui.text(c, "$kind · ${RouteProfile.miKm(x.totalM)}$acc", Ui.BODY_S, GymColors.DIM, top = 2)
+        ui.text(c, "$kind · ${RouteProfile.miKm(if (o.speed != null) pk.totalM else x.totalM)} in all$acc", Ui.BODY_S, GymColors.DIM, top = 2)
+        RouteSplitUi.small(ui, c, pk, o.speed != null)
         // photos along the way, once they're here (no row and no empty boxes without them)
         val ph = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         c.addView(ph)

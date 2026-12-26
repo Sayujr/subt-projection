@@ -392,7 +392,9 @@ class MainActivity : Activity() {
             visibility = if (tab == Tab.HOME && focus && Prefs.credentials(this@MainActivity) != null) View.VISIBLE else View.GONE
             val failed = Prefs.error(this@MainActivity) != null && !Prefs.isRefreshing(this@MainActivity)
             val t = Prefs.snapshot(this@MainActivity)?.let { WidgetRenderer.time(this@MainActivity, it.fetchedAt) }
-            text = when { Prefs.isRefreshing(this@MainActivity) -> "updating…"; failed -> "⚠ ${t ?: "not updated"}"; else -> "⟳ ${t ?: "update"}" }
+            // a narrow screen with the switch in the row has room for the sign only
+            if (travel && resources.configuration.screenWidthDp < 400) text = if (Prefs.isRefreshing(this@MainActivity)) "…" else if (failed) "⚠" else "⟳"
+            else text = when { Prefs.isRefreshing(this@MainActivity) -> "updating…"; failed -> "⚠ ${t ?: "not updated"}"; else -> "⟳ ${t ?: "update"}" }
             setTextColor(if (failed) GymColors.WARN else GymColors.DIM)
             contentDescription = if (failed) "Last update failed: why" else "Update now"
             setOnClickListener { if (failed) TodayRefresh.explain(this@MainActivity) else { TodayRefresh.start(this@MainActivity, false); redrawAfterRefresh() } }

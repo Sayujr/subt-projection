@@ -198,6 +198,9 @@ class ReliefMapView(ctx: Context) : View(ctx) {
     // ---------------------------------------------------------------- paths (world units)
 
     private class Seg(val surface: Surface, val path: Path)
+    /** Metres run to the path before it begins (and back after it); null when the route starts on it. */
+    var thereM: Double? = null
+        set(v) { field = v; invalidate() }
     private var segs = emptyList<Seg>()
     private val roadP = Path(); private val pathP = Path(); private val waterL = Path(); private val waterA = Path(); private val greenA = Path(); private val litP = Path()
     private val bldA = Path()
@@ -293,7 +296,13 @@ class ReliefMapView(ctx: Context) : View(ctx) {
                 c.drawLine(wx(a.lon), wy(a.lat), wx(b.lon), wy(b.lat), if (st == RouteProfile.Sun.SHADE) shadeP else sunP)
             }
         }
-        // the route: dark casing, then by surface
+        // the route: dark casing, then by surface; with a run there, a green edge on the path itself
+        val there = thereM
+        if (there != null) {
+            val p = Path(); var on = false
+            for (q in mo.pts) if (q.d >= there && q.d <= mo.total - there) { if (on) p.lineTo(wx(q.lon), wy(q.lat)) else p.moveTo(wx(q.lon), wy(q.lat)); on = true }
+            c.drawPath(p, stroke(GymColors.GOOD, 13f, s))
+        }
         for (sg in segs) c.drawPath(sg.path, stroke(0xCC0B0E13.toInt(), 8.5f, s))
         val dash = DashPathEffect(floatArrayOf(10 * d / s, 7 * d / s), 0f)
         for (sg in segs) {
@@ -303,6 +312,13 @@ class ReliefMapView(ctx: Context) : View(ctx) {
                 Surface.UNKNOWN -> stroke(0xFFB4BAC4.toInt(), 5f, s)
             }
             c.drawPath(sg.path, p)
+        }
+        // getting there: light dashes over the surface colour
+        if (there != null) {
+            val p = Path()
+            mo.pts.takeWhile { it.d <= there }.forEachIndexed { i, q -> if (i == 0) p.moveTo(wx(q.lon), wy(q.lat)) else p.lineTo(wx(q.lon), wy(q.lat)) }
+            c.drawPath(p, stroke(0xFF0B0E13.toInt(), 8.5f, s))
+            c.drawPath(p, stroke(RouteColors.WATER, 5f, s).apply { pathEffect = dash; strokeCap = Paint.Cap.BUTT })
         }
         stretch?.let { (a, b) ->
             val i0 = min(a, b); val i1 = max(a, b)
@@ -449,6 +465,7 @@ class ReliefMapView(ctx: Context) : View(ctx) {
         }
         // legend
         val leg = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10.5f * d; color = 0xFFF2F4F8.toInt(); setShadowLayer(3 * d, 0f, 0f, 0xFF000000.toInt()) }
+        if (thereM != null) c.drawText("green edge = nice part  ┅ light blue = getting there", 10 * d, h - (if (MapLayer.POPULAR in layers && popular.isNotEmpty()) 46 else 28) * d, leg)
         c.drawText(if (MapLayer.SURFACE in layers) "━ paved  ┅ trail/unpaved  ━ grey unknown  ▲ steep" else "━ route  ▲ steep", 10 * d, h - 10 * d, leg)
         if (MapLayer.POPULAR in layers && popular.isNotEmpty()) {
             val y = h - 28 * d; var x = 10 * d

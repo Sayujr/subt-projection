@@ -263,14 +263,14 @@ object RouteReq {
     const val USER_AGENT = "TrainingToday-Android/1.0 (route finder; OpenStreetMap data via Overpass)"
 
     /**
-     * The area around a stay: every street in [inner] (the walk graph near you), and in [outer] (at most 8 km) the paths, main roads,
+     * The area around a stay: every street in [inner] (the walk graph near you), and in [outer] (at most 8 km) the paths (no sidewalks), main roads,
      * water, parks, woods, trees in [inner], drinking water, toilets, crossings and signals, and spot heights.
      */
     fun overpassArea(inner: RGeo.BBox, outer: RGeo.BBox): String {
         val i = inner.overpass(); val o = outer.overpass()
         return "[out:json][timeout:$OVERPASS_TIMEOUT_S];(" +
             "way[\"highway\"]($i);" +
-            "way[\"highway\"~\"^(path|footway|cycleway|track|pedestrian|bridleway|steps|living_street|motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified)$\"]($o);" +
+            "way[\"highway\"~\"^(path|footway|cycleway|track|pedestrian|bridleway|steps|living_street|motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified)$\"][\"footway\"!=\"sidewalk\"]($o);" +
             "way[\"waterway\"~\"^(river|stream|canal)$\"]($o);" +
             "way[\"natural\"~\"^(water|wood|tree_row)$\"]($o);" +
             "relation[\"natural\"~\"^(water|wood)$\"]($o);" +
@@ -278,7 +278,7 @@ object RouteReq {
             "way[\"leisure\"~\"^(park|nature_reserve|garden)$\"]($o);relation[\"leisure\"~\"^(park|nature_reserve)$\"]($o);" +
             "node[\"natural\"=\"tree\"]($i);" +
             "node[\"amenity\"~\"^(drinking_water|toilets)$\"]($o);" +
-            "node[\"highway\"~\"^(traffic_signals|crossing)$\"]($o);" +
+            "node[\"highway\"~\"^(traffic_signals|crossing)$\"]($i);node[\"highway\"=\"traffic_signals\"]($o);node[\"crossing\"=\"traffic_signals\"]($o);" +
             "node[\"ele\"]($o);" +
             ");out body geom qt;"
     }

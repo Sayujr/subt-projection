@@ -160,7 +160,7 @@ object FocusRings {
 /** Words of the Where card and the trip timeline. Pure. */
 object FocusText {
     /** "Turn at 2.9 mi (4.7 km)", "Loop 3.1 mi (5.0 km)", or null when the distance isn't known. */
-    fun turn(outM: Double?, kindWord: String): String? = outM?.takeIf { it > 0 }?.let { if (kindWord == "loop") "Loop ${RGeo.miKm(it)}" else "Turn at ${RGeo.miKm(it)}" }
+    fun turn(outM: Double?, kindWord: String, reps: Int = 1): String? = outM?.takeIf { it > 0 }?.let { if (reps > 1) (if (kindWord == "loop") "$reps laps of ${RGeo.miKm(it)}" else "$reps × out & back, turn at ${RGeo.miKm(it)}") else if (kindWord == "loop") "Loop ${RGeo.miKm(it)}" else "Turn at ${RGeo.miKm(it)}" }
 
     /** Tag colour: shade green, water blue, lit amber, else dim. */
     fun tagTone(t: String): Int {

@@ -273,7 +273,8 @@ object PlanMore {
     }
 
     /** The route's length: "loop 3.1 mi (5.0 km)", "4.1 mi (6.6 km) out & back"; null without a distance. */
-    fun routeDist(outM: Double?, kindWord: String): String? = outM?.takeIf { it > 0 }?.let {
-        if (kindWord == "loop") "loop ${Fmt.dist(it)}" else "${Fmt.dist(it * 2)} out & back"
+    fun routeDist(outM: Double?, kindWord: String, reps: Int = 1): String? = outM?.takeIf { it > 0 }?.let {
+        if (reps > 1) "$reps × " + (if (kindWord == "loop") "${Fmt.dist(it)} loop" else "${Fmt.dist(it * 2)} out & back")
+        else if (kindWord == "loop") "loop ${Fmt.dist(it)}" else "${Fmt.dist(it * 2)} out & back"
     }
 }

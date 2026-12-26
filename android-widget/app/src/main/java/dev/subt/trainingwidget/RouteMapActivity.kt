@@ -56,6 +56,8 @@ class RouteMapActivity : Activity() {
         /** Where to go to for the start when the course itself begins at your stay (a run-in): lat, lon. */
         private const val EXTRA_JOIN = "join"
         private const val EXTRA_DRIVE = "drive"
+        /** Open with the map over the whole screen. */
+        const val EXTRA_FULL = "full"
         private const val REQ_LOC = 0x5252
         private const val REQ_FAR = 0x5253
         private const val REQ_PHOTO = 0x5254
@@ -77,8 +79,8 @@ class RouteMapActivity : Activity() {
         }
 
         /** Opens a route-finder pick on the map: its course (the run-in when run, out and back or the loop) written as GPX first. */
-        fun openPick(a: Activity, o: RouteEngine.Output, pk: RouteFinder.Pick, flyover: Boolean = false) {
-            runCatching { a.startActivity(pickIntent(a, o, pk, flyover)) }.onFailure { DebugLog.error("route map: open pick", it); android.widget.Toast.makeText(a, "Couldn't open the map: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+        fun openPick(a: Activity, o: RouteEngine.Output, pk: RouteFinder.Pick, flyover: Boolean = false, full: Boolean = false) {
+            runCatching { a.startActivity(pickIntent(a, o, pk, flyover).putExtra(EXTRA_FULL, full)) }.onFailure { DebugLog.error("route map: open pick", it); android.widget.Toast.makeText(a, "Couldn't open the map: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
         }
 
         fun pickIntent(a: Context, o: RouteEngine.Output, pk: RouteFinder.Pick, flyover: Boolean = false): Intent {
@@ -179,6 +181,7 @@ class RouteMapActivity : Activity() {
         startMs = intent?.getLongExtra(EXTRA_START, 0L)?.takeIf { it > 0 } ?: nextQuarter()
         speed = runCatching { RoutePace.speed(this)?.first }.getOrNull()
         build()
+        if (intent?.getBooleanExtra(EXTRA_FULL, false) == true) setFull(true)
         load()
     }
 
@@ -675,6 +678,10 @@ class RouteMapActivity : Activity() {
         if (pts.isEmpty()) return
         grades = RouteProfile.grades(pts)
         val mo = RouteMapModel(title, pts, grades, along, data, sun)
+        // run from your stay: how far it is to where the path begins
+        map.thereM = intent?.getDoubleArrayExtra(EXTRA_JOIN)?.let { j ->
+            pts.filter { it.d <= mo.total / 2 }.minByOrNull { RGeo.dist(it.lat, it.lon, j[0], j[1]) }?.d?.takeIf { it > 60 }
+        }
         map.model = mo; profile.model = mo
         map.turnM = turnM; profile.turnM = turnM
         map.marks = marks.bail.map { Along(it, "bail", "bail-out") } + marks.notes.map { Along(it.first, "note", it.second) }

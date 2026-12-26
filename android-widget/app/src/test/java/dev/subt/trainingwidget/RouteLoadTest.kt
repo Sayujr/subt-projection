@@ -78,6 +78,10 @@ class RouteLoadTest {
         val lim = RouteFinder.Limits()
         assertEquals(798.0 + RouteFinder.CORRIDOR_ROOM_M, RouteFinder.radius(lim, 3.0), 1.0)
         assertEquals(1098.0, RouteFinder.streetRadius(lim, 3.0), 1.0)
+        // running there up to 2 mi: paths and main streets further out, every street only near you
+        val far = RouteFinder.Limits(runInM = 3218.7)
+        assertEquals(3218.7 / 1.25 + RouteFinder.CORRIDOR_ROOM_M, RouteFinder.radius(far, 3.0), 1.0)
+        assertEquals(1600.0, RouteFinder.streetRadius(far, 3.0), 1.0)
     }
 
     @Test fun gettingThereDefaultsAndMigration() {
@@ -86,15 +90,15 @@ class RouteLoadTest {
         // an old install that stored the old defaults, and one day you chose yourself
         sp.edit().clear().putInt("lim_run", 15).putInt("lim_drive", 15).putInt("lim_walk", 10)
             .putString("limd_2026-12-20", "{\"drive\":15}").commit()
-        assertNull(RouteStore.defaultLimit(ctx, RouteStore.Lim.RUN))
+        assertEquals("2 mi, in tenths", 20, RouteStore.defaultLimit(ctx, RouteStore.Lim.RUN))
         assertNull(RouteStore.defaultLimit(ctx, RouteStore.Lim.DRIVE))
         assertEquals(10, RouteStore.defaultLimit(ctx, RouteStore.Lim.WALK))
         assertEquals(15, RouteStore.limits(ctx, LocalDate.parse("2026-12-20")).drive)   // the day's own choice stays
-        assertEquals(RouteFinder.Limits(null, 10, null), RouteStore.limits(ctx, LocalDate.parse("2026-12-21")))
+        assertEquals(RouteFinder.Limits(20 * 160.9344, 10, null), RouteStore.limits(ctx, LocalDate.parse("2026-12-21")))
         assertEquals(listOf(5, 10, 15, 20), RouteStore.choices(RouteStore.Lim.WALK))
         // a fresh install
         sp.edit().clear().commit()
-        assertEquals(RouteFinder.Limits(null, 10, null), RouteStore.limits(ctx, LocalDate.parse("2026-12-21")))
+        assertEquals(RouteFinder.Limits(20 * 160.9344, 10, null), RouteStore.limits(ctx, LocalDate.parse("2026-12-21")))
     }
 
     @Test fun allTimesBlendAndTags() {
