@@ -46,6 +46,14 @@ class EatsTest {
         val g = Eats.forTown(n.places, "Town A, XY", true)
         assertEquals(listOf("16 squat racks", "day pass about \$25"), g[0].tags); assertNull(g[0].rating)
         assertEquals(listOf("squat rack", "\$11 for visitors"), g[1].tags)
+        assertTrue(Eats.named("Curry House", "Curry House Indian Restaurant, 1, Main Street")); assertTrue(!Eats.named("Curry's Restaurant", "Curry's Tandoori, Main Street"))
+        assertEquals("Town A, ST", Eat("Gym A", "downtown", "Town A, ST").centreOf); assertNull(Eat("Gym A", "Old Town", "Town A, ST").centreOf)
+        // a town next to the one it stands under is searched with the state, not with the wrong town
+        val d = Eat("Dosa Place B", "Town D", "Town A, ST")
+        assertEquals(listOf("Dosa Place B, Town D, ST", "Dosa Place B, Town A, ST"), d.searches)
+        assertEquals(listOf("Gym A, Town A, ST"), Eat("Gym A", "downtown", "Town A, ST").searches)
+        assertEquals("Gym A, Town A, ST", Eat("Gym A", "Town A", "Town A, ST").let { it.query })
+        assertEquals("Curry House A, Old Town", Eat("Curry House A", "Old Town", "On the road").query)
         assertEquals("Curry House A, Old Town, Town A", a.query); assertEquals("Mama's Table, Town A", n.places[1].query)
     }
 

@@ -16,16 +16,29 @@ import android.widget.TextView
 object EatFinder {
     private const val MAX_FIND_M = 150_000.0
 
+    /** "Downtown" is this near the town's centre. */
+    private const val DOWNTOWN_M = 3_200.0
+
     /** Where a place of the note is; remembered on this phone, "not found" too. Null: not known (yet). */
     fun locate(ctx: Context, e: Eat, near: LL?, net: Boolean): LL? {
         e.at?.let { return it }
         val key = "eatloc|${e.query}".lowercase()
         RouteStore.cacheGet(ctx, key)?.let { t -> return t.split(',').let { p -> val la = p.getOrNull(0)?.toDoubleOrNull(); val lo = p.getOrNull(1)?.toDoubleOrNull(); if (la != null && lo != null) LL(la, lo) else null } }
         if (!net || Net.offline) return null
-        fun ok(l: List<LocPrompt.Place>) = l.firstOrNull { near == null || RGeo.dist(near.lat, near.lon, it.lat, it.lon) <= MAX_FIND_M }
-        val p = ok(StaySearch.osm(e.query)) ?: ok(StaySearch.phone(ctx, e.query))
+        val centre = e.centreOf?.let { t -> centre(ctx, t) ?: return null }
+        fun ok(l: List<LocPrompt.Place>) = l.firstOrNull { p -> (near == null || RGeo.dist(near.lat, near.lon, p.lat, p.lon) <= MAX_FIND_M) && (centre == null || RGeo.dist(centre.lat, centre.lon, p.lat, p.lon) <= DOWNTOWN_M) }
+        // the phone's own search answers with the town when it doesn't know a place: only a street address with a number counts
+        val p = e.searches.firstNotNullOfOrNull { ok(StaySearch.osm(it).filter { p -> Eats.named(e.name, p.label) }) } ?: e.searches.firstNotNullOfOrNull { q -> ok(StaySearch.phone(ctx, q).filter { it.label.firstOrNull()?.isDigit() == true }) }
         RouteStore.cachePut(ctx, key, if (p == null) "-" else "${p.lat},${p.lon}")
         return p?.let { LL(it.lat, it.lon) }
+    }
+
+    private fun centre(ctx: Context, town: String): LL? {
+        val key = "towncentre|$town".lowercase()
+        RouteStore.cacheGet(ctx, key)?.split(',')?.let { p -> val la = p.getOrNull(0)?.toDoubleOrNull(); val lo = p.getOrNull(1)?.toDoubleOrNull(); if (la != null && lo != null) return LL(la, lo) }
+        val p = StaySearch.osm(town).firstOrNull() ?: return null
+        RouteStore.cachePut(ctx, key, "${p.lat},${p.lon}")
+        return LL(p.lat, p.lon)
     }
 
     fun placed(ctx: Context, l: List<Eat>, from: LL, net: Boolean): List<Eats.Near> = Eats.near(l.map { e -> locate(ctx, e, from, net)?.let { e.copy(at = it) } ?: e }, from)
@@ -66,7 +79,10 @@ object EatsUi {
         ui.text(box, "Eat after: ${Eats.short(n)} ›", 13f, GymColors.WARN, top = 2).apply { setPadding(0, ui.dp(4), 0, ui.dp(6)); setOnClickListener { sheet(ui.a, n, null) } }
     }
 
-    fun mapsSearch(e: Eat): String = "https://www.google.com/maps/search/?api=1&query=" + Uri.encode(if (e.osm && e.at != null) "${e.name} ${RGeo.fmt3(e.at.lat)},${RGeo.fmt3(e.at.lon)}" else e.query)
+    /** For Google Maps, which knows "downtown" and then opens the right branch. */
+    private fun mapsName(e: Eat): String = e.centreOf?.let { "${e.name} downtown, $it" } ?: e.query
+
+    fun mapsSearch(e: Eat): String = "https://www.google.com/maps/search/?api=1&query=" + Uri.encode(if (e.osm && e.at != null) "${e.name} ${RGeo.fmt3(e.at.lat)},${RGeo.fmt3(e.at.lon)}" else mapsName(e))
 
     /** One place: what is known, call, drive there, hours in Google Maps, and [add] to the hike's day when there is one. */
     fun sheet(a: Activity, n: Eats.Near, add: (() -> Unit)?) {
@@ -79,7 +95,7 @@ object EatsUi {
         var d: AlertDialog? = null
         fun b(t: String, primary: Boolean = false, f: () -> Unit) = ui.button(box, t, primary) { d?.dismiss(); f() }
         if (add != null) b("Add to your day", true) { add() }
-        b("Drive there", add == null) { HikeUi.open(a, Hikes.mapsUrl(e.at.takeIf { e.osm }, e.query, null, null)) }
+        b("Drive there", add == null) { HikeUi.open(a, Hikes.mapsUrl(e.at.takeIf { e.osm }, mapsName(e), null, null)) }
         e.phone?.let { p -> b("Call $p") { runCatching { a.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + p.filter { it.isDigit() || it == '+' }))) }.onFailure { ui.toast("No phone app found") } } }
         b("Hours and reviews in Google Maps") { HikeUi.open(a, mapsSearch(e)) }
         d = AlertDialog.Builder(a).setTitle(e.name).setView(android.widget.ScrollView(a).apply { addView(box) }).setNegativeButton("Close", null).show()

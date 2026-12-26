@@ -13,7 +13,14 @@ data class Eat(
     val id: String get() = (name + "|" + (area ?: "") + "|" + base).lowercase()
     fun has(w: String) = tags.any { it.contains(w, true) } || name.contains(w, true)
     /** What to search for on a map: the name, its area and its town. */
-    val query: String get() = listOfNotNull(name, area?.takeIf { !it.equals("downtown", true) }, base.takeIf { it.isNotEmpty() && it != Hikes.HOME && !it.equals(area, true) }).joinToString(", ")
+    val query: String get() = listOfNotNull(name, part, town?.takeIf { part == null || !it.substringBefore(',').trim().equals(part, true) } ?: town?.let { state }).joinToString(", ")
+    private val part: String? get() = area?.takeIf { !it.equals("downtown", true) }
+    private val town: String? get() = base.takeIf { it.isNotEmpty() && it != Hikes.HOME && !it.equals("On the road", true) }
+    private val state: String? get() = town?.substringAfter(',', "")?.trim()?.ifEmpty { null }
+    /** The town whose centre a "downtown" place has to be near, so another branch across town isn't taken for it. */
+    val centreOf: String? get() = town?.takeIf { area.equals("downtown", true) }
+    /** What to ask a map server, best first: an area can be a part of the town ("Old Town") or a town next to it ("Town D", with the state). */
+    val searches: List<String> get() = listOfNotNull(part?.let { listOfNotNull(name, it, state).joinToString(", ") }, town?.let { "$name, $it" }, name.takeIf { part == null && town == null }).distinct()
 }
 
 /** Food near a hike, a town or you, and gyms on a trip. Pure. */
@@ -106,6 +113,9 @@ object Eats {
                 hours = t.optString("opening_hours").trim().takeIf { it.isNotEmpty() && it.length <= 60 }, phone = (t.optString("phone").ifEmpty { t.optString("contact:phone") }).substringBefore(';').trim().ifEmpty { null })
         }.sortedBy { RGeo.dist(at.lat, at.lon, it.at!!.lat, it.at.lon) }.distinctBy { it.name.lowercase() + RGeo.fmt3(it.at!!.lat) + RGeo.fmt3(it.at.lon) }
     }
+
+    /** Whether a map server's answer ("Curry House A Restaurant, 1, Some Street, …") is the place asked for, not one with a similar name. */
+    fun named(name: String, label: String): Boolean = same(Eat(name), Eat(label.substringBefore(',')))
 
     /** The same place in the note and on the map: the names are one another's start ("Curry House A" and "Curry House A Restaurant"). */
     fun same(a: Eat, b: Eat): Boolean {

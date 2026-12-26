@@ -198,6 +198,9 @@ object RouteStore {
     private val lastAuto = HashMap<String, Long>()
 
     /** True at most every [everyMs] per key: background work started from a screen draw. */
+    /** Lets everything whose key starts with [prefix] run again now: what it read was dropped. */
+    @Synchronized fun dueAgain(prefix: String) { lastAuto.keys.filter { it.startsWith(prefix) }.forEach { lastAuto.remove(it) } }
+
     @Synchronized fun due(key: String, everyMs: Long): Boolean {
         val now = System.currentTimeMillis()
         val l = lastAuto[key] ?: 0L

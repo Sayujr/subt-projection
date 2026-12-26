@@ -1186,8 +1186,8 @@ class RulesTest {
     @Test fun homeOrder() {
         assertEquals(HomeOrder.DEFAULT, HomeOrder.merge(emptyList()))
         val o = HomeOrder.move(HomeOrder.DEFAULT, "window", -2)
-        assertEquals(listOf("verdict", "habits", "window", "today", "power"), o.take(5))
-        assertEquals(o, HomeOrder.move(o, "verdict", -1))            // can't move above the top
+        assertEquals(listOf("tomorrow", "verdict", "habits", "window", "today", "power"), o.take(6))
+        assertEquals(o, HomeOrder.move(o, "tomorrow", -1))           // can't move above the top
         // A saved order from before a card existed gets that card back in its default place
         val merged = HomeOrder.merge(listOf("window", "verdict"))
         assertEquals(HomeOrder.DEFAULT.size, merged.size)

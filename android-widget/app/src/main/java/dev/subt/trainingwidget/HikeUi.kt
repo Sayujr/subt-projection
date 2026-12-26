@@ -53,7 +53,7 @@ object HikeUi {
     }
 
     fun hours(ctx: Context, b: HikeBase): List<Weather.Combined> = wx[key(ctx, b)] ?: runCatching { HikeFinder.hours(ctx, b.at, false) }.getOrDefault(emptyList())
-    fun forget() { lists.clear(); wx.clear() }
+    fun forget() { lists.clear(); wx.clear(); listOf("hikes|", "hikes0|", "foodtab|", "eatgyms|").forEach { RouteStore.dueAgain(it) } }
 
     /** One hike in a card: name and rating, the drive, then length, climb and time. [plain]: no tags or reasons. */
     fun hikeLines(ui: GymUi, box: LinearLayout, i: Hikes.Item, why: String?, plain: Boolean, drive: String? = null, eat: Eats.Near? = null, did: Eats.Did? = null, onTap: () -> Unit) {
