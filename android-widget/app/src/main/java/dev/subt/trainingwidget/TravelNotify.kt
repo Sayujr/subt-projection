@@ -95,7 +95,7 @@ object TravelNotify {
             val since = c.daysSinceLong
             if (since == null || since >= 5) Notifier.once(ctx, "travel_long", today.toString()) {
                 Notifier.post(ctx, Notifier.DAILY, LONG_ID, "Time for a long run",
-                    (if (since == null) "No run of 90 min or more lately." else "No run of 90 min or more in $since days.") + " An easy long run (1h30, at most 2h20) keeps the base. Plan it?", "TRAVEL:plan")
+                    (if (since == null) "No run of 90 min or more lately." else "No run of 90 min or more for ${FocusRings.daysWithout(since)} full days.") + " An easy long run (1h30, at most 2h20) keeps the base. Plan it?", "TRAVEL:plan")
             }
         }
         // non-running steps only, unless "Count running steps today" was switched on

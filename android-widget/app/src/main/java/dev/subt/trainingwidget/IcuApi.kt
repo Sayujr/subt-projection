@@ -283,7 +283,7 @@ class IcuApi(private val creds: Credentials) {
     }
 
     /** One activity from the full-history listing: just what the load fill needs. [load] null = missing. */
-    data class ActRow(val id: String, val type: String, val name: String, val date: String, val load: Int?, val start: String? = null, val seconds: Int = 0)
+    data class ActRow(val id: String, val type: String, val name: String, val date: String, val load: Int?, val start: String? = null, val seconds: Int = 0, /** Start to end, stops included. */ val elapsed: Int = 0)
 
     /** Activities from [start] to [end], id / type / name / date / load only. Strava-only stubs (no data via the API) are left out. */
     fun fetchActivityRows(start: LocalDate, end: LocalDate): List<ActRow> {
@@ -292,7 +292,7 @@ class IcuApi(private val creds: Credentials) {
             .objects().filter { it.has("start_date_local") && !it.has("_note") && it.optString("id").isNotBlank() }
             .map { ActRow(it.optString("id"), if (it.isNull("type")) "" else it.optString("type"), if (it.isNull("name")) "" else it.optString("name"),
                 date(it), if (it.isNull("icu_training_load")) null else it.optNum("icu_training_load")?.roundToInt(),
-                it.optString("start_date_local").takeIf { s -> s.isNotBlank() }, it.optInt("moving_time", 0)) }
+                it.optString("start_date_local").takeIf { s -> s.isNotBlank() }, it.optInt("moving_time", 0), it.optInt("elapsed_time", 0)) }
     }
 
     /**
@@ -318,7 +318,7 @@ class IcuApi(private val creds: Credentials) {
         val rows = acts.filter { it.has("start_date_local") && !it.has("_note") && it.optString("id").isNotBlank() }
             .map { ActRow(it.optString("id"), if (it.isNull("type")) "" else it.optString("type"), if (it.isNull("name")) "" else it.optString("name"),
                 date(it), if (it.isNull("icu_training_load")) null else it.optNum("icu_training_load")?.roundToInt(),
-                it.optString("start_date_local").takeIf { x -> x.isNotBlank() }, it.optInt("moving_time", 0)) }
+                it.optString("start_date_local").takeIf { x -> x.isNotBlank() }, it.optInt("moving_time", 0), it.optInt("elapsed_time", 0)) }
         return merge(events, acts) to rows
     }
 

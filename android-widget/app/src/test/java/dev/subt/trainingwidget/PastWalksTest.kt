@@ -159,12 +159,21 @@ class PastWalksTest {
         val run = PastWalks.Act("Run", "Late run", 80 * 60, 23 * 60 + 40)
         val m = PastWalks.splitMidnight(mapOf(ago(2) to listOf(run)))
         assertEquals(20 * 60, m[ago(2)]!!.single().seconds)
-        assertEquals(PastWalks.Act("Run", "Late run", 60 * 60, 0, carried = true), m[ago(1)]!!.single())
+        assertEquals(PastWalks.Act("Run", "Late run", 60 * 60, 0, carried = true, elapsed = 60 * 60), m[ago(1)]!!.single())
         // the app's own walks and runs that end before midnight stay whole; carried parts survive the cache
         val same = mapOf(ago(2) to listOf(PastWalks.Act("Run", "Easy run", 1800, 18 * 60), PastWalks.Act("Walk", ProxyWalk.WALK_NAME, 7200, 23 * 60)))
         assertEquals(same, PastWalks.splitMidnight(same))
         val c = PastWalksRun.Cache(1L, ago(7), today, m, emptySet())
         assertEquals(c, PastWalksRun.parse(PastWalksRun.toJson(c)))
+    }
+
+    @Test fun stopsCountInTheRunsTime() {
+        // 23:40, moving 40 min but 1h20 from start to end: over at 01:00, so nothing before 01:05 is a walk
+        val m = PastWalks.splitMidnight(mapOf(ago(2) to listOf(PastWalks.Act("Run", "Late run", 40 * 60, 23 * 60 + 40, elapsed = 80 * 60))))
+        assertEquals(10 * 60, m[ago(2)]!!.single().seconds); assertEquals(30 * 60, m[ago(1)]!!.single().seconds)
+        assertEquals(listOf(-WalkSplit.PAD_MIN to 60 + WalkSplit.PAD_MIN), PastWalks.excluded(m[ago(1)]!!))
+        // a list kept by an older version is read again
+        assertTrue(runCatching { PastWalksRun.parse(PastWalksRun.toJson(PastWalksRun.Cache(1L, ago(7), today, m, emptySet())).replace("\"v\":2", "\"v\":1")) }.isFailure)
     }
 
     @Test fun timelinesRoundTrip() {

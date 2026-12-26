@@ -117,13 +117,14 @@ class TravelHomeTest {
         val today = LocalDate.of(2026, 12, 16)   // a Wednesday
         // planned Sunday, last one 2 days ago: blue, the day and duration
         val planned = FocusRings.long(2, LocalDate.of(2026, 12, 20), 100, today)
-        assertEquals("Sun", planned.big); assertEquals("1h40", planned.small); assertEquals("last 2 d ago ✓", planned.sub)
+        assertEquals("Sun", planned.big); assertEquals("1h40", planned.small); assertEquals("last Mon ✓", planned.sub)
         assertEquals(FocusRings.Tone.BLUE, planned.tone); assertFalse(planned.action)
         // nothing planned, last one 3 days ago: green
         val recent = FocusRings.long(3, null, null, today)
-        assertEquals("3d", recent.big); assertEquals("last 3 d ago ✓", recent.sub); assertEquals(FocusRings.Tone.GOOD, recent.tone)
+        assertEquals("today does not count", "2d", recent.big); assertEquals("last Sun ✓", recent.sub); assertEquals(FocusRings.Tone.GOOD, recent.tone)
         // 6 days ago, nothing planned: amber, Plan it ›
         val due = FocusRings.long(6, null, null, today)
+        assertEquals("5d", due.big); assertEquals("Thu", FocusRings.lastDay(6, today)); assertEquals("9 Dec", FocusRings.lastDay(7, today))
         assertEquals(FocusRings.Tone.WARN, due.tone); assertTrue(due.action); assertEquals("Plan it ›", due.sub)
         // none lately at all
         assertEquals("—", FocusRings.long(null, null, null, today).big)

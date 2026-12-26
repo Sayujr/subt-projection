@@ -27,7 +27,10 @@ object PastWalks {
     const val AUTO_FROM_HOUR = 8
 
     /** One activity of the day in intervals.icu (type, name, moving time, and its start as a minute of the day when known). */
-    data class Act(val type: String, val name: String, val seconds: Int, val startMin: Int? = null, /** The part after midnight of one that started the day before. */ val carried: Boolean = false)
+    data class Act(val type: String, val name: String, val seconds: Int, val startMin: Int? = null, /** The part after midnight of one that started the day before. */ val carried: Boolean = false,
+                   /** Seconds from start to end, stops included (0: not known, the moving time is used). */ val elapsed: Int = 0) {
+        val span: Int get() = maxOf(elapsed, seconds)
+    }
 
     /**
      * [acts] with every run, walk or ride that goes past midnight split over its two days, so its steps are left out on both (a 23:38 run used
@@ -38,9 +41,10 @@ object PastWalks {
         for ((d, l) in acts) for (a in l) {
             val s = a.startMin
             val here = if (s == null) a.seconds else (24 * 60 - s) * 60
-            if (s == null || a.seconds <= here || ProxyWalk.alreadyAdded(listOf(a.type to a.name))) { out[d] = out[d].orEmpty() + a; continue }
-            out[d] = out[d].orEmpty() + a.copy(seconds = here)
-            out[d.plusDays(1)] = listOf(a.copy(seconds = a.seconds - here, startMin = 0, carried = true)) + out[d.plusDays(1)].orEmpty()
+            if (s == null || a.span <= here || ProxyWalk.alreadyAdded(listOf(a.type to a.name))) { out[d] = out[d].orEmpty() + a; continue }
+            val moved = (a.seconds.toLong() * here / a.span).toInt()
+            out[d] = out[d].orEmpty() + a.copy(seconds = moved, elapsed = here)
+            out[d.plusDays(1)] = listOf(a.copy(seconds = a.seconds - moved, startMin = 0, carried = true, elapsed = a.span - here)) + out[d.plusDays(1)].orEmpty()
         }
         return out
     }
@@ -63,7 +67,7 @@ object PastWalks {
     /** The minutes of the day's logged activities (not the app's own walks), with room either side, to leave out of the split. */
     fun excluded(acts: List<Act>): List<Pair<Int, Int>> = acts.filter { it.startMin != null && it.seconds > 0 }.map { a ->
         val s = a.startMin ?: 0
-        (s - WalkSplit.PAD_MIN) to (s + (a.seconds + 59) / 60 + WalkSplit.PAD_MIN)
+        (s - WalkSplit.PAD_MIN) to (s + (a.span + 59) / 60 + WalkSplit.PAD_MIN)
     }
 
     /**
@@ -212,6 +216,8 @@ object PastWalksRun {
     const val NOTICE_ID = 119
     /** The background refresh reads the days again after this long (only while a day may be due). */
     const val MAX_AGE_MS = 20 * 60_000L
+    /** Raised when what the kept list holds changes. */
+    private const val VERSION = 2
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences("past_walks", Context.MODE_PRIVATE)
 
@@ -225,11 +231,13 @@ object PastWalksRun {
 
     fun parse(raw: String): Cache {
         val o = JSONObject(raw)
+        // a list kept by an older version has no end times or midnight parts: read again
+        require(o.optInt("v", 1) >= VERSION) { "older list" }
         val acts = HashMap<LocalDate, List<PastWalks.Act>>()
         val ao = o.getJSONObject("acts")
         for (k in ao.keys()) {
             val a = ao.getJSONArray(k)
-            acts[LocalDate.parse(k)] = (0 until a.length()).map { i -> a.getJSONObject(i).let { PastWalks.Act(it.optString("t"), it.optString("n"), it.optInt("s"), if (it.has("m")) it.optInt("m") else null, it.optBoolean("c", false)) } }
+            acts[LocalDate.parse(k)] = (0 until a.length()).map { i -> a.getJSONObject(i).let { PastWalks.Act(it.optString("t"), it.optString("n"), it.optInt("s"), if (it.has("m")) it.optInt("m") else null, it.optBoolean("c", false), it.optInt("e", 0)) } }
         }
         val op = o.getJSONArray("open")
         return Cache(o.getLong("at"), LocalDate.parse(o.getString("from")), LocalDate.parse(o.getString("to")), acts, (0 until op.length()).map { LocalDate.parse(op.getString(it)) }.toSet())
@@ -239,8 +247,8 @@ object PastWalksRun {
 
     fun toJson(c: Cache): String {
         val ao = JSONObject()
-        for ((d, l) in c.acts) ao.put(d.toString(), JSONArray().apply { l.forEach { put(JSONObject().put("t", it.type).put("n", it.name).put("s", it.seconds).apply { it.startMin?.let { m -> put("m", m) }; if (it.carried) put("c", true) }) } })
-        val o = JSONObject().put("at", c.at).put("from", c.from.toString()).put("to", c.to.toString()).put("acts", ao)
+        for ((d, l) in c.acts) ao.put(d.toString(), JSONArray().apply { l.forEach { put(JSONObject().put("t", it.type).put("n", it.name).put("s", it.seconds).apply { it.startMin?.let { m -> put("m", m) }; if (it.carried) put("c", true); if (it.elapsed > 0) put("e", it.elapsed) }) } })
+        val o = JSONObject().put("v", VERSION).put("at", c.at).put("from", c.from.toString()).put("to", c.to.toString()).put("acts", ao)
             .put("open", JSONArray().apply { c.openRun.forEach { put(it.toString()) } })
         return o.toString()
     }
@@ -255,7 +263,7 @@ object PastWalksRun {
         val sharedEvents = RefreshShared.events(ctx, readFrom, today)
         val sharedActs = sharedEvents?.let { RefreshShared.activities(ctx, readFrom, today) }
         val (wk, rows) = if (sharedEvents != null && sharedActs != null) api.pastDaysOf(sharedEvents, sharedActs, readFrom, today) else api.fetchPastDays(readFrom, today)
-        val acts = rows.mapNotNull { r -> runCatching { LocalDate.parse(r.date.take(10)) }.getOrNull()?.let { it to PastWalks.Act(r.type, r.name, r.seconds, WalkSplit.minuteOf(r.start)) } }
+        val acts = rows.mapNotNull { r -> runCatching { LocalDate.parse(r.date.take(10)) }.getOrNull()?.let { it to PastWalks.Act(r.type, r.name, r.seconds, WalkSplit.minuteOf(r.start), elapsed = r.elapsed) } }
             .groupBy({ it.first }, { it.second }).let { PastWalks.splitMidnight(it) }
         val open = wk.filter { it.type.contains("Run", ignoreCase = true) && it.status != WorkoutStatus.DONE }
             .mapNotNull { runCatching { LocalDate.parse(it.date.take(10)) }.getOrNull() }.toSet()

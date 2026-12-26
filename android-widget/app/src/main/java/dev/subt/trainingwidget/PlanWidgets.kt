@@ -893,12 +893,12 @@ object PlanWidgets {
                 maxOf(it.plannedSeconds, it.seconds) >= TravelPlan.LONG_MIN * 60
         }.minByOrNull { it.date }
         val since = d.tctx?.daysSinceLong
-        val sub = since?.let { "last $it d ago" } ?: "none lately"
+        val sub = since?.let { "last ${FocusRings.lastDay(it, d.today)}" } ?: "none lately"
         if (next != null) {
             val day = runCatching { LocalDate.parse(next.date).dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US) }.getOrDefault("")
             return "$day ${PlanCalc.dur(maxOf(next.plannedSeconds, next.seconds) / 60)}" to sub
         }
-        return (if (since == null) "—" else "$since d ago") to "none planned"
+        return (if (since == null) "—" else FocusRings.lastDay(since, d.today)) to "none planned"
     }
 
     private fun travelFocus(ctx: Context, v: RemoteViews, wDp: Int, hDp: Int, d: Data, compact: Boolean) {

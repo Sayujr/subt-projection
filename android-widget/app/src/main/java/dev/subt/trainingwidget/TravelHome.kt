@@ -149,6 +149,17 @@ object FocusRings {
      * The long run: the next planned one (day and duration), or how long ago the last was. Amber with "Plan it ›" when the last one is
      * 5+ days ago (or none lately) and nothing is planned within 7 days of it.
      */
+    /** Full days without a long run after one [since] days ago: today isn't over, so it doesn't count. */
+    fun daysWithout(since: Int): Int = (since - 1).coerceAtLeast(0)
+
+    /** The day of the last long run: "today", "yesterday", "Sun", or "10 Dec" from a week ago on. */
+    fun lastDay(since: Int, today: LocalDate): String = when {
+        since <= 0 -> "today"
+        since == 1 -> "yesterday"
+        since < 7 -> today.minusDays(since.toLong()).dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)
+        else -> today.minusDays(since.toLong()).format(java.time.format.DateTimeFormatter.ofPattern("d MMM", Locale.US))
+    }
+
     fun long(since: Int?, next: LocalDate?, nextMin: Int?, today: LocalDate): Ring {
         val until = next?.let { ChronoUnit.DAYS.between(today, it).toInt() }?.takeIf { it >= 0 }
         val inTime = until != null && (if (since == null) until <= 7 else since + until <= 7)
@@ -156,11 +167,11 @@ object FocusRings {
         if (until != null && until <= 13) {
             val day = if (until == 0) "Today" else today.plusDays(until.toLong()).dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US)
             return Ring(if (amber) 0.25 else 1.0, day, nextMin?.let { Fmt.dur(it) } ?: "",
-                if (amber) "Plan it ›" else since?.let { "last $it d ago" + if (it < 5) " ✓" else "" } ?: "planned",
+                if (amber) "Plan it ›" else since?.let { "last ${lastDay(it, today)}" + if (it < 5) " ✓" else "" } ?: "planned",
                 if (amber) Tone.WARN else Tone.BLUE, action = amber)
         }
-        if (!amber && since != null) return Ring((1 - since / 7.0).coerceIn(0.15, 1.0), "${since}d", "ago ✓", "last $since d ago ✓", Tone.GOOD)
-        return Ring(0.15, since?.let { "${it}d" } ?: "—", "since 90m+", "Plan it ›", Tone.WARN, action = true)
+        if (!amber && since != null) return Ring((1 - since / 7.0).coerceIn(0.15, 1.0), if (since <= 1) "✓" else "${daysWithout(since)}d", if (since <= 1) lastDay(since, today) else "since", "last ${lastDay(since, today)} ✓", Tone.GOOD)
+        return Ring(0.15, since?.let { "${daysWithout(it)}d" } ?: "—", "without 90m+", "Plan it ›", Tone.WARN, action = true)
     }
 
     /** The next planned run of 90 min or more from [today] on: its date and minutes. */
@@ -799,7 +810,7 @@ object TravelHome {
             card.addView(row)
             if (lr.action) {
                 val since = c.daysSinceLong
-                ui.text(card, (if (since == null) "No run of 90 min+ lately" else "No run of 90 min+ in $since days") +
+                ui.text(card, (if (since == null) "No run of 90 min+ lately" else "No run of 90 min+ for ${FocusRings.daysWithout(since)} full days, last ${FocusRings.lastDay(since, today)}") +
                     " · fit an easy 1h30 (at most 2h20) into a free part of a day.", 12.5f, GymColors.WARN, top = 8)
             }
             // SubT minutes: a slim bar
