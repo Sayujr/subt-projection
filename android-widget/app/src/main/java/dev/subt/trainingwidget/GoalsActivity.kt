@@ -84,6 +84,7 @@ class GoalsActivity : Activity() {
                 r.onSuccess { calc = it; order = o }.onFailure { msg = "Couldn't work the goals out: ${ErrText.shown("GoalsActivity", it)}" }
                 render(); celebrate()
             }
+            runCatching { WatchGoals.sendIfChanged(app) }.onFailure { DebugLog.error("goals to the watch failed", it) }
         }.start()
     }
 
@@ -505,6 +506,7 @@ class GoalsArrangeActivity : Activity() {
         }
         val s = ui.card(col)
         switchRow(s, "Same rings in Day, Week and Month", if (same) "Off: each view gets its own set" else "On again: Week's set is used everywhere, yours are kept", same) { GoalsStore.setSync(this, it) }
+        if (WatchGoals.garminHere(this)) { val g = ui.card(col); switchRow(g, "Rings on the Garmin watch", WatchGoals.line(this), WatchGoals.on(this)) { WatchGoals.setOn(this, it) } }
         val w = ui.card(col); ui.label(w, "Words along the rings")
         ui.smallButtons(w, listOf(Triple("All on", false) { change { GoalsStore.allWords(this, true) } }, Triple("All off", false) { change { GoalsStore.allWords(this, false) } }))
         for (g in order) switchRow(w, g.label, null, GoalsStore.word(this, g)) { GoalsStore.setWord(this, g, it) }

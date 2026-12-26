@@ -1,3 +1,4 @@
+- Goals on the Garmin fēnix 8: the phone sends this week's rings to the new watch glance and app. Switch: Goals › Arrange rings.
 - Food: get Cadence's closed days from Google Drive. Pick the files yourself, or connect Drive once and new days come on their own (Food › Settings).
 - Food and Goals: the weight goal now uses Cadence's own trend, weeks, pace and food guide, with how sure the weight is.
 - New alert: when Cadence says your weight goal no longer fits, with the dates that do (Settings › Notifications › Other).

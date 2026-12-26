@@ -90,7 +90,7 @@ object BackupStores {
         // saved hikes and plans, the rule for a long drive, when Today shows them; the note is read again
         Store("hikes", rules = rules(Keep.SKIP to listOf("note_*"))),
         // Goals page: rings, their order at home and travelling, words, your own goals; not which closings were already celebrated
-        Store("goals", rules = rules(Keep.SKIP to listOf("party_*", "synced_*"))),
+        Store("goals", rules = rules(Keep.SKIP to listOf("party_*", "synced_*", "watch_key", "watch_line"))),
         Store("phases", rules = rules(Keep.ADD to listOf("pre_trip_fit*"))),
         Store("long_run", rules = rules(Keep.ADD to listOf("stomach_*", "skip_*"),
             Keep.SKIP to listOf("runs_at", "engine", "engine_at", "notify_checked", "notified", "notify_init"))),

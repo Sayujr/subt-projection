@@ -48,7 +48,8 @@ jobs:
             simulator >/tmp/sim-$d.log 2>&1 & S=$!; sleep 8
             timeout 40 monkeydo bin/shot-$d.prg $d >/tmp/run-$d.log 2>&1 & sleep 14
             import -window root out/shot-$d-1.png
-            for n in 2 3 4; do xdotool key Down; sleep 2; import -window root out/shot-$d-$n.png; done
+            # from the glance into the app, then down through its pages
+            for n in 2 3 4; do xdotool key $([ $n = 2 ] && echo Return || echo Down); sleep 3; import -window root out/shot-$d-$n.png; done
             kill $S; sleep 2; echo "== $d"; cat /tmp/run-$d.log
           done
       - name: Publish as "garmin-goals-latest"

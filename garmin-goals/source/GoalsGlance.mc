@@ -18,12 +18,19 @@ class GoalsGlance extends WatchUi.GlanceView {
             dc.drawText(0, h * 0.7, Graphics.FONT_GLANCE, "Open the phone app", L);
             return;
         }
-        var out = h / 2.0 - 2;
-        Rings.all(dc, out + 2, h / 2.0, out, g["r"], 24);
-        var x = h + 12; var age = Rings.age(g["at"]);
+        var out = h * 0.4;
+        Rings.all(dc, out + 1, h / 2.0, out, g["r"], 24);
+        var x = out * 2 + 12; var room = dc.getWidth() - x - 4; var age = Rings.age(g["at"]);
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(x, h * 0.3, Graphics.FONT_GLANCE, g["n"] + " of " + g["of"] + " closed", L);
-        dc.setColor(age[1] ? 0xFFB43A : g["r"][0]["b"], Graphics.COLOR_TRANSPARENT);
-        dc.drawText(x, h * 0.7, Graphics.FONT_GLANCE, age[1] ? age[0] : g["r"][0]["l"] + " " + g["r"][0]["v"], L);
+        dc.drawText(x, h * 0.3, Graphics.FONT_GLANCE, fit(dc, room, [g["n"] + " of " + g["of"] + " closed", g["n"] + " of " + g["of"]]), L);
+        var r = g["r"][0];
+        dc.setColor(age[1] ? 0xFFB43A : r["b"], Graphics.COLOR_TRANSPARENT);
+        dc.drawText(x, h * 0.7, Graphics.FONT_GLANCE, age[1] ? age[0] : fit(dc, room, [r["l"] + " " + r["v"], r["v"], r["l"]]), L);
+    }
+
+    //! The first text that fits, else the last one.
+    function fit(dc as Dc, room, l as Array) as String {
+        for (var i = 0; i < l.size(); i++) { if (dc.getTextWidthInPixels(l[i], Graphics.FONT_GLANCE) <= room) { return l[i]; } }
+        return l[l.size() - 1];
     }
 }

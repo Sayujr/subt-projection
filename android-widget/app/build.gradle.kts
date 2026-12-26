@@ -82,6 +82,8 @@ dependencies {
     implementation("androidx.health.connect:connect-client:1.1.0-alpha10")
     implementation("androidx.activity:activity:1.9.3")
     // Google sign-in for reading Cadence's days from Google Drive (read only, see DriveFood)
+    // the Goals rings on the Garmin watch, sent through Garmin Connect (see WatchGoals)
+    implementation("com.garmin.connectiq:ciq-companion-app-sdk:2.4.0@aar")
     implementation("com.google.android.gms:play-services-auth:21.2.0")
 
     testImplementation("junit:junit:4.13.2")
