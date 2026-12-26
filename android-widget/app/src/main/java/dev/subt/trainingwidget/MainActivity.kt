@@ -176,7 +176,10 @@ class MainActivity : Activity() {
         val t = Tab.entries.firstOrNull { it.name == name } ?: return false
         tab = t
         pendingScroll = intent?.getStringExtra(EXTRA_SCROLL)
-        if (t == Tab.WEEK && pendingScroll != null) { mode = RangeMode.WEEK; offset = 0; buildOpen = false }
+        if (t == Tab.WEEK && pendingScroll != null) { mode = RangeMode.WEEK; buildOpen = false
+            // on a Monday this week has nothing earlier yet: last week's list
+            offset = if (pendingScroll == SCROLL_LIST && LocalDate.now().dayOfWeek == DayOfWeek.MONDAY) -1 else 0
+        }
         if (t == Tab.RACE) intent?.getStringExtra(EXTRA_RACE)?.let { d ->
             racePast = false
             raceIndex = Prefs.snapshot(this)?.races.orEmpty().filter { it.date >= LocalDate.now().toString() }.indexOfFirst { it.date == d }.coerceAtLeast(0)
@@ -191,6 +194,8 @@ class MainActivity : Activity() {
         /** With EXTRA_TAB = "WEEK": "rw7" scrolls to the "Run windows · 7 days" card. */
         const val EXTRA_SCROLL = "scroll"
         const val SCROLL_RW7 = "rw7"
+        /** With EXTRA_TAB = "WEEK": scrolls to the list of workouts. */
+        const val SCROLL_LIST = "list"
         /** With EXTRA_TAB = "STREAKS": opens Streaks › Steps. */
         const val SCROLL_STEPS = "steps"
         /** With EXTRA_TAB = "HOME": opens today's workout (the menu on the app's icon). */
@@ -825,6 +830,11 @@ class MainActivity : Activity() {
             pendingScroll = null
             scroll.post { list.findViewWithTag<View>("rw7")?.let { scroll.scrollTo(0, it.top) } }
         }
+        // the list may still be loading: kept until it is there
+        if (pendingScroll == SCROLL_LIST && items != null) {
+            pendingScroll = null
+            scroll.post { list.findViewWithTag<View>("sessions")?.let { scroll.scrollTo(0, it.top) } }
+        }
     }
 
     /** Loads [start]..[end] into [rangeCache] in the background (once; no retry for 5 minutes after a failure). */
@@ -1196,6 +1206,7 @@ class MainActivity : Activity() {
             val d = runCatching { LocalDate.parse(date) }.getOrNull()
             val load = LoadFactors.sum(sessions)
             list.addView(TextView(this).apply {
+                if (date == byDay.first().first) tag = "sessions"
                 text = (if (date == t) "Today · " else "") + (d?.format(f) ?: date) + if (load > 0) "  ·  $load" else ""
                 setTextColor(if (date == t) 0xFF4EA1FF.toInt() else 0xFF6B7386.toInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)

@@ -3,6 +3,7 @@ package dev.subt.trainingwidget
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -269,6 +270,14 @@ object FocusToday {
             Row(w.name, if (mid != null) m else null, mid ?: m, tone, if (done) "done ✓" else if (t) "to do ›" else "to do", done, t)
         }
     }
+
+    /** The latest done run, gym session or ride before [today] (null: none in [items]). */
+    fun last(items: List<Workout>, today: String, isGym: (Workout) -> Boolean): Workout? =
+        items.filter { it.status == WorkoutStatus.DONE && it.date < today && (isRun(it) || isGym(it) || it.type.contains("Ride", true)) }
+            .maxByOrNull { it.date + "T" + (it.startLocal?.takeIf { s -> s.startsWith(it.date) }?.drop(11) ?: "") }
+
+    /** "Yesterday", else "Thu 24". */
+    fun dayWord(date: LocalDate, today: LocalDate) = if (date == today.minusDays(1)) "Yesterday" else Gym.dayLabel(date)
 
     /** "Nothing planned today · 16:30–18:00 best". */
     fun nothing(win: String?) = "Nothing planned today" + (win?.let { " · $it best" } ?: "")
@@ -545,12 +554,12 @@ object TravelHome {
         }
     }
 
-    private fun sessionRow(a: Activity, panel: LinearLayout, r: FocusToday.Row, icon: String, topDp: Int, tap: () -> Unit) {
+    private fun sessionRow(a: Activity, panel: LinearLayout, r: FocusToday.Row, icon: CharSequence, topDp: Int, tap: () -> Unit) {
         val ui = GymUi(a)
         val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, ui.dp(topDp), 0, 0); setOnClickListener { tap() } }
         val l = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         l.addView(TextView(a).apply {
-            text = icon + r.name; setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f); setTextColor(PANEL_TEXT); maxLines = 2
+            text = android.text.SpannableStringBuilder(icon).append(r.name); setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f); setTextColor(PANEL_TEXT); maxLines = 2
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         })
         r.sub?.let { s -> l.addView(TextView(a).apply { text = s; setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f); setTextColor(GymColors.DIM) }) }
@@ -589,7 +598,28 @@ object TravelHome {
             runCatching { RouteUi.heroWhere(a, onChange) }.onFailure { DebugLog.error("travel focus: where line", it) }.getOrNull()?.let { (t, key) ->
                 panelText(a, panel, t, 13f, 0xFFC9D0DC.toInt(), topDp = 10).setOnClickListener { RouteUi.open(a, key) }
             }
+        pastWorkouts(a, panel, today, onChange)
         links(a, panel, null)
+    }
+
+    /** Under a thin line: the last workout before today (tap: its page) and "Earlier workouts ›" (the Week list, newest first). */
+    private fun pastWorkouts(a: Activity, panel: LinearLayout, today: LocalDate, onChange: () -> Unit) {
+        val ui = GymUi(a)
+        val s = Prefs.snapshot(a)
+        fun earlier() = a.startActivity(Intent(a, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "WEEK").putExtra(MainActivity.EXTRA_SCROLL, MainActivity.SCROLL_LIST)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+        // early in the week the last one can be in the week before: the runs kept for the charts have it
+        val w = FocusToday.last(s?.week.orEmpty(), today.toString()) { GymPlan.isGym(it) } ?: FocusToday.last(s?.runs.orEmpty().map { Workout(it.name, "Run", it.seconds, 0, it.distanceM ?: 0.0, WorkoutStatus.DONE, it.date) }, today.toString()) { false }
+        panel.addView(View(a).apply { setBackgroundColor(0xFF2C3040.toInt()) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(1)).apply { topMargin = ui.dp(12); bottomMargin = ui.dp(2) })
+        if (w != null) {
+            val r = FocusToday.rows(listOf(w), null, null, { WidgetRenderer.meta(it) }) { it.activityId != null }.single()
+            val day = runCatching { FocusToday.dayWord(LocalDate.parse(w.date), today) }.getOrDefault(w.date)
+            val lead = android.text.SpannableStringBuilder("$day  ")
+            lead.setSpan(android.text.style.ForegroundColorSpan(GymColors.DIM), 0, lead.length, 33)
+            lead.setSpan(android.text.style.RelativeSizeSpan(0.82f), 0, lead.length, 33)
+            sessionRow(a, panel, r.copy(right = if (w.activityId != null) "✓ ›" else "✓"), lead, 8) { if (w.activityId != null) openSession(a, w, onChange) else earlier() }
+        }
+        panelText(a, panel, "Earlier workouts ›", 13.5f, GymColors.LINK, topDp = 10).setOnClickListener { earlier() }
     }
 
     /**
@@ -686,6 +716,7 @@ object TravelHome {
             val w = others[i]
             sessionRow(a, panel, r, if (GymPlan.isGym(w)) "🏋 " else "", 8) { openSession(a, w, onChange) }
         }
+        pastWorkouts(a, panel, LocalDate.now(), onChange)
         links(a, panel) { RouteUi.open(a, dKey) }
     }
 

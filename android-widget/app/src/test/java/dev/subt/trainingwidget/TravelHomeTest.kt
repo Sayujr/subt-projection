@@ -196,6 +196,17 @@ class TravelHomeTest {
         // a done run does not take the window
         val doneFirst = FocusToday.rows(listOf(wk("AM", "Run", 30, WorkoutStatus.DONE), wk("PM", "Run", 40)), "17:00–18:00", null, meta) { true }
         assertEquals("17:00–18:00 best", doneFirst[1].mid)
+        // the last workout before today: the latest day, then the latest start; walks and what's planned don't count
+        val past = listOf(
+            Workout("Ride", "Ride", 600, 0, 0.0, WorkoutStatus.DONE, "2026-11-10", startLocal = "2026-11-10T14:00:00"),
+            Workout("Easy run", "Run", 3600, 38, 0.0, WorkoutStatus.DONE, "2026-11-10", startLocal = "2026-11-10T23:00:00"),
+            Workout("Walk", "Walk", 600, 1, 0.0, WorkoutStatus.DONE, "2026-11-10", startLocal = "2026-11-10T23:30:00"),
+            Workout("Missed", "Run", 3600, 38, 0.0, WorkoutStatus.PLANNED, "2026-11-10"),
+            Workout("Today", "Run", 3600, 38, 0.0, WorkoutStatus.DONE, "2026-11-11"))
+        assertEquals("Easy run", FocusToday.last(past, "2026-11-11") { false }?.name)
+        assertNull(FocusToday.last(past, "2026-11-10") { false })
+        assertEquals("Yesterday", FocusToday.dayWord(LocalDate.of(2026, 11, 10), LocalDate.of(2026, 11, 11)))
+        assertEquals("Mon 9", FocusToday.dayWord(LocalDate.of(2026, 11, 9), LocalDate.of(2026, 11, 11)))
         assertEquals("Nothing planned today · 16:30–18:00 best", FocusToday.nothing("16:30–18:00"))
         assertEquals("Nothing planned today", FocusToday.nothing(null))
     }
