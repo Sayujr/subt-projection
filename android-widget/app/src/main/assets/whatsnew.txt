@@ -1,3 +1,8 @@
+- New: Goals (☰ More › Goals). All your goals as rings in one: load, steps, SubT, sleep, food and weight, for a day, a week or a month. Tap a ring for the rings inside it.
+- Goals: a ring closes when the goal is reached, more than the goal starts a second lap, and weight going up shows as thin red dots that go out as it comes down.
+- Goals: SubT opens to easy and LT1 minutes too. Their goals follow your best five weeks in a row, race weeks left out.
+- Goals: hold one of the More goals and drag it onto the big ring. "Edit ✎" sets the order at home and travelling, and the words along the rings.
+- Today while you travel: SubT minutes count what you ran, not the name of the plan.
 - Long run: the days without one count full days only, so today no longer counts.
 - Walks from steps: a run past midnight with stops in it no longer leaves a false walk at 00:00.
 - Today while you travel: the load ring is now two rings. Outside the full week: green = on track for the full plan, purple = on track to exceed it, amber = behind. Inside the floor: blue = on track, red = you won't reach it. The white mark shows the floor on the big ring.

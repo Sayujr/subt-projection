@@ -289,7 +289,10 @@ object TravelWrites {
             done.filter { it.type.contains("Run", true) && it.seconds >= 90 * 60 }.map { it.date }).mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
         val since = longDates.filter { !it.isAfter(today) }.maxOrNull()?.let { java.time.temporal.ChronoUnit.DAYS.between(it, today).toInt() }
         val subt = s.week.filter { SubtWorkouts.isSubtWorkout(it.name) && it.type.contains("Run", true) }
-        val subtDone = subt.filter { it.status == WorkoutStatus.DONE }.sumOf { TravelPlan.subtMinutes(it.name) }
+        // what was run counts, not the plan's name (a 6'x6 run on a 6'x3 plan is 36 min)
+        val measured = runCatching { GoalsData.zones(ctx) }.getOrDefault(emptyMap())
+        val subtDone = s.week.filter { it.status == WorkoutStatus.DONE && it.type.contains("Run", true) && (SubtWorkouts.isSubtWorkout(it.name) || it.doneName?.let { n -> SubtWorkouts.isSubtWorkout(n) } == true) }
+            .sumOf { Goals.subtRun(it, measured) }.let { Math.round(it).toInt() }
         val subtPlanned = subt.sumOf { TravelPlan.subtMinutes(it.name) }
         val easy = FitnessPlan.weekEasyRate(s.week)
         val subtRated = subt.filter { it.seconds > 0 && LoadImpact.loadOf(it) != null }

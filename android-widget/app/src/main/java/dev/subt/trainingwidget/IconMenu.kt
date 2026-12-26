@@ -19,7 +19,7 @@ object IconMenu {
         WORKOUT("workout", "Today's workout", "◉"), GYM("gym", "Gym", "🏋"), CALENDAR("calendar", "Calendar", "▦"), WEEK("week", "Week", "▥"),
         PLAN("plan", "Plan", "☑"), WATTSON("wattson", "Wattson", "◎"), HIKES("hikes", "Hikes", "⛰"), ROUTES("routes", "Routes", "📍"),
         TRAVEL("travel", "Travel", "✈"), FOOD("food", "Food", "🍽"), WINDOW("window", "Run window", "☀"), BUSY("busy", "Busy times", "⏱"),
-        TRENDS("trends", "Trends", "📈"), STEPS("steps", "Steps", "✦"),
+        TRENDS("trends", "Trends", "📈"), STEPS("steps", "Steps", "✦"), GOALS("goals", "Goals", "◎"),
     }
 
     val DEFAULT = listOf(Item.WORKOUT, Item.GYM, Item.CALENDAR, Item.WEEK)
@@ -50,6 +50,7 @@ object IconMenu {
             Item.WINDOW -> Intent(ctx, RunWindowActivity::class.java)
             Item.BUSY -> Intent(ctx, BusyActivity::class.java)
             Item.TRENDS -> Intent(ctx, TrendsActivity::class.java)
+            Item.GOALS -> Intent(ctx, GoalsActivity::class.java)
             Item.STEPS -> main("STREAKS").putExtra(MainActivity.EXTRA_SCROLL, MainActivity.SCROLL_STEPS)
         }.setAction(Intent.ACTION_VIEW).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
     }

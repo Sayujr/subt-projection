@@ -566,6 +566,33 @@ class IcuApi(private val creds: Credentials) {
         }
     }
 
+    /**
+     * Minutes in SubT, easy and LT1 for each run in [start]..[end] not in [have] (read-only GETs): streams, and for SubT workouts intervals.icu's
+     * intervals. A run that can't be read is left out and tried again next time.
+     */
+    fun fetchGoalZones(start: LocalDate, end: LocalDate, lt1: Double, cp: Double?, have: Set<String>): Map<String, Goals.Zone> {
+        val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        val s = start.toString(); val e = end.toString()
+        val acts = getArray("/athlete/$ath/activities", mapOf("oldest" to s, "newest" to end.plusDays(1).toString()))
+            .objects().filter { it.optString("type").contains("Run", ignoreCase = true) && date(it) in s..e && it.optString("id") !in have }
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+        try {
+            val futures = acts.map { a ->
+                pool.submit<Pair<String, Goals.Zone>?> {
+                    runCatching {
+                        val id = a.optString("id"); val enc = URLEncoder.encode(id, "UTF-8"); val name = a.optString("name")
+                        val st = getArray("/activity/$enc/streams", mapOf("types" to "time,heartrate"))
+                        val iv = if (SubtWorkouts.isSubtWorkout(name)) getObject("/activity/$enc/intervals") else null
+                        id to Goals.zone(date(a), name, st, iv, (a.optNum("moving_time") ?: 0.0).toInt(), lt1, a.optNum("icu_ftp")?.takeIf { it > 0 } ?: cp)
+                    }.getOrNull()
+                }
+            }
+            return futures.mapNotNull { it.get() }.toMap()
+        } finally {
+            pool.shutdown()
+        }
+    }
+
     data class SubtScan(val reps: List<SubtRep>, val scanned: Set<String>)
 
     /**
@@ -1244,6 +1271,7 @@ class IcuApi(private val creds: Credentials) {
                 plannedSeconds = (e.optNum("moving_time") ?: 0.0).toInt(),
                 plannedDistanceM = (e.optNum("distance") ?: e.optNum("distance_target"))?.takeIf { it > 0 },
                 manual = done?.optString("source") == "MANUAL",
+                doneName = done?.optString("name")?.trim()?.takeIf { it.isNotBlank() && !done.isNull("name") && it != e.optString("name").trim() },
             )
         }
         for (a in activities) {

@@ -198,6 +198,14 @@
             android:name=".HabitsActivity"
             android:exported="false" />
 
+        <!-- Goals (☰ More › Goals): every goal as a ring, and which rings in what order -->
+        <activity
+            android:name=".GoalsActivity"
+            android:exported="false" />
+        <activity
+            android:name=".GoalsArrangeActivity"
+            android:exported="false" />
+
         <!-- Time zone plan: light, sleep and coffee times after a long flight, day by day -->
         <activity
             android:name=".BodyClockActivity"
