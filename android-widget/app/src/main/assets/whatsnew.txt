@@ -1,3 +1,9 @@
+- Gym: a session from Hevy is now one entry with its own load, on the planned workout. The app no longer adds a second gym activity.
+- Gym: when your watch recorded the session too, the watch's one counts. When only one of the two has a load, that one counts.
+- Gym: if a session arrives without heart rate, a notice says which load to type in intervals.icu.
+- Workouts that reach intervals.icu through Strava (Peloton, Hevy) now show their sport, time and load, on the Calendar too. If two on one day can't be told apart, it says "(est.)".
+- Week: the workout list starts with today and goes back day by day; what's still to come is below.
+- Walks from steps: a run that goes past midnight is no longer taken for a walk at 00:00.
 - Routes: keeps out of the areas your trip note says to avoid, with a block to spare, also on the way to a path. They're red on the map.
 - Routes: a run that starts or ends in the dark only gets lit main streets. Parks, unlit paths and quiet back streets come back in daylight; if nothing is good enough, it says so.
 - Routes: each route has a Safety line: what it goes around, and how much is lit and on main streets.

@@ -27,7 +27,23 @@ object PastWalks {
     const val AUTO_FROM_HOUR = 8
 
     /** One activity of the day in intervals.icu (type, name, moving time, and its start as a minute of the day when known). */
-    data class Act(val type: String, val name: String, val seconds: Int, val startMin: Int? = null)
+    data class Act(val type: String, val name: String, val seconds: Int, val startMin: Int? = null, /** The part after midnight of one that started the day before. */ val carried: Boolean = false)
+
+    /**
+     * [acts] with every run, walk or ride that goes past midnight split over its two days, so its steps are left out on both (a 23:38 run used
+     * to look like a walk at 00:00 the next day). The app's own walks stay whole.
+     */
+    fun splitMidnight(acts: Map<LocalDate, List<Act>>): Map<LocalDate, List<Act>> {
+        val out = HashMap<LocalDate, List<Act>>()
+        for ((d, l) in acts) for (a in l) {
+            val s = a.startMin
+            val here = if (s == null) a.seconds else (24 * 60 - s) * 60
+            if (s == null || a.seconds <= here || ProxyWalk.alreadyAdded(listOf(a.type to a.name))) { out[d] = out[d].orEmpty() + a; continue }
+            out[d] = out[d].orEmpty() + a.copy(seconds = here)
+            out[d.plusDays(1)] = listOf(a.copy(seconds = a.seconds - here, startMin = 0, carried = true)) + out[d.plusDays(1)].orEmpty()
+        }
+        return out
+    }
 
     /**
      * One past day as read: [steps] the count the walk uses (null: no count), [acts] the day's activities in intervals.icu, [openRun] a
@@ -213,7 +229,7 @@ object PastWalksRun {
         val ao = o.getJSONObject("acts")
         for (k in ao.keys()) {
             val a = ao.getJSONArray(k)
-            acts[LocalDate.parse(k)] = (0 until a.length()).map { i -> a.getJSONObject(i).let { PastWalks.Act(it.optString("t"), it.optString("n"), it.optInt("s"), if (it.has("m")) it.optInt("m") else null) } }
+            acts[LocalDate.parse(k)] = (0 until a.length()).map { i -> a.getJSONObject(i).let { PastWalks.Act(it.optString("t"), it.optString("n"), it.optInt("s"), if (it.has("m")) it.optInt("m") else null, it.optBoolean("c", false)) } }
         }
         val op = o.getJSONArray("open")
         return Cache(o.getLong("at"), LocalDate.parse(o.getString("from")), LocalDate.parse(o.getString("to")), acts, (0 until op.length()).map { LocalDate.parse(op.getString(it)) }.toSet())
@@ -223,7 +239,7 @@ object PastWalksRun {
 
     fun toJson(c: Cache): String {
         val ao = JSONObject()
-        for ((d, l) in c.acts) ao.put(d.toString(), JSONArray().apply { l.forEach { put(JSONObject().put("t", it.type).put("n", it.name).put("s", it.seconds).apply { it.startMin?.let { m -> put("m", m) } }) } })
+        for ((d, l) in c.acts) ao.put(d.toString(), JSONArray().apply { l.forEach { put(JSONObject().put("t", it.type).put("n", it.name).put("s", it.seconds).apply { it.startMin?.let { m -> put("m", m) }; if (it.carried) put("c", true) }) } })
         val o = JSONObject().put("at", c.at).put("from", c.from.toString()).put("to", c.to.toString()).put("acts", ao)
             .put("open", JSONArray().apply { c.openRun.forEach { put(it.toString()) } })
         return o.toString()
@@ -232,13 +248,15 @@ object PastWalksRun {
     /** Reads the window's activities and planned runs from intervals.icu (read only) and keeps them. Blocking. */
     fun fetch(ctx: Context, creds: Credentials, today: LocalDate = LocalDate.now()): Cache {
         val from = today.minusDays(PastWalks.DAYS_BACK.toLong())
+        // one day more, for a run that went past midnight into the first day
+        val readFrom = from.minusDays(1)
         // the background refresh's own lists when they cover the window, else one events and one activities read
         val api = IcuApi(creds)
-        val sharedEvents = RefreshShared.events(ctx, from, today)
-        val sharedActs = sharedEvents?.let { RefreshShared.activities(ctx, from, today) }
-        val (wk, rows) = if (sharedEvents != null && sharedActs != null) api.pastDaysOf(sharedEvents, sharedActs, from, today) else api.fetchPastDays(from, today)
+        val sharedEvents = RefreshShared.events(ctx, readFrom, today)
+        val sharedActs = sharedEvents?.let { RefreshShared.activities(ctx, readFrom, today) }
+        val (wk, rows) = if (sharedEvents != null && sharedActs != null) api.pastDaysOf(sharedEvents, sharedActs, readFrom, today) else api.fetchPastDays(readFrom, today)
         val acts = rows.mapNotNull { r -> runCatching { LocalDate.parse(r.date.take(10)) }.getOrNull()?.let { it to PastWalks.Act(r.type, r.name, r.seconds, WalkSplit.minuteOf(r.start)) } }
-            .groupBy({ it.first }, { it.second })
+            .groupBy({ it.first }, { it.second }).let { PastWalks.splitMidnight(it) }
         val open = wk.filter { it.type.contains("Run", ignoreCase = true) && it.status != WorkoutStatus.DONE }
             .mapNotNull { runCatching { LocalDate.parse(it.date.take(10)) }.getOrNull() }.toSet()
         val c = Cache(System.currentTimeMillis(), from, today, acts, open)
@@ -284,7 +302,7 @@ object PastWalksRun {
         val week = s?.week.orEmpty().filter { it.date == today.toString() && it.status == WorkoutStatus.DONE }
         val c = cache(ctx)
         val fromCache = c?.takeIf { it.to == today && System.currentTimeMillis() - it.at in 0 until 3 * MAX_AGE_MS }?.acts?.get(today)
-        val acts = if (fromCache != null && fromCache.size >= week.size) fromCache else week.map { PastWalks.Act(it.type, it.name, it.seconds) }
+        val acts = if (fromCache != null && fromCache.count { !it.carried } >= week.size) fromCache else fromCache.orEmpty().filter { it.carried } + week.map { PastWalks.Act(it.type, it.name, it.seconds) }
         return PastWalks.Day(today, runCatching { StepsCheckRun.walkSteps(ctx, today) }.getOrNull(), acts,
             timeline = runCatching { StepsCheckRun.timeline(ctx, today) }.getOrNull(), marks = runCatching { TravelWrites.marks(ctx, today) }.getOrDefault(emptyList()))
     }

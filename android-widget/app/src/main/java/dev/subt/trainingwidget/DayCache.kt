@@ -55,11 +55,17 @@ object DayCache {
     fun finished(date: LocalDate, today: LocalDate): Boolean = date.isBefore(today.minusDays(1))
 
     fun encodeTotals(m: Map<String, LoadTotals.Tot>): String =
-        JSONObject().also { o -> m.forEach { (k, v) -> o.put(k, JSONArray().put(v.load).put(v.secs)) } }.toString()
+        JSONObject().also { o -> m.forEach { (k, v) ->
+            o.put(k, JSONArray().put(v.load).put(v.secs).put(JSONArray().apply { v.cats.forEach { put(JSONArray().put(it.name).put(it.count).put(it.load).put(it.secs)) } }))
+        } }.toString()
 
     fun decodeTotals(s: String?): Map<String, LoadTotals.Tot> = runCatching {
         val o = JSONObject(s ?: return emptyMap())
-        o.keys().asSequence().associateWith { k -> o.getJSONArray(k).let { LoadTotals.Tot(it.getInt(0), it.getInt(1)) } }
+        // days kept by an older version have no split per sport: left out, so they are asked once more
+        o.keys().asSequence().mapNotNull { k ->
+            val a = o.getJSONArray(k); val c = a.optJSONArray(2) ?: return@mapNotNull null
+            k to LoadTotals.Tot(a.getInt(0), a.getInt(1), (0 until c.length()).map { i -> c.getJSONArray(i).let { LoadTotals.Cat(it.getString(0), it.getInt(1), it.getInt(2), it.getInt(3)) } })
+        }.toMap()
     }.getOrDefault(emptyMap())
 
     private const val K_MISS = "form_miss"

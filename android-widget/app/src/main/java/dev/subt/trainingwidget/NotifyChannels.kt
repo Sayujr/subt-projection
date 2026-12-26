@@ -104,6 +104,7 @@ object NotifyChannels {
         // Changes & data fixes
         6 -> CHANGES                              // numbers differ from intervals.icu
         118 -> CHANGES                            // steps differ from intervals.icu ([StepsCheckRun.NOTICE_ID])
+        122 -> CHANGES                            // gym session without a load ([GymLink.NO_LOAD_ID])
         68, 69 -> CHANGES                         // undo result, intervals.icu updated ([IcuUndo])
         74 -> CHANGES                             // one-tap add result (Undo) ([PhaseNotify.LOAD_ADD_RESULT_ID])
         115, 117, 119 -> CHANGES                  // walks from steps added (Undo), walk to add, past days' walks added (Undo)
@@ -152,7 +153,7 @@ object NotifyChannels {
 
     /** Every notification id the app posts today (see [channelOrNull]). */
     val KNOWN_IDS: List<Int> = listOf(1, 2, 3, 4, 5, 6, 7, 8, 20, 21, 22, 23, 24, 25, 40, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69,
-        70, 71, 72, 73, 74, 75, 76, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121,
+        70, 71, 72, 73, 74, 75, 76, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122,
         130, 131, 140, 141, 150, 160, 161, 177, 178, 191, 192, 193, 194, 195, 0x4E41, 0x4E44, 0x4E45, 0x4E51)
 
     /** The old channels whose types now go out on [newChannel]. */

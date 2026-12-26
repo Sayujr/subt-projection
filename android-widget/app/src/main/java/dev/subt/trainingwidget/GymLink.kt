@@ -40,7 +40,7 @@ object GymLink {
         }
     }
 
-    private val PLACEHOLDER = Regex("^(intervals\\.icu activity|activity|other|workout)?$", RegexOption.IGNORE_CASE)
+    private val PLACEHOLDER = Regex("^(intervals\\.icu activity|activity|activity \\(est\\.\\)|other|workout)?$", RegexOption.IGNORE_CASE)
     fun isPlaceholder(w: Workout) = PLACEHOLDER.matches(w.name.trim()) || w.name.trim().equals(w.type.trim(), true)
     private fun untyped(w: Workout) = w.type.isBlank() || w.type.equals("Other", true) || w.type.equals("Workout", true)
     private fun weights(w: Workout) = w.type.contains("Weight", true) || w.type.contains("Strength", true)
@@ -160,14 +160,16 @@ object GymLink {
 
     /**
      * The app's copies of Strava gym sessions in [all]: an editable gym activity that starts at the same second as a Strava gym activity
-     * (the copy takes Hevy's start time, as Strava does). The Strava one is the real session with intervals.icu's heart-rate load; the copy
+     * (the copy takes Hevy's start time, as Strava does), or a typed-in one that day (a copy linked to its plan shows the plan's start here). The Strava one is the real session with intervals.icu's heart-rate load; the copy
      * only ticks off the planned session, so its load stays [COPY_LOAD].
      */
     fun copies(all: List<Workout>): Set<String> {
-        val stravaStarts = all.filter { it.status == WorkoutStatus.DONE && isStravaId(it.activityId) && gymish(it) }.mapNotNull { it.startLocal?.take(19) }.toSet()
-        if (stravaStarts.isEmpty()) return emptySet()
+        val strava = all.filter { it.status == WorkoutStatus.DONE && isStravaId(it.activityId) && gymish(it) }
+        if (strava.isEmpty()) return emptySet()
+        val stravaStarts = strava.mapNotNull { it.startLocal?.take(19) }.toSet()
+        val stravaDays = strava.map { it.date }.toSet()
         return all.filter { it.status == WorkoutStatus.DONE && it.activityId != null && !isStravaId(it.activityId) && (weights(it) || GymPlan.isGym(it)) &&
-            it.startLocal?.take(19) in stravaStarts }.mapNotNull { it.activityId }.toSet()
+            (it.startLocal?.take(19) in stravaStarts || it.manual && it.date in stravaDays) }.mapNotNull { it.activityId }.toSet()
     }
 
     /**
@@ -197,38 +199,28 @@ object GymLink {
     /** An intervals.icu activity (editable) that already is the day's gym session. */
     private fun editableGym(w: Workout) = w.activityId != null && !isStravaId(w.activityId) && (weights(w) || GymPlan.isGym(w))
 
-    /** A manual intervals.icu activity to create for a Hevy day whose only gym activity is a read-only Strava one. */
-    data class Manual(
-        val date: LocalDate, val name: String, val startLocal: String, val seconds: Int, val load: Int, val description: String,
-        val pairEventId: Long?, val stravaIds: List<String>,
-    )
+    /** Notice: a gym session came without heart rate, so it has no load. */
+    const val NO_LOAD_ID = 122
 
     /**
-     * Hevy days where the only gym activity is a Strava placeholder (read-only through the API): the manual activity to create, with
-     * Hevy's start and duration, load 0 (the Strava session carries the heart-rate load), the ratings description and the plan event to
-     * pair with, so the planned session shows as done.
-     * Days in [doneDays] (yyyy-MM-dd) and days that already have an editable gym activity get nothing.
+     * Hidden (Strava) gym sessions of the last 3 finished days without a load, with the load their plan had. Not on a day that has another gym
+     * activity (that one carries the load).
      */
-    fun planManual(acts: List<Workout>, planned: List<Workout>, hevy: List<HevyWorkout>, doneDays: Set<String>, zone: ZoneId = ZoneId.systemDefault(),
-                   now: java.time.Instant = java.time.Instant.now()): List<Manual> {
-        val out = ArrayList<Manual>()
-        val hevyByDay = hevy.filter { it.start != null }.groupBy { it.date(zone)!! }
-        for ((d, hs) in hevyByDay.toSortedMap()) {
-            if (d.toString() in doneDays) continue
-            val h = hs.maxByOrNull { dur(it) ?: 0 } ?: continue
-            // give the real session time to arrive (Hevy's sync with heart rate): never add a copy within 3 hours of the workout's end
-            if ((h.end ?: h.start)!!.plusSeconds(3 * 3600).isAfter(now)) continue
-            val dayActs = acts.filter { it.date == d.toString() && it.activityId != null && it.status == WorkoutStatus.DONE }
-            if (dayActs.any { editableGym(it) }) continue
-            val strava = dayActs.filter { isStravaId(it.activityId) && gymish(it) }
-            if (strava.isEmpty()) continue
-            val ev = planned.firstOrNull { it.date == d.toString() && it.eventId != null && it.status != WorkoutStatus.DONE }
-            val lift = hevyLift(h) ?: ev?.name?.let { Gym.liftOfEventName(it) }
-            val start = h.start!!.atZone(zone).toLocalDateTime().withNano(0).toString()
-            out += Manual(d, lift?.eventName ?: Gym.ISO_NAME, start, dur(h) ?: 45 * 60, COPY_LOAD,
-                describe(h), ev?.eventId, strava.map { it.activityId!! })
-        }
-        return out
+    fun noLoad(acts: List<Workout>, planned: List<Workout>, today: LocalDate): List<Pair<Workout, Int>> = acts.mapNotNull { w ->
+        if (w.status != WorkoutStatus.DONE || !isStravaId(w.activityId) || !gymish(w) || w.load > 0 || w.seconds <= 0) return@mapNotNull null
+        if (w.date >= today.toString() || w.date < today.minusDays(3).toString()) return@mapNotNull null
+        if (acts.any { it.date == w.date && it.status == WorkoutStatus.DONE && editableGym(it) }) return@mapNotNull null
+        val plan = w.plannedLoad.takeIf { it > 0 } ?: planned.firstOrNull { it.date == w.date && it.eventId != null }?.let { maxOf(it.plannedLoad, it.load) } ?: 0
+        if (plan > 0) w to plan else null
+    }
+
+    /** Whether hidden activity [w] is the Hevy workout started at [hevy]: Strava keeps Hevy's start to the second (any time zone). */
+    fun sameStart(w: Workout, hevy: java.time.Instant): Boolean {
+        val s = w.startLocal?.let { runCatching { LocalDateTime.parse(it.take(19)) }.getOrNull() } ?: return false
+        val d = s.toEpochSecond(java.time.ZoneOffset.UTC) - hevy.epochSecond
+        if (abs(d) > 15 * 3600) return false
+        val r = Math.floorMod(d, 900L)   // time zones differ by whole quarters of an hour
+        return minOf(r, 900L - r) <= 2
     }
 
     /** [list] without the Strava gym placeholders on days that have an editable gym activity (the app's own manual one). */
@@ -251,7 +243,9 @@ object GymLink {
         val gymDays = list.filter { it.status != WorkoutStatus.DONE && GymPlan.isGym(it) || it.eventId != null && GymPlan.isGym(it) }.map { it.date }.toSet()
         return list.map { w ->
             val stub = w.status == WorkoutStatus.DONE && isStravaId(w.activityId) && gymish(w)
-            val h = if (stub) byDay[w.date]?.maxByOrNull { dur(it) ?: 0 } else null
+            // more than one hidden session that day: each takes the Hevy workout that started with it
+            val alone = stub && list.count { it.date == w.date && it.status == WorkoutStatus.DONE && isStravaId(it.activityId) && gymish(it) } == 1
+            val h = if (!stub) null else byDay[w.date]?.let { hs -> hs.firstOrNull { it.start != null && sameStart(w, it.start) } ?: if (alone) hs.maxByOrNull { dur(it) ?: 0 } else null }
             if (h == null && stub && (weights(w) || w.date in gymDays) && isBlank(w, oldest, copyDays)) w.copy(name = BLANK_NAME, type = "WeightTraining")
             else if (h == null) w else w.copy(name = hevyLift(h)?.eventName ?: Gym.ISO_NAME, type = "WeightTraining", seconds = if (w.seconds > 0) w.seconds else dur(h) ?: 0)
         }
@@ -271,7 +265,7 @@ object GymLink {
     /**
      * The app's copy of a Strava gym session and its real Strava twin are one session: one row, counted once. The row is the copy (its
      * activityId opens the detail with the Hevy description, its eventId keeps the plan link) with the Strava twin's heart-rate load
-     * (never the copy's 0 or the plan's) and the name of what was done. One gym activity per day: a day's editable gym rows pair with its
+     * (never the copy's 0 or the plan's) and the name of what was done. A watch's own recording (Garmin) of the session wins: its load stays. One gym activity per day: a day's editable gym rows pair with its
      * real Strava gym rows in order. Display and counting only; LoadTotals has already given the stub its load, so totals are unchanged.
      * Apply after [fillStravaFromHevy].
      */
@@ -284,18 +278,25 @@ object GymLink {
             val stravas = idx.filter { realStrava(list[it]) }
             for (k in 0 until minOf(copies.size, stravas.size)) {
                 val c = list[copies[k]]; val s = list[stravas[k]]
-                // a row that starts at its own time (not a planned event's) must start with the Strava one, within a minute
+                // a row that starts at its own time (not a planned event's) must start with the Strava one, within [TWIN_MIN] minutes
                 val cs = c.startLocal?.take(19); val ss = s.startLocal?.take(19)
-                if (c.eventId == null && cs != null && ss != null && cs != ss) continue
+                if (c.eventId == null && !c.manual && cs != null && ss != null && apartMin(cs, ss) > TWIN_MIN) continue
+                val copy = c.manual || cs != null && cs == ss
+                val load = if (copy || c.load <= 0) s.load else c.load
                 // the copy's own name is what was done; a row still named after the plan takes the Strava twin's (Hevy's) name
                 val name = if (c.eventId != null && !isPlaceholder(s)) s.name else c.name
-                replaced[copies[k]] = c.copy(name = name, type = c.type.ifBlank { s.type }, seconds = if (c.seconds > 0) c.seconds else s.seconds, load = s.load)
+                replaced[copies[k]] = c.copy(name = name, type = c.type.ifBlank { s.type }, seconds = if (c.seconds > 0) c.seconds else s.seconds, load = load)
                 removed += stravas[k]
             }
         }
         if (removed.isEmpty()) return list
         return list.indices.filter { it !in removed }.map { replaced[it] ?: list[it] }
     }
+
+    /** A watch and Hevy started for the same session: at most this far apart. */
+    private const val TWIN_MIN = 10
+    private fun apartMin(a: String, b: String): Long =
+        runCatching { abs(Duration.between(LocalDateTime.parse(a), LocalDateTime.parse(b)).toMinutes()) }.getOrDefault(Long.MAX_VALUE)
 
     fun mergeTwins(s: Snapshot): Snapshot = s.copy(workouts = mergeTwins(s.workouts), week = mergeTwins(s.week))
 

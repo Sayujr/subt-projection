@@ -68,3 +68,12 @@ object PlanData {
     /** A day row opens the details sheet when it still has a session to do (today or later). */
     fun tappable(r: DayRow): Boolean = r.open.isNotEmpty() && r.mark != Mark.MISSED
 }
+
+/** The order of day groups in the session lists. */
+object SessionOrder {
+    /** [byDay] with [today] first, then the days before it newest first, then the days to come in date order. */
+    fun <T> newestFirst(byDay: Map<String, T>, today: String): List<Pair<String, T>> {
+        val (to, past) = byDay.keys.partition { it > today }
+        return (past.sortedDescending() + to.sorted()).map { it to byDay.getValue(it) }
+    }
+}

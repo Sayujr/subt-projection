@@ -185,6 +185,53 @@ class IcuConventionsTest {
         assertEquals(40, LoadTotals.reconcile(planned, mapOf("2026-12-03" to LoadTotals.Tot(73, 4170))).single { it.status == WorkoutStatus.PLANNED }.load)
     }
 
+    // ---- hidden (Strava) activities get their sport, time and load from intervals.icu's split per sport
+
+    private val half = mapOf("WeightTraining" to LoadFactors.F(0.5, 0.3))
+    private fun stub(d: String, id: String, start: String? = null) = Workout("Intervals.icu Activity", "", 0, 0, 0.0, WorkoutStatus.DONE, date = d, activityId = id, startLocal = start)
+    private val cat = { n: String, c: Int, l: Int, s: Int -> LoadTotals.Cat(n, c, l, s) }
+
+    @Test fun oneHiddenActivityGetsItsSportTimeAndExactLoad() {
+        val d = "2026-11-10"
+        val run = w(d, "Run", 3000, 40, "i1")
+        // a bike ride
+        val tot = LoadTotals.Tot(52, 4800, listOf(cat("Run", 1, 40, 3000), cat("Ride", 1, 12, 1800)))
+        val ride = LoadTotals.reconcile(listOf(run, stub(d, "20000000001")), mapOf(d to tot), factors = half).single { it.activityId != "i1" }
+        assertEquals("Ride", ride.name); assertEquals("Ride", ride.type); assertEquals(12, ride.load); assertEquals(1800, ride.seconds)
+        // no load in intervals.icu: 0, never made up
+        val none = LoadTotals.Tot(40, 3300, listOf(cat("Run", 1, 40, 3000), cat("Ride", 1, 0, 300)))
+        val r0 = LoadTotals.reconcile(listOf(run, stub(d, "20000000001")), mapOf(d to none), factors = half).single { it.activityId != "i1" }
+        assertEquals("Ride", r0.name); assertEquals(0, r0.load); assertEquals(300, r0.seconds)
+        // gym counts half: 7 is 3.5 on the day, shown as 4; the unrounded day load gives the 7 back
+        val gym = LoadTotals.Tot(44, 4500, listOf(cat("Run", 1, 40, 3000), cat("Workout", 1, 4, 1500)))
+        val g = LoadTotals.reconcile(listOf(run, stub(d, "20000000001")), mapOf(d to gym), factors = half, dayFit = mapOf(d to 43.5)).single { it.activityId != "i1" }
+        assertEquals("Gym", g.name); assertEquals("WeightTraining", g.type); assertEquals(7, g.load); assertEquals(1500, g.seconds)
+    }
+
+    @Test fun twoHiddenActivitiesAreToldApartByHevysStartElseEstimated() {
+        val d = "2026-11-10"
+        val items = listOf(w(d, "Run", 3000, 40, "i1"), stub(d, "20000000001", "2026-11-10T18:00:20"), stub(d, "20000000002", "2026-11-10T19:30:00"))
+        val tot = mapOf(d to LoadTotals.Tot(55, 6000, listOf(cat("Run", 1, 40, 3000), cat("Workout", 1, 3, 1200), cat("Ride", 1, 12, 1800))))
+        try {
+            LoadTotals.hevyStarts = { listOf(java.time.Instant.parse("2026-11-10T23:00:20Z")) }
+            val r = LoadTotals.reconcile(items, tot, factors = half).associateBy { it.activityId }
+            assertEquals("Gym" to 6, r["20000000001"]!!.let { it.name to it.load })
+            assertEquals("Ride" to 12, r["20000000002"]!!.let { it.name to it.load })
+            LoadTotals.hevyStarts = null
+            val e = LoadTotals.reconcile(items, tot, factors = half).filter { it.activityId != "i1" }
+            assertTrue("can't be told apart: said so (${e.map { it.name }})", e.all { it.name.endsWith(LoadTotals.EST) })
+            assertEquals(3000, e.sumOf { it.seconds })
+        } finally { LoadTotals.hevyStarts = null }
+    }
+
+    @Test fun hiddenActivityIsMatchedToHevyByItsStartInAnyTimeZone() {
+        val h = java.time.Instant.parse("2026-11-10T23:00:20Z")
+        assertTrue(GymLink.sameStart(stub("2026-11-10", "2", "2026-11-10T18:00:20"), h))
+        assertTrue(GymLink.sameStart(stub("2026-11-10", "2", "2026-11-10T15:00:21"), h))
+        assertFalse(GymLink.sameStart(stub("2026-11-10", "2", "2026-11-10T18:04:20"), h))
+        assertFalse(GymLink.sameStart(stub("2026-11-10", "2", null), h))
+    }
+
     // ---- Gym: intervals.icu's load stands; the planned load goes on a copy only when the session has none (no heart rate)
 
     @Test fun copyTakesThePlannedLoadOnlyWhenIntervalsHasNoLoadForTheStravaSession() {

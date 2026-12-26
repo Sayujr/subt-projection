@@ -43,7 +43,7 @@ class NotifyChannelsTest {
             BodyClockAlarm.NOTE_ID, PastWalksRun.NOTICE_ID, GymRollRun.NOTIFY_ID, TravelNotify.PLAN_ID, TravelNotify.LONG_ID, TravelNotify.STEPS_ID, TravelNotify.HOME_ID,
             TravelNotify.UPNEXT_ID, TravelNotify.PROXY_ID, TravelNotify.STEPS_RISK_ID, LongBoostNotify.ASK_ID, LongBoostNotify.RESULT_ID,
             LongRunNotify.REPORT_ID, LongRunNotify.ASK_ID, PhaseNotify.RACE_MORNING_ID, PhaseNotify.MORNING_CHECK_ID, PhaseNotify.LOAD_ADD_RESULT_ID,
-            NavService.NOTE_ID, NavService.STOPPED_ID, NavService.CUE_ID, NavCheckIn.NOTE_ID) +
+            NavService.NOTE_ID, NavService.STOPPED_ID, NavService.CUE_ID, NavCheckIn.NOTE_ID, GymLink.NO_LOAD_ID) +
             LoadPickNotify.IDS + NotifyQueue.URGENT + PhaseNotify.WRITE_NOTICES + PhaseNotify.MORE_LOAD
         for (id in (fromCode + N.KNOWN_IDS).distinct()) {
             val ch = N.channelOrNull(id)

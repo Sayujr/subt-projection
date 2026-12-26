@@ -4137,62 +4137,32 @@ class RulesTest {
     private fun hevyDay(): HevyWorkout = HevyWorkout("h1", "Isos+", java.time.Instant.parse("2026-11-28T22:39:29Z"), java.time.Instant.parse("2026-11-28T23:20:29Z"), listOf(
         HevyExercise("Bench Press (Barbell)", "t4", listOf(HevySet("normal", 61.2, 3, 8.5, null), HevySet("normal", 61.2, 5, 9.0, null)))))
 
-    @Test fun stravaGymDayGetsAManualActivity() {
+    @Test fun gymActivityIsNamedAfterWhatWasLifted() {
         val zone = java.time.ZoneId.of("America/New_York")
         val d = "2026-11-28"
-        val strava = Workout("Intervals.icu Activity", "", 0, 0, 0.0, WorkoutStatus.DONE, date = d, activityId = "21159756823", startLocal = "2026-11-28T17:39:29")
-        val plan = Workout("GYM #1", "WeightTraining", 1200, 5, 0.0, WorkoutStatus.PLANNED, date = d, eventId = 136501241L)
         assertTrue(GymLink.isStravaId("21159756823")); assertFalse(GymLink.isStravaId("i215874417")); assertFalse(GymLink.isStravaId(null))
-        val m = GymLink.planManual(listOf(strava), listOf(plan), listOf(hevyDay()), emptySet(), zone).single()
-        // Hevy logged bench work sets: named after the lift whatever the plan said; load 0 (the Strava session has the heart-rate load)
-        assertEquals("Gym · Compound · Bench", m.name)
-        assertEquals("2026-11-28T17:39:29", m.startLocal)
-        assertEquals(41 * 60, m.seconds); assertEquals(0, m.load)
-        // an isometric-only Hevy session keeps the isometric name, load 0 too
         val iso = HevyWorkout("h2", "Isos", hevyDay().start, hevyDay().end, listOf(HevyExercise("Leg Extension (Machine)", "t9", listOf(HevySet("normal", 79.4, 8, null, null)))))
-        val mi = GymLink.planManual(listOf(strava), listOf(plan), listOf(iso), emptySet(), zone).single()
-        assertEquals("Gym · Isometric", mi.name); assertEquals(0, mi.load)
-        // an activity the app named Isometric on a squat day is renamed; its load is never changed
+        // an activity the app named Isometric on a bench day is renamed; its load is never changed
         val misnamed = Workout("Gym · Isometric", "WeightTraining", 2100, 5, 0.0, WorkoutStatus.DONE, date = d, activityId = "i999")
         val r = GymLink.renames(listOf(misnamed), listOf(hevyDay()), zone = zone).single()
         assertEquals("Gym · Compound · Bench", r.name); assertNull(r.load)
         assertNull(GymLink.renames(listOf(misnamed), listOf(hevyDay()), setOf("i999"), zone).single().load)
         assertTrue(GymLink.renames(listOf(misnamed), listOf(iso), zone = zone).isEmpty())
-        assertEquals(136501241L, m.pairEventId)
-        assertEquals(listOf("21159756823"), m.stravaIds)
-        assertTrue(m.description.contains("Bench Press (Barbell): 135 lb ×3/5"))
-        // compound plan day: its name, load 0
-        val c = GymLink.planManual(listOf(strava), listOf(plan.copy(name = "Gym · Compound · Bench")), listOf(hevyDay()), emptySet(), zone).single()
-        assertEquals("Gym · Compound · Bench", c.name); assertEquals(0, c.load)
-        // not when an editable gym activity exists that day, nor when already done, nor without a Hevy workout
-        val editable = Workout("Strength", "WeightTraining", 2400, 20, 0.0, WorkoutStatus.DONE, date = d, activityId = "i555")
-        assertTrue(GymLink.planManual(listOf(strava, editable), listOf(plan), listOf(hevyDay()), emptySet(), zone).isEmpty())
-        assertTrue(GymLink.planManual(listOf(strava), listOf(plan), listOf(hevyDay()), setOf(d), zone).isEmpty())
-        assertTrue(GymLink.planManual(listOf(strava), listOf(plan), emptyList(), emptySet(), zone).isEmpty())
-        // a run on the same day doesn't count as the gym activity, and isn't a stub
-        val run = Workout("10'x3 SubT Repeats", "Run", 4388, 68, 11150.0, WorkoutStatus.DONE, date = d, activityId = "i215874417")
-        assertEquals(1, GymLink.planManual(listOf(strava, run), listOf(plan), listOf(hevyDay()), emptySet(), zone).size)
     }
 
-    @Test fun stravaGymSessionGetsALoadZeroCopyThatIsNeverLoaded() {
+    @Test fun existingCopiesAreNeverLoaded() {
         val zone = java.time.ZoneId.of("America/New_York")
         val d = "2026-11-28"
         val plan = Workout("GYM #1", "WeightTraining", 1200, 5, 0.0, WorkoutStatus.PLANNED, date = d, eventId = 136501241L)
-        // the Strava session (Hevy's, with heart-rate load in intervals.icu; the API shows it empty) gets a load-0 copy for the plan
         val stub = Workout("Intervals.icu Activity", "", 0, 0, 0.0, WorkoutStatus.DONE, date = d, activityId = "21159756824", startLocal = "2026-11-28T17:39:29")
-        val m = GymLink.planManual(listOf(stub), listOf(plan), listOf(hevyDay()), emptySet(), zone, java.time.Instant.parse("2026-11-29T03:00:00Z")).single()
-        assertEquals(0, m.load); assertEquals(136501241L, m.pairEventId)
-        // even when the Strava session shows data
         val realStrava = Workout("Compounds. Squat", "WeightTraining", 1800, 8, 0.0, WorkoutStatus.DONE, date = d, activityId = "21159756823", startLocal = "2026-11-28T17:39:29")
-        assertEquals(1, GymLink.planManual(listOf(realStrava), listOf(plan), listOf(hevyDay()), emptySet(), zone).size)
-        // within 3 hours of the workout's end nothing is added yet
-        assertTrue(GymLink.planManual(listOf(stub), listOf(plan), listOf(hevyDay()), emptySet(), zone, java.time.Instant.parse("2026-11-29T01:00:00Z")).isEmpty())
         // the copy: same start second as the Strava session; a watch's own gym activity (other start) is not a copy
         val copy = Workout("Gym · Isometric", "WeightTraining", 1200, 5, 0.0, WorkoutStatus.DONE, date = d, activityId = "i777", startLocal = "2026-11-28T17:39:29", eventId = 136501241L)
         val garmin = Workout("Strength", "WeightTraining", 2400, 20, 0.0, WorkoutStatus.DONE, date = d, activityId = "i888", startLocal = "2026-11-28T17:35:02")
         assertEquals(setOf("i777"), GymLink.copies(listOf(stub, copy, garmin)))
         assertTrue(GymLink.copies(listOf(copy, garmin)).isEmpty())
-        // and nothing gives a copy a load
+        // a copy linked to its plan shows the plan's start: known by being typed in
+        assertEquals(setOf("i777"), GymLink.copies(listOf(stub, copy.copy(startLocal = "2026-11-28T00:00:00", manual = true), garmin)))
         val zero = copy.copy(load = 0, eventId = null)
         assertTrue(GymLink.plan(listOf(zero), listOf(plan), listOf(hevyDay()), emptySet(), zone, copies = setOf("i777")).isEmpty())
         assertTrue(GymLink.plan(listOf(zero), listOf(plan), listOf(hevyDay()), emptySet(), zone).any { it.load != null })
@@ -4200,6 +4170,32 @@ class RulesTest {
         val shown = GymLink.fillStravaFromHevy(listOf(stub), listOf(hevyDay()), zone).single()
         assertEquals("Gym · Compound · Bench", shown.name); assertEquals(41 * 60, shown.seconds)
         assertTrue(realStrava in GymLink.hideStravaStubs(listOf(realStrava, copy)))
+    }
+
+    @Test fun watchRecordingWinsOverHevyAndTheOneWithLoadWinsOverNone() {
+        val d = "2026-11-10"
+        val strava = Workout("Gym", "WeightTraining", 2000, 6, 0.0, WorkoutStatus.DONE, date = d, activityId = "20000000001", startLocal = "2026-11-10T18:00:20")
+        val garmin = Workout("Strength", "WeightTraining", 2040, 9, 0.0, WorkoutStatus.DONE, date = d, activityId = "i50", startLocal = "2026-11-10T18:00:02")
+        val one = GymLink.mergeTwins(listOf(garmin, strava)).single()
+        assertEquals("i50", one.activityId); assertEquals("the watch's load stays", 9, one.load)
+        assertEquals("the watch has none: Hevy's", 6, GymLink.mergeTwins(listOf(garmin.copy(load = 0), strava)).single().load)
+        // the app's own copy takes Hevy's load, whatever it carries
+        assertEquals(6, GymLink.mergeTwins(listOf(garmin.copy(manual = true), strava)).single().load)
+        // another gym session hours later is its own
+        assertEquals(2, GymLink.mergeTwins(listOf(garmin.copy(startLocal = "2026-11-10T07:00:00"), strava)).size)
+    }
+
+    @Test fun gymWithoutLoadIsSaidOnceWithThePlansLoad() {
+        val today = LocalDate.of(2026, 11, 12)
+        val stub = Workout("Gym · Compound · Bench", "WeightTraining", 2000, 0, 0.0, WorkoutStatus.DONE, date = "2026-11-11", activityId = "20000000001")
+        val plan = Workout("Gym", "WeightTraining", 1200, 5, 0.0, WorkoutStatus.PLANNED, date = "2026-11-11", eventId = 7L)
+        assertEquals(listOf(stub to 5), GymLink.noLoad(listOf(stub), listOf(plan), today))
+        assertTrue("has a load", GymLink.noLoad(listOf(stub.copy(load = 6)), listOf(plan), today).isEmpty())
+        assertTrue("no plan, nothing to type", GymLink.noLoad(listOf(stub), emptyList(), today).isEmpty())
+        assertTrue("today can still get its load", GymLink.noLoad(listOf(stub), listOf(plan), LocalDate.of(2026, 11, 11)).isEmpty())
+        assertTrue("too old", GymLink.noLoad(listOf(stub), listOf(plan), LocalDate.of(2026, 11, 20)).isEmpty())
+        val watch = Workout("Strength", "WeightTraining", 2000, 8, 0.0, WorkoutStatus.DONE, date = "2026-11-11", activityId = "i5")
+        assertTrue("the watch recording carries it", GymLink.noLoad(listOf(stub, watch), listOf(plan), today).isEmpty())
     }
 
     @Test fun copyAndStravaTwinAreOneSession() {
@@ -4872,7 +4868,8 @@ class RulesTest {
         assertTrue(DayCache.decodeMisses("not json").isEmpty())
         // finished days' totals: only today and yesterday are fetched again
         assertTrue(DayCache.finished(today.minusDays(2), today)); assertFalse(DayCache.finished(today.minusDays(1), today)); assertFalse(DayCache.finished(today, today))
-        val tot = mapOf("2026-12-07" to LoadTotals.Tot(73, 4170))
+        val tot = mapOf("2026-12-07" to LoadTotals.Tot(73, 4170, listOf(LoadTotals.Cat("Run", 1, 70, 4000), LoadTotals.Cat("Workout", 1, 3, 170))))
+        assertTrue("kept by an older version, without the split per sport: asked again", DayCache.decodeTotals("""{"2026-12-07":[73,4170]}""").isEmpty())
         assertEquals(tot, DayCache.decodeTotals(DayCache.encodeTotals(tot)))
     }
 

@@ -202,7 +202,8 @@ class IcuApi(private val creds: Credentials) {
         // Done days carry intervals.icu's own daily Load and time (athlete-summary per day, which adds up to its week row)
         val dayTotals = runCatching { fetchDayTotals(generateSequence(monday) { it.plusDays(1) }.takeWhile { !it.isAfter(today) }.toList()) }.getOrDefault(emptyMap())
         val factors = loadFactors()
-        val week = LoadTotals.reconcile(merge(weekEvents, weekActivities), dayTotals, factors = factors)
+        val weekItems = merge(weekEvents, weekActivities)
+        val week = LoadTotals.reconcile(weekItems, dayTotals, factors = factors, dayFit = hiddenDayFit(weekItems, monday, today))
         val todays = week.filter { it.date == todayStr }
         // Planned sessions after this week, up to a week from today: lets run windows suggest swapping with a day next week
         val aheadEvents = events.filter { date(it) > sunday.toString() && date(it) <= today.plusDays(7).toString() }
@@ -351,12 +352,7 @@ class IcuApi(private val creds: Credentials) {
         if (start.isAfter(LocalDate.now())) return merged
         // done days: intervals.icu's own Load / time (a day each up to five weeks, else a week each)
         val last = minOf(end, LocalDate.now())
-        val nDays = ChronoUnit.DAYS.between(start, last).toInt() + 1
-        val totals = runCatching {
-            if (nDays <= 35) fetchDayTotals(generateSequence(start) { it.plusDays(1) }.takeWhile { !it.isAfter(last) }.toList())
-            else fetchWeekTotals(start.with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY)), last).filterKeys { LocalDate.parse(it).plusDays(6) <= end || end >= LocalDate.now() }
-        }.getOrDefault(emptyMap())
-        return LoadTotals.reconcile(merged, totals, if (nDays <= 35) { d -> d } else { d -> LoadTotals.mondayOf(d) }, loadFactors())
+        return withTotals(merged, start, last, end)
     }
 
     // ---------------------------------------------------------------- intervals.icu athlete settings and summaries
@@ -381,7 +377,63 @@ class IcuApi(private val creds: Credentials) {
 
     private fun totalOf(o: JSONObject) = LoadTotals.Tot(
         (o.optNum("training_load") ?: 0.0).roundToInt(), (o.optNum("moving_time") ?: o.optNum("time") ?: 0.0).roundToInt(),
+        o.optJSONArray("byCategory")?.objects().orEmpty().map { c ->
+            LoadTotals.Cat(c.optString("category"), c.optInt("count"), (c.optNum("training_load") ?: 0.0).roundToInt(), (c.optNum("moving_time") ?: c.optNum("time") ?: 0.0).roundToInt())
+        },
     )
+
+    /**
+     * intervals.icu's exact Fitness load of the finished days in [start]..[end] (wellness ctlLoad), asked only when [items] has a hidden (Strava)
+     * activity. Today is left out: its load already counts what is still planned.
+     */
+    private fun hiddenDayFit(items: List<Workout>, start: LocalDate, end: LocalDate): Map<String, Double> {
+        if (items.none { it.status == WorkoutStatus.DONE && GymLink.isStravaId(it.activityId) }) return emptyMap()
+        val today = LocalDate.now().toString()
+        return runCatching {
+            getArray("/athlete/${URLEncoder.encode(creds.athleteId, "UTF-8")}/wellness", mapOf("oldest" to start.toString(), "newest" to end.toString(), "cols" to "id,ctlLoad"))
+                .objects().mapNotNull { o -> o.optNum("ctlLoad")?.let { o.optString("id") to it } }.filter { it.first < today }.toMap()
+        }.getOrDefault(emptyMap())
+    }
+
+    /** [items] of [start]..[last] with intervals.icu's own Load / time (a day each up to five weeks, else a week each) and the hidden activities filled in. */
+    private fun withTotals(items: List<Workout>, start: LocalDate, last: LocalDate, end: LocalDate): List<Workout> {
+        val nDays = ChronoUnit.DAYS.between(start, last).toInt() + 1
+        val totals = runCatching {
+            if (nDays <= 35) fetchDayTotals(generateSequence(start) { it.plusDays(1) }.takeWhile { !it.isAfter(last) }.toList())
+            else fetchWeekTotals(start.with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY)), last).filterKeys { LocalDate.parse(it).plusDays(6) <= end || end >= LocalDate.now() }
+        }.getOrDefault(emptyMap())
+        return LoadTotals.reconcile(items, totals, if (nDays <= 35) { d -> d } else { d -> LoadTotals.mondayOf(d) }, loadFactors(), hiddenDayFit(items, start, last))
+    }
+
+    /**
+     * The calendar's activities with the hidden (Strava) ones filled in: sport, time and load from intervals.icu's totals, the name from Hevy
+     * ([hevy]), the plan they are linked to. One entry per gym session: a hidden one next to its own copy or watch recording is left out.
+     */
+    fun fillHidden(events: List<JSONObject>, acts: List<JSONObject>, start: LocalDate, last: LocalDate, hevy: List<HevyWorkout>): List<JSONObject> {
+        if (acts.none { GymLink.isStravaId(it.optString("id")) }) return acts
+        val rows = GymLink.mergeTwins(GymLink.fillStravaFromHevy(GymLink.hideStravaStubs(withTotals(merge(emptyList(), acts), start, last, last)), hevy))
+        val byId = rows.filter { it.activityId != null }.associateBy { it.activityId!! }
+        val planOf = pairedByEvent(events, acts).entries.associate { (e, a) -> a.optString("id") to e }
+        return acts.mapNotNull { a ->
+            val id = a.optString("id")
+            val w = byId[id] ?: return@mapNotNull if (GymLink.isStravaId(id)) null else a
+            when {
+                GymLink.isStravaId(id) && a.has("_note") -> JSONObject(a.toString()).apply {
+                    remove("_note")
+                    put("type", w.type.ifBlank { "Activity" }).put("name", w.name).put("moving_time", w.seconds).put("icu_training_load", w.load)
+                    planOf[id]?.let { put("paired_event_id", it) }
+                }
+                w.manual && w.load != (a.optNum("icu_training_load") ?: 0.0).toInt() -> JSONObject(a.toString()).put("icu_training_load", w.load)
+                else -> a
+            }
+        }
+    }
+
+    /** Plans that intervals.icu itself linked to an activity, from the plan's side: a hidden activity doesn't say which plan it did. */
+    private fun pairedByEvent(events: List<JSONObject>, activities: List<JSONObject>): Map<Long, JSONObject> {
+        val byId = activities.associateBy { it.optString("id") }
+        return events.mapNotNull { e -> if (e.isNull("paired_activity_id")) null else byId[e.optString("paired_activity_id")]?.let { e.optLong("id") to it } }.toMap()
+    }
 
     /** One day's athlete-summary row as fetched during this refresh (null row: the day had none). Shared by [fetchDayForms] and [fetchDayTotals]. */
     private class DayRow(val at: Long, val row: JSONObject?)
@@ -1164,7 +1216,7 @@ class IcuApi(private val creds: Credentials) {
     private fun merge(events: List<JSONObject>, activities: List<JSONObject>): List<Workout> {
         val activityByEvent = activities.mapNotNull { a ->
             a.optNum("paired_event_id")?.toLong()?.let { it to a }
-        }.toMap() + softPairs(events, activities)
+        }.toMap() + softPairs(events, activities) + pairedByEvent(events, activities)
         val used = mutableSetOf<String>()
         val out = mutableListOf<Workout>()
         for (e in events) {
@@ -1191,6 +1243,7 @@ class IcuApi(private val creds: Credentials) {
                 hasDescription = done != null && done.optString("description").isNotBlank() && !done.isNull("description"),
                 plannedSeconds = (e.optNum("moving_time") ?: 0.0).toInt(),
                 plannedDistanceM = (e.optNum("distance") ?: e.optNum("distance_target"))?.takeIf { it > 0 },
+                manual = done?.optString("source") == "MANUAL",
             )
         }
         for (a in activities) {
@@ -1206,6 +1259,7 @@ class IcuApi(private val creds: Credentials) {
                 activityId = a.optString("id").takeIf { it.isNotBlank() },
                 startLocal = a.optString("start_date_local").takeIf { it.isNotBlank() },
                 hasDescription = a.optString("description").isNotBlank() && !a.isNull("description"),
+                manual = a.optString("source") == "MANUAL",
             )
         }
         return out.sortedBy { it.date }

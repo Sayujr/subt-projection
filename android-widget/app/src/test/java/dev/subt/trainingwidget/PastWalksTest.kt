@@ -148,6 +148,25 @@ class PastWalksTest {
         assertEquals(c, PastWalksRun.parse(PastWalksRun.toJson(c)))
     }
 
+    @Test fun sessionListIsNewestFirst() {
+        val m = listOf("2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13").associateWith { 1 }
+        assertEquals(listOf("2026-11-11", "2026-11-10", "2026-11-09", "2026-11-12", "2026-11-13"), SessionOrder.newestFirst(m, "2026-11-11").map { it.first })
+        assertEquals("a past week", "2026-11-13", SessionOrder.newestFirst(m, "2026-12-01").first().first)
+    }
+
+    @Test fun runPastMidnightCountsOnBothDays() {
+        // 23:40 for 1h20: 20 min on the first day, 60 min on the next
+        val run = PastWalks.Act("Run", "Late run", 80 * 60, 23 * 60 + 40)
+        val m = PastWalks.splitMidnight(mapOf(ago(2) to listOf(run)))
+        assertEquals(20 * 60, m[ago(2)]!!.single().seconds)
+        assertEquals(PastWalks.Act("Run", "Late run", 60 * 60, 0, carried = true), m[ago(1)]!!.single())
+        // the app's own walks and runs that end before midnight stay whole; carried parts survive the cache
+        val same = mapOf(ago(2) to listOf(PastWalks.Act("Run", "Easy run", 1800, 18 * 60), PastWalks.Act("Walk", ProxyWalk.WALK_NAME, 7200, 23 * 60)))
+        assertEquals(same, PastWalks.splitMidnight(same))
+        val c = PastWalksRun.Cache(1L, ago(7), today, m, emptySet())
+        assertEquals(c, PastWalksRun.parse(PastWalksRun.toJson(c)))
+    }
+
     @Test fun timelinesRoundTrip() {
         val m = mapOf(ago(1) to WalkSplit.Timeline(listOf(WalkSplit.Piece(27_300, 27_360, 110.0), WalkSplit.Piece(27_360, 28_200, 1540.5)), "Garmin"))
         assertEquals(m, StepsCheckRun.parseTimelines(StepsCheckRun.timelinesJson(m)))

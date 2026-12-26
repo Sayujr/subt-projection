@@ -41,7 +41,7 @@ object GymStore {
         val a = JSONArray()
         list.forEach {
             a.put(JSONObject().put("n", it.name).put("t", it.type).put("s", it.seconds).put("l", it.load).put("m", it.distanceM).put("st", it.status.name)
-                .put("d", it.date).put("pl", it.plannedLoad).putOpt("id", it.activityId).putOpt("ei", it.eventId).putOpt("sl", it.startLocal).put("hd", it.hasDescription))
+                .put("d", it.date).put("pl", it.plannedLoad).putOpt("id", it.activityId).putOpt("ei", it.eventId).putOpt("sl", it.startLocal).put("hd", it.hasDescription).put("mn", it.manual))
         }
         file(ctx, "gym_icu.json").writeText(JSONObject().put("at", System.currentTimeMillis()).put("items", a).toString())
     }
@@ -52,7 +52,7 @@ object GymStore {
         val a = itemsRaw(ctx)?.optJSONArray("items") ?: return emptyList()
         return GymLink.fillStravaFromHevy(GymLink.hideStravaStubs((0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { x ->
             Workout(x.optString("n"), x.optString("t"), x.optInt("s"), x.optInt("l"), x.optDouble("m", 0.0), runCatching { WorkoutStatus.valueOf(x.optString("st")) }.getOrDefault(WorkoutStatus.PLANNED),
-                x.optString("d"), x.optInt("pl"), null, x.optString("id").ifBlank { null }, x.optLong("ei", 0L).takeIf { it > 0 }, x.optString("sl").ifBlank { null }, x.optBoolean("hd", false))
+                x.optString("d"), x.optInt("pl"), null, x.optString("id").ifBlank { null }, x.optLong("ei", 0L).takeIf { it > 0 }, x.optString("sl").ifBlank { null }, x.optBoolean("hd", false), manual = x.optBoolean("mn", false))
         }), hevyCached(ctx))
     }
 
@@ -216,19 +216,6 @@ class GymIcu(private val creds: Credentials) {
         val b = JSONObject().put("category", "WORKOUT").put("type", "WeightTraining").put("start_date_local", start)
             .put("name", name).put("moving_time", 1500).put("description", description).put("icu_training_load", load)
         return JSONObject(call("POST", "/athlete/$ath/events", b)).getLong("id")
-    }
-
-    /**
-     * Creates a manual activity (POST /athlete/{id}/activities/manual) for a gym session that only exists as a read-only Strava
-     * activity. Returns the new activity's id.
-     */
-    fun createManualActivity(m: GymLink.Manual): String {
-        val b = JSONObject().put("name", m.name).put("type", "WeightTraining").put("start_date_local", m.startLocal)
-            .put("moving_time", m.seconds).put("elapsed_time", m.seconds).put("icu_training_load", m.load).put("description", m.description)
-        val r = JSONObject(call("POST", "/athlete/$ath/activities/manual", b))
-        val id = r.opt("id")?.toString().orEmpty()
-        if (id.isBlank()) throw IOException("intervals.icu created the activity but returned no id")
-        return id
     }
 
     /**
@@ -770,8 +757,8 @@ object GymSync {
             runCatching { FixWrite.activity(ctx, api, f.activityId, f.date.toString(), FixLog.Why.GYM_FIX, f.name!!, f.body(false)) }
                 .onFailure { DebugLog.error("gym link: renaming ${f.activityId} failed", it) }
         }
-        // a Hevy day with only the Strava session: a load-0 copy, paired with the plan so it shows as done
-        createManualFromStrava(ctx, api, allActs, planned, hevyIn)
+        // a Hevy day with only the hidden Strava session gets no copy any more: one entry, with its own load
+        runCatching { noLoadNotice(ctx, creds, allActs, planned) }.onFailure { DebugLog.error("gym link: no-load check failed", it) }
         for (f in fixes) {
             DebugLog.decision(ctx, "gym link: activity ${f.activityId} on ${f.date} ← ${listOfNotNull(f.name?.let { "name '$it'" }, f.type?.let { "type $it" }, f.seconds?.let { "${it / 60} min" }, f.load?.let { "load $it" }, f.description?.let { "description" }, f.pairEventId?.let { "pair event $it" }, f.deleteIds.takeIf { it.isNotEmpty() }?.let { "delete ${it.size} placeholder" }).joinToString(", ")}")
             val why = if (f.name == null && f.type == null && f.seconds == null && f.load == null && f.description == null && f.pairEventId != null) FixLog.Why.PAIRING else FixLog.Why.GYM_FIX
@@ -821,34 +808,21 @@ object GymSync {
     }
 
     /**
-     * A Hevy day whose only gym activity is a Strava one (read-only in intervals.icu): create a manual WeightTraining activity with
-     * Hevy's start and duration, load 5 / 10 and the ratings description, then pair it with the day's plan event when possible.
-     * Logged in the change history; Undo deletes the manual activity. Once per day (the app's own activity then hides the Strava one).
+     * A finished gym session of the last 3 days that intervals.icu counts with load 0 (no heart rate) while its plan had a load. It came through
+     * Strava, so it can't be changed through the API: one notice says which load to type in. Once per session; nothing is written.
      */
-    private fun createManualFromStrava(ctx: Context, api: GymIcu, acts: List<Workout>, planned: List<Workout>, hevy: List<HevyWorkout>) {
-        val made = GymStore.copied(ctx)
-        // days the gym logger already uploaded a heart-rate activity for get no manual copy (no duplicate)
-        val logged = runCatching { GymLogStore.uploadedDays(ctx) }.getOrDefault(emptySet())
-        for (m in GymLink.planManual(acts, planned, hevy, made.filter { it.startsWith("M:") }.map { it.removePrefix("M:") }.toSet() + logged)) {
-            DebugLog.decision(ctx, "gym manual: ${m.date} Strava ${m.stravaIds} is read-only → creating '${m.name}' ${m.seconds / 60} min load ${m.load}, plan event ${m.pairEventId}")
-            // the marker goes in first: a kill after the POST can't make the next run create a second copy; removed again if the POST fails
-            GymStore.addCopied(ctx, "M:" + m.date, sync = true)
-            val made = runCatching { api.createManualActivity(m) }.onFailure {
-                DebugLog.error("gym manual: creating the activity for ${m.date} failed", it)
-                // refused: nothing was created, so the marker goes again; a dropped connection is unknown, so the marker stays (no second copy)
-                if (FixWrite.refused(it)) GymStore.removeCopied(ctx, "M:" + m.date)
-            }
-            val id = made.getOrNull() ?: continue
-            var paired = false
-            if (m.pairEventId != null) paired = runCatching { api.putActivity(id, org.json.JSONObject().put("paired_event_id", m.pairEventId)
-                // pairing can take the plan's name; the name (from Hevy) and load 0 are written with it
-                .put("name", m.name).put("icu_training_load", m.load)) }
-                .onFailure { DebugLog.error("gym manual: pairing $id with event ${m.pairEventId} failed", it) }.isSuccess
-            val after = org.json.JSONObject().put("name", m.name).put("type", "WeightTraining").put("moving_time", m.seconds).put("icu_training_load", m.load)
-            if (paired) after.put("paired_event_id", m.pairEventId)
-            FixLog.add(ctx, FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), m.date.toString(), FixLog.Why.MANUAL_GYM, FixLog.Kind.ACTIVITY_CREATED, id, m.name,
-                null, after, note = "Strava copy ${m.stravaIds.joinToString()} is read-only in intervals.icu"))
-            DebugLog.decision(ctx, "gym manual: created $id for ${m.date}, paired=$paired")
+    private fun noLoadNotice(ctx: Context, creds: Credentials, acts: List<Workout>, planned: List<Workout>) {
+        val today = LocalDate.now()
+        val seen = GymStore.copied(ctx)
+        for (w in GymLink.noLoad(acts, planned, today).filter { ("N:" + it.first.activityId) !in seen }) {
+            val d = LocalDate.parse(w.first.date)
+            // intervals.icu's own split of that day has the last word: a gym session, and no gym load at all
+            val gym = IcuApi(creds).fetchDayTotals(listOf(d))[d.toString()]?.cats?.firstOrNull { it.name == LoadTotals.GYM_CAT } ?: continue
+            GymStore.addCopied(ctx, "N:" + w.first.activityId)
+            if (gym.load > 0) continue
+            DebugLog.decision(ctx, "gym link: ${w.first.activityId} on $d has no load (hidden, no heart rate), planned ${w.second}")
+            Notifier.post(ctx, Notifier.DAILY, GymLink.NO_LOAD_ID, "Gym on ${Gym.dayLabel(d)} has no load",
+                "No heart rate came with it. To count it, open it in intervals.icu and set the load to ${w.second}, as planned.", "GYM")
         }
     }
 

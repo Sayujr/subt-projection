@@ -95,6 +95,8 @@ data class Workout(
     val plannedSeconds: Int = 0,
     /** Distance (m) intervals.icu gives for the planned event; null when it has none (never estimated). */
     val plannedDistanceM: Double? = null,
+    /** Typed in, not recorded (intervals.icu source MANUAL): the app's own copy of a hidden gym session, or one you added by hand. */
+    val manual: Boolean = false,
 )
 
 /** An upcoming race from the intervals.icu calendar, with projected race-day Fitness / Fatigue when known. */
@@ -234,7 +236,7 @@ data class Snapshot(
                     JSONObject()
                         .put("n", it.name).put("t", it.type).put("s", it.seconds)
                         .put("l", it.load).put("m", it.distanceM).put("st", it.status.name).put("d", it.date).put("pl", it.plannedLoad).putOpt("sp", it.steps).putOpt("id", it.activityId).putOpt("ei", it.eventId).putOpt("sl", it.startLocal)
-                        .put("ps", it.plannedSeconds).putOpt("pd", it.plannedDistanceM)
+                        .put("ps", it.plannedSeconds).putOpt("pd", it.plannedDistanceM).apply { if (it.manual) put("mn", true) }
                 )
             }
         }
@@ -250,6 +252,7 @@ data class Snapshot(
                     x.optString("sl").ifBlank { null },
                     plannedSeconds = x.optInt("ps"),
                     plannedDistanceM = x.optNullableDouble("pd"),
+                    manual = x.optBoolean("mn", false),
                 )
             }
 

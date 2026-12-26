@@ -46,8 +46,8 @@ object LoadFactors {
 
     /**
      * intervals.icu's Load of a set of sessions (its day / week row): each session's load ([sel], the session's own load by default)
-     * × its sport's ctlFactor, summed and rounded once.
+     * × its sport's ctlFactor, each one rounded and then summed (as intervals.icu's own day and week totals add up).
      */
     fun sum(ws: List<Workout>, sel: (Workout) -> Int = { it.load }): Int =
-        Math.round(ws.sumOf { fit(typeOf(it), sel(it).toDouble()) }).toInt()
+        ws.sumOf { Math.round(fit(typeOf(it), sel(it).toDouble())) }.toInt()
 }

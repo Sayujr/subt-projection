@@ -1186,11 +1186,11 @@ class MainActivity : Activity() {
         setPadding(dp(8), dp(12), dp(8), dp(12))
     }
 
-    /** Sessions grouped by day, most relevant first: today and upcoming, then the past. */
+    /** Sessions grouped by day, newest first: today, then back day by day; what is still to come follows, in date order. */
     private fun fillSessions(list: LinearLayout, items: List<Workout>) {
         val today = LocalDate.now()
         val t = today.toString()
-        val byDay = items.groupBy { it.date }.toSortedMap()
+        val byDay = SessionOrder.newestFirst(items.groupBy { it.date }, t)
         val f = DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())
         for ((date, sessions) in byDay) {
             val d = runCatching { LocalDate.parse(date) }.getOrNull()

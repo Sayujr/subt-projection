@@ -137,7 +137,8 @@ class CalendarActivity : Activity() {
                 val acts = if (from.isAfter(today)) emptyList() else api.fetchActivitiesRaw(from, minOf(to, today))
                 val well = if (from.isAfter(today)) emptyList() else runCatching { api.fetchWellnessRange(from, minOf(to, today)) }.getOrDefault(emptyList())
                 val sum = if (from.isAfter(today)) emptyList() else runCatching { api.fetchSummaryWeeks(from, minOf(to, today)) }.getOrDefault(emptyList())
-                CalData.build(mondays, ev, acts, well, sum)
+                val filled = if (acts.isEmpty()) acts else runCatching { api.fillHidden(ev, acts, from, minOf(to, today), GymStore.hevyCached(applicationContext)) }.getOrDefault(acts)
+                CalData.build(mondays, ev, filled, well, sum)
             }
             runOnUiThread {
                 loading = false
