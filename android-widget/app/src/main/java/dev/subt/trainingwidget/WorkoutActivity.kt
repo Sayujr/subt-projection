@@ -165,7 +165,7 @@ class WorkoutActivity : Activity() {
             runOnUiThread {
                 loading = false
                 r.onSuccess { WorkoutDetail.save(this, id, it); show(it) }
-                    .onFailure { col.removeAllViews(); header(intent?.getStringExtra(EXTRA_NAME) ?: "Workout", ""); text(col, "Couldn't load: ${ErrText.shown("WorkoutActivity", it)}", 14f, WARN) }
+                    .onFailure { col.removeAllViews(); header(intent?.getStringExtra(EXTRA_NAME) ?: "Workout", ""); text(col, "Couldn't load: ${ErrText.shown("WorkoutActivity", it)}", 14f, WARN); GymUi(this).button(col, "Try again", primary = true) { load() } }
             }
         }.start()
     }

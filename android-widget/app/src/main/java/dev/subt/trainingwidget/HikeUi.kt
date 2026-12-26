@@ -40,6 +40,12 @@ object HikeUi {
                     runCatching { lists[k] = HikeFinder.load(app, b, true) }.onFailure { DebugLog.error("hikes: places not looked up", it) }
                     runCatching { wx[k] = HikeFinder.hours(app, b.at, true) }
                     tell()
+                    // the places to eat the note names, put on the map once: the drive from each hike
+                    runCatching {
+                        val places = HikeStore.note(app).places
+                        val new = lists[k]?.items.orEmpty().filter { i -> i.hike.eat != null && i.start != null && !i.approx }.count { i -> EatFinder.forHike(app, i, places)?.drive == null && EatFinder.forHike(app, i, places, true)?.drive != null }
+                        if (new > 0) tell()
+                    }.onFailure { DebugLog.error("hikes: places to eat not found on the map", it) }
                 }
             }.start()
         }
@@ -50,7 +56,7 @@ object HikeUi {
     fun forget() { lists.clear(); wx.clear() }
 
     /** One hike in a card: name and rating, the drive, then length, climb and time. [plain]: no tags or reasons. */
-    fun hikeLines(ui: GymUi, box: LinearLayout, i: Hikes.Item, why: String?, plain: Boolean, drive: String? = null, onTap: () -> Unit) {
+    fun hikeLines(ui: GymUi, box: LinearLayout, i: Hikes.Item, why: String?, plain: Boolean, drive: String? = null, eat: Eats.Near? = null, did: Eats.Did? = null, onTap: () -> Unit) {
         val h = i.hike
         val v = LinearLayout(ui.a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, ui.dp(8), 0, ui.dp(4)); setOnClickListener { onTap() } }
         val r = LinearLayout(ui.a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -66,6 +72,8 @@ object HikeUi {
             if (tags.isNotEmpty()) ui.text(v, tags, 12.5f, GymColors.LINK, top = 4)
             if (why != null) ui.text(v, why, 12.5f, if (i.worth) GymColors.GOOD else GymColors.DIM, top = 2)
         }
+        did?.let { ui.text(v, HikeDone.words(it), 13f, GymColors.GOOD, top = 2) }
+        EatsUi.line(ui, v, eat)
         h.closed?.let { ui.text(v, "⚠ $it" + if (h.fullyClosed) "" else ": check first", 12.5f, if (h.fullyClosed) GymColors.BAD else GymColors.WARN, top = 2) }
         if (!plain && h.reviews != null) ui.text(v, "${Hikes.fmt(h.reviews)} reviews · AllTrails" + (HikeStore.note(ui.a).updated?.let { ", " + Hikes.ago(it, LocalDate.now()) } ?: ""), 11.5f, GymColors.FAINT, top = 2)
         box.addView(v)
@@ -95,7 +103,8 @@ object HikeUi {
         val f = list(a, b, onChange)
         if (f == null) { ui.text(c, "Looking for hikes near ${b.word}…", 13f, GymColors.DIM, top = 4); return }
         val best = best(f.items, 2)
-        for (i in best) hikeLines(ui, c, i, null, true) { a.startActivity(HikesActivity.intent(a, b, i.hike.id)) }
+        val places = HikeStore.note(a).places; val did = HikeDone.byHike(a)
+        for (i in best) hikeLines(ui, c, i, null, true, eat = EatFinder.forHike(a, i, places), did = did[i.hike.id]) { a.startActivity(HikesActivity.intent(a, b, i.hike.id)) }
         if (best.isEmpty()) ui.text(c, if (f.rated) "No hike near ${b.word} passes your rule. See all shows the rest." else "No rated hikes for ${b.word} yet. See all shows the trails on the map.", 13f, GymColors.DIM, top = 4)
         val w = HikeFinder.day(a, today, b.at, hours(a, b), b.zone)
         ui.text(c, Hikes.dayText(w).replaceFirstChar { it.uppercase() }, 12.5f, GymColors.DIM, top = 6)
@@ -161,10 +170,11 @@ object HikeNotify {
         val nm = ctx.getSystemService(android.app.NotificationManager::class.java) ?: return
         Notifier.ensureChannels(ctx)
         val text = listOfNotNull("${i.hike.name} · ★ ${i.hike.rating} · ${i.drive?.let { Hikes.driveText(it) } ?: ""}", better?.let { "${Hikes.dayName(it.date)} looks better: ${Hikes.dayText(it)}." }).joinToString("\n")
-        val open = PendingIntent.getActivity(ctx, NOTIFY_ID * 10, HikesActivity.intent(ctx, b, i.hike.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val page = HikesActivity.intent(ctx, b, i.hike.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val open = PendingIntent.getActivity(ctx, NOTIFY_ID * 10, page, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         runCatching {
             nm.notify(NOTIFY_ID, android.app.Notification.Builder(ctx, Notifier.channelFor(NOTIFY_ID)).setSmallIcon(R.drawable.ic_notify).setContentTitle("A hike this weekend?").setContentText(text)
                 .setStyle(android.app.Notification.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true).build())
-        }
+        }.onSuccess { NotifyLog.add(ctx, NOTIFY_ID, "A hike this weekend?", text, page) }
     }
 }

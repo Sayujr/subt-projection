@@ -165,7 +165,7 @@ object SleepNudge {
             .setContentIntent(open).setAutoCancel(true)
             .addAction(Notification.Action.Builder(null, "In bed ✓", pi(ctx, ACTION_BED, REQ + 1)).build())
             .addAction(Notification.Action.Builder(null, "Not tonight", pi(ctx, ACTION_BED, REQ + 2)).build())
-        runCatching { nm.notify(NOTE_ID, b.build()) }
+        runCatching { nm.notify(NOTE_ID, b.build()) }.onSuccess { NotifyLog.add(ctx, NOTE_ID, title, text, Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "HOME")) }
     }
 }
 

@@ -110,9 +110,12 @@ object FocusRings {
 
     data class Ring(val frac: Double, val big: String, val small: String, val sub: String, val tone: Tone, val action: Boolean = false)
 
-    fun steps(today: Int, weekAvg: Int?, line: Int = Steps.TRAVEL_LINE): Ring = Ring(
+    /** [weekAvg]: the counts the target uses (without runs on a trip); [allAvg]: all steps, named beside it when the two differ. */
+    fun steps(today: Int, weekAvg: Int?, line: Int = Steps.TRAVEL_LINE, allAvg: Int? = null): Ring = Ring(
         (today / line.toDouble()).coerceIn(0.0, 1.0), PlanCalc.kSteps(today), "of ${PlanCalc.kTarget(line)}",
-        weekAvg?.let { "week avg ${PlanCalc.kSteps(it)}" } ?: "",
+        weekAvg?.let {
+            if (allAvg != null && PlanCalc.kSteps(allAvg) != PlanCalc.kSteps(it)) "avg ${PlanCalc.kSteps(allAvg)} · ${PlanCalc.kSteps(it)} without runs" else "week avg ${PlanCalc.kSteps(it)}"
+        } ?: "",
         when { today >= line -> Tone.GOOD; today >= 10_000 -> Tone.BLUE; else -> Tone.WARN },
     )
 
@@ -221,8 +224,16 @@ object FocusText {
     fun altTip(tip: String?): String? = tip?.substringAfter("; ", "")?.removeSuffix(".")?.ifBlank { null }
 
     /** The hero's Where line: "📍 Creek Path · walk 8 min · 80% shaded at 16:30". */
+    /** [parts] joined with " · ", without words that are in [shown] (the name above it) or came earlier: "From the door" is said once. */
+    fun rest(shown: String?, vararg parts: String?): String {
+        val seen = shown.orEmpty().split(" · ").map { it.trim().lowercase() }.toMutableSet()
+        val out = ArrayList<String>()
+        for ((n, p) in parts.withIndex()) for (x in p.orEmpty().split(" · ").map { it.trim() }) if (x.isNotEmpty() && seen.add(x.lowercase())) out += if (n == 0 && shown == null) x else x.lowercase()
+        return out.joinToString(" · ")
+    }
+
     fun whereLine(name: String, access: String, shadePct: Int?, startMin: Int, night: Boolean): String =
-        "📍 " + listOfNotNull(name, access.lowercase().ifBlank { null }, shadePct?.takeIf { !night }?.let { "$it% shaded at ${RGeo.hhmm(startMin)}" }).joinToString(" · ")
+        "📍 " + listOfNotNull(rest(null, name, access), shadePct?.takeIf { !night }?.let { "$it% shaded at ${RGeo.hhmm(startMin)}" }).joinToString(" · ")
 }
 
 /** The hero's today rows: one per session, its best window or status, and "to do ›" / "done ✓". Pure. */
@@ -294,7 +305,7 @@ object MoveHero {
 
     /** "🏃 60m Easy · Creek Path · run in 8 min". */
     fun runLine(run: String, pick: String?, access: String?) =
-        "🏃 " + listOfNotNull(run, pick, access?.lowercase()?.ifBlank { null }).joinToString(" · ")
+        "🏃 " + listOfNotNull(run, FocusText.rest(null, pick, access).ifEmpty { null }).joinToString(" · ")
 
     /** "Backup: Town B 17:00–20:00 Creek Path (shaded 80% at 17:00) · treadmill any time", or just the treadmill. */
     fun backup(destCity: String, range: String?, pick: String?, shade17: Int?): String {
@@ -406,14 +417,14 @@ object TravelHome {
         if (stop != null && !stop.located) heroText(a, left, "place not found: run windows stay at home", 12.5f, GymColors.WARN, top = ui.dp(2))
         top.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-        // top right: mini rings (tap: This week) and Focus ✓
+        // top right: mini rings (tap: This week) and Travel view ✓
         val right = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END; setPadding(ui.dp(6), 0, 0, 0) }
         runCatching { miniRings(a, right, c, lands, today) }.onFailure { DebugLog.error("travel focus: mini rings", it) }
         if (!previewing) right.addView(TextView(a).apply {
-            text = "Focus ✓"; setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f); setTextColor(GymColors.TEXT)
+            text = "Travel view ✓"; setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f); setTextColor(GymColors.TEXT)
             background = GradientDrawable().apply { cornerRadius = ui.dp(12).toFloat(); setColor(0xB30B0E13.toInt()) }
             setPadding(ui.dp(9), ui.dp(4), ui.dp(9), ui.dp(4))
-            setOnClickListener { TravelStore.setFocus(a, false); ui.toast("Focus off until 06:00 tomorrow"); onChange() }
+            setOnClickListener { TravelUi.viewOff(a, onChange) }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(8); gravity = Gravity.END })
         if (right.childCount > 0) top.addView(right, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         h.addView(top)

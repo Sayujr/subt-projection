@@ -197,7 +197,7 @@ object RouteUi {
             val t = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
             t.addView(TextView(a).apply { text = p.name; textSize = 14.5f; setTextColor(GymColors.TEXT); typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL) })
             val shade = p.shadePct?.let { "shade $it% @${RGeo.hourWord(sum.startMin / 60)}" }
-            t.addView(TextView(a).apply { text = listOfNotNull(p.access.lowercase(), p.tags.ifBlank { null }, shade).joinToString(" · "); textSize = 12f; setTextColor(GymColors.DIM) })
+            t.addView(TextView(a).apply { text = listOfNotNull(FocusText.rest(p.name, p.access).ifEmpty { null }, p.tags.ifBlank { null }, shade).joinToString(" · "); textSize = 12f; setTextColor(GymColors.DIM) })
             r.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             r.setOnClickListener { open(a, place.key) }
             c.addView(r)
@@ -248,7 +248,7 @@ object RouteUi {
             val r = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(12), 0, 0, 0) }
             r.addView(TextView(a).apply { text = best.name; textSize = 16.5f; setTextColor(GymColors.TEXT); maxLines = 2
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL) })
-            r.addView(TextView(a).apply { text = listOf(best.access.lowercase(), best.kindWord).filter { it.isNotBlank() }.joinToString(" · "); textSize = 13f; setTextColor(GymColors.DIM) })
+            r.addView(TextView(a).apply { text = FocusText.rest(best.name, best.access, best.kindWord); textSize = 13f; setTextColor(GymColors.DIM) })
             val tags = listOfNotNull(best.shadePct?.takeIf { !sum.night }?.let { "shade $it% @${RGeo.hourWord(sum.startMin / 60)}" }) +
                 best.tags.split(" · ").map { it.trim() }.filter { it.isNotEmpty() }
             if (tags.isNotEmpty()) {
@@ -268,7 +268,7 @@ object RouteUi {
                 pr.addView(TextView(a).apply { text = "●"; textSize = 12f; setTextColor(dots[i % 2]); setPadding(0, 0, ui.dp(8), 0) })
                 val oneTag = p.shadePct?.takeIf { !sum.night }?.let { "shade $it%" } ?: p.tags.split(" · ").firstOrNull()?.trim()?.ifEmpty { null }
                 pr.addView(TextView(a).apply {
-                    text = listOfNotNull(p.name, p.access.lowercase().ifBlank { null }, oneTag).joinToString(" · "); textSize = 13.5f; setTextColor(GymColors.TEXT); maxLines = 2
+                    text = listOfNotNull(FocusText.rest(null, p.name, p.access), oneTag).joinToString(" · "); textSize = 13.5f; setTextColor(GymColors.TEXT); maxLines = 2
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 pr.setOnClickListener { open(a, place.key) }
                 c.addView(pr)
@@ -354,7 +354,7 @@ object RouteUi {
         val sum = RouteStore.summary(ctx, RouteStore.stopKey(s)) ?: return null
         val p = sum.picks.firstOrNull { it.name == RouteStore.savedPick(ctx, sum.key) } ?: sum.picks.firstOrNull() ?: return null
         val sh = p.byHour.getOrNull(startMin / 60 - 6)?.takeIf { it >= 0 }
-        return "📍 ${p.name} · ${p.access.lowercase()}" + (sh?.let { " · ~$it% shade at ${RGeo.hhmm(startMin)}" } ?: "")
+        return "📍 " + FocusText.rest(null, p.name, p.access) + (sh?.let { " · ~$it% shade at ${RGeo.hhmm(startMin)}" } ?: "")
     }
 
     /** The travel widgets' "Where:" line, or null (toggle off, nothing yet). */
@@ -362,7 +362,7 @@ object RouteUi {
         if (!PlanHistory.isOn(ctx, "w_where")) return null
         val sum = RouteStore.summaryFor(ctx, date)?.takeIf { it.date == date } ?: return null
         val p = sum.picks.firstOrNull { it.name == RouteStore.savedPick(ctx, sum.key) } ?: sum.picks.firstOrNull() ?: return null
-        return "Where: ${p.name} · ${p.access.lowercase()}" + (p.shadePct?.let { " · $it% shade" } ?: "")
+        return "Where: " + FocusText.rest(null, p.name, p.access) + (p.shadePct?.let { " · $it% shade" } ?: "")
     }
 
     // ================================================================ Settings → Routes

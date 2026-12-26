@@ -256,6 +256,7 @@ object LongBoostNotify {
             .addAction(action(ctx, "Not this week", day, 0))
             .build()
         nm.notify(ASK_ID, n)
+        NotifyLog.add(ctx, ASK_ID, title, text, Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "HOME"))
         runCatching { NotifyQueue.noteSent(ctx, urgent = true) }
     }
 }

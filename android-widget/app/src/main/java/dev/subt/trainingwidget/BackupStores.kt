@@ -81,7 +81,7 @@ object BackupStores {
         Store("travel", rules = rules(Keep.SKIP to listOf("note_at", "note_offer", "loc_applied", "focus_off_until", "left_today"))),
         Store("travel_writes", default = Keep.GUARD),                                     // walks already added to intervals.icu, the saved plan
         Store("travel_removed", default = Keep.GUARD),                                    // sessions a trip took off the calendar, for Undo
-        Store("busy_times"),
+        Store("busy_times", rules = rules(Keep.SKIP to listOf("cal_*"))),                  // the phone calendar's switch and ignored events belong to this phone
         // the miles you want to be told at, per pair; the list itself is read again from intervals.icu
         Store("shoes", default = Keep.SKIP, rules = rules(Keep.ADD to listOf("at_*", "told_*"))),
         Store("body_clock", rules = rules(Keep.ADD to listOf("c_*"))),                    // the time zone plan: wake and bed times, switches, short-trip answers
@@ -121,6 +121,7 @@ object BackupStores {
         "travel_geo" to "cache of town places, looked up again",
         "stays" to "the live-location override, for today only",
         "notify_queue" to "notifications waiting or sent",
+        "notify_log" to "the last 30 notifications this phone showed",
         "widget_nudge" to "add-a-widget reminders already sent on this phone",
         "refresh_state" to "refresh times and job versions on this phone",
         "steps" to "daily steps, read again from intervals.icu, and a choice for today only",

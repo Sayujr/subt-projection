@@ -94,7 +94,7 @@ class PlanUi(
     fun draw(col: LinearLayout) {
         val snap = Prefs.snapshot(a)
         if (snap == null) {
-            tv(card(col), "Nothing loaded yet. Pull a refresh from Today first.", Ui.BODY_S, DIM)
+            tv(card(col), "Nothing loaded yet. Pull Today down to update first.", Ui.BODY_S, DIM)
         } else {
             runCatching { weekCard(col, snap) }.onFailure { tv(card(col), "Couldn't draw this week · try again", Ui.BODY_S, DIM).also { _ -> ErrText.log("plan week card", it) } }
         }

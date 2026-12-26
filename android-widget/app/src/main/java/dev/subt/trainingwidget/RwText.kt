@@ -10,6 +10,13 @@ import kotlin.math.roundToInt
  * lines, the notification texts, and the pure rules for "window changed" and "you missed the window". No Android calls.
  */
 object RwText {
+    /** The place a run window is for, as the page's top line says it: "Town A", "Where you are now", or "Home" when it has no name. */
+    fun placeName(place: String): String = when {
+        place.isBlank() -> "Home"
+        place.startsWith("Live location") -> "Where you are now"
+        else -> place.removeSuffix(" (travel)")
+    }
+
     // ---------------------------------------------------------------- sky
 
     /** ☀️⛅🌥️☁️🌦️🌧️🌙 by rain, cloud and night (the chart's icon row and the scrub card). */

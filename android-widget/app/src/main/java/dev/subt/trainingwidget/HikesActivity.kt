@@ -19,7 +19,7 @@ import java.time.LocalDate
  * route, shade by hour and places for kids. Ratings come from your "Hikes" note; the only thing ever written is a Hike you add to your plan.
  */
 class HikesActivity : Activity() {
-    enum class Tab(val label: String) { WEEKEND("This weekend"), TRIP("My trip"), SAVED("Saved") }
+    enum class Tab(val label: String) { WEEKEND("This weekend"), TRIP("My trip"), SAVED("Saved"), FOOD("Food") }
 
     companion object {
         private const val REQ_LOC = 0x5253
@@ -47,6 +47,18 @@ class HikesActivity : Activity() {
     private var funs: List<Hikes.Fun>? = null
     private var around: HikeFinder.Around? = null
     private var asked: String? = null
+    private var foods: List<Eats.Near>? = null
+    private var foodsError: String? = null
+    /** Kind of food on the open hike's page (your usual one first). */
+    private var foodKind = Eats.Kind.INDIAN
+
+    // the Food tab: where, what, and what the map answered per place and kind
+    private var foodAt: HikeBase? = null
+    private var foodHike: Hikes.Item? = null
+    private var tabKind = Eats.Kind.INDIAN
+    private var allPicks = false
+    private val onMap = HashMap<String, List<Eats.Near>>()
+    private val mapError = HashMap<String, String>()
     private var detailError: String? = null
     private var wantId: String? = null
 
@@ -56,6 +68,7 @@ class HikesActivity : Activity() {
         scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; fitsSystemWindows = true }
         col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(32)) }
         scroll.addView(col); setContentView(scroll)
+        foodKind = HikeStore.food(this); tabKind = foodKind
         if (intent.hasExtra("n")) {
             fun d(k: String) = intent.getStringExtra(k)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
             val b = HikeBase(intent.getStringExtra("n")!!, LL(intent.getDoubleExtra("la", 0.0), intent.getDoubleExtra("lo", 0.0)), intent.getBooleanExtra("e", false), d("f"), d("t"), intent.getBooleanExtra("h", false), intent.getStringExtra("z"))
@@ -66,8 +79,12 @@ class HikesActivity : Activity() {
         // the note, in the background, with its own gap between reads
         if (!Net.offline) Thread {
             val v = HikeStore.version(this)
-            Prefs.credentials(this)?.let { c -> runCatching { HikeStore.sync(applicationContext, c) }.onFailure { DebugLog.error("hikes note not read", it) } }
-            if (HikeStore.version(this) != v) runOnUiThread { if (!isDestroyed) draw() }
+            val before = HikeDone.all(this)
+            Prefs.credentials(this)?.let { c ->
+                runCatching { HikeStore.sync(applicationContext, c) }.onFailure { DebugLog.error("hikes note not read", it) }
+                runCatching { HikeDone.sync(applicationContext, c) }.onFailure { DebugLog.error("recorded hikes not read", it) }
+            }
+            if (HikeStore.version(this) != v || HikeDone.all(this) != before) runOnUiThread { if (!isDestroyed) draw() }
         }.start()
     }
 
@@ -90,9 +107,9 @@ class HikesActivity : Activity() {
     // ================================================================ the list
 
     private fun list() {
-        ui.header(col, "Hikes", when (tab) { Tab.WEEKEND -> weekendBase()?.let { "From ${it.word}" } ?: "" ; Tab.TRIP -> "My trip"; Tab.SAVED -> "Saved" }, debug = null)
+        ui.header(col, "Hikes", when (tab) { Tab.WEEKEND -> weekendBase()?.let { "From ${it.word}" } ?: "" ; Tab.TRIP -> "My trip"; Tab.SAVED -> "Saved"; Tab.FOOD -> "Food" }, debug = null)
         ui.chipRow(col, Tab.entries.map { t -> ui.chip(t.label, t == tab) { tab = t; wantId = null; draw() } })
-        when (tab) { Tab.WEEKEND -> weekend(); Tab.TRIP -> trip(); Tab.SAVED -> saved() }
+        when (tab) { Tab.WEEKEND -> weekend(); Tab.TRIP -> trip(); Tab.SAVED -> saved(); Tab.FOOD -> food() }
     }
 
     private fun weekendBase(): HikeBase? = other ?: HikeFinder.baseOn(this, Hikes.weekend(LocalDate.now()).first)
@@ -142,14 +159,16 @@ class HikesActivity : Activity() {
     }
 
     private fun hikes(f: HikeFinder.Found, b: HikeBase) {
-        val l = Hikes.list(f.items, HikeStore.filters(this), HikeStore.sort(this))
+        val did = HikeDone.byHike(this); val places = HikeStore.note(this).places
+        // the ones you did go below the new ones
+        val l = Hikes.list(f.items, HikeStore.filters(this), HikeStore.sort(this)).sortedBy { it.hike.id in did }
         val far = f.items.count { it.drive != null && it.drive.minutes > Hikes.MAX_DRIVE_MIN }
         if (!f.rated) ui.text(ui.card(col), "No rated hikes for ${b.word} yet. Ask Claude for hikes there: they come in through a note called \"Hikes\" in intervals.icu." +
             (if (f.items.isNotEmpty()) " Below: named trails on OpenStreetMap, without ratings." else "") + (f.error?.let { "\n$it" } ?: ""), 13f, GymColors.DIM)
         else if (l.isEmpty()) ui.text(ui.card(col), "None of the ${f.items.size} hikes fits all your filters.", 14f, GymColors.DIM)
         for (i in l) {
             val c = ui.card(col)
-            HikeUi.hikeLines(ui, c, i, Hikes.why(i, f.items), false) { open(i, b) }
+            HikeUi.hikeLines(ui, c, i, Hikes.why(i, f.items), false, eat = EatFinder.forHike(this, i, places), did = did[i.hike.id]) { open(i, b) }
         }
         if (far > 0) ui.text(col, "$far more than 2 hours away not shown.", 12f, GymColors.FAINT, top = 6)
         credit(f.rated)
@@ -167,6 +186,7 @@ class HikesActivity : Activity() {
         if (stops.isEmpty()) { ui.text(ui.card(col), "No trip ahead. Towns and dates come from your Travel itinerary note in intervals.icu.", 14f, GymColors.DIM); return }
         filters()
         val on = HikeStore.filters(this); val sort = HikeStore.sort(this)
+        val did = HikeDone.byHike(this); val places = HikeStore.note(this).places
         var rated = false
         for ((n, s) in stops.withIndex()) {
             // only the next few towns look things up at once
@@ -174,14 +194,14 @@ class HikesActivity : Activity() {
             val c = ui.card(col)
             ui.text(c, s.name, Ui.LEAD, bold = true)
             ui.text(c, listOfNotNull(s.from?.let { a -> Gym.dayLabel(a) + (s.to?.takeIf { it != a }?.let { " – " + Gym.dayLabel(it) } ?: "") }, if (s.exact) "from your stay" else "from the town centre").joinToString(" · "), 12.5f, GymColors.DIM)
-            val l = f?.let { Hikes.list(it.items, on, sort) }.orEmpty()
+            val l = f?.let { Hikes.list(it.items, on, sort) }.orEmpty().sortedBy { it.hike.id in did }
             if (f?.rated == true) rated = true
             when {
                 f == null -> ui.text(c, if (n < 4) "Looking for hikes…" else "Looked up closer to the date.", 13f, GymColors.DIM, top = 6)
                 l.isEmpty() -> ui.text(c, if (f.items.isEmpty()) "No hikes found here yet." else "None fits your filters.", 13f, GymColors.DIM, top = 6)
                 else -> {
                     if (!f.rated) ui.text(c, "No ratings here yet: trails on OpenStreetMap.", 12.5f, GymColors.DIM, top = 4)
-                    for (i in l.take(4)) HikeUi.hikeLines(ui, c, i, null, true) { open(i, s) }
+                    for (i in l.take(4)) HikeUi.hikeLines(ui, c, i, null, true, eat = EatFinder.forHike(this, i, places), did = did[i.hike.id]) { open(i, s) }
                     if (l.size > 4) ui.text(c, "All ${l.size} ›", 13f, GymColors.LINK, top = 6).setOnClickListener { tab = Tab.WEEKEND; other = s; draw() }
                 }
             }
@@ -219,7 +239,7 @@ class HikesActivity : Activity() {
             // the note's newer version of it (rating, closure) when it is still there
             val now = HikeStore.note(this).hikes.firstOrNull { it.id == h.id } ?: h
             val i = Hikes.Item(now, now.start, if (b != null && now.start != null) Hikes.about(b.at, now.start) else null, true)
-            HikeUi.hikeLines(ui, c, i, null, false, i.drive?.let { "${Hikes.driveText(it)} from ${b!!.word}" }) { if (b != null) open(i, b) }
+            HikeUi.hikeLines(ui, c, i, null, false, i.drive?.let { "${Hikes.driveText(it)} from ${b!!.word}" }, did = HikeDone.of(this, h.id)) { if (b != null) open(i, b) }
             ui.text(c, "Remove", 13f, GymColors.LINK, top = 4).setOnClickListener { HikeStore.setSaved(this, h, false); draw() }
         }
     }
@@ -262,7 +282,7 @@ class HikesActivity : Activity() {
     private fun otherPlace() {
         val et = EditText(this).apply { hint = "Town or park"; setTextColor(GymColors.TEXT); setHintTextColor(GymColors.FAINT); isSingleLine = true; setBackgroundResource(R.drawable.input_bg); setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10)) }
         val box = LinearLayout(this).apply { setPadding(ui.dp(20), ui.dp(8), ui.dp(20), 0); addView(et, LinearLayout.LayoutParams(-1, -2)) }
-        AlertDialog.Builder(this).setTitle("Hikes near").setView(box).setNegativeButton("Cancel", null).setPositiveButton("Search") { _, _ ->
+        AlertDialog.Builder(this).setTitle(if (tab == Tab.FOOD) "Food near" else "Hikes near").setView(box).setNegativeButton("Cancel", null).setPositiveButton("Search") { _, _ ->
             val q = et.text.toString().trim()
             if (q.isEmpty()) return@setPositiveButton
             ui.toast("Searching…")
@@ -270,7 +290,7 @@ class HikesActivity : Activity() {
                 val l = runCatching { LocPrompt.search(this, q) }.getOrDefault(emptyList()).take(6)
                 runOnUiThread {
                     if (isDestroyed) return@runOnUiThread
-                    fun use(p: LocPrompt.Place) { other = HikeBase(p.label.substringBefore(',').trim(), LL(p.lat, p.lon), false); draw() }
+                    fun use(p: LocPrompt.Place) { val x = HikeBase(p.label.substringBefore(',').trim(), LL(p.lat, p.lon), false); if (tab == Tab.FOOD) { foodAt = x; foodHike = null } else other = x; draw() }
                     when (l.size) { 0 -> ui.toast("Nothing found for \"$q\""); 1 -> use(l[0]); else -> AlertDialog.Builder(this).setTitle("Which one?").setItems(l.map { it.label }.toTypedArray()) { _, i -> use(l[i]) }.show() }
                 }
             }.start()
@@ -283,7 +303,7 @@ class HikesActivity : Activity() {
         ui.toast("Getting your location…")
         LocPrompt.coarseFix(this) { l ->
             if (isDestroyed) return@coarseFix
-            if (l == null) ui.toast("No location fix. Turn location on and try again.") else { other = HikeBase("Where you are", LL(l.latitude, l.longitude), false); draw() }
+            if (l == null) ui.toast("No location fix. Turn location on and try again.") else { val x = HikeBase("Where you are", LL(l.latitude, l.longitude), false); if (tab == Tab.FOOD) { foodAt = x; foodHike = null } else other = x; draw() }
         }
     }
 
@@ -297,12 +317,27 @@ class HikesActivity : Activity() {
 
     private fun open(i: Hikes.Item, b: HikeBase) {
         item = i; base = b
-        funs = null; around = null; detailError = null; stop = null
+        funs = null; around = null; detailError = null; stop = null; foods = null; foodsError = null; foodKind = HikeStore.food(this)
         val old = HikeStore.plans(this).firstOrNull { it.hikeId == i.hike.id && !it.date.isBefore(LocalDate.now()) }
         date = old?.date ?: days(b).let { l -> val h = HikeUi.hours(this, b); Hikes.better(l.take(2).map { HikeFinder.day(this, it, b.at, h, b.zone) })?.date?.takeIf { l.size >= 2 } ?: l.first() }
         start = old?.start ?: (9 * 60 + 30); backBy = old?.backBy; stop = old?.stop; stopMin = old?.stopMin ?: 45
         draw(); scroll.scrollTo(0, 0)
-        loadDetail()
+        loadDetail(); loadFoods()
+    }
+
+    private fun loadFoods() {
+        val i = item ?: return; val k = foodKind
+        foods = null; foodsError = null
+        Thread {
+            for (net in listOf(false, true)) {
+                if (net && Net.offline) break
+                val r = runCatching { EatFinder.near(applicationContext, i, k, net) }
+                val e = r.exceptionOrNull()?.let { DebugLog.error("hike: places to eat not read", it); ErrText.plain(it) }
+                runOnUiThread { if (!isDestroyed && item === i && foodKind == k) { r.getOrNull()?.let { foods = it }; foodsError = e; draw() } }
+                // once more with the network when a place of the note isn't on the map yet
+                if (r.getOrNull()?.all { it.drive != null } == true) break
+            }
+        }.start()
     }
 
     /** The days to choose from: the stop's own on a trip, else this weekend's and the next one's, and today. */
@@ -350,15 +385,133 @@ class HikesActivity : Activity() {
         ui.smallButtons(c, listOfNotNull(Triple("Drive there", true, { HikeUi.open(this, Hikes.mapsUrl(i.start.takeIf { !i.approx }, HikeUi.mapsName(h), null, null)) }),
             HikeStore.isSaved(this, h).let { s -> Triple(if (s) "Saved ✓" else "Save", false, { HikeStore.setSaved(this, h.copy(start = i.start ?: h.start), !s); draw() }) },
             h.link?.let { l -> Triple(if (l.contains("alltrails", true)) "AllTrails" else "Link", false, { runCatching { startActivity(WidgetRenderer.browserIntent(this, l)) }.onFailure { ui.toast("No browser found") }; Unit }) }))
+        foodCard(i)
         day(i, b)
         shade(i)
         pairs(i)
+        HikeDone.card(this, col, h) { draw() }
         i.start?.takeIf { !i.approx }?.let { at ->
             ui.text(col, "Where people hike: Strava heatmap ›", 13f, GymColors.LINK, top = 10).setOnClickListener {
                 runCatching { startActivity(WidgetRenderer.browserIntent(this, RGeo.heatmapUrl(at.lat, at.lon, 14, "Hike"))) }.onFailure { ui.toast("No browser found") }
             }
         }
         credit(h.rating != null)
+    }
+
+    // ================================================================ food
+
+    private fun asStop(n: Eats.Near) = n.eat.at?.let { Hikes.Fun(n.eat.name, "Food", it, n.drive?.meters ?: 0.0) }
+
+    /** Near the end of the hike: a tap puts a place in your day, holding opens it. */
+    private fun foodCard(i: Hikes.Item) {
+        val c = ui.card(col)
+        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+        r.addView(TextView(this).apply { text = "Food after the hike"; textSize = Ui.LEAD; setTextColor(GymColors.TEXT); typeface = android.graphics.Typeface.create("sans-serif-medium", 0) }, LinearLayout.LayoutParams(0, -2, 1f))
+        r.addView(TextView(this).apply { text = "See all ›"; textSize = Ui.BODY_S; setTextColor(GymColors.LINK); setPadding(ui.dp(12), ui.dp(6), 0, ui.dp(6)); setOnClickListener { foodHike = i; foodAt = null; tabKind = foodKind; tab = Tab.FOOD; close() } })
+        c.addView(r)
+        val f = FlowRow(this, ui.dp(6)); for (k in Eats.Kind.entries) f.addView(ui.chip(k.label, k == foodKind) { foodKind = k; loadFoods(); draw() })
+        ui.addView(c, f, top = 6)
+        val l = foods
+        when {
+            i.start == null || i.approx -> { ui.text(c, "Its exact start isn't on the map, so only the place from your note can show.", 13f, GymColors.DIM, top = 6); l.orEmpty().forEach { n -> EatsUi.row(ui, c, n, null, 0) { EatsUi.sheet(this, n, null) } } }
+            l == null -> ui.text(c, foodsError?.let { "Couldn't read the map: $it" } ?: if (Net.offline) "No connection, and these places aren't on this phone yet." else "Reading the map…", 13f, GymColors.DIM, top = 6)
+            l.isEmpty() -> ui.text(c, "No ${foodKind.label.lowercase().replace("indian", "Indian").let { if (foodKind == Eats.Kind.ANY) "" else "$it " }}places on the map within ${RouteProfile.miKm(foodKind.radiusM.toDouble())}. Try another kind.", 13f, GymColors.DIM, top = 6)
+            else -> {
+                for (n in l.take(4)) {
+                    val s = asStop(n); val on = s != null && stop?.name == s.name
+                    EatsUi.row(ui, c, n, if (on) "in your day ✓" else if (s != null) "add ›" else "open ›", if (on) GymColors.GOOD else GymColors.LINK) {
+                        if (s == null) EatsUi.sheet(this, n, null) else { if (on) stop = null else { stop = s; stopMin = 60 }; draw() }
+                    }.setOnLongClickListener { EatsUi.sheet(this, n, null); true }
+                }
+                ui.text(c, "Tap to add it to your day (one stop per day). Hold for its phone, hours and reviews. Places without ★ are from OpenStreetMap.", 12f, GymColors.FAINT, top = 6)
+            }
+        }
+    }
+
+    /** Food (the tab): near you, in a trip town, at a hike or anywhere; the note's picks with ratings, then more from the map. */
+    private fun food() {
+        val now = HikeFinder.baseOn(this, LocalDate.now()); val home = HikeFinder.home(this)
+        val h = foodHike
+        val b = if (h != null) null else foodAt ?: now
+        ui.text(col, "Where", 12.5f, GymColors.DIM, top = 10)
+        val towns = (listOfNotNull(now) + HikeFinder.stops(this) + listOfNotNull(home)).distinctBy { it.name }
+        flow(listOf(ui.chip("Near me ◎", b?.name == "Where you are") { live() }) +
+            towns.map { t -> ui.chip((if (t.home) "Home" else t.name) + if (t.name == now?.name && !t.home) " · now" else "", b?.name == t.name) { foodAt = t; foodHike = null; allPicks = false; draw() } } +
+            listOfNotNull(b?.takeIf { x -> x.name != "Where you are" && towns.none { it.name == x.name } }?.let { x -> ui.chip(x.name, true) {} }) +
+            ui.chip(h?.hike?.name ?: "A hike…", h != null) { pickHike() } + ui.chip("Other place…", false) { otherPlace() })
+        flow(Eats.Kind.entries.map { k -> ui.chip(k.label, k == tabKind) { tabKind = k; draw() } })
+        val sort = HikeStore.foodSort(this)
+        ui.text(col, "Sort: ${sort.label} ▾", 14f, GymColors.LINK, bold = true, top = 10).setOnClickListener {
+            val all = Eats.Sort.entries
+            AlertDialog.Builder(this).setTitle("Sort by").setSingleChoiceItems(all.map { it.label }.toTypedArray(), all.indexOf(sort)) { d, n -> HikeStore.setFoodSort(this, all[n]); d.dismiss(); draw() }.show()
+        }
+        val at = h?.start ?: b?.at
+        if (at == null) { ui.text(ui.card(col), if (h != null) "This hike's start isn't on the map yet. Choose another place." else "Choose a place above.", 14f, GymColors.DIM); usual(); return }
+        val places = HikeStore.note(this).places.filter { !it.gym }
+        val from = if (h != null) Eats.forTown(places, h.hike.base, false) else if (b?.name == "Where you are" || b?.exact == false && towns.none { it.name == b.name }) places else Eats.forTown(places, b!!.name, false)
+        val key = "${tabKind.name}|${RGeo.fmt3(at.lat)}|${RGeo.fmt3(at.lon)}"
+        val far = from === places || h != null
+        val picks = Eats.sort((listOfNotNull(h?.let { EatFinder.forHike(this, it, places) }) + EatFinder.placed(this, from.filter { tabKind.ok(it) }, at, false)).distinctBy { it.eat.name + it.eat.area }
+            .filter { !far || (it.drive?.minutes ?: if (h != null) 0 else 99) <= 45 }, sort)
+        val add: (Eats.Near) -> (() -> Unit)? = { n -> val s = asStop(n); if (h == null || s == null) null else ({ open(h, base ?: now ?: home!!); stop = s; stopMin = 60; draw(); ui.toast("${s.name} is in your day") }) }
+        val c = ui.card(col)
+        ui.text(c, "Picked for you", Ui.LEAD, bold = true)
+        ui.text(c, "From your Hikes note, with ratings", 12.5f, GymColors.FAINT)
+        if (picks.isEmpty()) ui.text(c, "None listed here for ${tabKind.label}. Ask Claude to look some up for this place.", 13f, GymColors.DIM, top = 6)
+        for (n in if (allPicks) picks else picks.take(3)) EatsUi.row(ui, c, n, null, 0) { EatsUi.sheet(this, n, add(n)) }
+        if (picks.size > 3) ui.text(c, if (allPicks) "Fewer ›" else "All ${picks.size} ›", 14f, GymColors.LINK, top = 6).setOnClickListener { allPicks = !allPicks; draw() }
+        val m = ui.card(col)
+        ui.text(m, "More on the map", Ui.LEAD, bold = true)
+        ui.text(m, "From OpenStreetMap, no ratings · within ${RouteProfile.miKm(tabKind.radiusM.toDouble())}", 12.5f, GymColors.FAINT)
+        val more = onMap[key]?.filter { x -> picks.none { Eats.same(it.eat, x.eat) } }?.sortedBy { it.drive?.meters ?: 1e9 }
+        when {
+            more == null && mapError[key] != null -> { ui.text(m, "Couldn't read the map: ${mapError[key]}", 13f, GymColors.WARN, top = 6); ui.button(m, "Try again") { mapError.remove(key); draw() } }
+            more == null -> ui.text(m, if (Net.offline) "No connection, and this place isn't on this phone yet." else "Reading the map…", 13f, GymColors.DIM, top = 6)
+            more.isEmpty() -> ui.text(m, "Nothing more here.", 13f, GymColors.DIM, top = 6)
+            else -> for (n in more.take(15)) EatsUi.row(ui, m, n, "Maps ›", GymColors.LINK) { EatsUi.sheet(this, n, add(n)) }
+        }
+        ui.text(col, "Tap a place to call, drive there" + (if (h != null) " or add it to your day" else "") + ". Check opening hours in Google Maps. Drive times are about, without traffic. Places: © OpenStreetMap contributors.", 12f, GymColors.FAINT, top = 8)
+        usual()
+        if (mapError[key] == null && (onMap[key] == null || picks.any { it.drive == null }) && RouteStore.due("foodtab|$key", if (onMap[key] == null) 3_000L else 60_000L)) loadMap(key, at, from.filter { tabKind.ok(it) })
+    }
+
+    private fun loadMap(key: String, at: LL, own: List<Eat>) {
+        val k = tabKind; val app = applicationContext
+        Thread {
+            var err: String? = null; var got: List<Eats.Near>? = null
+            for (net in listOf(false, true)) {
+                if (net && Net.offline) break
+                got = runCatching { EatFinder.onMap(app, at, k, net) }.onFailure { DebugLog.error("food: map not read", it); err = ErrText.plain(it) }.getOrNull()
+                if (got != null) break
+            }
+            fun tell() = runOnUiThread { if (!isDestroyed && item == null && tab == Tab.FOOD) draw() }
+            runOnUiThread { if (got != null) onMap[key] = got else err?.let { mapError[key] = it } }
+            tell()
+            if (!Net.offline && runCatching { EatFinder.placed(app, own, at, false).any { it.drive == null } && EatFinder.placed(app, own, at, true).any { it.drive != null } }.getOrDefault(false)) tell()
+        }.start()
+    }
+
+    /** "Your usual food: Indian first · change ›". */
+    private fun usual() {
+        val k = HikeStore.food(this)
+        ui.text(col, "Your usual food: ${k.label} first · change ›", 14f, GymColors.LINK, top = 10).setOnClickListener {
+            val all = Eats.Kind.entries
+            AlertDialog.Builder(this).setTitle("Your usual food").setSingleChoiceItems(all.map { it.label }.toTypedArray(), all.indexOf(k)) { d, n -> HikeStore.setFood(this, all[n]); tabKind = all[n]; d.dismiss(); draw() }.show()
+        }
+        ui.text(col, "Set once: every hike's food starts with it.", 12f, GymColors.FAINT, top = 2)
+    }
+
+    /** Food at a hike: your saved ones and the ones listed for this weekend and your trip, when their start is known. */
+    private fun pickHike() {
+        val b = weekendBase()
+        val l = (HikeStore.saved(this) + HikeStore.note(this).hikes).distinctBy { it.id }.mapNotNull { h ->
+            val at = HikeFinder.locate(this, h, null, false) ?: return@mapNotNull null
+            Hikes.Item(h, at.first, b?.let { Hikes.about(it.at, at.first) }, true, at.second)
+        }.filter { !it.approx }.sortedBy { it.drive?.meters ?: 1e9 }
+        if (l.isEmpty()) { ui.toast("No hike with a known start yet"); return }
+        AlertDialog.Builder(this).setTitle("Food near which hike?").setItems(l.map { it.hike.name + (it.hike.where ?: it.hike.base).let { w -> if (w == Hikes.HOME) "" else " · $w" } }.toTypedArray()) { _, n ->
+            foodHike = l[n]; foodAt = null; base = b; allPicks = false; draw()
+        }.show()
     }
 
     private fun setRow(box: LinearLayout, t: String, v: String, tap: () -> Unit) {

@@ -359,6 +359,7 @@ object LongRunNotify {
         if (askAction) b.addAction(android.app.Notification.Action.Builder(null, "Carbs & RPE", pi(id * 10 + 1, log)).build())
         if (id == REPORT_ID) b.addAction(android.app.Notification.Action.Builder(null, "Report", pi(id * 10 + 2, Intent(workout))).build())
         nm.notify(id, b.build())
+        NotifyLog.add(ctx, id, title, text, if (id == REPORT_ID) workout else log)
         DebugLog.decision(ctx, "long-run notice $id for ${r.id}: $title")
     }
 }

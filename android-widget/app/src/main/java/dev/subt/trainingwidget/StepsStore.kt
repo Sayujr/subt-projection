@@ -16,6 +16,7 @@ object StepsStore {
     private const val HISTORY_YEARS = 6L
     private const val K_RUNS = "run_days"
     private const val K_COUNT_RUN = "count_run_day"
+    private const val K_SPLIT = "runs_split"
     /** The whole history was read once (a successful full read before this flag existed counts too). */
     private const val K_BACKFILL = "backfill_done"
     private const val K_BACKFILL_TRY = "backfill_tried_at"
@@ -103,7 +104,9 @@ object StepsStore {
             val from = recentFrom(today, syncedAt(ctx))
             merge(ctx, api.fetchSteps(from, today))
             sp(ctx).edit().putLong(K_SYNCED_AT, System.currentTimeMillis()).apply()
-            syncRuns(ctx, api, from, today)
+            // once: the last year's runs again, so runs past midnight are shared between their two days
+            if (!sp(ctx).getBoolean(K_SPLIT, false)) { if (syncRuns(ctx, api, today.minusYears(1), today)) sp(ctx).edit().putBoolean(K_SPLIT, true).apply() }
+            else syncRuns(ctx, api, from, today)
         }
     }
 
@@ -121,14 +124,16 @@ object StepsStore {
     }
 
     /** Reads the runs of [from]..[to] from intervals.icu (read-only) and replaces the stored days of that range. A failed read keeps what was stored. */
-    private fun syncRuns(ctx: Context, api: IcuApi, from: LocalDate, to: LocalDate) {
-        runCatching {
+    private fun syncRuns(ctx: Context, api: IcuApi, from: LocalDate, to: LocalDate): Boolean {
+        return runCatching {
             // the refresh's own activity list when it covers these days (no second read), else intervals.icu
-            val acts = RefreshShared.activities(ctx, from, to) ?: api.fetchActivitiesRaw(from, to)
-            val runs = acts.mapNotNull { NonRunSteps.fromActivity(it) }
+            // one day earlier too: a run that crosses midnight into [from] counts there
+            val early = from.minusDays(1)
+            val acts = RefreshShared.activities(ctx, early, to) ?: api.fetchActivitiesRaw(early, to)
+            val runs = acts.flatMap { NonRunSteps.daysOf(it) }
             val m = NonRunSteps.replaceRange(runDays(ctx), from, to, NonRunSteps.perDay(runs))
             sp(ctx).edit().putString(K_RUNS, NonRunSteps.toJson(m)).apply()
-        }.onFailure { DebugLog.error("run steps sync failed", it) }
+        }.onFailure { DebugLog.error("run steps sync failed", it) }.isSuccess
     }
 
     /** Non-running steps of every day with a count. */

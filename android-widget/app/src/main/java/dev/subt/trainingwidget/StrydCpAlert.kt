@@ -102,7 +102,7 @@ object StrydCpAlert {
             .addAction(android.app.Notification.Action.Builder(null, "Open Fitness", open).build())
             .addAction(android.app.Notification.Action.Builder(null, "Dismiss", NotifyDismissReceiver.pending(ctx, NOTIFY_ID)).build())
             .build()
-        return runCatching { nm.notify(NOTIFY_ID, n) }.isSuccess
+        return runCatching { nm.notify(NOTIFY_ID, n) }.onSuccess { NotifyLog.add(ctx, NOTIFY_ID, title, text, fitness) }.isSuccess
     }
 }
 

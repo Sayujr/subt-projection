@@ -78,6 +78,6 @@ object MechMonthlyNotify {
             .addAction(android.app.Notification.Action.Builder(null, "Open report", open).build())
             .addAction(android.app.Notification.Action.Builder(null, "Share", share).build())
             .build()
-        return runCatching { nm.notify(NOTIFY_ID, n) }.isSuccess
+        return runCatching { nm.notify(NOTIFY_ID, n) }.onSuccess { NotifyLog.add(ctx, NOTIFY_ID, title, text, report) }.isSuccess
     }
 }

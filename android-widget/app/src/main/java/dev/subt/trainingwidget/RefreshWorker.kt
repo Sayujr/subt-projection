@@ -129,12 +129,13 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                 Prefs.setError(ctx, "check API key")
             } catch (e: Exception) {
                 ErrText.log("worker refresh failed", e)
-                Prefs.setError(ctx, "offline")
+                Prefs.setError(ctx, TodayRefresh.kind(e))
             }
         }
         // Travel mode (the itinerary note, the place run windows follow) and step counts: read-only on intervals.icu
         runCatching { TravelStore.sync(ctx, creds, force = force) }.onFailure { DebugLog.error("travel sync failed", it) }
         if (creds != null) runCatching { HikeStore.sync(ctx, creds, force) }.onFailure { DebugLog.error("hikes note not read", it) }
+        if (creds != null) runCatching { HikeDone.sync(ctx, creds, force) }.onFailure { DebugLog.error("recorded hikes not read", it) }
         if (creds != null) runCatching { StepsStore.sync(ctx, creds) }.onFailure { DebugLog.error("steps sync failed", it) }
         healthConnect(ctx, force)
         // walks from steps of the last 7 days: their activities and planned runs, read only, only while a day may be due

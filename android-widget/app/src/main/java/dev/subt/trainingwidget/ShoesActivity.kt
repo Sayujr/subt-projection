@@ -135,7 +135,7 @@ object ShoesNotify {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = android.app.Notification.Builder(ctx, Notifier.channelFor(NOTIFY_ID)).setSmallIcon(R.drawable.ic_notify).setContentTitle(title).setContentText(text)
             .setStyle(android.app.Notification.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true).build()
-        return runCatching { nm.notify(NOTIFY_ID, n) }.isSuccess
+        return runCatching { nm.notify(NOTIFY_ID, n) }.onSuccess { NotifyLog.add(ctx, NOTIFY_ID, title, text, ShoesActivity.intent(ctx, gearId)) }.isSuccess
     }
 }
 

@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Busy times from the phone's calendar: read only, asked for when you switch it on, nothing leaves the phone -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!-- Wattson: Stryd and Polar H10 over Bluetooth, the live run service, Talk to coach -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
@@ -553,6 +555,7 @@
         <activity android:name=".RouteMapActivity" android:exported="false" />
         <activity android:name=".RoutePhotoActivity" android:exported="false" />
         <activity android:name=".HikesActivity" android:exported="false" />
+        <activity android:name=".NoticesActivity" android:exported="false" />
         <activity android:name=".MechanicsActivity" android:exported="false" />
         <activity android:name=".ShoesActivity" android:exported="false" />
         <activity android:name=".BackupActivity" android:exported="false" />

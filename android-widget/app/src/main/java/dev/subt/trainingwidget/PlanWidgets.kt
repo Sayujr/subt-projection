@@ -966,7 +966,7 @@ object PlanWidgets {
         set(v, R.id.pw_route1, b.name, TEXT)
         set(v, R.id.pw_route2, PlanMore.routeDist(b.outM, b.kindWord), DIM)
         set(v, R.id.pw_route3, if (b.night) null else PlanMore.shadeShort(b.byHour), GREEN)
-        set(v, R.id.pw_route4, b.access.lowercase(Locale.US).ifBlank { null }, DIM)
+        set(v, R.id.pw_route4, FocusText.rest(b.name, b.access).ifEmpty { null }, DIM)
     }
 
     private fun stat(v: RemoteViews, i: Int, label: String, value: String, sub: String, color: Int) {

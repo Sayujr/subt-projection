@@ -348,7 +348,12 @@ object BusyStore {
     fun setBefore(ctx: Context, v: Int) = sp(ctx).edit().putInt(K_BEFORE, v.coerceIn(0, 60)).apply()
     fun setAfter(ctx: Context, v: Int) = sp(ctx).edit().putInt(K_AFTER, v.coerceIn(0, 60)).apply()
 
-    fun blocksOn(ctx: Context, d: LocalDate): List<BusyBlock> = BusyTimes.blocksOn(load(ctx), d)
+    /** The times you added and, when switched on, the events of the phone's calendar ([CalBusy]). */
+    fun blocksOn(ctx: Context, d: LocalDate): List<BusyBlock> {
+        val cal = CalBusy.blocksOn(ctx, d)
+        val own = BusyTimes.blocksOn(load(ctx), d)
+        return if (cal.isEmpty()) own else (own + cal).distinctBy { it.startMin to it.endMin }.sortedBy { it.startMin }
+    }
 
     /** [p] trimmed around that day's busy times (unchanged when there are none, or anything goes wrong). */
     fun apply(ctx: Context, p: Weather.DayPlan, nowSec: Long?): Weather.DayPlan = runCatching {

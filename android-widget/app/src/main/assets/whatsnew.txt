@@ -1,3 +1,17 @@
+- Today: pull down to update. While you travel there is also ⟳ with the time of the last update at the top. If an update failed, tap ⚠ to see why and what to do.
+- Today: a bell at the top opens your last 30 notifications, with time and text. Tap one to open its page.
+- "Focus" is now called "Travel view". Turning it off shows Undo, and "Back to travel view" stays at the top of Today while it is off.
+- Hikes: a Food tab. Near you (only when you tap it), in your trip towns, at a hike or anywhere else; Indian, kid-friendly, vegetarian, any or coffee. Places from your Hikes note have ratings, more come from OpenStreetMap without ratings.
+- Hikes: each hike shows where to eat after it, and "Food after the hike" on its page puts a place in your day. Your usual food comes first; change it at the bottom of the Food tab.
+- Hikes you did: marked by themselves when you record one as "Hike", or by you. Rate it with stars, "Kids liked it" and "Would do again". The rating stays on the phone unless you add it to intervals.icu (it asks first, with undo).
+- Travel view: gyms near your stay at the bottom, from your Hikes note.
+- Travel view: the steps ring shows both averages, all steps and without runs. A run past midnight now takes its steps from both days, not only the first.
+- Calendar: four weeks ahead. Tap the month name to jump to a date; Today brings you back.
+- Busy times: events from your phone's calendar can fill in by themselves (Settings › Busy times). All-day events don't count, and you can tap one to ignore it. They stay on this phone.
+- Today after 22:00: tomorrow in one line, with the run, its best time and the gym. Not while you travel.
+- App icon: hold it for Workout, Gym, Calendar and Week. Choose your own four in Settings.
+- Quiet hours: set the start and end yourself in Settings. Bedtime reminders use 24-hour time.
+- Run window: the page names the place it is for. Workout page: "Try again" when it doesn't load.
 - Hikes (☰ More › Hikes): hikes for this weekend, for each town of your trip, and the ones you saved. Every hike shows the drive time and distance, up to 2 hours away. Further away needs a better rating; you can change that rule on the page.
 - Ratings, reviews and closures come from AllTrails through a note called "Hikes" in intervals.icu, which Claude can fill for you. Without one, you see named trails from OpenStreetMap, without ratings.
 - Pick by kids, stroller, short, shade, waterfall, beach or no closures, and sort by worth the drive, closest, best rated, kids, shade or shortest.

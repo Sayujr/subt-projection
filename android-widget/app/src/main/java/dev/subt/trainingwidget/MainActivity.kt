@@ -147,8 +147,11 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.open_settings).setOnClickListener {
             startActivity(Intent(this, SetupActivity::class.java))
         }
+        findViewById<View>(R.id.open_notices).setOnClickListener { startActivity(Intent(this, NoticesActivity::class.java)) }
 
         buildTabs()
+        // the menu on the app's icon (Settings › Home screen)
+        applicationContext.let { app -> Thread { IconMenu.publish(app) }.start() }
 
         if (Prefs.credentials(this) == null) {
             startActivity(Intent(this, SetupActivity::class.java))
@@ -178,6 +181,7 @@ class MainActivity : Activity() {
             racePast = false
             raceIndex = Prefs.snapshot(this)?.races.orEmpty().filter { it.date >= LocalDate.now().toString() }.indexOfFirst { it.date == d }.coerceAtLeast(0)
         }
+        if (pendingScroll == OPEN_WORKOUT) { openWorkout = true; pendingScroll = null }
         if (t == Tab.STREAKS && pendingScroll == SCROLL_STEPS) { stepsOpen = true; calendarOpen = false; pendingScroll = null }
         return true
     }
@@ -189,11 +193,26 @@ class MainActivity : Activity() {
         const val SCROLL_RW7 = "rw7"
         /** With EXTRA_TAB = "STREAKS": opens Streaks › Steps. */
         const val SCROLL_STEPS = "steps"
+        /** With EXTRA_TAB = "HOME": opens today's workout (the menu on the app's icon). */
+        const val OPEN_WORKOUT = "workout"
         /** With EXTRA_TAB = "RACE": the race's date, to open that race. */
         const val EXTRA_RACE = "race_date"
     }
 
     private var pendingScroll: String? = null
+    private var openWorkout = false
+
+    /** Today's workout: the run still to do, else the one done, else the first session; done ones open their page, planned ones their sheet. */
+    private fun openTodaysWorkout() {
+        val l = Prefs.snapshot(this)?.workouts.orEmpty().filter { it.date.isEmpty() || it.date == LocalDate.now().toString() }
+        val runs = l.filter { it.type.contains("Run", ignoreCase = true) }
+        val w = runs.firstOrNull { it.activityId == null } ?: runs.firstOrNull() ?: l.firstOrNull()
+        when {
+            w == null -> android.widget.Toast.makeText(this, "No workout today", android.widget.Toast.LENGTH_LONG).show()
+            w.activityId != null -> GymRoute.open(this, w)
+            else -> SessionSheet.show(this, w) { content.post { drawContent() } }
+        }
+    }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -218,6 +237,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         getSharedPreferences("training_widget", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(prefsListener)
+        QuietHours.load(this)   // a restored backup or a change in Settings
         DailyRefresh.ensure(this)
         runCatching { LtWatch.toastIfNew(this) }
         val snap = Prefs.snapshot(this)
@@ -353,7 +373,25 @@ class MainActivity : Activity() {
         findViewById<TextView>(R.id.screen_title).text = tab.title
         buildChips()
         content.post { drawContent() }
+        if (openWorkout) { openWorkout = false; content.post { if (!isFinishing) runCatching { openTodaysWorkout() }.onFailure { DebugLog.error("today's workout not opened", it) } } }
     }
+
+    /** The bell on Today, and in the travel view the last update's time with ⟳ (tap: update; with ⚠: why it failed). */
+    private fun drawTop(focus: Boolean) {
+        findViewById<View>(R.id.open_notices).visibility = if (tab == Tab.HOME) View.VISIBLE else View.GONE
+        findViewById<TextView>(R.id.update_now).apply {
+            visibility = if (tab == Tab.HOME && focus && Prefs.credentials(this@MainActivity) != null) View.VISIBLE else View.GONE
+            val failed = Prefs.error(this@MainActivity) != null && !Prefs.isRefreshing(this@MainActivity)
+            val t = Prefs.snapshot(this@MainActivity)?.let { WidgetRenderer.time(this@MainActivity, it.fetchedAt) }
+            text = when { Prefs.isRefreshing(this@MainActivity) -> "updating…"; failed -> "⚠ ${t ?: "not updated"}"; else -> "⟳ ${t ?: "update"}" }
+            setTextColor(if (failed) GymColors.WARN else GymColors.DIM)
+            contentDescription = if (failed) "Last update failed: why" else "Update now"
+            setOnClickListener { if (failed) TodayRefresh.explain(this@MainActivity) else { TodayRefresh.start(this@MainActivity, false); redrawAfterRefresh() } }
+        }
+    }
+
+    /** "Updating" ends by itself after a minute even if the update was killed: draw once more then. */
+    private fun redrawAfterRefresh() { content.postDelayed({ if (tab == Tab.HOME) drawContent() }, 61_000) }
 
     // ---------------------------------------------------------------- chips
 
@@ -568,9 +606,11 @@ class MainActivity : Activity() {
     /** Scrollable page; keeps the scroll position when the same screen is redrawn. */
     private fun scrollPage(key: String, fill: (LinearLayout) -> Unit): ScrollView {
         val prev = (content.getChildAt(0) as? ScrollView)?.takeIf { it.tag == key }?.scrollY ?: 0
-        val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false; tag = key }
+        val pull = if (key == "home" && Prefs.credentials(this) != null) PullScroll(this) { TodayRefresh.start(this, true); redrawAfterRefresh() } else null
+        val sv = (pull ?: ScrollView(this)).apply { isVerticalScrollBarEnabled = false; tag = key }
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(16)) }
         sv.addView(col)
+        pull?.busy = TodayRefresh.pulled(this)
         fill(col)
         if (prev > 0) sv.post { sv.scrollTo(0, prev) }
         return sv
@@ -1261,6 +1301,7 @@ class MainActivity : Activity() {
             hDp = (resources.displayMetrics.heightPixels / d).roundToInt() - 200
         }
         layoutRetries = 0
+        drawTop(tab == Tab.HOME && TravelUi.focusActive(this))
         if (tab == Tab.WEEK) {
             if (buildOpen) drawBuild(wDp) else drawWeek(wDp, hDp)
             return
@@ -1297,6 +1338,7 @@ class MainActivity : Activity() {
                     val groups = LinkedHashMap<String, IntRange>()
                     if (!focus) for (key in HomeOrder.load(this)) { val from = col.childCount; when (key) {
                         "verdict" -> screens.verdictCard(col)
+                        "tomorrow" -> runCatching { TomorrowLine.card(this, col) }.onFailure { DebugLog.error("tomorrow line", it) }
                         "habits" -> runCatching { HabitsUi.todayCard(this, col) { content.post { drawContent() } } }.onFailure { DebugLog.error("habits card", it) }
                         "window" -> {
                             runCatching { screens.runWindowCard(col) }
@@ -1320,6 +1362,8 @@ class MainActivity : Activity() {
                             } else {
                             applyInto(col, WidgetRenderer.buildFull(this, WidgetRenderer.APP_ID, wDp, chartH, inApp = true), dp(chartH))
                             col.getChildAt(col.childCount - 1)?.let { card ->
+                                // ⚠ beside the time: tap for why the last update failed
+                                if (Prefs.error(this) != null && !Prefs.isRefreshing(this)) card.findViewById<View>(R.id.updated)?.setOnClickListener { TodayRefresh.explain(this) }
                                 enableScrub(card, if (wiPages.isNotEmpty()) wi.swipeDetector(0, wiPages.size) else null)
                                 if (wiPages.isNotEmpty()) wi.dots(col, 0, wiPages.size)
                                 // Today's done workouts open their detail screen

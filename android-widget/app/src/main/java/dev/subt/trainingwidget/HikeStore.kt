@@ -69,6 +69,12 @@ object HikeStore {
     fun extra(ctx: Context): Int = sp(ctx).getInt("extra", 30)
     fun setExtra(ctx: Context, m: Int) = sp(ctx).edit().putInt("extra", m).apply()
 
+    /** What you usually eat: a hike's food shows this kind first. */
+    fun food(ctx: Context): Eats.Kind = Eats.Kind.entries.firstOrNull { it.name == sp(ctx).getString("food", null) } ?: Eats.Kind.INDIAN
+    fun setFood(ctx: Context, k: Eats.Kind) = sp(ctx).edit().putString("food", k.name).apply()
+    fun foodSort(ctx: Context): Eats.Sort = Eats.Sort.entries.firstOrNull { it.name == sp(ctx).getString("food_sort", null) } ?: Eats.Sort.RATED
+    fun setFoodSort(ctx: Context, s: Eats.Sort) = sp(ctx).edit().putString("food_sort", s.name).apply()
+
     fun todayRule(ctx: Context): Hikes.TodayRule = Hikes.TodayRule(sp(ctx).getBoolean("today_trip", true), sp(ctx).getBoolean("today_every", false),
         sp(ctx).getString("today_once", "")!!.split(',').mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.toSet(), note(ctx).today)
     fun setTrip(ctx: Context, on: Boolean) = sp(ctx).edit().putBoolean("today_trip", on).apply()
@@ -124,7 +130,7 @@ object HikeFinder {
     // ---------------------------------------------------------------- where it starts, and the drive
 
     /** The start on the map: given in the note, else found by the hike's name and town. The second is true when it was only found by its town's or park's name. */
-    private fun locate(ctx: Context, h: Hike, near: LL?, net: Boolean): Pair<LL, Boolean>? {
+    fun locate(ctx: Context, h: Hike, near: LL?, net: Boolean): Pair<LL, Boolean>? {
         h.start?.let { return it to false }
         val area = h.where ?: h.base.takeIf { it != Hikes.HOME } ?: return null
         val key = "hikeloc|${h.name}|$area".lowercase()

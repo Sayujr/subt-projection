@@ -47,7 +47,7 @@ object NonRunUi {
     fun ring(a: Activity, v: StepsStore.View): FocusRings.Ring {
         val target = StepsStore.forTargets(a, v.steps)
         val avg = Steps.pace(target, v.today, java.time.LocalTime.now().hour).avg.toInt()
-        return FocusRings.steps(target[v.today] ?: 0, avg)
+        return FocusRings.steps(target[v.today] ?: 0, avg, allAvg = v.pace.avg.toInt())
     }
 
     /** Streaks › Steps: the 7k non-running streak, today's steps minus run steps, the last 14 days of non-running steps, and the switch. */

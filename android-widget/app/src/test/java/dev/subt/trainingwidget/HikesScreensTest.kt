@@ -51,12 +51,23 @@ class HikesScreensTest {
         HikeStore.saveNotes(ctx, listOf("""
             updated: ${today.minusDays(2)}
             # Home
-            Lake Loop | 4.7 | 5400 reviews | 2.4 mi | 260 ft | 70 min | loop | kids, stroller, forest | start 40.12,-105.0 | https://www.alltrails.com/trail/lake-loop
+            Lake Loop | 4.7 | 5400 reviews | 2.4 mi | 260 ft | 70 min | loop | kids, stroller, forest | eat: Curry House A Old Town (Indian 4.6) | start 40.12,-105.0 | https://www.alltrails.com/trail/lake-loop
             Falls Canyon Trail | 4.8 | 2310 reviews | 5.2 mi | 1240 ft | 2h30 | out & back | kids, waterfall | start 40.75,-105.2
             Cove Trail | 4.6 | 1120 reviews | 3.1 mi | 180 ft | 80 min | loop | kids, beach | start 40.2,-105.2 | closed: part of the trail
             Dry Ridge | 4.1 | 90 reviews | 4.0 mi | 700 ft | 2h00 | loop | start 40.05,-105.1
+
+            Food (ratings looked up; check hours first)
+            Curry House A, Old Town: Indian, family-owned, 4.6 from about 1,200 reviews
+            Dosa Place B, North Side: South Indian, vegetarian, 4.4 from about 430 reviews
+            Bean Corner, Old Town: coffee, 4.7 from about 90 reviews
+
             # Town A
             Observatory Loop | 4.8 | 3000 reviews | 2.6 mi | 300 ft | 80 min | loop | stroller | start 41.03,-105.0
+
+            Gyms (check prices first)
+            Gym A, downtown: squat racks, day pass about ${'$'}20
+            Gym B, waterfront: squat rack, bumper plates
+
             # Town B
             Canyon Walk | 4.5 | 800 reviews | 3.0 mi | 200 ft | 90 min | loop | start 42.52,-105.0
             # On the road
@@ -65,6 +76,12 @@ class HikesScreensTest {
         fun el(la: Double, lo: Double, vararg t: Pair<String, String>) = JSONObject().put("type", "node").put("lat", la).put("lon", lo).put("tags", JSONObject(t.toMap()))
         RouteStore.cachePut(ctx, "hikefun|${RGeo.fmt3(lake.lat)}|${RGeo.fmt3(lake.lon)}", JSONObject().put("elements", JSONArray().put(el(40.13, -105.0, "name" to "Big playground", "leisure" to "playground"))
             .put(el(40.14, -105.01, "name" to "Steam railway", "railway" to "station"))).toString())
+        // places to eat: two of the note found on the map, and two more near the hike and near home
+        RouteStore.cachePut(ctx, "eatloc|curry house a, old town", "40.14,-105.0"); RouteStore.cachePut(ctx, "eatloc|dosa place b, north side", "40.16,-105.02")
+        RouteStore.cachePut(ctx, "eatloc|gym a, town a", "41.01,-105.0")
+        for (p in listOf(lake, LL(40.0, -105.0))) RouteStore.cachePut(ctx, "eatosm|INDIAN|${RGeo.fmt3(p.lat)}|${RGeo.fmt3(p.lon)}", JSONObject().put("elements", JSONArray()
+            .put(el(p.lat + 0.03, p.lon, "name" to "Tandoor C", "amenity" to "restaurant", "cuisine" to "indian", "phone" to "+1 555 0100"))
+            .put(el(p.lat + 0.05, p.lon, "name" to "Spice Kitchen D", "amenity" to "restaurant", "cuisine" to "indian", "opening_hours" to "11:30-21:00"))).toString())
         // woods over the trail, and toilets by the start
         val box = RGeo.BBox.around(lake.lat, lake.lon, 1100.0).outward(3)
         RouteStore.cachePut(ctx, "rmap|" + box.key, JSONObject().put("elements", JSONArray()
@@ -146,6 +163,53 @@ class HikesScreensTest {
         c.pause().stop().destroy()
     }
 
+    @Test fun foodTabFoodOnAHikeAndDone() {
+        val c = Robolectric.buildActivity(HikesActivity::class.java, HikesActivity.intent(ctx)).setup()
+        val a = c.get()
+        waitFor("the hikes") { "Lake Loop" in texts(root(a)) }
+        assertTrue("${texts(root(a))}", texts(root(a)).any { it.startsWith("Eat after: Curry House A ★ 4.6 · about ") })
+        tap(a, "Food")
+        waitFor("the map's places") { "Tandoor C" in texts(root(a)) }
+        val t = texts(root(a))
+        assertTrue("$t", "Picked for you" in t && "Curry House A" in t && "Dosa Place B" in t && "Bean Corner" !in t && "More on the map" in t && "Your usual food: Indian first · change ›" in t)
+        shoot(col(a), "hikes_food")
+        tap(a, "Coffee")
+        assertTrue("${texts(root(a))}", "Bean Corner" in texts(root(a)))
+        tap(a, "This weekend")
+        waitFor("the hikes again") { "Lake Loop" in texts(root(a)) }
+        tap(a, "Lake Loop")
+        waitFor("food at the hike") { texts(root(a)).let { "Tandoor C" in it && "add ›" in it } }
+        tap(a, "Curry House A  ★ 4.6")
+        assertTrue("${texts(root(a))}", "in your day ✓" in texts(root(a)) && texts(root(a)).any { it.startsWith("Curry House A · ") })
+        assertTrue("Did you do this one?" in texts(root(a)))
+        // did it: rate it; it stays on the phone
+        HikeDone.put(ctx, Eats.Did(HikeStore.note(ctx).hikes.first { it.name == "Lake Loop" }.id, "Lake Loop", today.minusDays(3)))
+        tap(a, "Coffee"); tap(a, "Indian")
+        waitFor("food at the hike again") { "Tandoor C" in texts(root(a)) }
+        find(root(a)) { it.contentDescription == "4 of 5 stars" }!!.performClick()
+        tap(a, "Kids liked it")
+        assertEquals(4 to true, HikeDone.byHike(ctx).values.single().let { it.stars to it.kids })
+        assertTrue("${texts(root(a))}", "Also in intervals.icu…" in texts(root(a)))
+        shoot(col(a), "hikes_day_food_done")
+        @Suppress("DEPRECATION") a.onBackPressed()
+        waitFor("done on the list") { texts(root(a)).any { it.startsWith("✓ Done ") && it.contains("★★★★☆ · Kids liked it") } }
+        assertTrue(texts(root(a)).let { it.indexOf("Lake Loop") > it.indexOf("Cove Trail") })
+        c.pause().stop().destroy()
+    }
+
+    @Test fun pastNotices() {
+        NotifyLog.clear(ctx)
+        NotifyLog.add(ctx, 1, "Easy run at 07:00", "Best time 07:00 to 08:30", android.content.Intent(ctx, CalendarActivity::class.java))
+        NotifyLog.add(ctx, 2, "Hike this weekend", "Saturday looks dry", null)
+        val c = Robolectric.buildActivity(NoticesActivity::class.java).setup()
+        val a = c.get()
+        assertTrue("${texts(root(a))}", "Hike this weekend" in texts(root(a)))
+        shoot(col(a), "past_notices")
+        tap(a, "Easy run at 07:00")
+        assertEquals(CalendarActivity::class.java.name, shadowOf(a).nextStartedActivity.component?.className)
+        c.pause().stop().destroy()
+    }
+
     @Test fun tripAndCards() {
         TravelStore.saveTrip(ctx, Travel.Trip(listOf(Travel.Stop(today, today.plusDays(2), "Town A, ST", Travel.Kind.HOTEL, lat = 41.0, lon = -105.0),
             Travel.Stop(today.plusDays(3), today.plusDays(4), "Town B, ST", Travel.Kind.HOTEL, lat = 42.5, lon = -105.0)), "paste", "placeholder"))
@@ -166,6 +230,9 @@ class HikesScreensTest {
         waitFor("the cards") { texts(col).let { "Observatory Loop" in it && "Lake Loop" in it } }
         assertTrue("Hikes today" in texts(col) && "Worth a hike" in texts(col))
         shoot(col, "hikes_cards")
+        col.removeAllViews(); EatsUi.gymsCard(b, col) {}
+        assertTrue("${texts(col)}", "Gyms near your stay" in texts(col) && "Gym A" in texts(col) && "Gym B" in texts(col) && texts(col).any { it.startsWith("about ") && it.contains("drive") })
+        shoot(col, "travel_gyms")
         HikeStore.setTrip(ctx, false)
         assertFalse("hikes" in HomeOrder.load(ctx))
     }

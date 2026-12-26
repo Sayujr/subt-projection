@@ -138,11 +138,13 @@ object Eats {
     // ================================================================ did it, and your rating
 
     /** A hike you did. [act]: its activity in intervals.icu, or null when you marked it yourself. [off]: you said it wasn't this one. */
-    data class Did(val hikeId: String, val name: String, val date: java.time.LocalDate, val act: String? = null, val stars: Int = 0, val kids: Boolean = false, val again: Boolean = false, val off: Boolean = false) {
-        fun toJson(): JSONObject = JSONObject().put("i", hikeId).put("n", name).put("d", date.toString()).putOpt("a", act).put("s", stars).put("k", kids).put("g", again).put("o", off)
+    data class Did(val hikeId: String, val name: String, val date: java.time.LocalDate, val act: String? = null, val stars: Int = 0, val kids: Boolean = false, val again: Boolean = false, val off: Boolean = false,
+                   /** The note this app made for the rating, when no activity is linked. */
+                   val note: Long? = null) {
+        fun toJson(): JSONObject = JSONObject().put("i", hikeId).put("n", name).put("d", date.toString()).putOpt("a", act).put("s", stars).put("k", kids).put("g", again).put("o", off).putOpt("t", note)
         val rated: Boolean get() = stars > 0 || kids || again
         companion object {
-            fun fromJson(o: JSONObject): Did? = runCatching { Did(o.getString("i"), o.getString("n"), java.time.LocalDate.parse(o.getString("d")), o.optString("a").ifEmpty { null }, o.optInt("s"), o.optBoolean("k"), o.optBoolean("g"), o.optBoolean("o")) }.getOrNull()
+            fun fromJson(o: JSONObject): Did? = runCatching { Did(o.getString("i"), o.getString("n"), java.time.LocalDate.parse(o.getString("d")), o.optString("a").ifEmpty { null }, o.optInt("s"), o.optBoolean("k"), o.optBoolean("g"), o.optBoolean("o"), o.optLong("t").takeIf { it > 0 }) }.getOrNull()
         }
     }
 

@@ -835,6 +835,26 @@ class IcuApi(private val creds: Credentials) {
         return eventId
     }
 
+    /** A note on one day, after your yes (a hike's rating). Returns the event id. */
+    fun createNote(date: String, name: String, text: String): Long {
+        val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        return JSONObject(sendJson("POST", "/athlete/$ath/events", JSONObject().put("category", "NOTE").put("start_date_local", "${date}T00:00:00").put("name", name).put("description", text))).getLong("id")
+    }
+
+    /** Hikes recorded between [from] and [to]: activity id and day. Read-only. */
+    fun fetchHikes(from: LocalDate, to: LocalDate): List<Pair<String, LocalDate>> {
+        val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        return getArray("/athlete/$ath/activities", mapOf("oldest" to from.toString(), "newest" to to.plusDays(1).toString(), "fields" to "id,type,start_date_local")).objects()
+            .filter { it.optString("type") == "Hike" }.mapNotNull { o -> runCatching { o.getString("id") to LocalDate.parse(o.getString("start_date_local").take(10)) }.getOrNull() }
+    }
+
+    /** Up to about 60 points along an activity's track. Read-only; empty when it has none. */
+    fun fetchTrack(id: String): List<LL> {
+        val a = JSONObject(IcuHttp.request(creds, "GET", "$BASE/activity/${URLEncoder.encode(id, "UTF-8")}/map")).optJSONArray("latlngs") ?: return emptyList()
+        val step = (a.length() / 60).coerceAtLeast(1)
+        return (0 until a.length() step step).mapNotNull { a.optJSONArray(it) }.filter { it.length() >= 2 && !it.isNull(0) }.map { LL(it.getDouble(0), it.getDouble(1)) }
+    }
+
     /**
      * Moves a planned session to [newDate], keeping its time of day from [startLocal]. Only ever called after you
      * confirm an option on the "Fit in a missed session" page.

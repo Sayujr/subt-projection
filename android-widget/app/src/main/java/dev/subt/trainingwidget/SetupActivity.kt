@@ -255,14 +255,14 @@ class SetupActivity : Activity() {
         section("travel", "Travel", BodyClockUi.settingsSub(this), intent?.getStringExtra(EXTRA_OPEN) == "travel", BodyClockUi.settingsViews(this))
         section("tpreview", "Travel mode preview", PreviewStore.sub(this), false, previewViews())
         section("whatif", "What-if pages", "Swipe the Today chart: skip a run, miss days, doubles", false, whatIfViews())
-        section("home", "Home screen", "Order of the cards on Today", false, homeOrderViews())
+        section("home", "Home screen", "Order of the cards on Today, menu on the app's icon", false, homeOrderViews() + iconMenuViews())
         section("wid", "Widgets", if (widgetMode) "This widget's graphs and period" else "Long-press a widget to change it", widgetMode || intent?.getStringExtra(EXTRA_OPEN) == "wid", listOf(galleryLink()) + groups["wid"]!! + planWidgetViews())
         section("coach", "Read-out tone", "Tone of the read-out you take to the Claude app", false, coachViews())
         section("backup", "Backup", BackupAuto.sub(this), false, backupViews())
         val crashes = CrashLog.count(this)
         section("crash", "Crash reports", if (crashes == 0) "No crashes recorded" else "⚠ $crashes recorded, last ${CrashLog.lastTime(this)}", false, crashViews())
         section("dbg", "Debug log", if (DebugLog.isOn(this)) "On until you switch it off" else "Off · records requests and decisions for troubleshooting", false, debugViews())
-        section("not", "Notifications & refresh", if (batteryOk) "Background refresh allowed" else "⚠ Battery saving may block refresh", false, groups["not"]!! + wifiOnlyViews())
+        section("not", "Notifications & refresh", if (batteryOk) "Background refresh allowed" else "⚠ Battery saving may block refresh", false, groups["not"]!! + wifiOnlyViews() + quietViews())
         val upd = Updater.available(this)
         section("update", "App updates", if (upd != null) "⚠ ${upd.name} ready to install (you have ${Updater.currentName(this)})" else "Version ${Updater.currentName(this)}",
             intent?.getStringExtra(EXTRA_OPEN) == "update", updateViews())
@@ -319,7 +319,7 @@ class SetupActivity : Activity() {
         val b = smallButton(if (on) "Exit preview" else "Try travel mode (preview)") {
             if (on) { PreviewStore.exit(this); recreate() } else PreviewUi.pick(this) { recreate() }
         }
-        return listOf(note("Shows the travel Focus view, Routes and the travel widgets as if you were at a stop today (or at your current place), with your real plan, load and steps. Nothing is saved or written, and it switches itself off at midnight. Pick a stop of your saved trip, or Live."), b)
+        return listOf(note("Shows the travel view, Routes and the travel widgets as if you were at a stop today (or at your current place), with your real plan, load and steps. Nothing is saved or written, and it switches itself off at midnight. Pick a stop of your saved trip, or Live."), b)
     }
 
     /** Settings → Widgets: "All widgets ›", the in-app gallery to preview and add every widget. */
@@ -529,6 +529,45 @@ class SetupActivity : Activity() {
         return listOf(box)
     }
 
+    /** Settings › Notifications & refresh: your own quiet hours ([QuietHours]). */
+    private fun quietViews(): List<View> {
+        val box = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        fun set(f: Int, t: Int) { QuietHours.save(this, f, t); runCatching { DailyRefresh.arm(this) } }
+        fun hm(m: Int) = "%02d:%02d".format(m / 60, m % 60)
+        fun draw() {
+            box.removeAllViews()
+            row2(box, "Quiet hours", "No notifications and no background updates in these hours. Bedtime reminders and race morning keep their own times.", !QuietHours.none) { on ->
+                if (on) set(QuietHours.FROM_HOUR * 60, QuietHours.TO_HOUR * 60) else set(0, 0); box.post { draw() }
+            }
+            if (QuietHours.none) return
+            fun pick(at: Int, f: (Int) -> Unit) = android.app.TimePickerDialog(this, { _, h, m -> f(h * 60 + m); draw() }, at / 60, at % 60, true).show()
+            box.addView(smallButton("Start: ${hm(QuietHours.from)}") { pick(QuietHours.from) { set(it, QuietHours.to) } })
+            box.addView(smallButton("End: ${hm(QuietHours.to)}") { pick(QuietHours.to) { set(QuietHours.from, it) } })
+        }
+        draw()
+        return listOf(box)
+    }
+
+    /** Settings › Home screen: the pages in the menu when you hold the app's icon ([IconMenu]). */
+    private fun iconMenuViews(): List<View> {
+        val box = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        val d = resources.displayMetrics.density
+        fun draw() {
+            box.removeAllViews()
+            box.addView(TextView(this).apply { text = "Menu on the app's icon"; setTextColor(0xFFF2F4F8.toInt()); textSize = 15f; setPadding(0, (18 * d).toInt(), 0, 0) })
+            box.addView(note("Hold the app's icon on your home screen to jump to a page. Choose up to ${IconMenu.MAX}, in the order you switch them on."))
+            val on = IconMenu.chosen(this)
+            val f = FlowRow(this, (6 * d).toInt()); val ui = GymUi(this)
+            for (i in on + IconMenu.Item.entries.filter { it !in on }) f.addView(ui.chip((if (i in on) "${on.indexOf(i) + 1}  " else "") + i.label, i in on) {
+                val n = IconMenu.toggle(on, i)
+                if (n == null) ui.toast("${IconMenu.MAX} is the most: switch one off first") else { IconMenu.save(this, n); draw() }
+            })
+            box.addView(f, android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = (8 * d).toInt() })
+        }
+        draw()
+        return listOf(box)
+    }
+
     private fun row2(box: android.widget.LinearLayout, title: String, help: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
         val d = resources.displayMetrics.density
         val r = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(0, (8 * d).toInt(), 0, (2 * d).toInt()) }
@@ -672,6 +711,8 @@ class SetupActivity : Activity() {
         if (requestCode == REQ_BACKUP && resultCode == RESULT_OK) { sectionOpen["backup"] = true; recreate() }
     }
 
+    private var redrawCal: () -> Unit = {}
+
     /** Settings → Busy times: the buffers around a busy time and a link to the Busy times screen. A change redraws the widgets. */
     private fun busyViews(): List<View> {
         val d = resources.displayMetrics.density
@@ -701,7 +742,16 @@ class SetupActivity : Activity() {
             setPadding(0, (12 * d).toInt(), 0, (8 * d).toInt())
             setOnClickListener { BusyUi.open(this@SetupActivity) }
         }
+        val cal = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        fun drawCal() {
+            cal.removeAllViews()
+            row2(cal, "Use my phone's calendar", "Timed events count as busy, all-day events don't. Ignore one by tapping it in Busy times. Only read, on this phone.", CalBusy.on(this)) { on ->
+                if (on) CalBusy.switchOn(this) { drawCal() } else { CalBusy.switchOff(this); BusyStore.changed(this) }
+            }
+        }
+        drawCal(); redrawCal = { drawCal() }
         return listOf(
+            cal,
             stepper("Get ready before", "A run has to end this long before a busy time starts (time to get ready for it).",
                 { BusyStore.buffers(c).before }, { BusyStore.setBefore(c, it) }),
             stepper("Buffer after", "A run can start this long after a busy time ends.",
@@ -1010,6 +1060,7 @@ class SetupActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        CalBusy.answered(this, requestCode, grantResults) { redrawCal() }
         // Android 14+: Health Connect's Steps permission is answered here
         if (requestCode == StepsCheckRun.REQ_STEPS) { sectionOpen["steps"] = true; recreate(); return }
         if (StayFix.onResult(this, requestCode, grantResults)) return

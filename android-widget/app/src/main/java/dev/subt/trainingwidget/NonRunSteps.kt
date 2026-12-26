@@ -61,6 +61,20 @@ object NonRunSteps {
         return date to r
     }
 
+    /**
+     * The same run → its steps per day: a run past midnight is shared between its two days by the time on each side of midnight, so each day
+     * loses only its own running steps. A run within one day (or without a readable start time) gives one entry.
+     */
+    fun daysOf(o: JSONObject): List<Pair<String, Run>> {
+        val (date, run) = fromActivity(o) ?: return emptyList()
+        val start = runCatching { java.time.LocalDateTime.parse(o.optString("start_date_local").take(19)) }.getOrNull() ?: return listOf(date to run)
+        val sec = (num(o, "elapsed_time") ?: num(o, "moving_time") ?: 0.0).toLong()
+        val before = java.time.Duration.between(start, start.toLocalDate().plusDays(1).atStartOfDay()).seconds
+        if (sec <= before) return listOf(date to run)
+        val first = (run.steps * (before / sec.toDouble())).roundToInt()
+        return listOf(date to run.copy(steps = first), start.toLocalDate().plusDays(1).toString() to run.copy(steps = run.steps - first))
+    }
+
     /** Runs added up per day. */
     fun perDay(runs: List<Pair<String, Run>>): Map<String, Day> =
         runs.groupBy { it.first }.mapValues { (_, l) -> Day(l.sumOf { it.second.steps }, l.any { it.second.estimated }) }

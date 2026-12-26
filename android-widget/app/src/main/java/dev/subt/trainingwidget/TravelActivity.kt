@@ -113,7 +113,7 @@ class TravelActivity : Activity() {
         ui.header(col, "Travel mode", sub)
         // "Try travel mode (preview)": read-only, until midnight, never changes the saved trip
         val pv = ui.card(col)
-        ui.label(pv, "Try it today", "Shows the travel Focus view, Routes and the travel widgets as if you were at a stop today, with your real plan, load and steps. Read only: nothing is saved or written, and it switches itself off at midnight.")
+        ui.label(pv, "Try it today", "Shows the travel view, Routes and the travel widgets as if you were at a stop today, with your real plan, load and steps. Read only: nothing is saved or written, and it switches itself off at midnight.")
         PreviewUi.button(this, ui, pv) { render() }
         // a trip saved or travel mode on: offer the travel widgets (until one is on the home screen, or "Not now" for today)
         if (trip != null && !LocalDate.now().isAfter(trip.end)) runCatching { WidgetsUi.travelCarousel(this, col) { render() } }
@@ -153,10 +153,10 @@ class TravelActivity : Activity() {
             ui.label(f, "While travelling")
             val on = TravelStore.focusOn(this)
             ui.chipRow(f, listOf(
-                ui.chip("Focus on", on) { TravelStore.setFocus(this, true); render() },
-                ui.chip("Off (normal app here)", !on) { TravelStore.setFocus(this, false); render() },
+                ui.chip("Travel view", on) { TravelStore.setFocus(this, true); render() },
+                ui.chip("Normal Today", !on) { TravelStore.setFocus(this, false); render() },
             ))
-            ui.text(f, "Off shows the normal app at your travel location; Focus comes back on at 06:00 tomorrow.", 12f, GymColors.FAINT, top = 4)
+            ui.text(f, "What Today shows on your trip. Normal Today still uses your travel location, and the travel view comes back at 06:00 tomorrow.", 12f, GymColors.FAINT, top = 4)
             ui.button(f, "Plan ahead ›", primary = true) { startActivity(intent(this, MODE_PLAN)) }
             ui.button(f, "Widgets ›") { WidgetsActivity.open(this, WidgetCatalog.Group.TRAVEL.key) }
             ui.button(f, "I'm home again") {

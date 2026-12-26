@@ -458,16 +458,21 @@ object TravelUi {
     /** Whether Today shows the focus view instead of the normal cards. */
     fun focusActive(ctx: Context) = runCatching { TravelStore.focusOnForUi(ctx) }.getOrDefault(false)
 
-    /** On travel days with Focus off: one line back to it. */
+    /** Travel view off for today, with Undo at the bottom of the screen (and "Back to travel view" on top of Today while it is off). */
+    fun viewOff(a: Activity, onChange: () -> Unit) {
+        TravelStore.setFocus(a, false); onChange()
+        UndoBar.show(a, "Travel view is off until 06:00 tomorrow") { TravelStore.setFocus(a, true); onChange() }
+    }
+
+    /** On travel days with the travel view off: a clear button back to it. */
     fun travelBar(a: Activity, col: LinearLayout, onChange: () -> Unit) {
         if (!runCatching { TravelStore.isTravelDay(a) }.getOrDefault(false) || focusActive(a)) return
         val ui = GymUi(a)
         val stop = TravelStore.town(a)?.stop
-        val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(ui.dp(4), ui.dp(2), ui.dp(4), ui.dp(8)) }
-        r.addView(TextView(a).apply { text = "✈ Travel" + (stop?.let { " · ${it.city}" } ?: "") + " · Focus off until 06:00"; textSize = 13f; setTextColor(GymColors.DIM) },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        r.addView(TextView(a).apply { text = "Focus ›"; textSize = 13f; setTextColor(GymColors.LINK); setPadding(ui.dp(8), ui.dp(4), 0, ui.dp(4)); setOnClickListener { TravelStore.setFocus(a, true); onChange() } })
-        col.addView(r)
+        val c = ui.card(col)
+        ui.text(c, "✈ On your trip" + (stop?.let { " · ${it.city}" } ?: ""), 13f, GymColors.DIM)
+        ui.button(c, "Back to travel view", primary = true) { TravelStore.setFocus(a, true); onChange() }
+        ui.text(c, "It also comes back by itself at 06:00.", 12f, GymColors.FAINT, top = 6)
     }
 
     /**
@@ -541,6 +546,8 @@ object TravelUi {
         // busy times today (a quick way to say "not then"): at the very bottom, never on top
         runCatching { BusyUi.todayCard(a, col) }.onFailure { DebugLog.error("travel focus: busy today", it) }
         runCatching { BodyClockUi.lines(a, col, onChange) }.onFailure { DebugLog.error("travel focus: body clock lines", it) }
+        // gyms for this stop, from the Hikes note: last on the page
+        runCatching { if (!previewing) EatsUi.gymsCard(a, col, onChange) }.onFailure { DebugLog.error("travel focus: gyms", it) }
     }
 
     // ---------------------------------------------------------------- small views

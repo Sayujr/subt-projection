@@ -6,6 +6,7 @@ import android.content.Context
 object HomeOrder {
     /** key → name shown in Settings. */
     val CARDS = linkedMapOf(
+        "tomorrow" to "Tomorrow in one line (after 22:00)",
         "verdict" to "Today's call",
         "habits" to "Yesterday's habits (mornings)",
         "today" to "Today (workouts, Fitness chart)",
@@ -21,11 +22,12 @@ object HomeOrder {
         "checklist" to "This week's checklist",
         "streak" to "Streak",
     )
-    val DEFAULT = listOf("verdict", "habits", "today", "power", "window", "busy", "hikes", "boost", "coach", "gym", "deviations", "recent", "checklist", "streak")
+    val DEFAULT = listOf("tomorrow", "verdict", "habits", "today", "power", "window", "busy", "hikes", "boost", "coach", "gym", "deviations", "recent", "checklist", "streak")
     private const val K = "home_order"
 
     /** The order; the habits card is only in it while Settings › Daily habits is on, the hikes card only on its days ([HikeStore.onToday]). */
     fun load(ctx: Context): List<String> = saved(ctx).let { if (HabitsStore.on(ctx)) it else it - "habits" }.let { if (HikeStore.onToday(ctx)) it else it - "hikes" }
+        .let { if (TomorrowLine.due(ctx)) it else it - "tomorrow" }
 
     /** Saved order; cards added in later versions are appended in their default place, unknown keys dropped. */
     private fun saved(ctx: Context): List<String> {

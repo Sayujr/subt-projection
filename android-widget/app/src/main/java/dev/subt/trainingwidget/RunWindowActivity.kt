@@ -232,7 +232,7 @@ class RunWindowActivity : Activity() {
         col.removeAllViews()
         val dayName = date.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault()))
         val s = RwStore.loadFor(this, date)
-        header(RwText.dayTitle(date, LocalDate.now()), "Run window · $dayName", size = 30f)
+        header(RwText.dayTitle(date, LocalDate.now()), "Run window · ${RwText.placeName(s.place)} · $dayName", size = 30f)
         dayChips()
         if (s.lat == null || s.lon == null) {
             val c = card()

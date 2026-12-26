@@ -34,6 +34,15 @@ class CalendarActivity : Activity() {
     companion object {
         fun open(ctx: Context) = ctx.startActivity(Intent(ctx, CalendarActivity::class.java).apply { if (ctx !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
         private const val CHUNK = 4
+        /** Weeks of plan shown after this one. */
+        const val AHEAD = 4
+
+        /** The newest week to load: [AHEAD] weeks after this one, or the week after a date you jumped to. Pure. */
+        fun newestWeek(today: LocalDate, jump: LocalDate?): LocalDate =
+            if (jump == null) CalData.monday(today).plusWeeks(AHEAD.toLong()) else CalData.monday(jump).plusWeeks(1)
+
+        /** Weeks in the first load: up to the newest, and [CHUNK] - 1 older than the one you look at. Pure. */
+        fun firstCount(jump: LocalDate?): Int = CHUNK + (if (jump == null) AHEAD else 1)
         private val details = ConcurrentHashMap<String, WorkoutDetail.Detail>()
         private val failed = ConcurrentHashMap.newKeySet<String>()
         /** Forgets a run's drawn steps (a step was marked or laps joined on the workout page), so the calendar reads it again. */
@@ -47,6 +56,12 @@ class CalendarActivity : Activity() {
     private lateinit var ui: GymUi
     private val weeks = ArrayList<CalData.Week>()
     private var oldest: LocalDate? = null
+    /** A date you jumped to (null: today); [goTo]: the week to scroll to once it is drawn. */
+    private var jump: LocalDate? = null
+    private var goTo: LocalDate? = CalData.monday(LocalDate.now())
+    private val weekViews = ArrayList<Pair<LocalDate, View>>()
+    private lateinit var top: LinearLayout
+    private var monthView: TextView? = null
     @Volatile private var loading = false
     private var error: String? = null
     private val sp by lazy { getSharedPreferences("calendar", MODE_PRIVATE) }
@@ -73,8 +88,12 @@ class CalendarActivity : Activity() {
         super.onCreate(savedInstanceState)
         ui = GymUi(this)
         sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
-        col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(10), ui.dp(12), ui.dp(10), ui.dp(24)) }
+        col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(10), ui.dp(4), ui.dp(10), ui.dp(24)) }
         sv.addView(col)
+        // the month and the buttons stay on top while the weeks scroll
+        top = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(8)) }
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        page.addView(top); page.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         // calendar on the left, the library panel on the right (a thin strip until you tap it or start a drag), an Undo bar at the bottom
         panel = CalLibraryPanel(this, ui, { ftp }, { v, drag -> startDrag(v, drag) }) { ok, work, after -> act(ok, work, after) }
         handle = View(this).apply {
@@ -82,7 +101,7 @@ class CalendarActivity : Activity() {
             contentDescription = "Library"
         }
         val split = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        split.addView(sv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        split.addView(page, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         split.addView(handle, LinearLayout.LayoutParams(ui.dp(16), ViewGroup.LayoutParams.MATCH_PARENT))
         split.addView(panel.view, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT))
         root = android.widget.FrameLayout(this).apply { fitsSystemWindows = true; setBackgroundColor(0xFF0E1118.toInt()) }
@@ -91,6 +110,7 @@ class CalendarActivity : Activity() {
         wireHandle()
         sv.setOnScrollChangeListener { _, _, y, _, _ ->
             val child = sv.getChildAt(0) ?: return@setOnScrollChangeListener
+            monthView?.text = monthText()
             if (!loading && y + sv.height >= child.height - ui.dp(900)) loadMore()
         }
         render()
@@ -103,8 +123,10 @@ class CalendarActivity : Activity() {
         val creds = Prefs.credentials(this) ?: run { error = "Connect intervals.icu first"; render(); return }
         if (loading) return
         loading = true
-        val newest = if (reload || oldest == null) CalData.monday(LocalDate.now()).plusWeeks(1) else oldest!!.minusWeeks(1)
-        val count = if (reload) maxOf(CHUNK, weeks.size) else CHUNK
+        val first = reload || oldest == null
+        val at = jump
+        val newest = if (first) newestWeek(LocalDate.now(), at) else oldest!!.minusWeeks(1)
+        val count = if (first) maxOf(firstCount(at), if (reload && goTo == null) weeks.size else 0) else CHUNK
         val mondays = (0 until count).map { newest.minusWeeks(it.toLong()) }
         val from = mondays.last(); val to = newest.plusDays(6)
         Thread {
@@ -113,12 +135,14 @@ class CalendarActivity : Activity() {
                 val ev = api.fetchEventsRaw(from, to)
                 val today = LocalDate.now()
                 val acts = if (from.isAfter(today)) emptyList() else api.fetchActivitiesRaw(from, minOf(to, today))
-                val well = runCatching { api.fetchWellnessRange(from, minOf(to, today)) }.getOrDefault(emptyList())
-                val sum = runCatching { api.fetchSummaryWeeks(from, minOf(to, today)) }.getOrDefault(emptyList())
+                val well = if (from.isAfter(today)) emptyList() else runCatching { api.fetchWellnessRange(from, minOf(to, today)) }.getOrDefault(emptyList())
+                val sum = if (from.isAfter(today)) emptyList() else runCatching { api.fetchSummaryWeeks(from, minOf(to, today)) }.getOrDefault(emptyList())
                 CalData.build(mondays, ev, acts, well, sum)
             }
             runOnUiThread {
                 loading = false
+                // jumped somewhere else meanwhile: that date is loaded instead
+                if (at != jump) { if (!isFinishing) loadMore(reload = true); return@runOnUiThread }
                 r.onSuccess { w -> if (reload) weeks.clear(); weeks += w; oldest = from; error = null }
                     .onFailure { error = ErrText.shown("CalendarActivity", it) }
                 if (!isFinishing) render()
@@ -127,6 +151,41 @@ class CalendarActivity : Activity() {
     }
 
     private fun reload() { loadMore(reload = true) }
+
+    /** Shows the week of [d] (null: this week): scrolls there when it is loaded, else loads the weeks around it. */
+    private fun goTo(d: LocalDate?) {
+        val m = CalData.monday(d ?: LocalDate.now())
+        goTo = m
+        if (weeks.any { it.monday == m }) { render(); return }
+        jump = d; weeks.clear(); oldest = null; render()
+        if (!loading) loadMore(reload = true)
+    }
+
+    /** The week at the top of the screen. */
+    private fun weekOnTop(): LocalDate? = weekViews.lastOrNull { it.second.top <= sv.scrollY + ui.dp(40) }?.first ?: weekViews.firstOrNull()?.first
+
+    private fun monthText(): String {
+        val d = (weekOnTop() ?: goTo ?: CalData.monday(jump ?: LocalDate.now())).plusDays(3)
+        return d.month.getDisplayName(TextStyle.FULL, Locale.US) + " ${d.year} ▾"
+    }
+
+    private fun pickDate() {
+        val d = weekOnTop() ?: jump ?: LocalDate.now()
+        android.app.DatePickerDialog(this, { _, y, m, day -> goTo(LocalDate.of(y, m + 1, day)) }, d.year, d.monthValue - 1, d.dayOfMonth).show()
+    }
+
+    private fun drawTop(chips: List<TextView>) {
+        top.removeAllViews()
+        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        r.addView(tv("‹", 28f, GymColors.TEXT).apply { setPadding(ui.dp(4), 0, ui.dp(14), 0); setOnClickListener { finish() } })
+        val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; contentDescription = "Go to a date"; setOnClickListener { pickDate() } }
+        t.addView(tv("Calendar · newest first", 12f, GymColors.DIM))
+        monthView = tv(monthText(), 20f, GymColors.TEXT, bold = true).also { t.addView(it) }
+        r.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        r.addView(ui.chip("Today", false) { goTo(null) })
+        top.addView(r)
+        ui.chipRow(top, chips)
+    }
 
     /** Fetches done runs' streams one at a time (cached on the phone), then redraws once. */
     private fun fetchDetails(ids: List<String>) {
@@ -152,7 +211,7 @@ class CalendarActivity : Activity() {
     private fun render() {
         val y = sv.scrollY
         col.removeAllViews()
-        ui.header(col, "Calendar", "intervals.icu · newest first")
+        weekViews.clear()
         val chips = mutableListOf(
             ui.chip("Cards", mode == Mode.CARDS) { mode = Mode.CARDS; render() },
             ui.chip("List", mode == Mode.LIST) { mode = Mode.LIST; render() },
@@ -163,16 +222,23 @@ class CalendarActivity : Activity() {
         }
         chips += ui.chip("◨ Library", panelOpen) { setPanel(if (panelOpen) 0 else defaultPanel()) }
         chips += ui.chip("↗", false) { openIcu(null) }
-        ui.chipRow(col, chips)
+        drawTop(chips)
         error?.let { ui.text(col, "Couldn't load: $it", 13f, GymColors.WARN, top = 6) }
         val ids = ArrayList<String>()
         for (w in weeks) {
+            val at = col.childCount
             weekCard(w)
+            col.getChildAt(at)?.let { weekViews += w.monday to it }
             for (d in w.days) if (mode == Mode.CARDS) dayCards(d, ids) else dayList(d)
         }
         ui.text(col, if (loading) "Loading…" else "Scroll for older weeks", 13f, GymColors.FAINT, top = 10).apply { gravity = Gravity.CENTER }
             .setOnClickListener { loadMore() }
-        sv.post { sv.scrollTo(0, y) }
+        val to = goTo?.takeIf { g -> weekViews.any { it.first == g } }
+        if (to != null) goTo = null
+        sv.post {
+            sv.scrollTo(0, to?.let { g -> weekViews.firstOrNull { it.first == g }?.second?.let { it.top - ui.dp(4) } } ?: y)
+            monthView?.text = monthText()
+        }
         if (mode == Mode.CARDS) fetchDetails(ids)
     }
 

@@ -99,6 +99,7 @@ object NavCheckIn {
             .addAction(Notification.Action.Builder(null, "I'm back", back).build())
             .build()
         runCatching { ctx.getSystemService(NotificationManager::class.java)?.notify(NOTE_ID, n) }
+            .onSuccess { NotifyLog.add(ctx, NOTE_ID, "Not back yet?", if (finish != null) "You planned to be back by $finish." else "The reminder to send a check-in.", Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "HOME")) }
     }
 }
 

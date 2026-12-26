@@ -102,7 +102,7 @@ object CoachUi {
 
     /** Rule-based lines from the snapshot, recovery call, week and weather. */
     fun briefing(ctx: Context, s: Snapshot?): List<String> {
-        if (s == null) return listOf("No data yet. Pull to refresh on Today.")
+        if (s == null) return listOf("No data yet. Pull Today down to update.")
         val out = ArrayList<String>()
         val (runs, gym) = WattsonPlanner.today(s)
         val main = runs.firstOrNull()

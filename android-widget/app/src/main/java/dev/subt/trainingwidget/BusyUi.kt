@@ -154,12 +154,17 @@ class BusyActivity : Activity() {
         val isToday = date == LocalDate.now()
         ui.label(dayCard, if (isToday) "Today" else BusyStore.dayLabel(date), right = "tap to remove")
         val entries = BusyTimes.entriesOn(state, date)
-        if (entries.isEmpty()) ui.text(dayCard, "Nothing busy ${dayWord(date)}. Add a time below, or tap one you used before.", 13f, GymColors.FAINT, top = 6)
+        val fromCal = CalBusy.onDay(this, date)
+        if (entries.isEmpty()) ui.text(dayCard, (if (fromCal.any { !it.ignored }) "Only your calendar's times below." else "Nothing busy ${dayWord(date)}.") + " Add a time below, or tap one you used before.", 13f, GymColors.FAINT, top = 6)
         else {
             val f = flow(dayCard)
             for (e in entries) f.addView(ui.chip(e.block.label + if (e.repeats) " ↻" else "", true) { remove(state, e) })
-            BusyTimes.todayLine(BusyTimes.blocksOn(state, date), buf)?.let { ui.text(dayCard, it.substringAfter(" · ", "").ifBlank { it }.replaceFirstChar { c -> c.uppercase() }, 13f, GymColors.DIM, top = 8) }
         }
+        if (entries.isNotEmpty() || fromCal.any { !it.ignored }) {
+            BusyTimes.todayLine(BusyStore.blocksOn(this, date), buf)?.let { ui.text(dayCard, it.substringAfter(" · ", "").ifBlank { it }.replaceFirstChar { c -> c.uppercase() }, 13f, GymColors.DIM, top = 8) }
+        }
+
+        calendarCard(fromCal)
 
         // used before: one tap adds it for the day shown
         val hist = BusyTimes.sortHistory(state.history)
@@ -181,12 +186,12 @@ class BusyActivity : Activity() {
         newTimeCard(state)
 
         // the next days that have busy times (tap one to see it)
-        val coming = (1..7L).map { date.plusDays(it) }.mapNotNull { d -> BusyTimes.entriesOn(state, d).takeIf { it.isNotEmpty() }?.let { d to it } }
+        val coming = (1..7L).map { date.plusDays(it) }.mapNotNull { d -> (BusyTimes.entriesOn(state, d).map { it.block.label + if (it.repeats) " ↻" else "" } + CalBusy.blocksOn(this, d).map { it.label }).takeIf { it.isNotEmpty() }?.let { d to it } }
         if (coming.isNotEmpty()) {
             val c = ui.card(col)
             ui.label(c, "Next days")
             for ((d, es) in coming) {
-                val tv = ui.text(c, "${BusyStore.dayLabel(d)} · " + es.joinToString(", ") { it.block.label + if (it.repeats) " ↻" else "" }, 13.5f, GymColors.TEXT, top = 6)
+                val tv = ui.text(c, "${BusyStore.dayLabel(d)} · " + es.joinToString(", "), 13.5f, GymColors.TEXT, top = 6)
                 tv.setOnClickListener { date = d; dayPick = 0; picked = null; render() }
             }
         }
@@ -195,6 +200,31 @@ class BusyActivity : Activity() {
         val foot = ui.text(col, "Buffers: ${buf.before} min before (get ready), ${buf.after} min after · Settings › Busy times", 12.5f, GymColors.LINK, top = 4)
         foot.setOnClickListener { startActivity(Intent(this, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_OPEN, "busy")) }
         ui.text(col, "A run has to end ${buf.before} min before a busy time starts and can start ${buf.after} min after it ends. Run windows, start-by times and the widgets fit around them. Nothing is sent to intervals.icu.", 12f, GymColors.FAINT, top = 6)
+    }
+
+    /** The phone calendar's events that day: they count by themselves; a tap ignores one, another tap counts it again. */
+    private fun calendarCard(l: List<CalBusy.Shown>) {
+        val c = ui.card(col)
+        ui.label(c, "From your phone's calendar")
+        if (!CalBusy.on(this)) {
+            ui.text(c, "Meetings and other timed events can count as busy by themselves. All-day events don't. Only read, and nothing leaves this phone.", 13f, GymColors.DIM, top = 4)
+            ui.button(c, "Use my calendar") { CalBusy.switchOn(this) { render() } }
+            return
+        }
+        if (l.isEmpty()) ui.text(c, "No timed events ${dayWord(date)}.", 13f, GymColors.FAINT, top = 6)
+        else {
+            val f = flow(c)
+            for (x in l) f.addView(ui.chip(x.block.label + if (x.ignored) " · ignored" else "", !x.ignored) {
+                CalBusy.setIgnored(this, x.key, !x.ignored); BusyStore.changed(this); render()
+                UndoBar.show(this, if (x.ignored) "Counts as busy again" else "Ignored: runs can go there") { CalBusy.setIgnored(this, x.key, x.ignored); BusyStore.changed(this); render() }
+            })
+            ui.text(c, "Tap an event to ignore it. A repeating event is ignored every time.", 12f, GymColors.FAINT, top = 6)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        CalBusy.answered(this, requestCode, grantResults) { render() }
     }
 
     private fun remove(state: BusyTimes.State, e: BusyTimes.Entry) {

@@ -121,6 +121,7 @@ object Notifier {
             .apply { if (action != null) addAction(action) }
             .build()
         ctx.getSystemService(NotificationManager::class.java).notify(id, n)
+        NotifyLog.add(ctx, id, title, text, target)
     }
 
     /** "Update ready" once per new build (shown even with alerts off: it's how you get fixes). */
