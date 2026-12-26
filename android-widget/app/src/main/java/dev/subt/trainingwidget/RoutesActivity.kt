@@ -345,6 +345,7 @@ class RoutesActivity : Activity() {
         }
         if (o.picks.none { it.kind != RouteFinder.Kind.DOOR } && o.short.isNotEmpty() && RouteStore.limits(this, p.date).drive == null)
             ui.button(col, "Longer paths a short drive away (≤ 15 min) ${dayWord(p)}") { RouteStore.setDayLimit(this, p.date, RouteStore.Lim.DRIVE, 15); compute() }
+                .also { (it.layoutParams as? LinearLayout.LayoutParams)?.bottomMargin = ui.dp(12) }
         hikes()
         if (o.short.isNotEmpty()) {
             ui.text(col, "Too short for this run (${o.short.size}) ${if (showShort) "▴" else "›"}", 14f, GymColors.DIM, top = 6).apply {

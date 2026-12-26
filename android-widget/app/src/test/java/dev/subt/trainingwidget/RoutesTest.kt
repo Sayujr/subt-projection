@@ -196,7 +196,8 @@ class RoutesTest {
         for (q in -8..8) { street((-8..8).map { n(it, q) to at(it * 100.0, q * 100.0) }); street((-8..8).map { n(q, it) to at(q * 100.0, it * 100.0) }) }
         fun door(min: Int) = RouteFinder.find(Osm.Data(emptyList(), ways, emptyList()), RouteFinder.Params(at(0.0, 0.0), min, 2.6, RouteFinder.Limits()), 7 * 60, 6 * 60, 18 * 60).picks.firstOrNull { it.kind == RouteFinder.Kind.DOOR }
         assertEquals(1, door(15)!!.reps)
-        door(40)!!.let { assertTrue("${it.reps}", it.reps in 2..3); assertEquals(40 * 60 * 2.6, it.totalM, 40 * 60 * 2.6 * 0.16) }
+        door(40)!!.let { assertTrue("${it.reps}", it.reps in 2..3); assertTrue("${it.totalM}", it.totalM in 40 * 60 * 2.6 * 0.84..40 * 60 * 2.6 + 1); assertEquals("streets are no nice part", 0.0, it.metrics().nice, 0.0) }
+        assertEquals("turns at the real distance", 15 * 60 * 2.6 / 2, door(15)!!.outM, 1.0)
         assertNull("never more than three", door(120))
     }
 

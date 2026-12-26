@@ -113,7 +113,7 @@ object RouteFinder {
         val tooShort: Boolean get() = reps > MAX_REPS
         fun metrics(): Metrics = Metrics(
             shade = shadeAt ?: 0.0, nature = max(waterFrac, greenFrac).coerceAtMost(1.0),
-            outBack = (1.0 - 0.15 * (reps - 1)).coerceAtLeast(0.0), nice = niceFrac,
+            outBack = (1.0 - 0.15 * (reps - 1)).coerceAtLeast(0.0), nice = if (kind == Kind.DOOR) 0.0 else niceFrac,   // plain streets have no nice part
             crossings = crossings.size, lit = litFrac, popularity = popularity, traffic = trafficIdx, closed = closed, accessMin = access.minutes,
         )
     }
@@ -542,16 +542,21 @@ object RouteFinder {
         while (turn < 0) {
             if (reps > MAX_REPS) return null
             val one = target / reps
-            turn = (0 until g.size).filter { t.reached(it) && t.len[it] in one * 0.85..one * 1.15 }.minByOrNull { t.cost[it] / t.len[it] } ?: -1
+            fun best(from: Double, to: Double) = (0 until g.size).filter { t.reached(it) && t.len[it] in from..to }.minByOrNull { t.cost[it] / t.len[it] }
+            turn = best(one, one * 1.15) ?: best(one * 0.85, one) ?: -1
             if (turn < 0) reps++
         }
-        val nodes = g.path(t, turn)
-        if (nodes.size < 2) return null
+        val all = g.path(t, turn)
+        if (all.size < 2) return null
+        // turn at the run's own distance, not at the corner past it
+        val outM = min(target / reps, t.len[turn])
+        val nodes = all.take(all.indexOfFirst { t.len[it] >= outM - 0.5 }.let { if (it < 1) all.size else it + 1 })
+        val trail = cut(g, nodes, outM)
         val m = measure(f, g, nodes, startMin, sunrise, sunset)
         return Pick(
             id = "door", name = "From the door" + (m.place.takeIf { !it.startsWith("Unnamed") }?.let { " · $it" } ?: ""), kind = Kind.DOOR,
             access = Access(Mode.DOOR, 0, snapM, listOf(p.stay, g.ll(start))), alt = null, join = g.ll(start), joinWhere = null,
-            trail = nodes.map { g.ll(it) }, turn = g.ll(turn), outM = t.len[turn], availM = t.len[turn], corridorM = t.len[turn], reps = reps,
+            trail = trail, turn = trail.last(), outM = outM, availM = t.len[turn], corridorM = t.len[turn], reps = reps,
             crossings = crossings(g, nodes, tags), water = m.water, waterFrac = m.waterFrac, greenFrac = m.greenFrac,
             litFrac = m.lit, unlitFrac = m.unlit, trafficIdx = m.traffic, closed = m.closed, amenities = amenities(f, g, nodes), gainM = m.gain, surface = m.surface,
         )

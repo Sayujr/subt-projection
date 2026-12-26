@@ -16,10 +16,13 @@ object RouteSplitUi {
             clipToOutline = true
         }
         val n = RouteEngine.nicePct(pk).coerceIn(0, 100)
-        b.addView(View(col.context).apply { setBackgroundColor(GymColors.GOOD) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, n.toFloat()))
+        b.addView(View(col.context).apply { setBackgroundColor(if (pk.kind == RouteFinder.Kind.DOOR) GymColors.FAINT else GymColors.GOOD) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, n.toFloat()))
         if (n < 100) b.addView(View(col.context), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 100f - n))
         ui.addView(col, b, h = ui.dp(h), top = 10)
     }
+
+    /** Green is for a real path; plain streets from the door are grey. */
+    private fun tone(p: RouteFinder.Pick) = if (p.kind == RouteFinder.Kind.DOOR) GymColors.DIM else GymColors.GOOD
 
     private fun apart(p: RouteFinder.Pick): String? = when (p.access.mode) {
         RouteFinder.Mode.WALK -> "Walk ${p.access.minutes} min each way, not part of the run"
@@ -35,7 +38,7 @@ object RouteSplitUi {
         val (nice, there) = RouteEngine.splitText(pk)
         val r = FlowRow(c.context, ui.dp(8))
         fun t(s: String, col: Int) = r.addView(TextView(c.context).apply { text = s; textSize = 13f; setTextColor(col) })
-        t(nice, GymColors.GOOD); there?.let { t(it, RouteColors.WATER) }
+        t(nice, tone(pk)); there?.let { t(it, RouteColors.WATER) }
         c.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(5) })
     }
 
@@ -51,7 +54,7 @@ object RouteSplitUi {
             c.addView(r)
         }
         val (nice, there) = RouteEngine.splitText(pk)
-        row(nice, RGeo.miKm(pk.niceM), GymColors.GOOD)
+        row(nice, RGeo.miKm(pk.niceM), tone(pk))
         there?.let { row(it, RGeo.miKm(pk.thereM), RouteColors.WATER) }
         if (there != null) row("Whole run, from your door", RGeo.miKm(pk.totalM), GymColors.DIM, 13f)
         ui.text(c, RouteEngine.howText(pk), 14f, if (pk.tooShort) GymColors.WARN else GymColors.TEXT, top = 10)
