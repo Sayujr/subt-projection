@@ -4630,7 +4630,7 @@ class RulesTest {
         val old = LoadFactors.current
         try {
             LoadFactors.current = myFactors
-            assertEquals("the day's Load as intervals.icu shows it", 61, LoadFactors.sum(day))
+            assertEquals("each session rounded, then added, as intervals.icu's day and week Load do: 53 + 3 + 6", 62, LoadFactors.sum(day))
         } finally { LoadFactors.current = old }
     }
 

@@ -68,6 +68,8 @@ class RouteSplitScreensTest {
         if (RoutePace.speed(ctx) == null) RouteStore.setPaceFallback(ctx, 2.6)
         val d = LocalDate.now()
         RouteEngine.clock = { 0L }
+        // no forecast: the run is always at 07:00, whatever time the tests run (the next run window moves through the day)
+        listOf("om", "om15", "nws", "rainbow", "nowcast", "aqi").forEach { RwStore.drop(ctx, it) }
         trip()
         Net.offline = true
     }
