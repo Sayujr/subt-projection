@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<!-- Training Today goals: a glance and an app with the rings of the phone's Goals page. fenix 8 AMOLED (43 mm; 47 and 51 mm share one build). -->
+<iq:manifest version="3" xmlns:iq="http://www.garmin.com/xml/connectiq">
+    <iq:application id="890e7f34-633f-4459-977c-1ffa8e628fe7" type="watch-app" name="@Strings.AppName" entry="GoalsApp" launcherIcon="@Drawables.Launcher" minApiLevel="5.0.0">
+        <iq:products>
+            <iq:product id="fenix843mm"/>
+            <iq:product id="fenix847mm"/>
+        </iq:products>
+        <iq:permissions>
+            <iq:uses-permission id="Background"/>
+            <iq:uses-permission id="Communications"/>
+        </iq:permissions>
+        <iq:languages/>
+        <iq:barrels/>
+    </iq:application>
+</iq:manifest>

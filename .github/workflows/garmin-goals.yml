@@ -1,0 +1,61 @@
+name: Build Garmin goals app
+
+on:
+  push:
+    paths:
+      - 'garmin-goals/**'
+      - '.github/workflows/garmin-goals.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write   # to publish the watch files as a GitHub release
+
+concurrency:
+  group: garmin-goals-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      # Connect IQ SDK 9.3.0 with the device files, pinned
+      image: ghcr.io/matco/connectiq-tester@sha256:802009faf9d65f4c321c059038272e027a79b120cf932abbb00856ae7cc4204f
+    env:
+      HOME: /root   # the device files are under /root/.Garmin
+    defaults:
+      run:
+        shell: bash
+        working-directory: garmin-goals
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile for both watch sizes
+        run: |
+          # a key made for this build only: watch files copied by USB need one, but nothing checks who made it
+          openssl genrsa -out /tmp/k.pem 4096 && openssl pkcs8 -topk8 -inform PEM -outform DER -in /tmp/k.pem -out /tmp/k.der -nocrypt
+          mkdir -p bin out
+          for d in fenix843mm fenix847mm; do
+            monkeyc -f monkey.jungle -d $d -o bin/goals-$d.prg -y /tmp/k.der -r -w || exit 1
+            monkeyc -f shots.jungle -d $d -o bin/shot-$d.prg -y /tmp/k.der -w || exit 1
+          done
+          cp bin/goals-fenix843mm.prg out/Goals-43mm.prg; cp bin/goals-fenix847mm.prg out/Goals-47-51mm.prg; ls -la out
+      - name: Screenshots in Garmin's simulator (made-up numbers)
+        continue-on-error: true   # pictures only; the compile step above decides whether the build passes
+        run: |
+          apt-get update -qq && apt-get install -y -qq imagemagick xdotool >/dev/null
+          export DISPLAY=:1; Xvfb :1 -screen 0 1280x1024x24 & sleep 2
+          for d in fenix847mm fenix843mm; do
+            simulator >/tmp/sim-$d.log 2>&1 & S=$!; sleep 8
+            timeout 40 monkeydo bin/shot-$d.prg $d >/tmp/run-$d.log 2>&1 & sleep 14
+            import -window root out/shot-$d-1.png
+            for n in 2 3 4; do xdotool key Down; sleep 2; import -window root out/shot-$d-$n.png; done
+            kill $S; sleep 2; echo "== $d"; cat /tmp/run-$d.log
+          done
+      - name: Publish as "garmin-goals-latest"
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: garmin-goals-latest
+          name: Goals for the fēnix 8 (latest)
+          prerelease: true
+          files: garmin-goals/out/*
+          body: "Glance and app with the Goals rings. Copy the file for your watch size into GARMIN/Apps over USB."

@@ -1,0 +1,3 @@
+# The same app with made-up numbers built in, only for the screenshots
+project.manifest = manifest.xml
+base.excludeAnnotations = real
