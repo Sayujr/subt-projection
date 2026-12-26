@@ -201,6 +201,9 @@ class ReliefMapView(ctx: Context) : View(ctx) {
     /** Metres run to the path before it begins (and back after it); null when the route starts on it. */
     var thereM: Double? = null
         set(v) { field = v; invalidate() }
+    /** Areas to avoid from the trip note, in red. */
+    var avoid: List<SafeAreas.Area> = emptyList()
+        set(v) { field = v; invalidate() }
     private var segs = emptyList<Seg>()
     private val roadP = Path(); private val pathP = Path(); private val waterL = Path(); private val waterA = Path(); private val greenA = Path(); private val litP = Path()
     private val bldA = Path()
@@ -295,6 +298,10 @@ class ReliefMapView(ctx: Context) : View(ctx) {
                 val a = mo.pts[k]; val b = mo.pts[k + 1]
                 c.drawLine(wx(a.lon), wy(a.lat), wx(b.lon), wy(b.lat), if (st == RouteProfile.Sun.SHADE) shadeP else sunP)
             }
+        }
+        for (a in avoid) {
+            val p = Path(); a.corners.forEachIndexed { i, q -> if (i == 0) p.moveTo(wx(q.lon), wy(q.lat)) else p.lineTo(wx(q.lon), wy(q.lat)) }; p.close()
+            c.drawPath(p, fill(0x40FF6B6B)); c.drawPath(p, stroke(GymColors.BAD, 2f, s))
         }
         // the route: dark casing, then by surface; with a run there, a green edge on the path itself
         val there = thereM

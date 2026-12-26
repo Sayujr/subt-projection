@@ -33,14 +33,15 @@ class RouteSplitScreensTest {
     @get:org.junit.Rule val stuck = StuckWatch(60)
     private lateinit var ctx: Context
     private val outDir = File(System.getProperty("screens.dir") ?: "build/screens").apply { mkdirs() }
-    private val la0 = 41.0; private val lo0 = -105.0
+    /** 60° east: the 07:00 UTC of the run is late morning there; the dark tests move it. */
+    private val la0 = 41.0; private var lo0 = 60.0
     private fun at(dx: Double, dy: Double) = LL(la0 + dy / 110_540.0, lo0 + dx / (111_320.0 * cos(Math.toRadians(la0))))
 
     private fun way(id: Int, tags: String, pts: List<Pair<Long, LL>>) = """{"type":"way","id":$id,"nodes":[${pts.joinToString(",") { "${it.first}" }}],
         "geometry":[${pts.joinToString(",") { """{"lat":${it.second.lat},"lon":${it.second.lon}}""" }}],"tags":{$tags}}"""
 
     /** Streets every 100 m, a river path 800 m east (long when [river]), a park path 300 m north that you join in its middle: 800 m each way. */
-    private fun map(river: Boolean): String {
+    private fun map(river: Boolean, main: Boolean = false): String {
         val ways = ArrayList<String>()
         var id = 1
         fun n(i: Int, j: Int) = 10_000L + (i + 50) * 200 + (j + 50)
@@ -52,12 +53,13 @@ class RouteSplitScreensTest {
             (0..60).map { j -> (if (j == 0) n(8, 0) else 90_000L + j) to at(800.0 + j * 12.0, j * 100.0) })
         ways += way(id++, "\"highway\":\"path\",\"name\":\"Park Path A\",\"surface\":\"asphalt\",\"lit\":\"yes\"",
             (-8..8).map { (if (it == 0) n(0, 3) else 95_000L + it) to at(it * 100.0, if (it == 0) 300.0 else 330.0) })
+        if (main) ways += way(id++, "\"highway\":\"secondary\",\"name\":\"Main Road M\"", (0..60).map { j -> (if (j == 0) n(0, 0) else 80_000L + j) to at(-j * 70.0, -j * 72.0) })
         return "{\"elements\":[${ways.joinToString(",")}]}"
     }
 
-    private fun seed(river: Boolean) {
+    private fun seed(river: Boolean, main: Boolean = false) {
         val (inner, outer, _) = RouteEngine.boxes(LL(la0, lo0), RouteStore.limits(ctx, LocalDate.now()), RoutePace.speed(ctx)?.first)
-        RouteStore.cachePut(ctx, RouteEngine.areaKey(inner, outer), map(river))
+        RouteStore.cachePut(ctx, RouteEngine.areaKey(inner, outer), map(river, main))
     }
 
     @Before fun setUp() {
@@ -65,10 +67,13 @@ class RouteSplitScreensTest {
         Fixture.seed(ctx)
         if (RoutePace.speed(ctx) == null) RouteStore.setPaceFallback(ctx, 2.6)
         val d = LocalDate.now()
-        TravelStore.saveTrip(ctx, Travel.Trip(listOf(Travel.Stop(d, d.plusDays(2), "Town A, ST", Travel.Kind.HOTEL, lat = la0, lon = lo0)), "paste", "placeholder"))
+        RouteEngine.clock = { 0L }
+        trip()
         Net.offline = true
     }
-    @After fun tearDown() { TravelStore.saveTrip(ctx, null); Net.offline = false }
+    private fun trip(note: String = "placeholder") = LocalDate.now().let { d ->
+        TravelStore.saveTrip(ctx, Travel.Trip(listOf(Travel.Stop(d, d.plusDays(2), "Town A, ST", Travel.Kind.HOTEL, lat = la0, lon = lo0)), "paste", note)) }
+    @After fun tearDown() { RouteEngine.clock = System::currentTimeMillis; TravelStore.saveTrip(ctx, null); Net.offline = false }
 
     private fun texts(v: View, l: MutableList<String> = mutableListOf()): MutableList<String> {
         if (v is TextView && v.isShown) l += v.text.toString()
@@ -135,6 +140,41 @@ class RouteSplitScreensTest {
         val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b))
         FileOutputStream(File(outDir, "routes_split_full.png")).use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
         f.pause().stop().destroy()
+    }
+
+    @Test fun goesAroundAnAreaToAvoid() {
+        fun c(x: Double, y: Double) = at(x, y).let { String.format(java.util.Locale.US, "%.5f,%.5f", it.lat, it.lon) }
+        trip("Avoid Area X: 1st St to 5th St (${c(300.0, -250.0)}; ${c(600.0, -250.0)}; ${c(600.0, 250.0)}; ${c(300.0, 250.0)})\nAvoid Area Y")
+        seed(true)
+        val c = open(); val a = c.get()
+        waitFor("the picks", a) { texts(root(a)).any { it == "Goes around Area X" } }
+        assertTrue("${texts(root(a))}", texts(root(a)).any { it.startsWith("Not avoided: Area Y") })
+        shoot(a, "routes_safety_list")
+        find(root(a)) { it is TextView && it.text == "Map & shade ›" }!!.performClick()
+        val p = texts(root(a))
+        assertTrue("$p", "Safety" in p && "●  Goes around Area X" in p)
+        shoot(a, "routes_safety_page")
+        c.pause().stop().destroy()
+    }
+
+    @Test fun afterDarkOnlyMainStreets() {
+        lo0 = -105.0; trip(); seed(true, main = true)
+        val c = open(); val a = c.get()
+        waitFor("the picks", a) { texts(root(a)).any { it.startsWith("Not shown after dark") } && texts(root(a)).any { it.startsWith("After dark:") } }
+        val t = texts(root(a))
+        assertTrue("$t", t.any { it.startsWith("Main streets from the door") })
+        assertFalse("$t", t.any { it.endsWith("River Path B") })
+        shoot(a, "routes_safety_dark")
+        c.pause().stop().destroy()
+    }
+
+    @Test fun afterDarkNothingSafeEnough() {
+        lo0 = -105.0; trip(); seed(true)
+        val c = open(); val a = c.get()
+        waitFor("the message", a) { "Nothing safe enough after dark" in texts(root(a)) }
+        assertTrue(texts(root(a)).any { it.contains("treadmill") })
+        shoot(a, "routes_safety_none")
+        c.pause().stop().destroy()
     }
 
     @Test fun nothingLongEnoughSaysSo() {

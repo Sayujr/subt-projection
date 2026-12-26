@@ -682,6 +682,7 @@ class RouteMapActivity : Activity() {
         map.thereM = intent?.getDoubleArrayExtra(EXTRA_JOIN)?.let { j ->
             pts.filter { it.d <= mo.total / 2 }.minByOrNull { RGeo.dist(it.lat, it.lon, j[0], j[1]) }?.d?.takeIf { it > 60 }
         }
+        map.avoid = SafeAreas.of(this).areas
         map.model = mo; profile.model = mo
         map.turnM = turnM; profile.turnM = turnM
         map.marks = marks.bail.map { Along(it, "bail", "bail-out") } + marks.notes.map { Along(it.first, "note", it.second) }

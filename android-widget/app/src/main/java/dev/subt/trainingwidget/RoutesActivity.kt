@@ -317,13 +317,15 @@ class RoutesActivity : Activity() {
                     "whenever you go. Tags say when each is best: \"best by day · shaded until 10:00\", \"OK at night · lit\", or \"day only · unlit\".\n\n" +
                     "Day: shade at your start time ▸ nature (near water, woods, parks) ▸ out & back that fits ▸ few road crossings.\n\n" +
                     "Night: lit ▸ popular (Strava, when connected) ▸ crossings ▸ traffic beside it. " +
-                    "Parks closed at night, unlit trails and routes nobody runs are left out.\n\nChange the order in Settings → Routes.").setPositiveButton("OK", null).show() }
+                    "Only lit main streets count: parks, unlit paths, quiet back streets and routes nobody runs are left out, and a run that starts or ends in the dark shows no others. " +
+                    "Areas to avoid in your trip note are never crossed.\n\nChange the order in Settings → Routes.").setPositiveButton("OK", null).show() }
         }
 
         if (o == null) { hikes(); return }
         o.note?.takeIf { o.picks.isNotEmpty() }?.let { ui.text(ui.card(col), it, 13.5f, GymColors.DIM) }
         if (o.speed == null) ui.text(col, "Easy pace unknown: no recent easy runs in intervals.icu, so turn distances and run-in aren't shown.", 12.5f, GymColors.WARN).apply { setPadding(ui.dp(4), 0, 0, ui.dp(8)) }
-        if (o.picks.isEmpty()) emptyCard(p)
+        RouteSafetyUi.unplaced(ui, col, o.avoid)
+        if (o.picks.isEmpty()) { if ((o.night || o.dark) && o.excluded.isNotEmpty()) darkCard(o, p) else emptyCard(p, o.note) }
         if (o.picks.isNotEmpty()) {
             runCatching { RouteNearStay.section(this, ui, col, o, near) { render() } }.onFailure { DebugLog.error("routes: categories section", it) }
             ui.text(col, "Best overall", Ui.TITLE, GymColors.TEXT, bold = true, top = 6).apply { setPadding(ui.dp(4), ui.dp(6), 0, ui.dp(6)) }
@@ -338,10 +340,10 @@ class RoutesActivity : Activity() {
             ui.text(b, "In the dark: " + o.otherPicks.take(2).joinToString(" or ") { it.name } + (if (closed.isNotEmpty()) " · ${closed.take(2).joinToString(", ")} close${if (closed.size == 1) "s" else ""} at night" else ""), 13f, GymColors.TEXT, top = 2)
             b.setOnClickListener { timeMode = TimeMode.NIGHT; compute() }
         }
-        if (o.night && o.excluded.isNotEmpty()) {
+        if ((o.night || o.dark) && o.excluded.isNotEmpty()) {
             val b = box(col, RouteColors.RED_BG)
             val why = o.excluded.groupBy { it.second }.entries.joinToString("; ") { (w, l) -> "$w: " + l.take(2).joinToString(", ") { it.first.name } }
-            ui.text(b, "Not suggested in the dark — $why", 13f, GymColors.BAD)
+            ui.text(b, "Not shown after dark — $why. In daylight they come back.", 13f, GymColors.BAD)
         }
         if (o.picks.none { it.kind != RouteFinder.Kind.DOOR } && o.short.isNotEmpty() && RouteStore.limits(this, p.date).drive == null)
             ui.button(col, "Longer paths a short drive away (≤ 15 min) ${dayWord(p)}") { RouteStore.setDayLimit(this, p.date, RouteStore.Lim.DRIVE, 15); compute() }
@@ -366,10 +368,18 @@ class RoutesActivity : Activity() {
     }
 
     /** Nothing within the limits: what to try, with one-tap fixes for this day. */
-    private fun emptyCard(p: RouteInputs.Place) {
+    /** In the dark and nothing good enough: says so, with what to do instead. */
+    private fun darkCard(o: RouteEngine.Output, p: RouteInputs.Place) {
+        val c = ui.card(col)
+        ui.text(c, "Nothing safe enough after dark", 15.5f, GymColors.TEXT, bold = true)
+        ui.text(c, "No route here is lit and on main streets for the whole run. Use the hotel treadmill" + (o.sunrise?.let { ", or wait for daylight (sunrise ${RGeo.hhmm(it)})" } ?: "") + ".", 13.5f, GymColors.DIM, top = 4)
+        if (RouteStore.limits(this, p.date).drive == null) ui.button(c, "Look a short drive away (≤ 15 min) ${dayWord(p)}") { RouteStore.setDayLimit(this, p.date, RouteStore.Lim.DRIVE, 15); compute() }
+    }
+
+    private fun emptyCard(p: RouteInputs.Place, note: String? = null) {
         val c = ui.card(col)
         val lim = RouteStore.limits(this, p.date)
-        ui.text(c, RouteFinder.emptyMessage(lim), 14f, GymColors.TEXT)
+        ui.text(c, note ?: RouteFinder.emptyMessage(lim), 14f, GymColors.TEXT)
         val next = lim.walk?.let { w -> RouteFinder.Limits.WALK_CHOICES.firstOrNull { it > w } } ?: if (lim.walk == null) 10 else null
         if (next != null) ui.button(c, "Walk ≤ $next min ${dayWord(p)}") { RouteStore.setDayLimit(this, p.date, RouteStore.Lim.WALK, next); compute() }
         if (lim.drive == null) ui.button(c, "Turn on Drive (≤ 15 min) ${dayWord(p)}") { RouteStore.setDayLimit(this, p.date, RouteStore.Lim.DRIVE, 15); compute() }
@@ -430,6 +440,7 @@ class RoutesActivity : Activity() {
         val f = flow(c)
         for ((t, color) in RouteEngine.tags(pk, o)) f.addView(FlowRow.tag(this, t, color))
         RouteSplitUi.small(ui, c, pk, o.speed != null)
+        RouteSafetyUi.small(ui, c, pk, o)
         val b = flow(c, 10)
         b.addView(FlowRow.tag(this, "Map & shade ›", GymColors.LINK) { detail = pk.id; render(); scroll.scrollTo(0, 0) })
         b.addView(FlowRow.tag(this, "Route map ›", GymColors.LINK) { RouteMapActivity.openPick(this, o, pk) })
@@ -458,8 +469,9 @@ class RoutesActivity : Activity() {
             android.widget.FrameLayout.LayoutParams(ui.dp(44), ui.dp(44), Gravity.TOP or Gravity.END).apply { topMargin = ui.dp(10); rightMargin = ui.dp(10) })
         ui.addView(col, mf, top = 0)
         ui.text(col, "Two fingers zoom · double tap: whole route · " + (if (pk.access.mode == RouteFinder.Mode.DOOR) "" else "dashed: getting there · ") +
-            "green: the path · dark green: trees" + (if (pk.crossings.isNotEmpty()) " · red □: road crossing" else ""), 12f, GymColors.DIM, top = 6)
+            "green: the path · dark green: trees" + (if (pk.crossings.isNotEmpty()) " · red □: road crossing" else "") + (if (SafeAreas.near(o.avoid.areas, pk.bbox).isNotEmpty()) " · red area: avoid" else ""), 12f, GymColors.DIM, top = 6)
         if (o.speed != null) RouteSplitUi.card(ui, col, pk, o.input.runMin)
+        RouteSafetyUi.card(ui, col, pk, o)
 
         // for the planned run
         val win = if (o.input.windowKnown) RouteEngine.window(o) else "07:00 (no window yet)"

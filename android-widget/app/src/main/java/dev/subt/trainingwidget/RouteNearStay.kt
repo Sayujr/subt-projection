@@ -64,8 +64,8 @@ object RouteNearStay {
         val box = RGeo.BBox.of(all.map { it.lat to it.lon })?.pad(300.0)
         val g = box?.let { runCatching { TerrainTiles.grid(ctx, it, 13, allowNet, maxTiles = 36) }.getOrNull() }
         val planned = o.speed?.let { o.input.runMin * 60.0 * it }
-        // left out of the night ranking because a park or path closes after dark
-        val nightClosed = (if (o.night) o.excluded else o.otherExcluded).filter { it.second == "closed after dark" }.map { it.first.id }.toSet()
+        // not good enough after dark: closed, unlit, a park or back streets
+        val nightClosed = picks.filter { RouteFinder.nightWhy(it.metrics(), false) != null }.map { it.id }.toSet()
         val out = HashMap<String, RouteCats.Info>()
         for (pk in picks) runCatching {
             val c = courses[pk.id] ?: return@runCatching
@@ -112,7 +112,9 @@ object RouteNearStay {
         ui.text(col, "${o.input.place} · $runWord$distWord", Ui.BODY_S, GymColors.DIM).apply { setPadding(ui.dp(4), 0, 0, ui.dp(4)) }
 
         val ready = st.forOut === o
-        val items = if (ready) (o.picks + o.otherPicks).distinctBy { it.id }.mapNotNull { pk -> st.infos[pk.id]?.let { pk to it } } else emptyList()
+        // in the dark only what is good enough then; by day the main-street route is for the Night-safe chip only
+        val shown = if (o.night || o.dark) o.picks else (o.picks + o.otherPicks).distinctBy { it.id }.filter { !it.mainDoor || st.cat == RouteCats.Cat.NIGHT }
+        val items = if (ready) shown.mapNotNull { pk -> st.infos[pk.id]?.let { pk to it } } else emptyList()
         val cat = st.cat ?: RouteCats.defaultCat(items, travel)
         val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
         for (c in RouteCats.Cat.entries) row.addView(ui.chip(c.label, c == cat) { st.cat = c; redraw() },
@@ -140,6 +142,7 @@ object RouteNearStay {
         val acc = if (pk.access.mode == RouteFinder.Mode.WALK || pk.access.mode == RouteFinder.Mode.DRIVE) " · " + RouteEngine.accessText(pk.access).lowercase() + " to the start" else ""
         ui.text(c, "$kind · ${RouteProfile.miKm(if (o.speed != null) pk.totalM else x.totalM)} in all$acc", Ui.BODY_S, GymColors.DIM, top = 2)
         RouteSplitUi.small(ui, c, pk, o.speed != null)
+        RouteSafetyUi.small(ui, c, pk, o)
         // photos along the way, once they're here (no row and no empty boxes without them)
         val ph = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         c.addView(ph)

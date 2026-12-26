@@ -40,6 +40,8 @@ object RouteFinder {
         /** Easy pace as speed (m/s) from your own runs; null when unknown (no turn distance then, never a guess). */
         val speed: Double?,
         val limits: Limits,
+        /** Areas no route goes through, nor the way to it. */
+        val avoid: List<SafeAreas.Area> = emptyList(),
     )
 
     class Access(val mode: Mode, val minutes: Int, val meters: Double, val path: List<LL>)
@@ -65,7 +67,15 @@ object RouteFinder {
         val accessMin: Int = 0,
         /** Share of the run on the path itself; the rest is running there and back. */
         val nice: Double = 1.0,
+        /** The whole run on foot after dark ([Dark]); null when not measured. */
+        val dark: Dark? = null,
     )
+
+    /**
+     * What the run is like in the dark, over its whole length with the way there, 0..1: [lit] (lights on the map; a main street without
+     * light data counts as lit), [main] on or right beside a main street (not a motorway), [park] inside a park.
+     */
+    data class Dark(val lit: Double, val main: Double, val park: Double)
 
     class Pick(
         val id: String,
@@ -96,6 +106,7 @@ object RouteFinder {
         val surface: String?,
         /** Times out and back, or laps, to fill the planned run. */
         val reps: Int = 1,
+        val dark: Dark? = null,
         var popularity: Int? = null,
         var segments: Int = 0,
         var shade: RouteShade.Result? = null,
@@ -111,10 +122,12 @@ object RouteFinder {
         val totalM: Double get() = thereM + niceM
         val niceFrac: Double get() = if (totalM > 0) niceM / totalM else 1.0
         val tooShort: Boolean get() = reps > MAX_REPS
+        /** From the door along main streets: for after dark only. */
+        val mainDoor: Boolean get() = id == MAIN_DOOR
         fun metrics(): Metrics = Metrics(
             shade = shadeAt ?: 0.0, nature = max(waterFrac, greenFrac).coerceAtMost(1.0),
             outBack = (1.0 - 0.15 * (reps - 1)).coerceAtLeast(0.0), nice = if (kind == Kind.DOOR) 0.0 else niceFrac,   // plain streets have no nice part
-            crossings = crossings.size, lit = litFrac, popularity = popularity, traffic = trafficIdx, closed = closed, accessMin = access.minutes,
+            crossings = crossings.size, lit = litFrac, popularity = popularity, traffic = trafficIdx, closed = closed, accessMin = access.minutes, dark = dark,
         )
     }
 
@@ -337,6 +350,12 @@ object RouteFinder {
             return t
         }
 
+        /** On or beside a main street (tertiary to primary; motorways and trunk roads don't count) within [r] m. */
+        fun main(x: Double, y: Double, r: Double): Boolean {
+            tmp.clear(); rIdx.query(x - r, y - r, x + r, y + r, tmp)
+            return tmp.any { i -> isMain(roadHw[i]) && roadSegs[i].let { s -> Plane.segDist(x, y, s[0], s[1], s[2], s[3]) <= r } }
+        }
+
         fun ele(x: Double, y: Double, r: Double): Double? {
             tmp.clear(); eIdx.query(x - r, y - r, x + r, y + r, tmp)
             return tmp.map { ele[it] }.filter { hypot(it.first - x, it.second - y) <= r }.minByOrNull { hypot(it.first - x, it.second - y) }?.third
@@ -351,11 +370,11 @@ object RouteFinder {
     class Corridor(val name: String?, val edges: IntArray, val nodes: IntArray, val length: Double, val ring: Boolean)
 
     /** Continuous chains of trail ways of [MIN_CORRIDOR_M] or more: named trails by name, unnamed ones by what connects. */
-    fun corridors(g: RGraph): List<Corridor> {
+    fun corridors(g: RGraph, edgeOk: (Int) -> Boolean = { true }): List<Corridor> {
         val groups = HashMap<String, MutableList<Int>>()
         for (e in 0 until g.ea.size) {
             val w = g.eway[e]
-            if (!Osm.isTrail(w)) continue
+            if (!Osm.isTrail(w) || !edgeOk(e)) continue
             val key = w.name?.lowercase() ?: ""
             groups.getOrPut(key) { ArrayList() }.add(e)
         }
@@ -386,7 +405,11 @@ object RouteFinder {
 
     // ---------------------------------------------------------------- the whole search
 
-    class Found(val picks: List<Pick>, val corridors: Int, val note: String?)
+    /** [inside]: the area to avoid that you stay in: nothing starts from the door then. */
+    class Found(val picks: List<Pick>, val corridors: Int, val note: String?, val inside: String? = null)
+
+    const val MAIN_DOOR = "door_main"
+    fun isMain(hw: String?): Boolean = hw != null && Osm.traffic(hw) in 0.5..0.95
 
     /**
      * All candidates around [p].stay: every corridor within reach with its join point, access, out-and-back and numbers; plus one
@@ -401,16 +424,21 @@ object RouteFinder {
         val sx = 0.0; val sy = 0.0
         val start = walk.nearest(sx, sy, 400.0) ?: return Found(emptyList(), 0, "No mapped path or street within 400 m of this spot")
         val snapM = hypot(walk.xs[start], walk.ys[start])
+        // areas to avoid: their streets and paths (and a block around) don't exist for any route or the way to it
+        val zones = SafeAreas.Zones(p.avoid, proj)
+        val no = BooleanArray(walk.ea.size) { e -> val a = walk.ea[e]; val b = walk.eb[e]; zones.crosses(walk.xs[a], walk.ys[a], walk.xs[b], walk.ys[b]) }
+        val ok: (Int) -> Boolean = { !no[it] }
+        val inside = zones.at(sx, sy)?.name
         val reach = reach(p.limits, p.speed)
         val walkMax = max(reach[Mode.RUN] ?: 0.0, reach[Mode.WALK] ?: 0.0) + 100
         val doorTarget = p.speed?.let { turnDistance(p.runMin, it, 0.0) } ?: 2000.0
-        val wt = walk.dijkstra(start, max(walkMax, min(doorTarget * 1.3, 6000.0)) )
+        val wt = walk.dijkstra(start, max(walkMax, min(doorTarget * 1.3, 6000.0)), ok)
         val dStart = drive.nearest(sx, sy, 600.0)
         val dt = dStart?.let { drive.dijkstra(it, reach[Mode.DRIVE] ?: 0.0) }
         val dSnap = dStart?.let { hypot(drive.xs[it], drive.ys[it]) } ?: 0.0
         val tags = data.nodeTags
         val maxReach = (reach.values.maxOrNull() ?: 0.0) + 200
-        val all = corridors(walk).filter { c -> c.nodes.any { hypot(walk.xs[it], walk.ys[it]) <= maxReach } }
+        val all = corridors(walk, ok).filter { c -> c.nodes.any { hypot(walk.xs[it], walk.ys[it]) <= maxReach } }
         val picks = ArrayList<Pick>()
         // paths that can only be too short for this run: the nearest few are enough for the "Too short" list
         val total = p.speed?.let { p.runMin * 60.0 * it }
@@ -421,10 +449,28 @@ object RouteFinder {
             c.length * (MAX_REPS + 0.1) < left / 2
         }
         for (c in fits + tiny.sortedBy { walkTo(it) ?: Double.MAX_VALUE }.take(MAX_SHORT)) runCatching { corridorPick(c, walk, drive, wt, dt, snapM, dSnap, f, p, tags, startMin, sunrise, sunset) }.getOrNull()?.let { picks += it }
-        runCatching { doorPick(walk, start, snapM, f, p, tags, startMin, sunrise, sunset) }.getOrNull()?.let { picks += it }
+        if (inside == null) for (main in listOf(false, true)) runCatching { doorPick(walk, start, snapM, f, p, tags, startMin, sunrise, sunset, ok, main) }.getOrNull()?.let { picks += it }
         // one per name: the nearer join wins
         val best = picks.groupBy { it.name.lowercase() }.values.map { l -> l.minBy { (if (it.tooShort) 1e6 else 0.0) + it.access.minutes * 10 - it.availM / 1000 } }
-        return Found(best, all.size, if (best.isEmpty()) emptyMessage(p.limits) else null)
+        return Found(best, all.size, if (inside != null) insideMessage(inside) else if (best.isEmpty()) emptyMessage(p.limits) else null, inside)
+    }
+
+    fun insideMessage(area: String) = "Where you stay is inside $area, which your trip note says to avoid: no runs from the door. Use the treadmill, or drive to a path."
+
+    /** [Dark] over the way [nodes]. */
+    private fun dark(g: RGraph, f: Features, nodes: List<Int>): Dark {
+        var lit = 0.0; var main = 0.0; var park = 0.0; var tot = 0.0
+        for (i in 0 until nodes.size - 1) {
+            val e = g.edgeBetween(nodes[i], nodes[i + 1]); if (e < 0) continue
+            val l = g.elen[e]; val w = g.eway[e]
+            val x = (g.xs[nodes[i]] + g.xs[nodes[i + 1]]) / 2; val y = (g.ys[nodes[i]] + g.ys[nodes[i + 1]]) / 2
+            val mn = isMain(w.hw) || (!Osm.isRoad(w) && f.main(x, y, 25.0))
+            tot += l
+            if (mn) main += l
+            if (Osm.lit(w.tags) ?: mn) lit += l
+            if (!isMain(w.hw) && f.park(x, y) != null) park += l
+        }
+        return if (tot <= 0) Dark(0.0, 0.0, 0.0) else Dark(lit / tot, main / tot, park / tot)
     }
 
     /** Paths kept for the "Too short for this run" list. */
@@ -515,6 +561,7 @@ object RouteFinder {
             availM = if (kind == Kind.LOOP) c.length else avail, corridorM = c.length, crossings = cr,
             water = m.water, waterFrac = m.waterFrac, greenFrac = m.greenFrac, litFrac = m.lit, unlitFrac = m.unlit,
             trafficIdx = m.traffic, closed = m.closed, amenities = amenities(f, g, trailNodes), gainM = m.gain, surface = m.surface, reps = reps,
+            dark = dark(g, f, fullPath),
         )
     }
 
@@ -532,11 +579,17 @@ object RouteFinder {
         return out
     }
 
-    private fun doorPick(g: RGraph, start: Int, snapM: Double, f: Features, p: Params, tags: Map<Long, Map<String, String>>, startMin: Int, sunrise: Int?, sunset: Int?): Pick? {
+    private fun doorPick(g: RGraph, start: Int, snapM: Double, f: Features, p: Params, tags: Map<Long, Map<String, String>>, startMin: Int, sunrise: Int?, sunset: Int?,
+                         edgeOk: (Int) -> Boolean, main: Boolean): Pick? {
         val speed = p.speed ?: return null
         val target = turnDistance(p.runMin, speed, 0.0)
         // quiet streets first: busy roads cost more
-        val t = g.dijkstra(start, target * 3, weight = { e -> g.elen[e] * (1 + 4 * Osm.traffic(g.eway[e].hw)) })
+        val t = if (!main) g.dijkstra(start, target * 3, edgeOk, weight = { e -> g.elen[e] * (1 + 4 * Osm.traffic(g.eway[e].hw)) })
+        // for the dark: lit main streets first; back streets, unlit ways and park paths cost more
+        else g.dijkstra(start, target * 4, edgeOk, weight = { e ->
+            val w = g.eway[e]; val mn = isMain(w.hw) || (!Osm.isRoad(w) && f.main((g.xs[g.ea[e]] + g.xs[g.eb[e]]) / 2, (g.ys[g.ea[e]] + g.ys[g.eb[e]]) / 2, 25.0))
+            g.elen[e] * (1 + (if (mn) 0 else 3) + (if (Osm.lit(w.tags) ?: mn) 0 else 2))
+        })
         // once out and back; where the streets known around you don't go that far, a shorter one 2 or 3 times
         var reps = 1; var turn = -1
         while (turn < 0) {
@@ -554,7 +607,7 @@ object RouteFinder {
         val trail = cut(g, nodes, outM)
         val m = measure(f, g, nodes, startMin, sunrise, sunset)
         return Pick(
-            id = "door", name = "From the door" + (m.place.takeIf { !it.startsWith("Unnamed") }?.let { " · $it" } ?: ""), kind = Kind.DOOR,
+            id = if (main) MAIN_DOOR else "door", dark = dark(g, f, nodes), name = (if (main) "Main streets from the door" else "From the door") + (m.place.takeIf { !it.startsWith("Unnamed") }?.let { " · $it" } ?: ""), kind = Kind.DOOR,
             access = Access(Mode.DOOR, 0, snapM, listOf(p.stay, g.ll(start))), alt = null, join = g.ll(start), joinWhere = null,
             trail = trail, turn = trail.last(), outM = outM, availM = t.len[turn], corridorM = t.len[turn], reps = reps,
             crossings = crossings(g, nodes, tags), water = m.water, waterFrac = m.waterFrac, greenFrac = m.greenFrac,
@@ -691,10 +744,12 @@ object RouteFinder {
         return Ranked(keep.sortedByDescending { score(metrics(it)) }, excluded)
     }
 
-    /** Why a route is left out in the dark (closed, unlit, nobody runs it), or null. */
+    /** Why a route is left out in the dark (closed, unlit, a park, back streets, nobody runs it), or null. */
     fun nightWhy(m: Metrics, popularityKnown: Boolean): String? = when {
         m.closed -> "closed after dark"
-        m.lit < 0.5 -> "unlit"
+        (m.dark?.lit ?: m.lit) < if (m.dark != null) 0.7 else 0.5 -> "unlit"
+        (m.dark?.park ?: 0.0) >= 0.25 -> "through a park"
+        (m.dark?.main ?: 1.0) < 0.6 -> "quiet back streets"
         popularityKnown && (m.popularity ?: 0) == 0 -> "no recent runners"
         else -> null
     }

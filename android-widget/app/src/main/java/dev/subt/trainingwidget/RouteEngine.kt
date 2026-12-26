@@ -53,6 +53,9 @@ object RouteEngine {
         val sunset: Int?,
         /** Paths you'd have to repeat more than [RouteFinder.MAX_REPS] times for this run (never among the picks). */
         val short: List<RouteFinder.Pick> = emptyList(),
+        /** The run is in the dark, at its start or its end: only lit main streets are suggested. */
+        val dark: Boolean = false,
+        val avoid: SafeAreas.Parsed = SafeAreas.Parsed(emptyList(), emptyList()),
         val at: Long = System.currentTimeMillis(),
     ) {
         val heavyCloud get() = (cloudPct ?: 0) >= 80
@@ -61,6 +64,8 @@ object RouteEngine {
     }
 
     @Volatile var last: Output? = null
+    /** Now; tests set it. */
+    @Volatile var clock: () -> Long = System::currentTimeMillis
 
     private val zone: ZoneId get() = ZoneId.systemDefault()
 
@@ -127,12 +132,16 @@ object RouteEngine {
         val rise = rs?.let { ((it.first - dayStart) / 60_000L).toInt() }
         val set = rs?.let { ((it.second - dayStart) / 60_000L).toInt() }
         val startMin = ((input.startMs - dayStart) / 60_000L).toInt()
-        val found = RouteFinder.find(data, RouteFinder.Params(input.stay, input.runMin, speed, limits), startMin, rise, set)
+        val avoid = SafeAreas.of(ctx)
+        val found = RouteFinder.find(data, RouteFinder.Params(input.stay, input.runMin, speed, limits, avoid.areas), startMin, rise, set)
+        // in the dark at the start or the end; when today's window has passed, a run from now
+        val from = clock().takeIf { input.date == LocalDate.now() && it > input.endMs } ?: input.startMs
+        val autoNight = RouteFinder.isNight(from, input.stay.lat, input.stay.lon) || RouteFinder.isNight(from + input.runMin * 60_000L, input.stay.lat, input.stay.lon)
+        val dark = input.nightOverride ?: autoNight
         val (short, fits) = found.picks.partition { it.tooShort }
-        val note = if (short.isNotEmpty() && fits.none { it.kind != RouteFinder.Kind.DOOR }) RouteFinder.shortMessage(limits, input.runMin) else found.note
+        val note = if (found.inside != null) found.note else if (short.isNotEmpty() && fits.none { it.kind != RouteFinder.Kind.DOOR }) RouteFinder.shortMessage(limits, input.runMin) else found.note
         val proj = RGeo.Proj(input.stay.lat, input.stay.lon)
         val model = baseModel(data, proj)
-        val autoNight = RouteFinder.isNight(input.startMs, input.stay.lat, input.stay.lon)
         val night = if (input.allTimes) false else input.nightOverride ?: autoNight
         val hour = input.startMs / 1000 / 3600 * 3600
         val cloud = input.cloud[hour] ?: input.cloud.entries.minByOrNull { kotlin.math.abs(it.key - hour) }?.takeIf { kotlin.math.abs(it.key - hour) <= 3600 }?.value
@@ -144,15 +153,19 @@ object RouteEngine {
         }
         // the ranking: day, night, or all times (both, blended); the other list feeds the dawn / night box
         fun ranking(popKnown: Boolean): Triple<RouteFinder.Ranked<RouteFinder.Pick>, RouteFinder.Ranked<RouteFinder.Pick>, Map<String, List<String>>> {
-            val other = RouteFinder.rank(fits, { it.metrics() }, RouteStore.order(ctx, !night), !night, cloudy, popKnown)
-            if (!input.allTimes) return Triple(RouteFinder.rank(fits, { it.metrics() }, RouteStore.order(ctx, night), night, cloudy, popKnown), other, emptyMap())
-            val b = RouteFinder.blend(fits, { it.metrics() }, RouteStore.order(ctx, false), RouteStore.order(ctx, true), cloudy, popKnown)
+            fun of(n: Boolean) = if (n) fits else fits.filter { !it.mainDoor }   // main streets from the door are for the dark
+            val other = RouteFinder.rank(of(!night), { it.metrics() }, RouteStore.order(ctx, !night), !night, cloudy, popKnown)
+            if (!input.allTimes) return Triple(RouteFinder.rank(of(night), { it.metrics() }, RouteStore.order(ctx, night), night, cloudy, popKnown), other, emptyMap())
+            val b = RouteFinder.blend(of(dark), { it.metrics() }, RouteStore.order(ctx, false), RouteStore.order(ctx, true), cloudy, popKnown)
             val tags = b.associate { x -> x.item.id to RouteFinder.whenTags(x, x.item.litFrac, x.item.shade?.byHour) }
+            // a run in the dark: only what is good enough then, also in "All times"
+            if (dark) return Triple(RouteFinder.Ranked(b.filter { it.nightWhy == null }.map { it.item }, b.filter { it.nightWhy != null }.map { it.item to it.nightWhy!! }), other, tags)
             return Triple(RouteFinder.Ranked(b.map { it.item }, emptyList()), other, tags)
         }
         fun output(r: Triple<RouteFinder.Ranked<RouteFinder.Pick>, RouteFinder.Ranked<RouteFinder.Pick>, Map<String, List<String>>>, popKnown: Boolean, orsUsed: Boolean, partial: Boolean) =
             Output(input, r.first.picks, r.first.excluded, r.second.picks, r.second.excluded, night, autoNight, cloud?.roundToInt(), note,
-                speed, pace?.second, popKnown, orsUsed, radius, partial, r.third, data, model, dayStart, rise, set, short.sortedByDescending { it.availM })
+                speed, pace?.second, popKnown, orsUsed, radius, partial, r.third, data, model, dayStart, rise, set,
+                short.filter { !dark || RouteFinder.nightWhy(it.metrics(), false) == null }.sortedByDescending { it.availM }, dark, avoid)
 
         // first pass: trees and woods only, at the planned start
         for (p in found.picks) p.shadeAt = RouteShade.fraction(model, visits(p), input.startMs, p.join.lat, p.join.lon).first
@@ -185,6 +198,7 @@ object RouteEngine {
             if (p.access.mode == RouteFinder.Mode.DOOR) return@runCatching
             val foot = p.access.mode != RouteFinder.Mode.DRIVE
             val d = RouteApis.ors(ctx, input.stay, p.join, foot) ?: return@runCatching
+            if (foot && SafeAreas.crosses(avoid.areas, listOf(input.stay) + d.path + p.join)) return@runCatching   // keep our own way round
             orsUsed = true
             val min = when (p.access.mode) {
                 RouteFinder.Mode.RUN -> RouteFinder.minutes(RouteFinder.Mode.RUN, d.meters, speed)
@@ -259,6 +273,7 @@ object RouteEngine {
     /** One line about the route. */
     fun describe(p: RouteFinder.Pick): String {
         val what = when {
+            p.mainDoor -> "Lit main streets from where you stay"
             p.kind == RouteFinder.Kind.DOOR -> "Quiet streets from where you stay"
             p.water != null -> "Path along a ${p.water}"
             p.greenFrac >= 0.5 -> "Path through green"
@@ -297,6 +312,7 @@ object RouteEngine {
     fun splitText(p: RouteFinder.Pick): Pair<String, String?> {
         val n = nicePct(p)
         return when {
+            p.mainDoor -> "All on main streets from your door" to null
             p.kind == RouteFinder.Kind.DOOR -> "All on quiet streets from your door" to null
             n < 100 -> "$n% nice part" to "${100 - n}% getting there and back"
             p.runThere -> "All of it on the path" to null

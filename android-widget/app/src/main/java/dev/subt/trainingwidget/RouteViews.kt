@@ -218,6 +218,13 @@ class RouteMapView(ctx: Context, private val o: RouteEngine.Output, private val 
             }
             line(wy.lat, wy.lon)?.let { c.drawPath(it, paint(col, sw)) }
         }
+        // areas to avoid
+        for (a in o.avoid.areas) {
+            val z = Path(); a.corners.forEachIndexed { i, q -> if (i == 0) z.moveTo(X(q.lon), Y(q.lat)) else z.lineTo(X(q.lon), Y(q.lat)) }; z.close()
+            c.drawPath(z, paint(0x40FF6B6B, fill = true)); c.drawPath(z, paint(GymColors.BAD, 1.8f).apply { pathEffect = DashPathEffect(floatArrayOf(6 * d, 4 * d), 0f) })
+            val q = a.corners.maxBy { it.lat }
+            c.drawText("Avoid: ${a.name}", X(a.corners.minOf { it.lon }).coerceIn(8 * d, w - 110 * d), Y(q.lat).coerceAtLeast(6 * d) + 15 * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11.5f * d; color = GymColors.BAD })
+        }
         return
         }
         // the way there (dashed), the trail (green)

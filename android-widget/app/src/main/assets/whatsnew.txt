@@ -1,3 +1,6 @@
+- Routes: keeps out of the areas your trip note says to avoid, with a block to spare, also on the way to a path. They're red on the map.
+- Routes: a run that starts or ends in the dark only gets lit main streets. Parks, unlit paths and quiet back streets come back in daylight; if nothing is good enough, it says so.
+- Routes: each route has a Safety line: what it goes around, and how much is lit and on main streets.
 - Routes: you now run to the path when it's within 2 mi, and that counts in the run. Each route shows how much is the nice part and how much is getting there and back, in % and miles.
 - Routes: a path is repeated 3 times at most, out and back or laps. Shorter ones are only in "Too short for this run" at the very bottom.
 - Routes: the turn point is now where you really turn on the path, with how many times you'd run it.

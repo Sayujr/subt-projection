@@ -169,11 +169,11 @@ object RouteStore {
     data class Summary(val key: String, val date: LocalDate, val at: Long, val window: String?, val startMin: Int, val night: Boolean,
                        val picks: List<Brief>, val tip: String?, val nightLine: String?)
 
-    private const val SUM_V = 2
+    private const val SUM_V = 3
 
     fun saveSummary(ctx: Context, s: Summary) {
         val o = JSONObject().put("k", s.key).put("d", s.date.toString()).put("at", s.at).putOpt("w", s.window).put("sm", s.startMin)
-            .put("v", SUM_V).put("n", s.night).putOpt("tip", s.tip).putOpt("nl", s.nightLine)
+            .put("v", SUM_V).put("av", SafeAreas.key(ctx)).put("n", s.night).putOpt("tip", s.tip).putOpt("nl", s.nightLine)
             .put("p", JSONArray().apply {
                 s.picks.forEach { b ->
                     put(JSONObject().put("n", b.name).put("a", b.access).putOpt("s", b.shadePct).put("t", b.tags).put("la", b.lat).put("lo", b.lon)
@@ -187,7 +187,7 @@ object RouteStore {
 
     fun summary(ctx: Context, key: String): Summary? = runCatching {
         val o = JSONObject(sp(ctx).getString("sum_$key", null) ?: return null)
-        if (o.optInt("v") < SUM_V) return null   // worked out before the turn point followed the path: again
+        if (o.optInt("v") < SUM_V || o.optInt("av") != SafeAreas.key(ctx)) return null   // worked out before the safety rules, or for other areas to avoid: again
         val a = o.getJSONArray("p")
         Summary(o.getString("k"), LocalDate.parse(o.getString("d")), o.getLong("at"), o.optString("w").ifBlank { null }, o.optInt("sm"), o.optBoolean("n"),
             (0 until a.length()).map { i ->
