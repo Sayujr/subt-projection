@@ -537,15 +537,21 @@ object RouteFinder {
         val target = turnDistance(p.runMin, speed, 0.0)
         // quiet streets first: busy roads cost more
         val t = g.dijkstra(start, target * 3, weight = { e -> g.elen[e] * (1 + 4 * Osm.traffic(g.eway[e].hw)) })
-        val cands = (0 until g.size).filter { t.reached(it) && t.len[it] in target * 0.85..target * 1.15 }
-        val turn = cands.minByOrNull { t.cost[it] / t.len[it] } ?: return null
+        // once out and back; where the streets known around you don't go that far, a shorter one 2 or 3 times
+        var reps = 1; var turn = -1
+        while (turn < 0) {
+            if (reps > MAX_REPS) return null
+            val one = target / reps
+            turn = (0 until g.size).filter { t.reached(it) && t.len[it] in one * 0.85..one * 1.15 }.minByOrNull { t.cost[it] / t.len[it] } ?: -1
+            if (turn < 0) reps++
+        }
         val nodes = g.path(t, turn)
         if (nodes.size < 2) return null
         val m = measure(f, g, nodes, startMin, sunrise, sunset)
         return Pick(
             id = "door", name = "From the door" + (m.place.takeIf { !it.startsWith("Unnamed") }?.let { " · $it" } ?: ""), kind = Kind.DOOR,
             access = Access(Mode.DOOR, 0, snapM, listOf(p.stay, g.ll(start))), alt = null, join = g.ll(start), joinWhere = null,
-            trail = nodes.map { g.ll(it) }, turn = g.ll(turn), outM = t.len[turn], availM = t.len[turn], corridorM = t.len[turn],
+            trail = nodes.map { g.ll(it) }, turn = g.ll(turn), outM = t.len[turn], availM = t.len[turn], corridorM = t.len[turn], reps = reps,
             crossings = crossings(g, nodes, tags), water = m.water, waterFrac = m.waterFrac, greenFrac = m.greenFrac,
             litFrac = m.lit, unlitFrac = m.unlit, trafficIdx = m.traffic, closed = m.closed, amenities = amenities(f, g, nodes), gainM = m.gain, surface = m.surface,
         )

@@ -275,7 +275,7 @@ object RouteEngine {
         val t = RouteFinder.turnDistance(min, sp, if (p.runThere) p.access.meters else 0.0)
         if (t <= 0) return "${PlanCalc.dur(min)} → too short to get there"
         val loop = p.kind == RouteFinder.Kind.LOOP
-        val s = if (p.kind == RouteFinder.Kind.DOOR) RouteFinder.Shape(1, t) else RouteFinder.shape(loop, p.availM, t)
+        val s = if (p.kind == RouteFinder.Kind.DOOR && p.reps == 1) RouteFinder.Shape(1, t) else RouteFinder.shape(loop, p.availM, t)
         return "${PlanCalc.dur(min)} → " + when {
             s.reps > RouteFinder.MAX_REPS -> "path too short"
             loop -> "${s.reps} lap${if (s.reps == 1) "" else "s"}"

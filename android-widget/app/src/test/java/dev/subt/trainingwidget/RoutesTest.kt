@@ -188,6 +188,18 @@ class RoutesTest {
         assertEquals("≤ 2 mi" to "≤ 1.5 mi", RouteStore.limitWord(RouteStore.Lim.RUN, 20) to RouteStore.limitWord(RouteStore.Lim.RUN, 15))
     }
 
+    /** The detailed streets end before the turn of a long run: the door route is a shorter one, repeated, never missing. */
+    @Test fun fromTheDoorRepeatsWhereTheStreetsEnd() {
+        val ways = ArrayList<Osm.Way>(); var id = 1L
+        fun n(i: Int, j: Int) = 10_000L + (i + 50) * 200 + (j + 50)
+        fun street(p: List<Pair<Long, LL>>) { ways += Osm.Way(id++, LongArray(p.size) { p[it].first }, DoubleArray(p.size) { p[it].second.lat }, DoubleArray(p.size) { p[it].second.lon }, mapOf("highway" to "residential")) }
+        for (q in -8..8) { street((-8..8).map { n(it, q) to at(it * 100.0, q * 100.0) }); street((-8..8).map { n(q, it) to at(q * 100.0, it * 100.0) }) }
+        fun door(min: Int) = RouteFinder.find(Osm.Data(emptyList(), ways, emptyList()), RouteFinder.Params(at(0.0, 0.0), min, 2.6, RouteFinder.Limits()), 7 * 60, 6 * 60, 18 * 60).picks.firstOrNull { it.kind == RouteFinder.Kind.DOOR }
+        assertEquals(1, door(15)!!.reps)
+        door(40)!!.let { assertTrue("${it.reps}", it.reps in 2..3); assertEquals(40 * 60 * 2.6, it.totalM, 40 * 60 * 2.6 * 0.16) }
+        assertNull("never more than three", door(120))
+    }
+
     @Test fun accessLimitsDecideTheWay() {
         val lim = RouteFinder.Limits(runInM = 2700.0, walk = 10, drive = 15)
         // 600 m: run in (3 min at 3 m/s)

@@ -39,7 +39,7 @@ class RouteSplitScreensTest {
     private fun way(id: Int, tags: String, pts: List<Pair<Long, LL>>) = """{"type":"way","id":$id,"nodes":[${pts.joinToString(",") { "${it.first}" }}],
         "geometry":[${pts.joinToString(",") { """{"lat":${it.second.lat},"lon":${it.second.lon}}""" }}],"tags":{$tags}}"""
 
-    /** Streets every 100 m, a river path 800 m east (long when [river]), a short park path 300 m north. */
+    /** Streets every 100 m, a river path 800 m east (long when [river]), a park path 300 m north that you join in its middle: 800 m each way. */
     private fun map(river: Boolean): String {
         val ways = ArrayList<String>()
         var id = 1
@@ -51,7 +51,7 @@ class RouteSplitScreensTest {
         if (river) ways += way(id++, "\"highway\":\"path\",\"name\":\"River Path B\",\"surface\":\"asphalt\",\"lit\":\"yes\"",
             (0..60).map { j -> (if (j == 0) n(8, 0) else 90_000L + j) to at(800.0 + j * 12.0, j * 100.0) })
         ways += way(id++, "\"highway\":\"path\",\"name\":\"Park Path A\",\"surface\":\"asphalt\",\"lit\":\"yes\"",
-            listOf(n(0, 3) to at(0.0, 300.0)) + (1..4).map { (95_000L + it) to at(it * 100.0, 330.0) } + (4 downTo 0).map { (96_000L + it) to at(it * 100.0, 370.0) })
+            (-8..8).map { (if (it == 0) n(0, 3) else 95_000L + it) to at(it * 100.0, if (it == 0) 300.0 else 330.0) })
         return "{\"elements\":[${ways.joinToString(",")}]}"
     }
 
