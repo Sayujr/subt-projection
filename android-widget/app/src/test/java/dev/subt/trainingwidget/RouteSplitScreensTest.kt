@@ -51,7 +51,7 @@ class RouteSplitScreensTest {
         if (river) ways += way(id++, "\"highway\":\"path\",\"name\":\"River Path B\",\"surface\":\"asphalt\",\"lit\":\"yes\"",
             (0..60).map { j -> (if (j == 0) n(8, 0) else 90_000L + j) to at(800.0 + j * 12.0, j * 100.0) })
         ways += way(id++, "\"highway\":\"path\",\"name\":\"Park Path A\",\"surface\":\"asphalt\",\"lit\":\"yes\"",
-            listOf(n(0, 3) to at(0.0, 300.0)) + (1..8).map { (95_000L + it) to at(it * 100.0, 330.0) } + (8 downTo 0).map { (96_000L + it) to at(it * 100.0, 370.0) })
+            listOf(n(0, 3) to at(0.0, 300.0)) + (1..4).map { (95_000L + it) to at(it * 100.0, 330.0) } + (4 downTo 0).map { (96_000L + it) to at(it * 100.0, 370.0) })
         return "{\"elements\":[${ways.joinToString(",")}]}"
     }
 

@@ -158,7 +158,7 @@ class RoutesTest {
         assertEquals(3, pk.access.minutes)            // 600 m at 3 m/s
         // 4,800 m each way are left but the path goes on for 1,500 m: 4 times, so too short for an hour
         assertEquals(4, pk.reps); assertTrue(pk.tooShort); assertEquals(1200.0, pk.outM, 1e-6)
-        assertEquals("the turn is on the path itself", 1200.0, RGeo.dist(pk.join.lat, pk.join.lon, pk.turn.lat, pk.turn.lon), 5.0)
+        assertEquals("the turn is on the path itself", 1200.0, RGeo.dist(pk.join.lat, pk.join.lon, pk.turn.lat, pk.turn.lon), 10.0)   // the made-up map uses 110,540 m a degree, 0.6 % off
         assertEquals(10_800.0, pk.totalM, 1.0); assertEquals(1200.0, pk.thereM, 1.0)
         assertEquals("creek", pk.water)
         assertEquals("Oak Ave", pk.joinWhere)
@@ -172,12 +172,12 @@ class RoutesTest {
         assertTrue(RouteFinder.shape(false, 300.0, 4500.0).reps > RouteFinder.MAX_REPS)
         assertEquals(RouteFinder.Shape(2, 3000.0), RouteFinder.shape(true, 3000.0, 3000.0))      // 6 km on a 3 km loop
         assertTrue(RouteFinder.shape(true, 800.0, 4500.0).reps > RouteFinder.MAX_REPS)
-        // 30 min hold: 600 m away leaves 2,100 m each way of 1,500 m of path: twice, 1,050 m out
-        val f = RouteFinder.find(area(), RouteFinder.Params(at(0.0, 0.0), 30, 3.0, RouteFinder.Limits(runInM = 3218.7)), 7 * 60, 6 * 60, 18 * 60)
+        // 32 min hold: 600 m away leaves 2,280 m each way on 1,500 m of path: twice, 1,140 m out
+        val f = RouteFinder.find(area(), RouteFinder.Params(at(0.0, 0.0), 32, 3.0, RouteFinder.Limits(runInM = 3218.7)), 7 * 60, 6 * 60, 18 * 60)
         val pk = f.picks.first { it.name == "Creek Trail" }
-        assertEquals(2, pk.reps); assertEquals(1050.0, pk.outM, 1.0); assertFalse(pk.tooShort)
-        assertEquals(78, RouteEngine.nicePct(pk))
-        assertEquals("78% nice part" to "22% getting there and back", RouteEngine.splitText(pk))
+        assertEquals(2, pk.reps); assertEquals(1140.0, pk.outM, 1.0); assertFalse(pk.tooShort)
+        assertEquals(79, RouteEngine.nicePct(pk))
+        assertEquals("79% nice part" to "21% getting there and back", RouteEngine.splitText(pk))
         assertEquals("2 times out and back · turn at 0.7 mi (1.1 km)", RouteEngine.howText(pk))
         assertEquals("1h00 → path too short", RouteEngine.fitText(pk, 60, 3.0))
         assertEquals("Run there 0.4 mi", RouteEngine.accessText(pk.access))
