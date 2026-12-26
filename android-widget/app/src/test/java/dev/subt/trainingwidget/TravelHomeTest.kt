@@ -89,13 +89,27 @@ class TravelHomeTest {
     }
 
     @Test fun loadRing() {
-        val ok = FocusRings.load(214.0, 240.0, 223.0)
-        assertEquals(214.0 / 223.0, ok.frac, 1e-9)
-        assertEquals("214", ok.big); assertEquals("floor 223", ok.small)
-        assertEquals("projected 240 · above the floor ✓", ok.sub); assertEquals(FocusRings.Tone.GOOD, ok.tone)
-        val low = FocusRings.load(100.0, 180.0, 223.0)
-        assertEquals("projected 180 · 43 under", low.sub); assertEquals(FocusRings.Tone.WARN, low.tone)
-        assertEquals(1.0, FocusRings.load(300.0, 300.0, 223.0).frac, 0.0)
+        val T = FocusRings.Tone.entries.associateBy { it.name }
+        // on track for both: 214 done, 200 was planned by now, heading for 340 with a floor of 223
+        val ok = FocusRings.load(214.0, 340.0, 223.0, plan = 330.0, due = 200.0)
+        assertEquals(214.0 / 223.0, ok.frac, 1e-9); assertEquals(214.0 / 340.0, ok.outer!!, 1e-9)
+        assertEquals("214", ok.big); assertEquals("of 340", ok.small)
+        assertEquals("Floor 223 on track · Week on track", ok.sub); assertEquals("blue: the floor", T["BLUE"], ok.tone); assertEquals("green: the full plan", T["GOOD"], ok.outerTone)
+        assertEquals("the white mark: the floor on the outer ring", 223.0 / 340.0, ok.mark!!, 1e-9)
+        // heading for more than 5% above the plan: purple
+        val more = FocusRings.load(250.0, 380.0, 223.0, plan = 330.0, due = 200.0)
+        assertEquals(T["MORE"], more.outerTone); assertEquals("Floor 223 ✓ · Week 50 over plan", more.sub); assertEquals("of 380", more.small)
+        // behind the plan, floor safe; the missed workouts still count in the full week
+        val behind = FocusRings.load(150.0, 280.0, 223.0, plan = 330.0, due = 195.0)
+        assertEquals("of 330", behind.small); assertEquals("Floor 223 on track · Week 45 behind", behind.sub)
+        assertEquals(T["BLUE"], behind.tone); assertEquals(T["WARN"], behind.outerTone)
+        // the floor won't be reached
+        val low = FocusRings.load(100.0, 180.0, 223.0, plan = 330.0, due = 195.0)
+        assertEquals("Floor 223: 43 short · Week 95 behind", low.sub); assertEquals(T["BAD"], low.tone)
+        // past the floor, then the whole week done
+        assertEquals("Floor 223 ✓ · Week on track", FocusRings.load(240.0, 340.0, 223.0, 330.0, 200.0).sub)
+        val all = FocusRings.load(340.0, 340.0, 223.0, 330.0, 330.0)
+        assertEquals("Floor 223 ✓ · Week ✓", all.sub); assertEquals(1.0, all.outer!!, 0.0); assertEquals(1.0, all.frac, 0.0)
         assertEquals(1.0, FocusRings.load(0.0, 0.0, 0.0).frac, 0.0)
     }
 

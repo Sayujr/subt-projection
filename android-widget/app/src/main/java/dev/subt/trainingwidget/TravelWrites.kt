@@ -300,10 +300,11 @@ object TravelWrites {
             .filter { GymPlan.isGym(it) }.mapNotNull { w -> runCatching { LocalDate.parse(w.date.take(10)) }.getOrNull() }.distinct()
             .groupingBy { TravelPlan.mondayOf(it) }.eachCount()
         val normal = runCatching { TravelStore.normalLoads(ctx) }.getOrDefault(emptyMap())
+        val asPlanned = { ws: List<Workout> -> LoadFactors.sum(ws) { if (it.status == WorkoutStatus.DONE) it.plannedLoad else it.load }.toDouble() }
         val none: Pair<Map<LocalDate, List<TravelPlan.Win>>, Map<LocalDate, Int>> = Pair(emptyMap(), emptyMap())
         val (outdoor, sunrise) = if (weather) runCatching { outdoorWindows(ctx, today) }.getOrDefault(none) else none
         return TravelPlan.Ctx(weekDone, weekPlanned, since, subtDone, subtPlanned, easy, minOf(subtRate, easy * 2), planned, gymOk, today,
-            outdoor, sunrise, gymByWeek, normal)
+            outdoor, sunrise, gymByWeek, normal, asPlanned(s.week), asPlanned(s.week.filter { it.date < today.toString() }))
     }
 
     /**

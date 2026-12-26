@@ -1,3 +1,5 @@
+- Today while you travel: the load ring is now two rings. Outside the full week: green = on track for the full plan, purple = on track to exceed it, amber = behind. Inside the floor: blue = on track, red = you won't reach it. The white mark shows the floor on the big ring.
+- Travel: the week's projected load now counts gym and walks as intervals.icu does, so it matches the Week page.
 - Today while you travel: your last workout is in the card, and "Earlier workouts ›" opens the Week list.
 - Gym: a session from Hevy is now one entry with its own load, on the planned workout. The app no longer adds a second gym activity.
 - Gym: when your watch recorded the session too, the watch's one counts. When only one of the two has a load, that one counts.

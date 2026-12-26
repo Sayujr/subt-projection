@@ -58,6 +58,8 @@ object TravelPlan {
         val gymOk: Boolean = true, val today: LocalDate = LocalDate.now(),
         val outdoor: Map<LocalDate, List<Win>> = emptyMap(), val sunrise: Map<LocalDate, Int> = emptyMap(),
         val gymByWeek: Map<LocalDate, Int> = emptyMap(), val normal: Map<LocalDate, Double> = emptyMap(),
+        /** Planned load of the whole week (missed ones too, done ones at their plan), and of its days before today. */
+        val weekPlan: Double = 0.0, val duePlan: Double = 0.0,
     ) {
         val thisMonday: LocalDate get() = TravelPlan.mondayOf(today)
         /** This week's floor. */
@@ -65,8 +67,8 @@ object TravelPlan {
         /** Load done in the week of [mon] (only this week can have any: the plan is about days ahead). */
         fun doneOf(mon: LocalDate): Double = if (mon == thisMonday) weekDone else 0.0
         /** The calendar's sessions still to do in the week of [mon], from today on. */
-        fun restPlanned(mon: LocalDate): Double = planned.filterKeys { !it.isBefore(today) && TravelPlan.mondayOf(it) == mon }.values.flatten()
-            .filter { it.status == WorkoutStatus.PLANNED }.sumOf { it.load.toDouble() }
+        fun restPlanned(mon: LocalDate): Double = LoadFactors.sum(planned.filterKeys { !it.isBefore(today) && TravelPlan.mondayOf(it) == mon }.values.flatten()
+            .filter { it.status == WorkoutStatus.PLANNED }).toDouble()   // weighted per sport, as intervals.icu's week and the Week page have it
         /** The week's planned load as it is now. */
         fun plannedOf(mon: LocalDate): Double = if (mon == thisMonday) weekPlanned else restPlanned(mon)
         /** The week's normal planned load: the one recorded before travel changes, else the current one. */

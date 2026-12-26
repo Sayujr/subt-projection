@@ -105,11 +105,12 @@ object TravelSky {
     }
 }
 
-/** The rings on the travel Focus home (steps against 20k, week load against the floor, the long run), as numbers and words. Pure. */
+/** The rings on the travel Focus home (steps against 20k, week load against the full week and the floor, the long run), as numbers and words. Pure. */
 object FocusRings {
-    enum class Tone { GOOD, WARN, BLUE }
+    enum class Tone { GOOD, WARN, BLUE, BAD, MORE }
 
-    data class Ring(val frac: Double, val big: String, val small: String, val sub: String, val tone: Tone, val action: Boolean = false)
+    data class Ring(val frac: Double, val big: String, val small: String, val sub: String, val tone: Tone, val action: Boolean = false,
+                    /** A second ring around the first. */ val outer: Double? = null, val outerTone: Tone = tone, /** Where the floor is on the outer ring (0 to 1). */ val mark: Double? = null)
 
     /** [weekAvg]: the counts the target uses (without runs on a trip); [allAvg]: all steps, named beside it when the two differ. */
     fun steps(today: Int, weekAvg: Int?, line: Int = Steps.TRAVEL_LINE, allAvg: Int? = null): Ring = Ring(
@@ -120,12 +121,27 @@ object FocusRings {
         when { today >= line -> Tone.GOOD; today >= 10_000 -> Tone.BLUE; else -> Tone.WARN },
     )
 
-    fun load(done: Double, lands: Double, floor: Double): Ring {
-        val ok = lands >= floor
+    /** Landing more than this share above the plan counts as "on track to exceed". */
+    const val EXCEED = 0.05
+
+    /**
+     * Two rings, one meaning per colour. Outside the full week ([lands], or [plan] when that is more, so a missed workout never makes it smaller):
+     * purple = on track to exceed the plan, green = on track for it (at least [due], the load planned before today, is done), amber = behind.
+     * Inside the [floor]: blue = reached or on track for it, red = not reached with what is still planned. A white mark on the outer ring is the floor.
+     */
+    fun load(done: Double, lands: Double, floor: Double, plan: Double = 0.0, due: Double = 0.0): Ring {
+        val full = maxOf(lands, plan)
+        val floorOk = lands >= floor
+        val behind = (due - done).roundToInt()
+        val exceed = plan > 0 && behind <= 0 && lands > plan * (1 + EXCEED)
         return Ring(
-            if (floor <= 0) 1.0 else (done / floor).coerceIn(0.0, 1.0), "${done.toInt()}", "floor ${floor.toInt()}",
-            "projected ${lands.toInt()} · " + if (ok) "above the floor ✓" else "${(floor - lands).roundToInt()} under",
-            if (ok) Tone.GOOD else Tone.WARN,
+            if (floor <= 0) 1.0 else (done / floor).coerceIn(0.0, 1.0), "${done.toInt()}", "of ${full.toInt()}",
+            (if (done >= floor) "Floor ${floor.toInt()} ✓" else if (floorOk) "Floor ${floor.toInt()} on track" else "Floor ${floor.toInt()}: ${maxOf(1, (floor - lands).roundToInt())} short") + " · " +
+                (if (exceed) "Week ${(lands - plan).roundToInt()} over plan" else if (done >= full) "Week ✓" else if (behind <= 0) "Week on track" else "Week $behind behind"),
+            if (floorOk) Tone.BLUE else Tone.BAD,
+            outer = if (full <= 0) 1.0 else (done / full).coerceIn(0.0, 1.0),
+            outerTone = if (exceed) Tone.MORE else if (behind <= 0) Tone.GOOD else Tone.WARN,
+            mark = if (full <= 0) null else (floor / full).takeIf { it > 0 && it < 1 },
         )
     }
 
@@ -340,7 +356,7 @@ object TravelHome {
     /** Whether the trip timeline under the pill is open (kept while the app runs). */
     @Volatile var tripOpen = false
 
-    fun toneColor(t: FocusRings.Tone) = when (t) { FocusRings.Tone.GOOD -> GymColors.GOOD; FocusRings.Tone.WARN -> GymColors.WARN; FocusRings.Tone.BLUE -> RouteColors.WATER }
+    fun toneColor(t: FocusRings.Tone) = when (t) { FocusRings.Tone.GOOD -> GymColors.GOOD; FocusRings.Tone.WARN -> GymColors.WARN; FocusRings.Tone.BLUE -> RouteColors.WATER; FocusRings.Tone.BAD -> GymColors.BAD; FocusRings.Tone.MORE -> 0xFFB58CFF.toInt() }
 
     const val LOAD_NOTE = "Floor: half of this week's normal planned load (from before travel changed it), enough to hold Fitness while away. " +
         "Normal: that full plan. Projection: done so far plus what's still planned this week. Loads from intervals.icu."
@@ -478,7 +494,7 @@ object TravelHome {
         val items = ArrayList<Pair<FocusRings.Ring, String>>()
         StepsStore.view(a)?.let { v -> items += NonRunUi.ring(a, v) to "steps" }
         if (c != null && lands != null) {
-            items += FocusRings.load(c.weekDone, lands, c.floor) to "load"
+            items += FocusRings.load(c.weekDone, lands, c.floor, c.weekPlan, c.duePlan) to "load"
             val nx = FocusRings.nextLong(c.planned, today)
             items += FocusRings.long(c.daysSinceLong, nx?.first, nx?.second, today) to "long"
         }
@@ -490,7 +506,7 @@ object TravelHome {
         }
         for ((r, label) in items) {
             val cl = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(ui.dp(3), 0, ui.dp(3), 0) }
-            cl.addView(RingView(a, r.frac, toneColor(r.tone), r.big, "", mini = true), LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)))
+            cl.addView(RingView(a, r.frac, toneColor(r.tone), r.big, "", mini = true, outer = r.outer?.let { it to toneColor(r.outerTone) }, mark = r.mark), LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)))
             cl.addView(TextView(a).apply {
                 text = label; setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f); setTextColor(0xE6FFFFFF.toInt()); gravity = Gravity.CENTER
                 setShadowLayer(4f, 0f, 1f, 0x99000000.toInt())
@@ -761,22 +777,22 @@ object TravelHome {
         if (c == null && v == null) return
         val card = ui.card(col)
         card.tag = WEEK_TAG
-        ui.label(card, "This week", "Week load — $LOAD_NOTE\n\nLong run — $LONG_NOTE\n\nSteps — travel target 20,000 a day, non-running steps only (unless you switch on \"Count running steps today\"); the week average is over the days with a count.\n\nTap a ring for more.")
+        ui.label(card, "This week", "Week load — outer ring: the full week. Purple = on track to exceed the plan (by more than 5%), green = on track for the full plan, amber = behind it. Inner ring: the floor. Blue = on track for it, red = you won't reach it with what is still planned. The white mark on the outer ring is where the floor is. $LOAD_NOTE\n\nLong run — $LONG_NOTE\n\nSteps — travel target 20,000 a day, non-running steps only (unless you switch on \"Count running steps today\"); the week average is over the days with a count.\n\nTap a ring for more.")
         val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(10), 0, 0) }
         fun column(r: FocusRings.Ring, label: String, onTap: () -> Unit) {
             val cl = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(ui.dp(2), 0, ui.dp(2), 0); setOnClickListener { onTap() } }
-            cl.addView(RingView(a, r.frac, toneColor(r.tone), r.big, r.small), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(88)))
+            cl.addView(RingView(a, r.frac, toneColor(r.tone), r.big, r.small, outer = r.outer?.let { it to toneColor(r.outerTone) }, mark = r.mark), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(88)))
             cl.addView(TextView(a).apply { text = label; setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f); setTextColor(GymColors.TEXT); gravity = Gravity.CENTER
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); setPadding(0, ui.dp(6), 0, 0) })
             if (r.sub.isNotEmpty()) cl.addView(TextView(a).apply {
                 text = r.sub; setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f); gravity = Gravity.CENTER; maxLines = 3
-                setTextColor(if (r.action) GymColors.LINK else if (r.tone == FocusRings.Tone.WARN) GymColors.WARN else GymColors.DIM)
+                setTextColor(if (r.action) GymColors.LINK else if (r.tone == FocusRings.Tone.BAD) GymColors.BAD else if (r.tone == FocusRings.Tone.WARN || r.outerTone == FocusRings.Tone.WARN) GymColors.WARN else GymColors.DIM)
             })
             row.addView(cl, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         if (v != null) column(NonRunUi.ring(a, v), "Steps") { openSteps(a) }
         if (c != null && lands != null) {
-            column(FocusRings.load(c.weekDone, lands, c.floor), "Week load") { loadDetail(a, c, lands) }
+            column(FocusRings.load(c.weekDone, lands, c.floor, c.weekPlan, c.duePlan), "Week load") { loadDetail(a, c, lands) }
             val nx = FocusRings.nextLong(c.planned, today)
             val lr = FocusRings.long(c.daysSinceLong, nx?.first, nx?.second, today)
             column(lr, "Long run") { a.startActivity(TravelActivity.intent(a, TravelActivity.MODE_PLAN)) }
@@ -881,9 +897,9 @@ class HeroView(ctx: Context, phase: TravelSky.Phase, grey: Double, private val s
 
 /** One ring: a track, the filled part in [color], a big value and a small line in the middle. */
 class RingView(ctx: Context, private val frac: Double, private val color: Int, private val big: String, private val small: String,
-               private val mini: Boolean = false) : View(ctx) {
+               private val mini: Boolean = false, /** A second ring around it: how full, its colour. */ private val outer: Pair<Double, Int>? = null, private val mark: Double? = null) : View(ctx) {
     private val d = resources.displayMetrics.density
-    private val sw = if (mini) 4 * d else 8 * d
+    private val sw = if (outer != null) (if (mini) 3 * d else 6 * d) else if (mini) 4 * d else 8 * d
     private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = sw; color = if (mini) 0xCC1A1F2A.toInt() else GymColors.TRACK }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = sw; strokeCap = Paint.Cap.ROUND; this.color = this@RingView.color }
     private val bigP = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = GymColors.TEXT; textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD) }
@@ -895,14 +911,28 @@ class RingView(ctx: Context, private val frac: Double, private val color: Int, p
     override fun onDraw(c: Canvas) {
         val size = min(width, height).toFloat()
         val cx = width / 2f; val cy = height / 2f
-        val rad = size / 2 - (if (mini) 3 * d else 6 * d)
+        val out = size / 2 - (if (mini) 3 * d else 6 * d)
+        val rad = if (outer == null) out else out - sw - (if (mini) 1.2f * d else 2.5f * d)
         oval.set(cx - rad, cy - rad, cx + rad, cy + rad)
         if (mini) c.drawCircle(cx, cy, rad, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0x990B0E13.toInt() })
+        if (outer != null) {
+            val o = RectF(cx - out, cy - out, cx + out, cy + out)
+            if (mini) c.drawCircle(cx, cy, out, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0x990B0E13.toInt() })
+            c.drawOval(o, track)
+            val s = (outer.first.coerceIn(0.0, 1.0) * 360).toFloat()
+            if (s > 0) c.drawArc(o, -90f, s, false, Paint(fill).apply { this.color = outer.second })
+            if (mark != null) {
+                val ang = 2 * PI * mark - PI / 2
+                val r0 = out - sw * 0.9f; val r1 = out + sw * 0.9f
+                c.drawLine(cx + (r0 * cos(ang)).toFloat(), cy + (r0 * sin(ang)).toFloat(), cx + (r1 * cos(ang)).toFloat(), cy + (r1 * sin(ang)).toFloat(),
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = 0xFFFFFFFF.toInt(); strokeWidth = if (mini) 1.6f * d else 2.5f * d })
+            }
+        }
         c.drawOval(oval, track)
         val sweep = (frac.coerceIn(0.0, 1.0) * 360).toFloat()
         if (sweep > 0) c.drawArc(oval, -90f, sweep, false, fill)
-        val inner = rad * 2 - (if (mini) 8 * d else 20 * d)
-        bigP.textSize = if (mini) 11 * d else 19 * d
+        val inner = rad * 2 - (if (mini) (if (outer != null) 5 * d else 8 * d) else if (outer != null) 14 * d else 20 * d)
+        bigP.textSize = if (mini) 11 * d else if (outer != null) 17 * d else 19 * d
         while (bigP.measureText(big) > inner && bigP.textSize > (if (mini) 7 * d else 11 * d)) bigP.textSize -= 0.5f * d
         smallP.textSize = 10.5f * d
         while (smallP.measureText(small) > inner && smallP.textSize > 8 * d) smallP.textSize -= 0.5f * d
