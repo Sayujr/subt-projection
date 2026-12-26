@@ -98,6 +98,8 @@ object Goals {
     /** Cadence's weight trend and its goal. */
     data class Weight(
         val trend: Map<LocalDate, Double>, val weighIns: Set<LocalDate>, val start: LocalDate?, val startKg: Double?, val goalKg: Double?, val by: LocalDate?,
+        /** Cadence's own weeks of the goal, when it sends them. */
+        val weeks: List<Calc.Bar> = emptyList(),
     ) {
         val lastWeighIn: LocalDate? get() = weighIns.maxOrNull()
         fun last(to: LocalDate, from: LocalDate = LocalDate.MIN): Pair<LocalDate, Double>? =
@@ -119,8 +121,20 @@ object Goals {
             val sent = runCatching { java.time.Instant.parse(o.optString("sentAt")) }.getOrNull()
             if ((lastIn == null || d.isAfter(lastIn)) && sent != null && sent.isBefore(TREND_FIXED)) null else d to t
         }.toMap()
-        fun date(k: String) = runCatching { LocalDate.parse(FoodData.str(goal, k)) }.getOrNull()
-        return Weight(trend, ins, date("start"), FoodData.num(goal, "start_weight_kg"), FoodData.num(goal, "weight_kg"), date("by"))
+        fun day(o: JSONObject?, k: String) = runCatching { LocalDate.parse(FoodData.str(o, k)) }.getOrNull()
+        fun list(k: String) = goal?.optJSONArray(k)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } } ?: emptyList()
+        val start = day(goal, "start"); val sw = FoodData.num(goal, "start_weight_kg"); val asOf = day(goal, "as_of")
+        // the newest goal block is a snapshot: its trend replaces what the days said when they were sent
+        val snap = list("trend").mapNotNull { o -> FoodData.num(o, "kg")?.let { v -> day(o, "date")?.to(v) } }.toMap() +
+            listOfNotNull(FoodData.num(goal, "trend_kg")?.let { v -> asOf?.to(v) })
+        val all = if (snap.isEmpty()) trend else trend.filterKeys { (start != null && it.isBefore(start)) || it.isAfter(asOf ?: snap.keys.max()) } + snap
+        var prev = sw
+        val weeks = list("weeks").mapNotNull { o ->
+            val a = day(o, "from"); val b = day(o, "to"); val t = FoodData.num(o, "trend_kg"); val p = prev
+            if (a == null || b == null || t == null || p == null) null else Calc.Bar(a, b, p, t, o.optBoolean("estimated")).also { prev = t }
+        }
+        val scale = ins + list("weigh_ins").mapNotNull { day(it, "date") } + listOfNotNull(day(goal, "last_weigh_in"))
+        return Weight(all, scale, start, sw, FoodData.num(goal, "weight_kg"), day(goal, "by"), weeks)
     }
 
     fun foodOf(o: JSONObject): FoodDay {
@@ -514,6 +528,7 @@ object Goals {
         /** One bar per week of the goal: where it starts and ends (kg); [guess]: no weigh-in to go by. */
         data class Bar(val from: LocalDate, val to: LocalDate, val a: Double, val b: Double, val guess: Boolean)
         fun bars(): List<Bar> {
+            if (i.weight.weeks.isNotEmpty()) return i.weight.weeks
             val w = i.weight; val st = w.start ?: return emptyList(); var prev = w.startKg ?: return emptyList()
             val out = ArrayList<Bar>(); var a = st
             while (!a.isAfter(today)) {

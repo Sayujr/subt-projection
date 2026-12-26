@@ -81,6 +81,8 @@ dependencies {
     // heart rate for gym sessions (Health Connect, read-only)
     implementation("androidx.health.connect:connect-client:1.1.0-alpha10")
     implementation("androidx.activity:activity:1.9.3")
+    // Google sign-in for reading Cadence's days from Google Drive (read only, see DriveFood)
+    implementation("com.google.android.gms:play-services-auth:21.2.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")

@@ -101,7 +101,7 @@ object BackupStores {
         Store("issues", default = Keep.SKIP, rules = rules(Keep.SET to listOf("ignored"))),
         Store("past_walks", default = Keep.SKIP, rules = rules(Keep.GUARD to listOf("skips"))),
         Store("steps_check", default = Keep.SKIP, rules = rules(Keep.SET to listOf("use_lower", "daily"))),
-        Store("food", rules = rules(Keep.GUARD to listOf("d_*", "ever", "cleanup"), Keep.SKIP to listOf("reminded", "cleanup_on"))),
+        Store("food", rules = rules(Keep.GUARD to listOf("d_*", "ever", "cleanup"), Keep.SKIP to listOf("reminded", "cleanup_on", "drive_*", "goal_told"))),
         Store("hevy_lib"),
         Store("gym_warmup", rules = rules(Keep.ADD to listOf("w_*"))),                    // warm-up steps, bar and plates; the sets you saved for a day
         Store("hevy_send", default = Keep.GUARD, rules = rules(Keep.SET to listOf("mem"))),

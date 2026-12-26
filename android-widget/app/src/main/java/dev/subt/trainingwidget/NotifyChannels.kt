@@ -49,7 +49,7 @@ object NotifyChannels {
         Channel(RW_AHEAD, "Run windows · ahead", IMP_LOW, "Tomorrow's windows · window changed · at-risk days · missed-session options"),
         Channel(GYM, "Gym", IMP_DEFAULT, "After your run · closing · last call · special hours · missed gym moved"),
         Channel(WATCH, "Answer from watch", IMP_DEFAULT, "Yesterday's load pick · long-run boost · carbs/RPE · 7pm bike check"),
-        Channel(HEALTH, "Health alerts", IMP_DEFAULT, "Resting HR spike · race morning · not back from a run (check-in) · weigh in · close the day"),
+        Channel(HEALTH, "Health alerts", IMP_DEFAULT, "Resting HR spike · race morning · not back from a run (check-in) · weigh in · close the day · weight goal no longer fits"),
         Channel(BEDTIME, "Bedtime before an early run", IMP_DEFAULT, "When tomorrow's run needs an early night"),
         Channel(WATTSON_END, "Wattson run ended", IMP_HIGH, "Run ended · Undo (60 s) · watch prompts"),
         Channel(WATTSON_LIVE, "Wattson live run", IMP_LOW, "The live coach while you run"),
@@ -89,7 +89,7 @@ object NotifyChannels {
         // Health alerts
         2 -> HEALTH                               // resting HR spike
         120 -> HEALTH                             // race morning ([PhaseNotify.RACE_MORNING_ID])
-        123, 124 -> HEALTH                        // weigh in, close the day in Cadence ([FoodAlerts])
+        123, 124, 126 -> HEALTH                   // weigh in, close the day in Cadence, goal no longer fits ([FoodAlerts])
         0x4E51 -> HEALTH                          // not back yet? check-in reminder ([NavCheckIn.NOTE_ID])
         // Navigation
         0x4E41, 0x4E44 -> NAV                     // live next-turn card ([NavService.NOTE_ID]), navigation stopped ([NavService.STOPPED_ID])

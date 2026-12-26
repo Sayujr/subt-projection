@@ -57,6 +57,7 @@ class FoodActivity : Activity() {
         setContentView(sv)
         handle(intent)
         render()
+        if (DriveFood.on(this)) drive(quiet = true) { DriveFood.syncIfDue(it, 5 * 60_000L) }
         if (savedInstanceState == null) intent?.getStringExtra(EXTRA_DAY)?.let { d -> runCatching { showDay(LocalDate.parse(d)) } }
         val app = applicationContext
         Thread { val o = if (FoodHc.available(app) && FoodHc.granted(app)) FoodHc.otherWriters(app) else emptySet(); runOnUiThread { others = o; if (!isFinishing) render() } }.start()
@@ -98,6 +99,18 @@ class FoodActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == FoodHc.REQ && !isFinishing) afterHc()
+        if (requestCode == DriveFood.REQ_FILES && resultCode == RESULT_OK) DriveFood.picked(data).let { u -> if (u.isNotEmpty()) drive { DriveFood.read(it, u) } }
+        if (requestCode == DriveFood.REQ_AUTH) { if (resultCode == RESULT_OK && DriveFood.answered(this, data)) drive { DriveFood.sync(it) } else render() }
+    }
+
+    /** Days from Drive or from picked files: read off the main thread, shown like a shared day. */
+    private fun drive(quiet: Boolean = false, get: (Context) -> List<FoodImport.Result>) {
+        if (!quiet) { busy = true; render() }
+        val app = applicationContext
+        Thread {
+            val r = runCatching { get(app) }.getOrElse { DebugLog.error("food from drive", it); emptyList() }
+            runOnUiThread { if (r.isNotEmpty()) results = r; if (!quiet) busy = false; if (!isFinishing) { if (!quiet || r.isNotEmpty()) render(); if (r.any { it.waiting }) askHc() } }
+        }.start()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -236,6 +249,8 @@ class FoodActivity : Activity() {
         ui.label(c, "Settings")
         switchRow(c, "Reminder at 11:00", "once, when yesterday's food isn't in yet", FoodStore.reminder(this)) { FoodStore.setReminder(this, it) }
         FoodWeeksUi.settings(ui, c) { render() }
+        DriveFood.settings(ui, c, pick = { DriveFood.pick(this) }, connect = { DriveFood.connect(this) { ok -> if (ok) drive { DriveFood.sync(it) } else if (!isFinishing) render() } },
+            check = { drive { DriveFood.sync(it) } }) { render() }
         switchRow(c, "Food into intervals.icu", "kcal, carbs, protein, fat; \"${FoodIcu.NOTE}\" on guess days", FoodIcu.foodOn(this)) { FoodIcu.setFoodOn(this, it) }
         switchRow(c, "Weigh-ins into intervals.icu", "only on days you weighed in; never over another source's weight", FoodIcu.weightOn(this)) { FoodIcu.setWeightOn(this, it) }
         val hc = when { !FoodHc.available(this) -> "Health Connect: not on this phone" ; FoodHc.granted(this) -> "Health Connect: nutrition write ✓"; else -> "Health Connect: not allowed yet" }
@@ -345,28 +360,50 @@ object FoodUi {
 
     private fun latest(d: Data): Pair<LocalDate, JSONObject>? = d.figures.entries.filter { it.key <= d.today }.maxByOrNull { it.key }?.let { it.key to it.value }
 
-    /** Cadence's current goal: the goal block of the file with the newest sentAt across all dates (the goal can change between sends). */
-    fun currentGoal(d: Data): JSONObject? = d.figures.values.filter { FoodData.obj(it, "goal") != null }
-        .maxByOrNull { runCatching { java.time.Instant.parse(it.optString("sentAt")) }.getOrDefault(java.time.Instant.EPOCH) }
-        ?.let { FoodData.obj(it, "goal") }
+    /** Cadence's current goal: the newest goal block across all days (by its own trend_at, else when the day was sent). */
+    fun currentGoal(d: Data): JSONObject? = d.figures.values.mapNotNull { f -> FoodData.obj(f, "goal")?.let { g ->
+        g to (runCatching { java.time.Instant.parse(FoodData.str(g, "trend_at") ?: f.optString("sentAt")) }.getOrDefault(java.time.Instant.EPOCH)) } }.maxByOrNull { it.second }?.first
 
     fun goal(ui: GymUi, col: LinearLayout, d: Data) {
         val (_, f) = latest(d) ?: return
         val g = currentGoal(d) ?: return
-        val body = FoodData.obj(f, "body")
         val c = ui.card(col)
         val status = FoodData.str(g, "status")
-        ui.label(c, "Goal · from Cadence", right = status, rightColor = if (status?.startsWith("On track") == true) GymColors.GOOD else GymColors.WARN)
-        val trend = FoodData.num(body, "trend_kg")
-        val target = FoodData.num(g, "weight_kg"); val by = FoodData.str(g, "by")
-        ui.text(c, listOfNotNull(trend?.let { String.format(Locale.US, "%.1f kg trend", it) },
+        ui.label(c, "Goal · from Cadence", right = status, rightColor = if (status?.startsWith("On track") == true) GymColors.GOOD else GymColors.WARN,
+            note = "White: Cadence's trend weight. Dots: your weigh-ins. Green: the straight line to the goal. Every number here is Cadence's.")
+        fun g1(k: String) = FoodData.num(g, k)
+        fun f1(v: Double) = String.format(Locale.US, "%.1f", v)
+        val trend = g1("trend_kg") ?: FoodData.num(FoodData.obj(f, "body"), "trend_kg")
+        val target = g1("weight_kg"); val by = FoodData.str(g, "by")
+        ui.text(c, listOfNotNull(trend?.let { "${f1(it)} kg trend" },
             target?.let { String.format(Locale.US, "%.0f kg", it) + (by?.let { b -> " by " + dayName(b).substringAfter(' ') } ?: "") }).joinToString(" → "), 18f, bold = true, top = 4)
+        val last = Goals.weightOf(d.figures, g).lastWeighIn
+        if (g.optBoolean("trend_estimated")) ui.text(c, "Best guess" + (g1("trend_pm_kg")?.let { " ±${f1(it)} kg" } ?: "") + (last?.let { ", last weigh-in ${dayName(it.toString())}" } ?: ""), 13.5f, GymColors.WARN, top = 2)
+        val need = g1("pace_needed_kg_per_week")
+        fun f2(v: Double) = String.format(Locale.US, "%.2f", v)
+        if (g1("to_go_kg") != null) ui.text(c, "${f1(g1("to_go_kg")!!)} kg to go" + (need?.let { " · needs ${f2(it)} kg a week" + (g1("pace_start_kg_per_week")?.let { s -> " (${f2(s)} at the start)" } ?: "") } ?: ""), 14f, top = 4)
+        g1("lost_kg")?.let { l ->
+            val start = if (Goals.weightOf(d.figures, g).dir < 0) "above" else "below"
+            ui.text(c, (if (l < -0.04) "${f1(-l)} kg $start the start" else "${f1(l)} kg done" + (g1("progress_pct")?.let { " (${it.roundToInt()} %)" } ?: "")) + (g1("time_pct")?.let { " · ${it.roundToInt()} % of the time gone" } ?: ""), 14f, if (l < -0.04) GymColors.WARN else GymColors.GOOD, top = 2)
+        }
         trendChart(ui, c, d)
-        val rate = FoodData.num(g, "rate_kg_per_week")
-        ui.text(c, listOfNotNull(rate?.let { String.format(Locale.US, "Needs %+.2f kg/wk", it) }, FoodData.str(g, "text")).joinToString(" · "), 13f, GymColors.DIM, top = 4)
-        val lastWeigh = d.figures.entries.filter { FoodData.num(FoodData.obj(it.value, "body"), "weight_kg") != null }.maxByOrNull { it.key }?.key
-        lastWeigh?.let { ui.text(c, "Last weigh-in ${dayName(it.toString())}", 12f, GymColors.FAINT) }
+        val rate = g1("rate_kg_per_week")
+        ui.text(c, listOfNotNull(rate?.takeIf { need == null }?.let { String.format(Locale.US, "Needs %+.2f kg/wk", it) }, FoodData.str(g, "text")).joinToString(" · "), 13f, GymColors.DIM, top = 4)
+        val wd = g1("weekday_kcal"); val we = g1("weekend_kcal")
+        if (wd != null && we != null) ui.text(c, "Food guide" + (FoodData.str(g, "kcal_from")?.let { " from ${dayName(it).substringAfter(' ')}" } ?: "") + ": ${n(wd)} on normal days, ${n(we)} at weekends", 13.5f, top = 4)
+        if (!g.optBoolean("trend_estimated")) last?.let { ui.text(c, "Last weigh-in ${dayName(it.toString())}", 12f, GymColors.FAINT) }
+        FoodWeeks.noFit(g)?.let { (t, _, _) ->
+            ui.text(c, t, 15f, GymColors.WARN, bold = true, top = 10)
+            for (o in FoodWeeks.options(g)) ui.row(c, dayName(o.by.toString()).substringAfter(' ') + (if (o.by.year != d.today.year) " ${o.by.year}" else ""), listOfNotNull(o.weekday?.let { n(it) }, o.weekend?.let { "weekend ${n(it)}" }).joinToString(" · "))
+            ui.text(c, "Pick the new date in Cadence; it comes back here with the next closed day.", 12.5f, GymColors.DIM, top = 4)
+            FoodAlerts.link(ui.a)?.let { l -> ui.smallButtons(c, listOf(Triple("Open Cadence", true) { runCatching { ui.a.startActivity(FoodAlerts.openIntent(l)) }.onFailure { ui.toast("No app can open the link") }; Unit })) }
+        }
     }
+
+    /** Weigh-ins by day: from the days, and from the goal's own list. */
+    private fun weighIns(d: Data): Map<LocalDate, Double> = d.figures.mapNotNull { (t, o) -> FoodData.num(FoodData.obj(o, "body"), "weight_kg")?.let { t to it } }.toMap() +
+        (currentGoal(d)?.optJSONArray("weigh_ins")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+            .mapNotNull { o -> FoodData.num(o, "kg")?.let { v -> runCatching { LocalDate.parse(o.optString("date")) }.getOrNull()?.to(v) } }.toMap())
 
     /** Cadence's trend weight per day (white), weigh-ins (dots) and the straight line from start to goal (green). */
     private fun trendChart(ui: GymUi, c: LinearLayout, d: Data) {
@@ -374,11 +411,11 @@ object FoodUi {
         val start = runCatching { LocalDate.parse(FoodData.str(g, "start")) }.getOrNull()
         val by = runCatching { LocalDate.parse(FoodData.str(g, "by")) }.getOrNull()
         val sw = FoodData.num(g, "start_weight_kg"); val gw = FoodData.num(g, "weight_kg")
-        val pts = d.figures.entries.sortedBy { it.key }.mapNotNull { e -> FoodData.num(FoodData.obj(e.value, "body"), "trend_kg")?.let { e.key to it } }
+        val pts = Goals.weightOf(d.figures, g).trend.toSortedMap().map { it.key to it.value }; val scale = weighIns(d)
         if (start == null || by == null || sw == null || gw == null || !by.isAfter(start)) return
         val w = c.resources.displayMetrics.widthPixels - ui.dp(60); val h = ui.dp(90)
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val cv = Canvas(bmp)
-        val all = pts.map { it.second } + listOf(sw, gw)
+        val all = pts.map { it.second } + scale.filterKeys { !it.isBefore(start) }.values + listOf(sw, gw)
         val lo = all.min() - 0.5; val hi = all.max() + 0.5
         val span = (by.toEpochDay() - start.toEpochDay()).toFloat()
         fun x(t: LocalDate) = ((t.toEpochDay() - start.toEpochDay()) / span * w).coerceIn(0f, w.toFloat())
@@ -387,7 +424,7 @@ object FoodUi {
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GymColors.TEXT; strokeWidth = ui.dpf(2.5f) }
         for (i in 1 until pts.size) cv.drawLine(x(pts[i - 1].first), y(pts[i - 1].second), x(pts[i].first), y(pts[i].second), p)
         val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GymColors.LINK; style = Paint.Style.STROKE; strokeWidth = ui.dpf(1.5f) }
-        d.figures.forEach { (t, o) -> FoodData.num(FoodData.obj(o, "body"), "weight_kg")?.let { cv.drawCircle(x(t), y(it), ui.dpf(3f), dot) } }
+        scale.forEach { (t, v) -> if (!t.isBefore(start)) cv.drawCircle(x(t), y(v), ui.dpf(3f), dot) }
         val iv = ImageView(ui.a).apply { setImageBitmap(bmp) }
         // hold and slide: the day's trend weight, weigh-in and where the straight line to the goal is
         Scrubber.attachImage(iv, hold = true) { bx, _ ->
@@ -401,7 +438,7 @@ object FoodUi {
                 else -> { val (d0, v0) = pts[k - 1]; val (d1, v1) = pts[k]; v0 + (v1 - v0) * (day.toEpochDay() - d0.toEpochDay()) / (d1.toEpochDay() - d0.toEpochDay()).toDouble() }
             }
             tr?.let { dots += Scrubber.Dot(y(it), GymColors.TEXT); lines += Scrubber.Line(String.format(Locale.US, "Trend %.1f kg", it), GymColors.TEXT) }
-            FoodData.num(FoodData.obj(d.figures[day], "body"), "weight_kg")?.let { dots += Scrubber.Dot(y(it), GymColors.LINK); lines += Scrubber.Line(String.format(Locale.US, "Weigh-in %.1f kg", it), GymColors.LINK) }
+            scale[day]?.let { dots += Scrubber.Dot(y(it), GymColors.LINK); lines += Scrubber.Line(String.format(Locale.US, "Weigh-in %.1f kg", it), GymColors.LINK) }
             val gl = sw + (gw - sw) * (day.toEpochDay() - start.toEpochDay()) / span.toDouble()
             dots += Scrubber.Dot(y(gl), GymColors.GOOD); lines += Scrubber.Line(String.format(Locale.US, "Goal line %.1f kg", gl), GymColors.GOOD)
             Scrubber.Info(x(day), dots, lines)

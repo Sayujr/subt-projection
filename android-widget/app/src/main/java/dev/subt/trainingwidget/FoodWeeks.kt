@@ -107,6 +107,29 @@ object FoodWeeks {
         else -> "Last one from Cadence: ${Goals.dm(last)}, $n days ago." + if (n >= 7) " Until you weigh in, the weight is a best guess." else ""
     }
 
+    // ---------------------------------------------------------------- the goal, as Cadence judges it
+
+    /** A date Cadence says fits, with its calories on normal days and at weekends. */
+    data class Option(val by: LocalDate, val weekday: Double?, val weekend: Double?)
+    fun options(goal: JSONObject?): List<Option> = goal?.optJSONArray("date_options")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+        .mapNotNull { o -> runCatching { LocalDate.parse(o.optString("by")) }.getOrNull()?.let { Option(it, FoodData.num(o, "weekday_kcal"), FoodData.num(o, "weekend_kcal")) } }
+
+    /** Null while the goal fits (or Cadence doesn't say); else what to tell: title, text and a key for "already told". */
+    fun noFit(goal: JSONObject?): Triple<String, String, String>? {
+        if (goal == null || !goal.has("reachable") || goal.isNull("reachable") || goal.optBoolean("reachable", true)) return null
+        val by = runCatching { LocalDate.parse(goal.optString("by")) }.getOrNull() ?: return null
+        val kg = FoodData.num(goal, "weight_kg") ?: return null
+        val o = options(goal).take(3)
+        return Triple("${Goals.kg(kg)} by ${Goals.dm(by)} no longer fits",
+            (FoodData.num(goal, "floor_kcal")?.let { "It would need days under ${FoodUi.n(it)} kcal. " } ?: "") +
+                (if (o.isEmpty()) "" else "Dates that fit: " + o.joinToString(", ") { Goals.dm(it.by) + (it.weekday?.let { k -> " (${FoodUi.n(k)} a day)" } ?: "") } + ". ") + "Pick a new date in Cadence.", "$by|$kg")
+    }
+    /** Told once per goal, and again after two weeks. */
+    fun tellAgain(told: String?, key: String, today: LocalDate): Boolean {
+        val (k, d) = told?.split('#')?.takeIf { it.size == 2 } ?: return true
+        return k != key || (runCatching { LocalDate.parse(d) }.getOrNull()?.let { ChronoUnit.DAYS.between(it, today) >= 14 } ?: true)
+    }
+
     /** Days of the last week before [today] that haven't been sent (not from before the first day ever sent). */
     fun open(figures: Set<LocalDate>, today: LocalDate): List<LocalDate> {
         val first = figures.minOrNull() ?: return emptyList()
@@ -279,6 +302,8 @@ object FoodAlerts {
     const val WEIGH = "food_weigh"
     const val CLOSE = "food_close"
     const val WEEK = "food_week"
+    const val GOAL_ID = 126
+    const val GOAL = "food_goal"
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences("food", Context.MODE_PRIVATE)
     fun weigh(ctx: Context) = FoodWeeks.Weigh.entries.firstOrNull { it.name == sp(ctx).getString("weigh_mode", null) } ?: FoodWeeks.Weigh.WEEK
@@ -294,7 +319,7 @@ object FoodAlerts {
 
     /** The last weigh-in: from a day Cadence sent, or your tap on "Weighed in". */
     fun last(ctx: Context, figures: Map<LocalDate, JSONObject>): LocalDate? =
-        listOfNotNull(Goals.weightOf(figures, null).lastWeighIn, sp(ctx).getString("weighed", null)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }).maxOrNull()
+        listOfNotNull(Goals.weightOf(figures, FoodUi.currentGoal(FoodUi.Data(LocalDate.now(), emptyMap(), figures, emptyMap()))).lastWeighIn, sp(ctx).getString("weighed", null)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }).maxOrNull()
     fun setWeighed(ctx: Context, d: LocalDate) = sp(ctx).edit().putString("weighed", d.toString()).apply()
 
     private fun tripKey(ctx: Context): String? = if (GoalsData.travelling(ctx)) TravelStore.trip(ctx)?.start?.toString() ?: "trip" else null
@@ -312,6 +337,7 @@ object FoodAlerts {
                     more = listOfNotNull(cadence(ctx, WEIGH_ID), if (trip != null) tap(ctx, WEIGH_ID, "Not on this trip", "trip") else null))
             }
         }
+        if (due(GOAL, 6)) goal(ctx, today, FoodUi.currentGoal(FoodUi.load(ctx)))
         if (due(CLOSE, 2) && today !in figures) Notifier.once(ctx, CLOSE, today.toString()) {
             Notifier.post(ctx, Notifier.DAILY, CLOSE_ID, "Close today in Cadence", FoodWeeks.closeText(FoodWeeks.open(figures.keys, today)), "FOOD", cadence(ctx, CLOSE_ID))
         }
@@ -321,6 +347,14 @@ object FoodAlerts {
             val (t, s) = FoodWeeks.summary(w, r?.change, r?.guess ?: false)
             Notifier.post(ctx, Notifier.DAILY, WEEK_ID, t, s, "FOOD")
         }
+    }
+
+    /** Only when Cadence itself says the goal doesn't fit; never in the days around a race. */
+    private fun goal(ctx: Context, today: LocalDate, goal: JSONObject?) {
+        val (t, s, key) = FoodWeeks.noFit(goal) ?: return
+        if (PhaseStore.profile(ctx) != PhaseNotify.Profile.NORMAL || !FoodWeeks.tellAgain(sp(ctx).getString("goal_told", null), key, today)) return
+        Notifier.post(ctx, Notifier.DAILY, GOAL_ID, t, s, "FOOD", cadence(ctx, GOAL_ID))
+        sp(ctx).edit().putString("goal_told", "$key#$today").apply()
     }
 
     private fun tap(ctx: Context, id: Int, label: String, what: String): Notification.Action = Notification.Action.Builder(null, label,

@@ -130,12 +130,14 @@ object NotifySettings {
             example = "Weigh in this morning?\nLast one from Cadence: 3 May, 8 days ago."),
         Cat("food_close", "Close the day in Cadence", "In the evening, while today hasn't come from Cadence; says which days of the last week are still open", true, 21 * 60, group = G_OTHER,
             example = "Close today in Cadence\nMon, Tue are still open too."),
+        Cat("food_goal", "Goal no longer fits", "When Cadence says your weight goal can't be met by its date: the dates that do fit. Once, and again after two weeks; not around a race", true, 8 * 60, group = G_OTHER,
+            example = "75 kg by 1 May no longer fits\nIt would need days under 1,700 kcal. Dates that fit: 20 May (1,850 a day). Pick a new date in Cadence."),
         Cat("food_week", "Last week's food", "Monday morning: days on target, average calories and how the weight moved", true, 8 * 60, group = G_OTHER,
             example = "Last week: 5 of 7 closed days on target\nAverage 2,210 kcal, target 2,240. Weight −0.4 kg."),
     )
     private val NEW_KEYS = setOf("load_wed", "load_gap", "load_trend", "load_outlook", "gym_after", "gym_closing", "gym_last", "gym_special", "gym_roll",
         "mot_streak", "mot_lift", "mot_why", "mot_wins", "mot_recap", "mot_missed", "mot_usual",
-        "travel_plan", "travel_long", "travel_steps", "travel_home", "travel_upnext", "travel_clock", "steps_risk", "hikes_fri", "race_morning", "widget_nudge", "food_weigh", "food_close", "food_week")
+        "travel_plan", "travel_long", "travel_steps", "travel_home", "travel_upnext", "travel_clock", "steps_risk", "hikes_fri", "race_morning", "widget_nudge", "food_weigh", "food_close", "food_goal", "food_week")
     /** Added later (default on); kept apart from [NEW_KEYS] so other additions merge cleanly. */
     private val BOOST_KEYS = setOf("boost")
     /** Stryd CP alert and monthly mechanics report (default on). */

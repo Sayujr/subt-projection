@@ -63,4 +63,54 @@ class FoodWeeksTest {
         assertEquals("Last week: 4 of 5 closed days on target", t); assertEquals("Average 2,120 kcal, target 2,200. Weight −0.4 kg (best guess). 2 not closed.", s)
         assertEquals("Last week: no days closed", FoodWeeks.summary(FoodWeeks.week(emptyMap(), mon, thu), null, false).first)
     }
+
+    // ---------------------------------------------------------------- Cadence's goal block and the days from Drive
+
+    private fun goal(at: String, vararg more: Pair<String, Any>) = JSONObject("""{"start":"2025-05-05","start_weight_kg":80.0,"weight_kg":76.0,"by":"2025-07-01","trend_at":"$at",
+        "as_of":"2025-05-15","trend_kg":80.6,"last_weigh_in":"2025-05-07","weigh_ins":[{"date":"2025-05-06","kg":80.3}],
+        "weeks":[{"n":1,"from":"2025-05-05","to":"2025-05-11","trend_kg":80.4,"change_kg":0.4,"estimated":false},{"n":2,"from":"2025-05-12","to":"2025-05-15","trend_kg":80.6,"change_kg":0.2,"estimated":true}],
+        "trend":[{"date":"2025-05-13","kg":80.5,"estimated":true}]}""").apply { more.forEach { put(it.first, it.second) } }
+
+    @Test fun theNewestGoalBlockReplacesOlderTrends() {
+        val old = fig(1.0, 1.0, trend = 70.0).put("sentAt", "2025-05-20T00:00:00Z").put("goal", goal("2025-05-10T00:00:00Z", "weight_kg" to 60.0))
+        val new = fig(1.0, 1.0, trend = 71.0).put("sentAt", "2025-05-16T00:00:00Z").put("goal", goal("2025-05-16T00:00:00Z"))
+        val f = mapOf(mon to new, mon.plusDays(1) to old, mon.minusDays(20) to fig(1.0, 1.0, trend = 79.0, weighed = 79.0))
+        val g = FoodUi.currentGoal(FoodUi.Data(thu, emptyMap(), f, emptyMap()))!!
+        assertEquals("by trend_at, not by when the day was sent", 76.0, g.getDouble("weight_kg"), 0.0)
+        val w = Goals.weightOf(f, g)
+        assertEquals(mapOf(mon.minusDays(20) to 79.0, mon.plusDays(1) to 80.5, thu to 80.6), w.trend.toSortedMap().toMap())
+        assertEquals(LocalDate.of(2025, 5, 7), w.lastWeighIn)
+        val b = Goals.Calc(Goals.Inputs(thu, weight = w)).bars()
+        assertEquals(listOf(80.0 to 80.4, 80.4 to 80.6), b.map { it.a to it.b }); assertEquals(listOf(false, true), b.map { it.guess })
+    }
+
+    @Test fun theGoalAlertFollowsCadence() {
+        assertNull(FoodWeeks.noFit(goal("2025-05-16T00:00:00Z"))); assertNull(FoodWeeks.noFit(null))
+        val opts = org.json.JSONArray("""[{"by":"2025-07-20","weekday_kcal":1810,"weekend_kcal":2200}]""")
+        assertNull("dates alone are no alarm", FoodWeeks.noFit(goal("x", "reachable" to true, "date_options" to opts)))
+        val (t, s, key) = FoodWeeks.noFit(goal("x", "reachable" to false, "floor_kcal" to 1700, "date_options" to opts))!!
+        assertEquals("76.0 kg by 1 Jul no longer fits", t); assertEquals("It would need days under 1,700 kcal. Dates that fit: 20 Jul (1,810 a day). Pick a new date in Cadence.", s)
+        assertTrue(FoodWeeks.tellAgain(null, key, thu)); assertFalse(FoodWeeks.tellAgain("$key#$mon", key, thu))
+        assertTrue(FoodWeeks.tellAgain("$key#$mon", key, mon.plusDays(14))); assertTrue("another goal", FoodWeeks.tellAgain("x#$mon", key, thu))
+    }
+
+    private fun file(d: String, v: Int) = """{"schema":"cadence.nutrition.v1","date":"$d","tz":"America/New_York","dayVersion":$v,"sentAt":"2025-05-16T00:00:0${v}Z","closedBy":"owner","totals":{"kcal":${2000 + v}},"entries":[]}"""
+
+    @Test fun driveTakesEachDayOnceAndOnlyTheNewestVersion() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val asked = ArrayList<String>()
+        var files = """{"id":"a","name":"cadence-2025-05-13-v1.json"},{"id":"b","name":"cadence-2025-05-13-v2.json"},{"id":"c","name":"cadence-2025-05-12-v1.json"},{"id":"z","name":"notes.txt"}"""
+        val fetch = { u: String -> asked += u.substringAfter("files"); when {
+            u.contains("mimeType") -> """{"files":[{"id":"dir","name":"${DriveFood.FOLDER}"}]}"""
+            u.contains("parents") -> """{"files":[$files]}"""
+            u.contains("/b?") -> file("2025-05-13", 2); u.contains("/c?") -> file("2025-05-12", 1); u.contains("/d?") -> file("2025-05-14", 1)
+            else -> throw AssertionError("asked for $u")
+        } }
+        assertEquals(listOf("2025-05-12", "2025-05-13"), DriveFood.sync(ctx, fetch).map { it.dateText })
+        assertEquals(2002.0, FoodData.total(FoodStore.get(ctx, LocalDate.of(2025, 5, 13))!!.figures, "kcal")!!, 0.0)
+        files += """,{"id":"d","name":"cadence-2025-05-14-v1.json"}"""
+        asked.clear(); assertEquals(listOf("2025-05-14"), DriveFood.sync(ctx, fetch).map { it.dateText })
+        assertEquals("folder, list and the one new file", 3, asked.size)
+        assertTrue("off until connected", DriveFood.syncIfDue(ctx, 0).isEmpty())
+    }
 }
