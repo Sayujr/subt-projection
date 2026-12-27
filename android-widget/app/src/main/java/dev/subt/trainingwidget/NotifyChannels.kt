@@ -89,7 +89,7 @@ object NotifyChannels {
         // Health alerts
         2 -> HEALTH                               // resting HR spike
         120 -> HEALTH                             // race morning ([PhaseNotify.RACE_MORNING_ID])
-        123, 124, 126 -> HEALTH                   // weigh in, close the day in Cadence, goal no longer fits ([FoodAlerts])
+        123, 124, 126, 128 -> HEALTH              // weigh in, close the day in Cadence, goal no longer fits, week running over ([FoodAlerts])
         0x4E51 -> HEALTH                          // not back yet? check-in reminder ([NavCheckIn.NOTE_ID])
         // Navigation
         0x4E41, 0x4E44 -> NAV                     // live next-turn card ([NavService.NOTE_ID]), navigation stopped ([NavService.STOPPED_ID])
@@ -116,7 +116,7 @@ object NotifyChannels {
         191 -> REPORTS                            // Stryd CP above yours
         192 -> REPORTS                            // monthly mechanics report
         193 -> REPORTS                            // shoes past the miles you set ([ShoesNotify.NOTIFY_ID])
-        125 -> REPORTS                            // last week's food ([FoodAlerts.WEEK_ID])
+        125, 127, 129 -> REPORTS                  // last week's food, scale result, good week ([FoodAlerts.WEEK_ID])
         195 -> REPORTS                            // backup due, or not saved for 14 days
         // Motivation
         81, 82, 89 -> MOTIVATION                  // lift progress, why it matters, missed-day recovery
@@ -155,7 +155,7 @@ object NotifyChannels {
 
     /** Every notification id the app posts today (see [channelOrNull]). */
     val KNOWN_IDS: List<Int> = listOf(1, 2, 3, 4, 5, 6, 7, 8, 20, 21, 22, 23, 24, 25, 40, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69,
-        70, 71, 72, 73, 74, 75, 76, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122,
+        70, 71, 72, 73, 74, 75, 76, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129,
         130, 131, 140, 141, 150, 160, 161, 177, 178, 191, 192, 193, 194, 195, 0x4E41, 0x4E44, 0x4E45, 0x4E51)
 
     /** The old channels whose types now go out on [newChannel]. */

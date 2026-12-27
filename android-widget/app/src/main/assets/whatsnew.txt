@@ -1,3 +1,7 @@
+- Weigh-in reminder: from day 3 with your best guess in it, never while you travel (Food › Settings).
+- New: "Scale result" after a real weigh-in, next to the guess it replaces.
+- New: "Week running over", at most twice a week, while you can still act on it.
+- New: "Good week" when the trend moved towards your goal, and one thing for the week in Monday's food summary. Each has its switch in Settings › Notifications › Other.
 - Goals on the Garmin fēnix 8: the phone sends this week's rings to the new watch glance and app. Switch: Goals › Arrange rings.
 - Food: get Cadence's closed days from Google Drive. Pick the files yourself, or connect Drive once and new days come on their own (Food › Settings).
 - Food and Goals: the weight goal now uses Cadence's own trend, weeks, pace and food guide, with how sure the weight is.

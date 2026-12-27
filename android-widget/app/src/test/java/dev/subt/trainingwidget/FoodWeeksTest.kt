@@ -51,7 +51,49 @@ class FoodWeeksTest {
         assertFalse(FoodWeeks.weighDue(Weigh.DAILY, thu, thu)); assertTrue(FoodWeeks.weighDue(Weigh.DAILY, thu, thu.minusDays(1)))
         assertTrue(FoodWeeks.weighDue(Weigh.TWICE, thu, mon)); assertFalse(FoodWeeks.weighDue(Weigh.TWICE, thu.plusDays(1), mon))
         assertFalse(FoodWeeks.weighDue(Weigh.WEEK, thu, thu.minusDays(6))); assertTrue(FoodWeeks.weighDue(Weigh.WEEK, thu, thu.minusDays(7))); assertTrue(FoodWeeks.weighDue(Weigh.WEEK, thu, null))
-        assertEquals("Last one from Cadence: 7 May, 8 days ago. Until you weigh in, the weight is a best guess.", FoodWeeks.weighText(thu, thu.minusDays(8)))
+        assertEquals("from day 3, every other day after a week", listOf(3, 4, 5, 6, 7, 9, 11), (1..12).filter { FoodWeeks.weighDue(Weigh.FROM3, thu, thu.minusDays(it.toLong())) })
+        assertFalse(FoodWeeks.weighDue(Weigh.FROM3, thu, thu)); assertTrue(FoodWeeks.weighDue(Weigh.FROM3, thu, null))
+        assertEquals("Last one 7 May, 8 days ago. Step on the scale before your run.", FoodWeeks.weighText(thu, thu.minusDays(8)).second)
+        val g = FoodWeeks.Guess(thu.minusDays(1), 80.62, 1.2)
+        assertEquals("Your weight is a best guess" to "80.6 kg, give or take 1.2. Step on the scale before your run and find out.", FoodWeeks.weighText(thu, thu.minusDays(8), g))
+        assertEquals("an old guess isn't named", "Last one 7 May, 8 days ago. Close your days in Cadence too, so the best guess is up to date. Step on the scale before your run.",
+            FoodWeeks.weighText(thu, thu.minusDays(8), g.copy(asOf = thu.minusDays(4))).second)
+    }
+
+    @Test fun theScaleNextToTheGuessFromBefore() {
+        val before = fig(1.0, 1.0).put("goal", goal("2025-05-15T08:00:00Z", "trend_estimated" to true, "trend_pm_kg" to 1.2))
+        val after = fig(1.0, 1.0, weighed = 80.0).put("goal", goal("2025-05-16T08:00:00Z", "trend_estimated" to true, "trend_kg" to 80.1, "last_weigh_in" to "2025-05-15"))
+        val f = mapOf(thu.minusDays(1) to before, thu to after)
+        val s = FoodWeeks.scale(f, FoodUi.currentGoal(FoodUi.Data(thu, emptyMap(), f, emptyMap())))!!
+        assertEquals("the redrawn trend is not the guess", FoodWeeks.Scale(thu, 80.0, FoodWeeks.Guess(thu, 80.6, 1.2)), s)
+        assertEquals("Scale says 80.0 kg" to "The guess was 80.6 kg, give or take 1.2. It held up. One reading also moves with water and salt.", FoodWeeks.scaleText(s))
+        assertTrue(FoodWeeks.scaleText(s.copy(kg = 78.0)).second.contains("You are 2.6 kg lighter than it said."))
+        assertTrue(FoodWeeks.scaleText(s.copy(date = thu.plusDays(4))).second.startsWith("The guess on 15 May was"))
+        assertEquals("Your weight is measured again, no longer a guess.", FoodWeeks.scaleText(s.copy(guess = null)).second)
+        assertNull(FoodWeeks.scale(mapOf(mon to fig(1.0, 1.0)), null))
+    }
+
+    @Test fun aWeekRunningOver() {
+        val f = mapOf(mon to fig(3000.0, 2700.0, week = 900.0), mon.plusDays(1) to fig(3100.0, 2700.0, week = 1234.0))
+        val wed = mon.plusDays(2)
+        assertEquals("About 1,230 kcal over maintenance (to Tue). Eating to today's target stops it growing.", FoodWeeks.over(f, wed, false)!!.text)
+        assertEquals("About 700 kcal over your day targets (to Tue). Eating to today's target stops it growing.", FoodWeeks.over(f, wed, true)!!.text)
+        assertNull("too old to say", FoodWeeks.over(f, mon.plusDays(4), false)); assertNull("a new week", FoodWeeks.over(f, mon.plusDays(7), false))
+        assertNull("small", FoodWeeks.over(mapOf(mon to fig(1.0, 1.0, week = 400.0)), wed, false))
+        assertTrue(FoodWeeks.ownTargets(goal("x", "kcal_from" to "2025-05-20"), thu, false)); assertFalse(FoodWeeks.ownTargets(goal("x", "kcal_from" to "2025-05-15"), thu, false))
+        val one = FoodWeeks.overTold(null, wed, 1234.0)
+        assertFalse("not the next day", FoodWeeks.overAgain(one, thu, 2000.0)); assertFalse("not grown", FoodWeeks.overAgain(one, mon.plusDays(4), 1200.0)); assertTrue(FoodWeeks.overAgain(one, mon.plusDays(4), 1500.0))
+        assertFalse("twice a week at most", FoodWeeks.overAgain(FoodWeeks.overTold(one, mon.plusDays(4), 1500.0), mon.plusDays(6), 3000.0)); assertTrue(FoodWeeks.overAgain(one, mon.plusDays(9), 600.0))
+    }
+
+    @Test fun aGoodWeekAndOneThing() {
+        val (t, s, key) = FoodWeeks.good(weight(79.5, 79.0), thu)!!
+        assertEquals("0.5 kg towards your goal", t); assertEquals("In the week to Sun 11 May. What you ate worked: do the same this week. 3.0 kg to go.", s); assertEquals("2025-05-11", key)
+        assertNull("the wrong way", FoodWeeks.good(weight(79.5, 79.9), thu)); assertNull("too long ago", FoodWeeks.good(weight(79.5, 79.0), thu.plusDays(7)))
+        fun w(n: Int, kcal: Double) = FoodWeeks.week((0L until n).associate { mon.plusDays(it) to fig(kcal, 2200.0) }, mon, mon.plusDays(7)); val next = mon.plusDays(7)
+        assertNull(FoodWeeks.oneThing(w(0, 1.0), null, next, false)); assertEquals("This week: close every day.", FoodWeeks.oneThing(w(5, 2000.0), null, next, false))
+        assertEquals("This week: weigh in twice.", FoodWeeks.oneThing(w(7, 2000.0), mon, next, false)); assertEquals("not while travelling", "This week: the same again.", FoodWeeks.oneThing(w(7, 2000.0), mon, next, true))
+        assertEquals("This week: one more day on target than last week.", FoodWeeks.oneThing(w(7, 2500.0), next, next, false))
     }
 
     @Test fun openDaysAndTheMondaySummary() {

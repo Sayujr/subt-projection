@@ -93,18 +93,104 @@ object FoodWeeks {
 
     // ---------------------------------------------------------------- alerts (pure)
 
-    enum class Weigh(val label: String) { DAILY("Every morning"), TWICE("Mon and Thu"), WEEK("After 7 days") }
+    enum class Weigh(val label: String) { FROM3("From day 3"), DAILY("Every morning"), TWICE("Mon and Thu"), WEEK("After 7 days") }
 
-    fun weighDue(m: Weigh, today: LocalDate, last: LocalDate?): Boolean = when {
-        last != null && !last.isBefore(today) -> false
-        m == Weigh.DAILY -> true
-        m == Weigh.TWICE -> today.dayOfWeek.value == 1 || today.dayOfWeek.value == 4
-        else -> last == null || ChronoUnit.DAYS.between(last, today) >= 7
+    /** Never while travelling (see [FoodAlerts.run]). From day 3: every morning, and every other day once a week has gone by. */
+    fun weighDue(m: Weigh, today: LocalDate, last: LocalDate?): Boolean {
+        if (last != null && !last.isBefore(today)) return false
+        val n = last?.let { ChronoUnit.DAYS.between(it, today) }
+        return when (m) {
+            Weigh.DAILY -> true
+            Weigh.TWICE -> today.dayOfWeek.value == 1 || today.dayOfWeek.value == 4
+            Weigh.WEEK -> n == null || n >= 7
+            Weigh.FROM3 -> n == null || n in 3..7 || (n > 7 && n % 2 == 1L)
+        }
     }
-    fun weighText(today: LocalDate, last: LocalDate?): String = when (val n = last?.let { ChronoUnit.DAYS.between(it, today) }) {
-        null -> "No weigh-in has come from Cadence yet."
-        1L -> "Last one yesterday."
-        else -> "Last one from Cadence: ${Goals.dm(last)}, $n days ago." + if (n >= 7) " Until you weigh in, the weight is a best guess." else ""
+
+    /** Cadence's best guess of the weight on the morning of [asOf], give or take [pm]. */
+    data class Guess(val asOf: LocalDate, val kg: Double, val pm: Double?)
+    private fun date(o: JSONObject?, k: String) = FoodData.str(o, k)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    fun guessOf(goal: JSONObject?): Guess? = goal?.takeIf { it.optBoolean("trend_estimated") }?.let { g ->
+        FoodData.num(g, "trend_kg")?.let { v -> date(g, "as_of")?.let { Guess(it, v, FoodData.num(g, "trend_pm_kg")) } } }
+
+    /** Title and text. The guess is only named while it is fresh (three days). */
+    fun weighText(today: LocalDate, last: LocalDate?, guess: Guess? = null): Pair<String, String> {
+        val g = guess?.takeIf { ChronoUnit.DAYS.between(it.asOf, today) in 0..3 }
+        val n = last?.let { ChronoUnit.DAYS.between(it, today) }
+        if (g != null) return "Your weight is a best guess" to "${Goals.kg(g.kg)}" + (g.pm?.let { ", give or take ${String.format(Locale.US, "%.1f", it)}" } ?: "") + ". Step on the scale before your run and find out."
+        return "Weigh in this morning?" to when (n) {
+            null -> "No weigh-in has come from Cadence yet."
+            1L -> "Last one yesterday."
+            else -> "Last one ${Goals.dm(last)}, $n days ago." + (if (guess != null) " Close your days in Cadence too, so the best guess is up to date." else "") + " Step on the scale before your run."
+        }
+    }
+
+    /** The newest weigh-in, and Cadence's guess from before it: only out of goal blocks that didn't know the weigh-in yet. */
+    data class Scale(val date: LocalDate, val kg: Double, val guess: Guess?)
+    fun scale(figures: Map<LocalDate, JSONObject>, goal: JSONObject?): Scale? {
+        val ins = figures.mapNotNull { (d, f) -> FoodData.num(FoodData.obj(f, "body"), "weight_kg")?.let { d to it } } +
+            (goal?.optJSONArray("weigh_ins")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty().mapNotNull { o -> FoodData.num(o, "kg")?.let { v -> date(o, "date")?.to(v) } })
+        val (d, kg) = ins.maxByOrNull { it.first } ?: return null
+        val g = figures.values.mapNotNull { FoodData.obj(it, "goal") }.filter { o -> date(o, "last_weigh_in")?.isBefore(d) ?: true }
+            .mapNotNull { guessOf(it)?.to(FoodData.str(it, "trend_at") ?: "") }.filter { !it.first.asOf.isAfter(d) }.maxWithOrNull(compareBy({ it.first.asOf }, { it.second }))?.first
+        return Scale(d, kg, g)
+    }
+    fun scaleText(s: Scale): Pair<String, String> {
+        val g = s.guess ?: return "Scale says ${Goals.kg(s.kg)}" to "Your weight is measured again, no longer a guess."
+        val off = s.kg - g.kg
+        val at = if (ChronoUnit.DAYS.between(g.asOf, s.date) > 3) "The guess on ${Goals.dm(g.asOf)} was" else "The guess was"
+        val how = when { g.pm != null && abs(off) <= g.pm + 1e-9 -> "It held up."; off < 0 -> "You are ${Goals.kg(-off)} lighter than it said."; else -> "You are ${Goals.kg(off)} heavier than it said." }
+        return "Scale says ${Goals.kg(s.kg)}" to "$at ${Goals.kg(g.kg)}" + (g.pm?.let { ", give or take ${String.format(Locale.US, "%.1f", it)}" } ?: "") + ". $how One reading also moves with water and salt."
+    }
+
+    /** Less than this over is not worth a notification (kcal). */
+    const val OVER_FROM = 500.0
+    data class Over(val kcal: Double, val to: LocalDate, val text: String)
+    /**
+     * This week so far, from closed days at most two days old. [own]: against the day targets (travelling, or before the goal's food guide starts);
+     * else Cadence's balance against maintenance.
+     */
+    fun over(figures: Map<LocalDate, JSONObject>, today: LocalDate, own: Boolean): Over? {
+        val w = week(figures, today, today); val to = w.closed.lastOrNull()?.date ?: return null
+        if (ChronoUnit.DAYS.between(to, today) !in 1..2) return null
+        val v = (if (own) w.eaten - w.target else FoodData.num(FoodData.obj(figures[to], "energy"), "week_balance_kcal")) ?: return null
+        if (v < OVER_FROM) return null
+        val guess = if (w.closed.any { it.estimate }) ", partly a best guess" else ""
+        return Over(v, to, "About ${FoodUi.n((v / 10).roundToInt() * 10.0)} kcal over ${if (own) "your day targets" else "maintenance"} (to ${day(to)}$guess). Eating to today's target stops it growing.")
+    }
+    fun ownTargets(goal: JSONObject?, today: LocalDate, travelling: Boolean) = travelling || date(goal, "kcal_from")?.isAfter(today) == true
+
+    /** At most twice a week, two days apart, and only when it has grown. [told]: "monday|times|day|kcal". */
+    fun overAgain(told: String?, today: LocalDate, kcal: Double): Boolean {
+        val p = told?.split('|')?.takeIf { it.size == 4 && it[0] == Goals.monday(today).toString() } ?: return true
+        val d = runCatching { LocalDate.parse(p[2]) }.getOrNull() ?: return true
+        return (p[1].toIntOrNull() ?: 0) < 2 && ChronoUnit.DAYS.between(d, today) >= 2 && kcal > (p[3].toDoubleOrNull() ?: 0.0)
+    }
+    fun overTold(told: String?, today: LocalDate, kcal: Double): String {
+        val m = Goals.monday(today).toString(); val n = told?.split('|')?.takeIf { it.size == 4 && it[0] == m }?.get(1)?.toIntOrNull() ?: 0
+        return "$m|${n + 1}|$today|${kcal.roundToInt()}"
+    }
+
+    /** The last full week of the goal, when it moved 0.1 kg or more the right way: title, text, and its last day as the key. */
+    fun good(w: Goals.Weight, today: LocalDate): Triple<String, String, String>? {
+        val b = Goals.Calc(Goals.Inputs(today, weight = w)).bars().lastOrNull { it.to.isBefore(today) && it.from.plusDays(5) < it.to } ?: return null
+        val t = (b.b - b.a) * w.dir
+        if (ChronoUnit.DAYS.between(b.to, today) > 6 || t < 0.0995) return null
+        val left = w.goalKg?.let { (it - b.b) * w.dir }?.takeIf { it > 0.049 }
+        return Triple("${Goals.kg(t)} towards your goal", "In the week to ${day(b.to)} ${Goals.dm(b.to)}" + (if (b.guess) " (best guess)" else "") + ". What you ate worked: do the same this week." +
+            (left?.let { " ${Goals.kg(it)} to go." } ?: ""), b.to.toString())
+    }
+
+    /** One thing to do this week, for the Monday summary; null when nothing was closed (that text already says what to do). */
+    fun oneThing(w: Week, lastWeighIn: LocalDate?, today: LocalDate, travelling: Boolean): String? {
+        val n = w.closed.size
+        return when {
+            n == 0 -> null
+            n < 7 -> "This week: close every day."
+            !travelling && (lastWeighIn == null || ChronoUnit.DAYS.between(lastWeighIn, today) >= 7) -> "This week: weigh in twice."
+            w.met < 6 -> "This week: one more day on target than last week."
+            else -> "This week: the same again."
+        }
     }
 
     // ---------------------------------------------------------------- the goal, as Cadence judges it
@@ -212,7 +298,7 @@ object FoodWeeksUi {
         val a = ui.a
         ui.text(c, "Weigh-in reminder", 14f, top = 10)
         ui.chipRow(c, FoodWeeks.Weigh.entries.map { m -> ui.chip(m.label, m == FoodAlerts.weigh(a)) { FoodAlerts.setWeigh(a, m); redraw() } })
-        ui.text(c, "On, off and time: Settings › Notifications › Other (weigh in, close the day, goal no longer fits, last week's food).", 12.5f, GymColors.FAINT, top = 2)
+        ui.text(c, "On, off and time: Settings › Notifications › Other. No weigh-in reminders while you travel.", 12.5f, GymColors.FAINT, top = 2)
         val l = FoodAlerts.link(a)
         ui.smallButtons(c, listOf(Triple(if (l == null) "Set Cadence link from clipboard" else "Change Cadence link", false) {
             val clip = (a.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip?.getItemAt(0)?.coerceToText(a)?.toString()
@@ -304,9 +390,16 @@ object FoodAlerts {
     const val WEEK = "food_week"
     const val GOAL_ID = 126
     const val GOAL = "food_goal"
+    const val SCALE_ID = 127
+    const val SCALE = "food_scale"
+    const val OVER_ID = 128
+    const val OVER = "food_over"
+    const val GOOD_ID = 129
+    const val GOOD = "food_good"
+    const val ONE = "food_one"
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences("food", Context.MODE_PRIVATE)
-    fun weigh(ctx: Context) = FoodWeeks.Weigh.entries.firstOrNull { it.name == sp(ctx).getString("weigh_mode", null) } ?: FoodWeeks.Weigh.WEEK
+    fun weigh(ctx: Context) = FoodWeeks.Weigh.entries.firstOrNull { it.name == sp(ctx).getString("weigh_mode", null) } ?: FoodWeeks.Weigh.FROM3
     fun setWeigh(ctx: Context, m: FoodWeeks.Weigh) = sp(ctx).edit().putString("weigh_mode", m.name).apply()
 
     /** Cadence's web address, copied once by you; kept on this phone only. */
@@ -322,30 +415,44 @@ object FoodAlerts {
         listOfNotNull(Goals.weightOf(figures, FoodUi.currentGoal(FoodUi.Data(LocalDate.now(), emptyMap(), figures, emptyMap()))).lastWeighIn, sp(ctx).getString("weighed", null)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }).maxOrNull()
     fun setWeighed(ctx: Context, d: LocalDate) = sp(ctx).edit().putString("weighed", d.toString()).apply()
 
-    private fun tripKey(ctx: Context): String? = if (GoalsData.travelling(ctx)) TravelStore.trip(ctx)?.start?.toString() ?: "trip" else null
-    fun pauseTrip(ctx: Context) { tripKey(ctx)?.let { sp(ctx).edit().putString("weigh_paused", it).apply() } }
-
     fun run(ctx: Context, today: LocalDate = LocalDate.now(), now: LocalTime = LocalTime.now()) {
         if (!FoodStore.ever(ctx) || QuietHours.isQuiet(now)) return
         val N = NotifySettings
         fun due(key: String, hours: Int) = N.cat(key).let { N.isOn(ctx, it) && N.inWindow(now, N.time(ctx, it), hours) }
-        val figures by lazy { FoodUi.load(ctx).figures }
-        if (due(WEIGH, 4)) {
-            val trip = tripKey(ctx); val last = last(ctx, figures)
-            if (FoodWeeks.weighDue(weigh(ctx), today, last) && (trip == null || sp(ctx).getString("weigh_paused", null) != trip)) Notifier.once(ctx, WEIGH, today.toString()) {
-                Notifier.post(ctx, Notifier.DAILY, WEIGH_ID, "Weigh in this morning?", FoodWeeks.weighText(today, last), "FOOD", tap(ctx, WEIGH_ID, "Weighed in", "weighed"),
-                    more = listOfNotNull(cadence(ctx, WEIGH_ID), if (trip != null) tap(ctx, WEIGH_ID, "Not on this trip", "trip") else null))
+        val data by lazy { FoodUi.load(ctx) }
+        val figures by lazy { data.figures }
+        val block by lazy { FoodUi.currentGoal(data) }
+        val travelling by lazy { GoalsData.travelling(ctx) }
+        if (due(WEIGH, 4) && !travelling) {
+            val last = last(ctx, figures)
+            if (FoodWeeks.weighDue(weigh(ctx), today, last)) Notifier.once(ctx, WEIGH, today.toString()) {
+                val (t, x) = FoodWeeks.weighText(today, last, FoodWeeks.guessOf(block))
+                Notifier.post(ctx, Notifier.DAILY, WEIGH_ID, t, x, "FOOD", weighed(ctx), more = listOfNotNull(cadence(ctx, WEIGH_ID)))
             }
         }
-        if (due(GOAL, 6)) goal(ctx, today, FoodUi.currentGoal(FoodUi.load(ctx)))
+        if (N.isOn(ctx, N.cat(SCALE)) && now.hour * 60 + now.minute >= N.alertsFrom(ctx)) FoodWeeks.scale(figures, block)
+            ?.takeIf { ChronoUnit.DAYS.between(it.date, today) in 0..3 }?.let { m -> Notifier.once(ctx, SCALE, m.date.toString()) {
+                val (t, x) = FoodWeeks.scaleText(m); Notifier.post(ctx, Notifier.DAILY, SCALE_ID, t, x, "FOOD") } }
+        if (due(OVER, 6) && PhaseStore.profile(ctx) == PhaseNotify.Profile.NORMAL) FoodWeeks.over(figures, today, FoodWeeks.ownTargets(block, today, travelling))?.let { o ->
+            val told = sp(ctx).getString("over_told", null)
+            if (FoodWeeks.overAgain(told, today, o.kcal)) {
+                Notifier.post(ctx, Notifier.DAILY, OVER_ID, "This week is over so far", o.text, "FOOD")
+                sp(ctx).edit().putString("over_told", FoodWeeks.overTold(told, today, o.kcal)).apply()
+            }
+        }
+        // Monday has its own summary
+        if (today.dayOfWeek.value != 1 && due(GOOD, 10)) FoodWeeks.good(Goals.weightOf(figures, block), today)?.let { (t, x, key) ->
+            Notifier.once(ctx, GOOD, key) { Notifier.post(ctx, Notifier.DAILY, GOOD_ID, t, x, "FOOD") } }
+        if (due(GOAL, 6)) goal(ctx, today, block)
         if (due(CLOSE, 2) && today !in figures) Notifier.once(ctx, CLOSE, today.toString()) {
             Notifier.post(ctx, Notifier.DAILY, CLOSE_ID, "Close today in Cadence", FoodWeeks.closeText(FoodWeeks.open(figures.keys, today)), "FOOD", cadence(ctx, CLOSE_ID))
         }
         if (today.dayOfWeek.value == 1 && due(WEEK, 6)) Notifier.once(ctx, WEEK, today.toString()) {
             val w = FoodWeeks.week(figures, today.minusDays(1), today)
-            val r = FoodWeeks.rows(figures, Goals.weightOf(figures, FoodUi.currentGoal(FoodUi.load(ctx))), today, 2).firstOrNull { it.from == w.from }
+            val r = FoodWeeks.rows(figures, Goals.weightOf(figures, block), today, 2).firstOrNull { it.from == w.from }
             val (t, s) = FoodWeeks.summary(w, r?.change, r?.guess ?: false)
-            Notifier.post(ctx, Notifier.DAILY, WEEK_ID, t, s, "FOOD")
+            val one = if (N.isOn(ctx, N.cat(ONE))) FoodWeeks.oneThing(w, last(ctx, figures), today, travelling) else null
+            Notifier.post(ctx, Notifier.DAILY, WEEK_ID, t, listOfNotNull(s, one).joinToString(" "), "FOOD")
         }
     }
 
@@ -357,16 +464,16 @@ object FoodAlerts {
         sp(ctx).edit().putString("goal_told", "$key#$today").apply()
     }
 
-    private fun tap(ctx: Context, id: Int, label: String, what: String): Notification.Action = Notification.Action.Builder(null, label,
-        PendingIntent.getBroadcast(ctx, 1700 + what.length, Intent(ctx, FoodAlertReceiver::class.java).setAction("food.$what").putExtra("id", id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()
+    private fun weighed(ctx: Context): Notification.Action = Notification.Action.Builder(null, "Weighed in",
+        PendingIntent.getBroadcast(ctx, 1707, Intent(ctx, FoodAlertReceiver::class.java).setAction("food.weighed").putExtra("id", WEIGH_ID), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()
     private fun cadence(ctx: Context, id: Int): Notification.Action? = link(ctx)?.let { l ->
         Notification.Action.Builder(null, "Open Cadence", PendingIntent.getActivity(ctx, 1720 + id, openIntent(l), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build() }
 }
 
-/** The weigh-in alert's buttons: only remembered on this phone, nothing is written anywhere else. */
+/** The weigh-in alert's button: only remembered on this phone, nothing is written anywhere else. */
 class FoodAlertReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        when (intent.action) { "food.weighed" -> FoodAlerts.setWeighed(ctx, LocalDate.now()); "food.trip" -> FoodAlerts.pauseTrip(ctx); else -> return }
+        when (intent.action) { "food.weighed" -> FoodAlerts.setWeighed(ctx, LocalDate.now()); else -> return }
         ctx.getSystemService(android.app.NotificationManager::class.java)?.cancel(intent.getIntExtra("id", FoodAlerts.WEIGH_ID))
     }
 }

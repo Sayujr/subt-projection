@@ -126,18 +126,27 @@ object NotifySettings {
         Cat("steps_risk", "10k steps week at risk", "Evening, in the last days of a week whose average is under 10,000 steps", true, 19 * 60, group = G_OTHER,
             example = "10k steps week at risk\n11,800 a day for the rest of the week keeps it."),
         // ---- Food and weight (only once a day has come from Cadence)
-        Cat("food_weigh", "Weigh in", "In the morning, when a weigh-in is due (how often: Food page › Settings). Stops for the day once you tap Weighed in or Cadence sends one", true, 7 * 60 + 15, group = G_OTHER,
-            example = "Weigh in this morning?\nLast one from Cadence: 3 May, 8 days ago."),
+        Cat("food_weigh", "Weigh in", "In the morning, when a weigh-in is due (how often: Food page › Settings). Never while you travel. Stops for the day once you tap Weighed in or Cadence sends one", true, 7 * 60 + 15, group = G_OTHER,
+            example = "Your weight is a best guess\n78.3 kg, give or take 1.2. Step on the scale before your run and find out."),
         Cat("food_close", "Close the day in Cadence", "In the evening, while today hasn't come from Cadence; says which days of the last week are still open", true, 21 * 60, group = G_OTHER,
             example = "Close today in Cadence\nMon, Tue are still open too."),
         Cat("food_goal", "Goal no longer fits", "When Cadence says your weight goal can't be met by its date: the dates that do fit. Once, and again after two weeks; not around a race", true, 8 * 60, group = G_OTHER,
             example = "75 kg by 1 May no longer fits\nIt would need days under 1,700 kcal. Dates that fit: 20 May (1,850 a day). Pick a new date in Cadence."),
         Cat("food_week", "Last week's food", "Monday morning: days on target, average calories and how the weight moved", true, 8 * 60, group = G_OTHER,
             example = "Last week: 5 of 7 closed days on target\nAverage 2,210 kcal, target 2,240. Weight −0.4 kg."),
+        Cat("food_one", "One thing for the week", "Added to Monday's food summary: one thing to do this week", true, null, group = G_OTHER,
+            example = "This week: close every day."),
+        Cat("food_scale", "Scale result", "After a real weigh-in reaches this phone from Cadence: what the scale says next to the best guess. Once per weigh-in", true, null, group = G_OTHER,
+            example = "Scale says 77.9 kg\nThe guess was 78.3 kg, give or take 1.2. It held up. One reading also moves with water and salt."),
+        Cat("food_over", "Week running over", "When this week's closed days are 500 kcal or more over: against maintenance, or against your own day targets while you travel or before the goal's food guide starts. At most twice a week, only if it grew; not around a race", true, 12 * 60, group = G_OTHER,
+            example = "This week is over so far\nAbout 900 kcal over maintenance (to Wed). Eating to today's target stops it growing."),
+        Cat("food_good", "Good week", "Once a week, not on Monday: when Cadence's trend moved towards your goal over the last full week", true, 8 * 60 + 30, group = G_OTHER,
+            example = "0.4 kg towards your goal\nIn the week to Sun 11 May. What you ate worked: do the same this week."),
     )
     private val NEW_KEYS = setOf("load_wed", "load_gap", "load_trend", "load_outlook", "gym_after", "gym_closing", "gym_last", "gym_special", "gym_roll",
         "mot_streak", "mot_lift", "mot_why", "mot_wins", "mot_recap", "mot_missed", "mot_usual",
-        "travel_plan", "travel_long", "travel_steps", "travel_home", "travel_upnext", "travel_clock", "steps_risk", "hikes_fri", "race_morning", "widget_nudge", "food_weigh", "food_close", "food_goal", "food_week")
+        "travel_plan", "travel_long", "travel_steps", "travel_home", "travel_upnext", "travel_clock", "steps_risk", "hikes_fri", "race_morning", "widget_nudge", "food_weigh", "food_close", "food_goal", "food_week",
+        "food_scale", "food_over", "food_good", "food_one")
     /** Added later (default on); kept apart from [NEW_KEYS] so other additions merge cleanly. */
     private val BOOST_KEYS = setOf("boost")
     /** Stryd CP alert and monthly mechanics report (default on). */

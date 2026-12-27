@@ -156,6 +156,7 @@ class GoalsScreensTest {
         val nm = shadowOf(ctx.getSystemService(android.app.NotificationManager::class.java))
         FoodAlerts.setLink(ctx, "https://claude.ai/artifact/example")
         assertFalse("only Claude addresses", FoodAlerts.setLink(ctx, "https://example.com"))
+        FoodAlerts.setWeigh(ctx, FoodWeeks.Weigh.DAILY)
         FoodAlerts.run(ctx, today, java.time.LocalTime.of(7, 20))
         val n = nm.getNotification(FoodAlerts.WEIGH_ID)
         assertNotNull("12 days since the last weigh-in", n); assertEquals(listOf("Weighed in", "Open Cadence"), n.actions.map { it.title.toString() })
