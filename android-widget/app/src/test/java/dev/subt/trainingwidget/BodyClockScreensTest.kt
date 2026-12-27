@@ -98,7 +98,8 @@ class BodyClockScreensTest {
     @Test fun eastAndTheHardRun() {
         trip(3)
         val hard = Workout("3x10' SubT", "Run", 4200, 65, 14000.0, WorkoutStatus.PLANNED, today.plusDays(1).toString(), eventId = 77L)
-        val easy = Workout("60m Easy", "Run", 3600, 34, 10500.0, WorkoutStatus.PLANNED, today.toString(), eventId = 78L)
+        // under an hour: on a Sunday an hour or more counts as the long run
+        val easy = Workout("50m Easy", "Run", 3000, 34, 10500.0, WorkoutStatus.PLANNED, today.toString(), eventId = 78L)
         Prefs.saveSnapshot(ctx, Fixture.snapshot().copy(week = listOf(easy, hard), ahead = emptyList()), 400)
         val v = home("bodyclock_east")
         val t = texts(v)
@@ -109,7 +110,7 @@ class BodyClockScreensTest {
         assertTrue("$t", t.any { it.startsWith("Based on waking at 07:00") })
         // only the hard run is pointed out
         assertTrue("$t", t.any { it.contains("3x10' SubT, day 3 there") })
-        assertFalse("$t", t.any { it.contains("60m Easy") })
+        assertFalse("$t", t.any { it.contains("50m Easy") })
         find(v, "Keep it")!!.performClick()
         val after = texts(home())
         assertFalse("$after", after.contains("First 3 days: keep training light"))

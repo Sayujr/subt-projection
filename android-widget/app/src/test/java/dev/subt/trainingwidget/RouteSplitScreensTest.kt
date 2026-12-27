@@ -66,7 +66,9 @@ class RouteSplitScreensTest {
         ctx = ApplicationProvider.getApplicationContext()
         Fixture.seed(ctx)
         if (RoutePace.speed(ctx) == null) RouteStore.setPaceFallback(ctx, 2.6)
-        val d = LocalDate.now()
+        // the same run whatever the weekday (the sample week has a 2h10 long run on Sundays)
+        val d = LocalDate.now().toString()
+        Prefs.saveSnapshot(ctx, Fixture.snapshot().copy(week = listOf(Workout("50m Easy", "Run", 3000, 40, 9000.0, WorkoutStatus.PLANNED, d, eventId = 78L, startLocal = "${d}T07:00:00")), ahead = emptyList()), 400)
         RouteEngine.clock = { 0L }
         // no forecast: the run is always at 07:00, whatever time the tests run (the next run window moves through the day)
         listOf("om", "om15", "nws", "rainbow", "nowcast", "aqi").forEach { RwStore.drop(ctx, it) }
