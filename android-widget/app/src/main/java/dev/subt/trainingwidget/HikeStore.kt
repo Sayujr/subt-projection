@@ -228,6 +228,10 @@ object HikeFinder {
         return shade(RouteApis.parse(t), h.name, at, date, zone)
     }
 
+    /** The map round the start, from what [around] keeps on the phone; null when it isn't there yet. */
+    fun ground(ctx: Context, h: Hike, at: LL): HikeGround? =
+        RouteStore.cacheGet(ctx, "rmap|" + RGeo.BBox.around(at.lat, at.lon, 1100.0).outward(3).key)?.let { HikeGround(RouteApis.parse(it), at, h.name) }
+
     /** Pure: the trails with the hike's name when there are any, else every trail within about 0.6 mi of the start. */
     fun shade(d: Osm.Data, name: String, at: LL, date: LocalDate, zone: ZoneId): Around {
         val proj = RGeo.Proj(at.lat, at.lon)
@@ -239,9 +243,7 @@ object HikeFinder {
         for (w in d.ways) if (w.tags["natural"] == "tree_row") m.addTreeRow(DoubleArray(w.lon.size) { proj.x(w.lon[it]) }, DoubleArray(w.lat.size) { proj.y(w.lat[it]) })
         for (n in d.nodes) if (n.tags["natural"] == "tree") m.addTree(proj.x(n.lon), proj.y(n.lat))
         val trails = d.ways.filter { Osm.isTrail(it) }
-        val common = setOf("trail", "loop", "path", "the", "via", "and", "to", "from")
-        fun words(s: String) = s.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length > 2 && it !in common }.toSet()
-        val own = words(name).let { w -> trails.filter { t -> t.name?.let { n -> words(n).let { x -> x.isNotEmpty() && w.containsAll(x) } } == true } }
+        val own = HikeGround.own(d, name)
         val pts = (own.ifEmpty { trails }).flatMap { w -> RouteShade.resample(w.lat.indices.map { proj.x(w.lon[it]) to proj.y(w.lat[it]) }, 40.0).map { it.first to it.second } }
             .let { l -> if (l.size > 500) l.filterIndexed { i, _ -> i % (l.size / 500 + 1) == 0 } else l }
         val mapped = m.woods.isNotEmpty() || m.trees.isNotEmpty() || m.rows.isNotEmpty() || m.buildings.isNotEmpty()

@@ -52,6 +52,13 @@ class HikesScreensTest {
             updated: ${today.minusDays(2)}
             # Home
             Lake Loop | 4.7 | 5400 reviews | 2.4 mi | 260 ft | 70 min | loop | kids, stroller, forest | eat: Curry House A Old Town (Indian 4.6) | start 40.12,-105.0 | https://www.alltrails.com/trail/lake-loop
+            start checked: County parks, 2030-01-02
+            meet: Lake Cafe, by the stone gate
+            parking: Free lot at Oak Rd, 40 cars; Street, permit only on weekends
+            hours: 06:00-22:30
+            about: A quiet loop round the lake, then up the old stairs to a view of the peaks.
+            why: Herons and turtles up close; A view of the peaks for ten minutes of climbing; Cinnamon rolls at the start
+            careful: Steep, narrow stairs; No shade after 11:00
             Falls Canyon Trail | 4.8 | 2310 reviews | 5.2 mi | 1240 ft | 2h30 | out & back | kids, waterfall | start 40.75,-105.2
             Cove Trail | 4.6 | 1120 reviews | 3.1 mi | 180 ft | 80 min | loop | kids, beach | start 40.2,-105.2 | closed: part of the trail
             Dry Ridge | 4.1 | 90 reviews | 4.0 mi | 700 ft | 2h00 | loop | start 40.05,-105.1
@@ -87,13 +94,30 @@ class HikesScreensTest {
         RouteStore.cachePut(ctx, "rmap|" + box.key, JSONObject().put("elements", JSONArray()
             .put(way(1, listOf(40.12 to -105.0, 40.124 to -105.0, 40.127 to -104.997), "highway" to "path", "name" to "Lake Trail"))
             .put(way(2, listOf(40.117 to -105.004, 40.125 to -105.004, 40.125 to -104.995, 40.117 to -104.995, 40.117 to -105.004), "natural" to "wood"))
+            .put(way(6, listOf(40.12 to -105.0, 40.1195 to -105.003, 40.121 to -105.006, 40.124 to -105.007), "highway" to "residential", "name" to "Oak Road"))
+            .put(way(7, listOf(40.12 to -105.0, 40.1185 to -104.997, 40.117 to -104.991), "highway" to "secondary", "name" to "Main Street"))
+            .put(way(8, listOf(40.124 to -105.0, 40.1238 to -105.004, 40.124 to -105.007), "highway" to "steps"))
             .put(el(40.1201, -105.0, "amenity" to "toilets").put("id", 5))).toString())
+        // two photos near the start, and heights that rise to the north
+        fun shot(n: String, la: Double, c: Int): JSONObject {
+            val url = "https://example.org/$n.jpg"
+            val f = File(File(ctx.cacheDir, "photos").apply { mkdirs() }, java.security.MessageDigest.getInstance("SHA-1").digest(url.toByteArray()).joinToString("") { "%02x".format(it) } + ".jpg")
+            FileOutputStream(f).use { Bitmap.createBitmap(500, 340, Bitmap.Config.ARGB_8888).apply { eraseColor(c) }.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+            return JSONObject().put("title", "File:$n.jpg").put("coordinates", JSONArray().put(JSONObject().put("lat", la).put("lon", -105.0)))
+                .put("imageinfo", JSONArray().put(JSONObject().put("mime", "image/jpeg").put("thumburl", url).put("url", url).put("width", 1200).put("height", 800)))
+        }
+        RouteStore.cachePut(ctx, "photos|40.12|-105.00", JSONObject().put("query", JSONObject().put("pages", JSONArray().put(shot("Lake view", 40.1203, 0xFF46627E.toInt())).put(shot("Old stairs", 40.1238, 0xFF7A5A48.toInt())))).toString())
+        val z = 14; val x0 = (Terrain.px(-105.0, z) / 256).toInt(); val y0 = (Terrain.py(40.12, z) / 256).toInt()
+        for (x in x0 - 1..x0 + 1) for (y in y0 - 1..y0 + 1) FileOutputStream(File(File(ctx.filesDir, "terrain").apply { mkdirs() }, "$z-$x-$y.png")).use {
+            Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888).apply { for (r in 0 until 256) { val m = 33268 - ((y - y0) * 256 + r) / 2; for (q in 0 until 256) setPixel(q, r, android.graphics.Color.rgb(m / 256, m % 256, 0)) } }.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
     }
 
     @After fun tearDown() { java.util.TimeZone.setDefault(zone); TravelStore.saveTrip(ctx, null); HikeUi.forget() }
 
     private fun way(id: Int, p: List<Pair<Double, Double>>, vararg t: Pair<String, String>) = JSONObject().put("type", "way").put("id", id)
-        .put("nodes", JSONArray(p.indices.map { if (it == p.lastIndex && p[it] == p[0]) id * 100 else id * 100 + it }))
+        // the same place is the same node, so ways that meet are joined
+        .put("nodes", JSONArray(p.map { Math.round(it.first * 1e5) * 100_000_000L + Math.round(-it.second * 1e5) }))
         .put("geometry", JSONArray(p.map { JSONObject().put("lat", it.first).put("lon", it.second) })).put("tags", JSONObject(t.toMap()))
 
     private fun texts(v: View, l: MutableList<String> = mutableListOf()): MutableList<String> {
@@ -151,7 +175,27 @@ class HikesScreensTest {
         shoot(col(a), "hikes_day")
         tap(a, "Save this plan")
         assertEquals("Big playground", HikeStore.plans(ctx).single().stop!!.name)
-        tap(a, "Drive there")
+        waitFor("the photos") { find(root(a)) { it.contentDescription?.toString()?.startsWith("Photo: Lake view") == true } != null }
+        waitFor("the climb") { texts(root(a)).any { it.startsWith("Climb on the way: +") } }
+        val p = texts(root(a))
+        assertTrue("$p", "✓ Start checked: County parks, 2030-01-02" in p && "Lake Cafe, by the stone gate" in p && "06:00-22:30" in p && "⚠ Steep, narrow stairs" in p && p.any { it.contains("to finish before sunset (") })
+        assertTrue("$p", p.any { it.startsWith("To Lake Trail: ") })
+        (find(root(a)) { it is RouteProfileView } as RouteProfileView).onCursor!!(20)
+        assertTrue("${texts(root(a))}", texts(root(a)).any { it.contains(" from the start · ") && it.endsWith(" so far") })
+        shoot(col(a), "hikes_info")
+        (find(root(a)) { it is HikeMapView } as HikeMapView).onPick!!(LL(40.1239, -105.0035))
+        waitFor("the stairs") { texts(root(a)).any { it.startsWith("To stairs: ") && it.endsWith(", with stairs") } }
+        waitFor("their climb") { texts(root(a)).any { it.startsWith("Climb on the way: +") } }
+        shoot(col(a), "hikes_info_stairs")
+        tap(a, "Full screen ›")
+        org.robolectric.shadows.ShadowDialog.getLatestDialog().let { d ->
+            assertTrue(d.isShowing)
+            shoot((d.findViewById<ViewGroup>(android.R.id.content)).getChildAt(0), "hikes_map_full", 1800); d.dismiss()
+        }
+        tap(a, "Share with others")
+        @Suppress("DEPRECATION") val sent = shadowOf(a).nextStartedActivity.getParcelableExtra<android.content.Intent>(android.content.Intent.EXTRA_INTENT)!!
+        assertTrue(sent.type == "image/jpeg" && sent.getStringExtra(android.content.Intent.EXTRA_TEXT)!!.contains("Herons and turtles up close"))
+        tap(a, "Drive to the start")
         val i = shadowOf(a).nextStartedActivity
         assertTrue("${i.data}", i.data.toString().contains("destination=40.120000%2C-105.000000"))
         @Suppress("DEPRECATION") a.onBackPressed()

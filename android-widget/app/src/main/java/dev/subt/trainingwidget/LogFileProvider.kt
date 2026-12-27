@@ -40,6 +40,7 @@ class LogFileProvider : ContentProvider() {
     override fun getType(uri: Uri): String = when {
         uri.lastPathSegment?.endsWith(".gpx") == true -> "application/gpx+xml"
         uri.lastPathSegment?.endsWith(".kml") == true -> RouteOut.KML
+        uri.lastPathSegment?.endsWith(".jpg") == true -> "image/jpeg"
         else -> "text/plain"
     }
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null

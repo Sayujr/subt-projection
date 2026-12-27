@@ -19,7 +19,7 @@ import java.util.Locale
 
 /** The photo row on a route card, "What you'll see" on the route page. Nothing is drawn when there are no photos. */
 object RoutePhotoUi {
-    private fun photo(ui: GymUi, b: Bitmap, tag: String, desc: String, onClick: () -> Unit): FrameLayout = FrameLayout(ui.a).apply {
+    fun photo(ui: GymUi, b: Bitmap, tag: String, desc: String, onClick: () -> Unit): FrameLayout = FrameLayout(ui.a).apply {
         background = GradientDrawable().apply { cornerRadius = ui.dp(10).toFloat(); setColor(GymColors.TRACK) }
         clipToOutline = true
         addView(ImageView(ui.a).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setImageBitmap(b) }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))

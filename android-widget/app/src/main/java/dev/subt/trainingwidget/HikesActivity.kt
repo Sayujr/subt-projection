@@ -60,6 +60,12 @@ class HikesActivity : Activity() {
     private val onMap = HashMap<String, List<Eats.Near>>()
     private val mapError = HashMap<String, String>()
     private var detailError: String? = null
+    // the open hike's photos, map and the way picked on it
+    private var photos: List<Pair<RoutePhoto, android.graphics.Bitmap>> = emptyList()
+    private var ground: HikeGround? = null
+    private var way: HikeGround.To? = null
+    private var wayModel: RouteMapModel? = null
+    private var wayAt: Int? = null
     private var wantId: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -317,12 +323,29 @@ class HikesActivity : Activity() {
 
     private fun open(i: Hikes.Item, b: HikeBase) {
         item = i; base = b
-        funs = null; around = null; detailError = null; stop = null; foods = null; foodsError = null; foodKind = HikeStore.food(this)
+        funs = null; around = null; detailError = null; photos = emptyList(); ground = null; way = null; wayModel = null; wayAt = null; stop = null; foods = null; foodsError = null; foodKind = HikeStore.food(this)
         val old = HikeStore.plans(this).firstOrNull { it.hikeId == i.hike.id && !it.date.isBefore(LocalDate.now()) }
         date = old?.date ?: days(b).let { l -> val h = HikeUi.hours(this, b); Hikes.better(l.take(2).map { HikeFinder.day(this, it, b.at, h, b.zone) })?.date?.takeIf { l.size >= 2 } ?: l.first() }
         start = old?.start ?: (9 * 60 + 30); backBy = old?.backBy; stop = old?.stop; stopMin = old?.stopMin ?: 45
         draw(); scroll.scrollTo(0, 0)
-        loadDetail(); loadFoods()
+        loadDetail(); loadFoods(); loadPhotos()
+    }
+
+    private fun loadPhotos() {
+        val i = item ?: return; val at = i.start?.takeIf { !i.approx } ?: return
+        RoutePhotos.loadNear(this, at, 6) { l -> if (!isDestroyed && item === i) { photos = l; draw() } }
+    }
+
+    /** The way to the spot tapped on the map; its heights come after it. */
+    private fun choose(t: HikeGround.To?) {
+        val i = item ?: return
+        if (t == null) { ui.toast("No path to that spot on the map"); return }
+        way = t; wayModel = null; wayAt = null; draw()
+        val app = applicationContext
+        Thread {
+            val m = runCatching { HikeGround.model(i.hike.name, t) { l -> runCatching { TerrainTiles.heights(app, l, 14, !Net.offline) }.getOrDefault(l.map { null }) } }.onFailure { DebugLog.error("hike: heights not read", it) }.getOrNull()
+            runOnUiThread { if (!isDestroyed && item === i && way === t && m != null) { wayModel = m; draw() } }
+        }.start()
     }
 
     private fun loadFoods() {
@@ -361,8 +384,10 @@ class HikesActivity : Activity() {
                 if (net && Net.offline) break
                 val s = runCatching { HikeFinder.around(applicationContext, i.hike, at, d, net, z) }
                 val f = runCatching { HikeFinder.pair(applicationContext, at, net) }
+                val g = if (ground == null && !i.approx && s.getOrNull() != null) runCatching { HikeFinder.ground(applicationContext, i.hike, at) }.onFailure { DebugLog.error("hike: map not drawn", it) }.getOrNull() else null
+                val own = g?.own
                 val e = (s.exceptionOrNull() ?: f.exceptionOrNull())?.let { DebugLog.error("hike: map data not read", it); ErrText.plain(it) }
-                runOnUiThread { if (!isDestroyed && item === i && asked == k) { s.getOrNull()?.let { around = it }; f.getOrNull()?.let { funs = it }; detailError = e; draw() } }
+                runOnUiThread { if (!isDestroyed && item === i && asked == k) { s.getOrNull()?.let { around = it }; f.getOrNull()?.let { funs = it }; detailError = e; if (g != null) ground = g; draw(); if (own != null && way == null) choose(own) } }
                 if (s.getOrNull() != null && f.getOrNull() != null) break
             }
         }.start()
@@ -376,16 +401,12 @@ class HikesActivity : Activity() {
     private fun detail() {
         val i = item ?: return; val b = base ?: return; val h = i.hike
         ui.header(col, h.name, listOfNotNull(h.rating?.let { "★ $it" } ?: "No rating", h.reviews?.let { "${Hikes.fmt(it)} reviews" }, h.type).joinToString(" · "), onBack = { close() })
-        val c = ui.card(col)
-        i.drive?.let { ui.text(c, "${Hikes.driveText(it)} from ${b.word}", 14f, GymColors.GOOD, bold = true) } ?: ui.text(c, "Its start isn't on the map yet, so no drive time. Google Maps finds it by name.", 14f, GymColors.DIM)
-        if (i.approx && i.drive != null) ui.text(c, "The exact start isn't known: measured to about there.", 12.5f, GymColors.DIM, top = 2)
-        Hikes.facts(h).takeIf { it.isNotEmpty() }?.let { ui.text(c, it, 13.5f, top = 4) }
-        if (h.features.isNotEmpty()) ui.text(c, h.features.joinToString(" · "), 13f, GymColors.LINK, top = 4)
-        EatsUi.line(ui, c, EatFinder.forHike(this, i, HikeStore.note(this).places))
-        h.closed?.let { ui.text(c, "⚠ $it. Check before you go.", 13f, if (h.fullyClosed) GymColors.BAD else GymColors.WARN, top = 4) }
-        ui.smallButtons(c, listOfNotNull(Triple("Drive there", true, { HikeUi.open(this, Hikes.mapsUrl(i.start.takeIf { !i.approx }, HikeUi.mapsName(h), null, null)) }),
-            HikeStore.isSaved(this, h).let { s -> Triple(if (s) "Saved ✓" else "Save", false, { HikeStore.setSaved(this, h.copy(start = i.start ?: h.start), !s); draw() }) },
-            h.link?.let { l -> Triple(if (l.contains("alltrails", true)) "AllTrails" else "Link", false, { runCatching { startActivity(WidgetRenderer.browserIntent(this, l)) }.onFailure { ui.toast("No browser found") }; Unit }) }))
+        // the note's newest lines about it, also for a hike saved before they were there
+        val info = HikeStore.note(this).hikes.firstOrNull { it.id == h.id }?.info ?: h.info ?: HikeInfo.NONE
+        photoStrip(h)
+        whyCard(i, info)
+        thereCard(i, b, info)
+        routeCard(i, info)
         foodCard(i)
         day(i, b)
         shade(i)
@@ -397,6 +418,71 @@ class HikesActivity : Activity() {
             }
         }
         credit(h.rating != null)
+    }
+
+    /** Free photos taken near the start; a tap opens one large. */
+    private fun photoStrip(h: Hike) {
+        if (photos.isEmpty()) return
+        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((n, p) in photos.withIndex()) r.addView(RoutePhotoUi.photo(ui, p.second, HikeInfoUi.near(p.first), p.first.caption) { startActivity(RoutePhotoActivity.intent(this, photos.map { it.first }, n)) },
+            LinearLayout.LayoutParams(ui.dp(168), ui.dp(116)).apply { if (n > 0) marginStart = ui.dp(8) })
+        ui.addView(col, android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(r) }, top = 10)
+        ui.text(col, "Free photos taken near the start (Wikimedia Commons)." + if (h.link?.contains("alltrails", true) == true) " More on AllTrails." else "", 12f, GymColors.FAINT, top = 4)
+    }
+
+    /** Why it's worth it, in lines you can send to others. */
+    private fun whyCard(i: Hikes.Item, info: HikeInfo) {
+        val h = i.hike; val c = ui.card(col)
+        ui.text(c, "Why it's worth it", Ui.LEAD, bold = true)
+        info.why.forEach { ui.text(c, "•  $it", 14f, top = 4) }
+        h.rating?.let { r -> ui.text(c, "•  ★ $r" + (h.reviews?.let { " from ${Hikes.fmt(it)} reviews" } ?: ""), 14f, top = 4) }
+        if (h.features.isNotEmpty()) ui.text(c, h.features.joinToString(" · "), 13f, GymColors.LINK, top = 6)
+        EatsUi.line(ui, c, EatFinder.forHike(this, i, HikeStore.note(this).places))
+        ui.smallButtons(c, listOf(Triple("Share with others", false, { HikeInfoUi.share(this, h, info, i.start.takeIf { h.start != null }, photos.firstOrNull()) })))
+        ui.text(c, "Sends these lines, where it starts and a photo. Never where you stay.", 12f, GymColors.FAINT, top = 4)
+    }
+
+    /** The drive, whether the start was checked, where to meet, parking, hours and the latest start. */
+    private fun thereCard(i: Hikes.Item, b: HikeBase, info: HikeInfo) {
+        val h = i.hike; val c = ui.card(col)
+        ui.text(c, "Getting there", Ui.LEAD, bold = true)
+        h.closed?.let { ui.text(c, "⚠ $it. Check before you go.", 13f, if (h.fullyClosed) GymColors.BAD else GymColors.WARN, top = 4) }
+        when {
+            i.start == null -> ui.text(c, "Its start isn't on the map yet, so no drive time. Google Maps finds it by name.", 14f, GymColors.DIM, top = 4)
+            i.approx -> ui.text(c, "⚠ The exact start isn't known: measured to about there. Look it up before you drive.", 13.5f, GymColors.WARN, top = 4)
+            info.checked != null && h.start != null -> ui.text(c, "✓ Start checked: ${info.checked}", 14f, GymColors.GOOD, bold = true, top = 4)
+            h.start != null -> ui.text(c, "⚠ Start from your note, not confirmed. Compare it with AllTrails before you drive.", 13.5f, GymColors.WARN, top = 4)
+            else -> ui.text(c, "⚠ Best guess: the start was found by name. Compare it with AllTrails before you drive.", 13.5f, GymColors.WARN, top = 4)
+        }
+        i.drive?.let { HikeInfoUi.fact(ui, c, "Drive", "${Hikes.driveText(it)} from ${b.word}") }
+        info.meet?.let { HikeInfoUi.fact(ui, c, "Meet at", it) }
+        if (info.parking.isNotEmpty()) HikeInfoUi.fact(ui, c, "Parking", info.parking.joinToString("\n") { if (info.parking.size > 1) "• $it" else it })
+        info.hours?.let { HikeInfoUi.fact(ui, c, "Open", it) }
+        i.start?.let { at ->
+            val sunset = runCatching { HikeFinder.sunset(date, at, b.zone) }.getOrNull()
+            HikeInfo.latest(sunset, info.hours, (h.timeMin ?: 90) + HikeStore.extra(this))?.let { (t, why) ->
+                HikeInfoUi.fact(ui, c, "Latest start", "${RGeo.hhmm(t)} $why", if (start > t) GymColors.WARN else GymColors.TEXT)
+            }
+            HikeInfo.open(info.hours)?.first?.let { if (start < it) ui.text(c, "It opens at ${RGeo.hhmm(it)}, after your start (${RGeo.hhmm(start)}).", 13f, GymColors.WARN, top = 4) }
+        }
+        ui.smallButtons(c, listOfNotNull(Triple("Drive to the start", true, { HikeUi.open(this, Hikes.mapsUrl(i.start.takeIf { !i.approx }, HikeUi.mapsName(h), null, null)) }),
+            HikeStore.isSaved(this, h).let { s -> Triple(if (s) "Saved ✓" else "Save", false, { HikeStore.setSaved(this, h.copy(start = i.start ?: h.start), !s); draw() }) },
+            h.link?.let { l -> Triple(if (l.contains("alltrails", true)) "AllTrails" else "Link", false, { runCatching { startActivity(WidgetRenderer.browserIntent(this, l)) }.onFailure { ui.toast("No browser found") } }) }))
+    }
+
+    /** What it is like, and a map of the start: a tap shows the way to that spot with its climb, to scrub. */
+    private fun routeCard(i: Hikes.Item, info: HikeInfo) {
+        val h = i.hike; val c = ui.card(col)
+        ui.text(c, "The route", Ui.LEAD, bold = true)
+        Hikes.facts(h).takeIf { it.isNotEmpty() }?.let { ui.text(c, it, 13.5f, top = 4) }
+        info.about?.let { ui.text(c, it, 14f, top = 6) }
+        info.careful.forEach { ui.text(c, "⚠ $it", 13.5f, GymColors.WARN, top = 4) }
+        val g = ground
+        when {
+            i.start == null || i.approx -> ui.text(c, "No map: its exact start isn't known.", 13f, GymColors.DIM, top = 6)
+            g == null -> ui.text(c, detailError?.let { "Couldn't read the map: $it" } ?: if (Net.offline && around == null) "No connection, and this map isn't on this phone yet." else "Reading the map…", 13f, GymColors.DIM, top = 6)
+            else -> HikeInfoUi.map(this, ui, c, g, way, wayModel, wayAt, h, onAt = { wayAt = it }) { choose(it) }
+        }
     }
 
     // ================================================================ food

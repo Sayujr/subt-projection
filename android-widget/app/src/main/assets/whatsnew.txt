@@ -1,3 +1,6 @@
+- Hikes: a hike's page now says whether its start was checked, where to meet, parking, opening hours and the latest start before sunset or closing. A start found by name is marked as a best guess.
+- Hikes: free photos taken near the start, what the route is like, and a map with paths and stairs. Tap a spot to see the way there, then slide along its climb.
+- Hikes: "Why it's worth it", with Share: it sends the reasons, the start and a photo, never where you stay.
 - Missed workouts: the run already on the new day can move to the next day too, and if that day has a run it asks once more. Undo takes back one step at a time. The 60-minute evening run is offered at home only, not on a trip.
 - New: a missed sub-threshold session or long run stays on top of Today for two days, at home and travelling: Move to today, Other day or Skip it. Only the date changes in intervals.icu, with Undo.
 - If the new day already has a run, Today asks what to do with it. At home, a long run can become 60 minutes in the evening.

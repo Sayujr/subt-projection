@@ -22,6 +22,8 @@ data class Hike(
     val where: String? = null, val start: LL? = null, val link: String? = null, val closed: String? = null, val osm: Boolean = false,
     /** Where to eat after it, in the note's words: "Curry House A Old Town (Indian 4.5)". */
     val eat: String? = null,
+    /** The note's lines under it: a checked start, where to meet, parking, hours, what it is like and why. */
+    val info: HikeInfo? = null,
 ) {
     val id: String get() = (name.trim() + "|" + base.trim()).lowercase()
     val kids: Boolean get() = has("kid") || stroller
@@ -38,7 +40,7 @@ data class Hike(
     val timeMin: Int? get() = minutes ?: lengthM?.let { (it / RGeo.M_PER_MI * 30 + (climbM ?: 0.0) / 304.8 * 30).roundToInt() }
 
     fun toJson(): JSONObject = JSONObject().put("n", name).put("b", base).putOpt("r", rating).putOpt("v", reviews).putOpt("l", lengthM).putOpt("c", climbM).putOpt("m", minutes)
-        .putOpt("t", type).put("f", JSONArray(features)).putOpt("w", where).putOpt("la", start?.lat).putOpt("lo", start?.lon).putOpt("u", link).putOpt("x", closed).put("o", osm).putOpt("e", eat)
+        .putOpt("t", type).put("f", JSONArray(features)).putOpt("w", where).putOpt("la", start?.lat).putOpt("lo", start?.lon).putOpt("u", link).putOpt("x", closed).put("o", osm).putOpt("e", eat).putOpt("i", info?.toJson())
 
     companion object {
         fun fromJson(o: JSONObject): Hike? = runCatching {
@@ -48,7 +50,7 @@ data class Hike(
             val all = if (f == null) emptyList() else (0 until f.length()).map { f.getString(it) }
             val la = d("la"); val lo = d("lo")
             Hike(o.getString("n"), o.optString("b"), d("r"), d("v")?.toInt(), d("l"), d("c"), d("m")?.toInt(), s("t"),
-                all.filter { !it.startsWith("eat:", true) }, s("w"), if (la != null && lo != null) LL(la, lo) else null, s("u"), s("x"), o.optBoolean("o"), s("e") ?: all.firstOrNull { it.startsWith("eat:", true) }?.drop(4)?.trim())
+                all.filter { !it.startsWith("eat:", true) }, s("w"), if (la != null && lo != null) LL(la, lo) else null, s("u"), s("x"), o.optBoolean("o"), s("e") ?: all.firstOrNull { it.startsWith("eat:", true) }?.drop(4)?.trim(), HikeInfo.fromJson(o.optJSONObject("i")))
         }.getOrNull()
     }
 }
@@ -82,18 +84,22 @@ object Hikes {
      * ★ rating, "120 reviews", "3.1 mi", "420 ft", "1h30" or "90 min", loop / out & back, "start 34.123,-118.456", "at Park, Town",
      * a link, "closed: …", and a list of what it has (kids, stroller, waterfall, beach, forest). "today: 2030-01-05..2030-01-06"
      * puts hikes on Today for those days; "updated: 2030-01-02" is when the ratings were looked up. "eat: Curry House A (Indian 4.5)" on a
-     * hike is where to eat after it. A line "Food" or "Gyms" starts a list of places for the town, one a line ([Eats.line]), up to an empty line.
+     * hike is where to eat after it. Lines right under a hike, without |, say more about it ([HikeInfo]). A line "Food" or "Gyms" starts a list of places for the town, one a line ([Eats.line]), up to an empty line.
      */
     fun parse(text: String): Note {
         var base = HOME; var updated: LocalDate? = null; var bad = 0
+        var above = false           // the line above belongs to the last hike
         var gyms: Boolean? = null   // inside a list of places: true for gyms, false for food
         val eats = ArrayList<Eat>()
         val out = ArrayList<Hike>(); val days = ArrayList<Pair<LocalDate, LocalDate>>()
         for (raw in text.lines()) {
             val l = raw.trim()
-            if (l.isEmpty()) { gyms = null; continue }
-            if (l.startsWith("#")) { gyms = null; base = l.trimStart('#').trim().ifEmpty { HOME }; continue }
+            if (l.isEmpty()) { gyms = null; above = false; continue }
+            if (l.startsWith("#")) { gyms = null; above = false; base = l.trimStart('#').trim().ifEmpty { HOME }; continue }
             val low = l.lowercase()
+            val more = if (above && '|' !in l) (out.last().info ?: HikeInfo.NONE).with(l) else null
+            if (more != null) { out[out.lastIndex] = out.last().copy(info = more.takeIf { !it.empty }); continue }
+            above = false
             if (low.startsWith("today:")) {
                 for (m in DATES.findAll(l)) runCatching { val a = LocalDate.parse(m.groupValues[1]); val b = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { LocalDate.parse(it) } ?: a; if (!b.isBefore(a)) days += a to b }
                 continue
@@ -108,7 +114,7 @@ object Hikes {
             if ('|' !in l) { if (low.startsWith("- ")) bad++; continue }
             gyms = null
             val h = line(l.removePrefix("- "), base)
-            if (h == null) bad++ else out += h
+            if (h == null) bad++ else { out += h; above = true }
         }
         return Note(out.distinctBy { it.id }, days, updated, bad, eats.distinctBy { it.id })
     }

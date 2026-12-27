@@ -35,6 +35,7 @@ object PhotoRules {
     const val MAX_AREAS = 10
     const val MAX_OFF_M = 150.0
     const val MAX_PHOTOS = 8
+    const val NEAR_M = 1000.0
     private const val RADIUS_M = 1100
 
     /** The rough areas a route passes, in order. */
@@ -88,6 +89,17 @@ object PhotoRules {
                     taken(m("DateTimeOriginal")), short(plain(m("Artist")).ifBlank { "unknown" }, 40), plain(m("LicenseShortName")).ifBlank { "see Wikimedia" })
             }.getOrNull()
         }
+    }
+
+    /** The photos nearest to one place ([alongM]: how far from it), not all taken at the same spot. */
+    fun near(raw: List<Raw>, at: LL, hidden: Set<String> = emptySet(), max: Int = 6): List<RoutePhoto> {
+        val out = ArrayList<RoutePhoto>()
+        for (r in raw.filter { it.id !in hidden && it.w >= 600 && it.h > 0 && it.w.toDouble() / it.h in 0.6..2.6 }.distinctBy { it.id }.sortedBy { RGeo.dist(at.lat, at.lon, it.at.lat, it.at.lon) }) {
+            if (out.size >= max) break
+            val m = RGeo.dist(at.lat, at.lon, r.at.lat, r.at.lon)
+            if (m <= NEAR_M && out.none { RGeo.dist(it.at.lat, it.at.lon, r.at.lat, r.at.lon) < 60 }) out += RoutePhoto(r.id, r.thumb, r.full, r.at, m, 0.0, r.caption, r.taken, r.by, r.license, r.at)
+        }
+        return out
     }
 
     /**
@@ -159,8 +171,9 @@ object RoutePhotos {
     private fun key(a: Pair<String, String>) = "photos|${a.first}|${a.second}"
 
     /** The photos along [route] (the way out). Blocking. Offline or refused: what is kept on the phone, and no new try for a while. */
-    fun find(ctx: Context, route: List<LL>): List<RoutePhoto> {
-        if (route.size < 2) return emptyList()
+    fun find(ctx: Context, route: List<LL>): List<RoutePhoto> = if (route.size < 2) emptyList() else PhotoRules.pick(raw(ctx, route), route, hidden(ctx))
+
+    private fun raw(ctx: Context, route: List<LL>): List<PhotoRules.Raw> {
         val raw = ArrayList<PhotoRules.Raw>()
         for (a in PhotoRules.areas(route)) {
             var body = RouteStore.cacheGet(ctx, key(a))
@@ -173,7 +186,7 @@ object RoutePhotos {
             }
             if (body != null) raw += runCatching { PhotoRules.parse(body) }.getOrDefault(emptyList())
         }
-        return PhotoRules.pick(raw, route, hidden(ctx))
+        return raw
     }
 
     private fun file(ctx: Context, url: String): File {
@@ -215,6 +228,16 @@ object RoutePhotos {
         exec.execute {
             val r = runCatching { spread(find(app, route), max).mapNotNull { p -> image(app, p.thumb)?.let { p to it } } }
                 .onFailure { DebugLog.error("route photos", it) }.getOrNull().orEmpty()
+            if (r.isNotEmpty()) main.post { done(r) }
+        }
+    }
+
+    /** The same round one place: the nearest photos to [at] first. The areas about 1 km round it are asked for, never the place itself. */
+    fun loadNear(ctx: Context, at: LL, max: Int, done: (List<Pair<RoutePhoto, Bitmap>>) -> Unit) {
+        val app = ctx.applicationContext
+        exec.execute {
+            val r = runCatching { PhotoRules.near(raw(app, listOf(at, LL(at.lat + 0.0005, at.lon))), at, hidden(app), max).mapNotNull { p -> image(app, p.thumb)?.let { p to it } } }
+                .onFailure { DebugLog.error("hike photos", it) }.getOrNull().orEmpty()
             if (r.isNotEmpty()) main.post { done(r) }
         }
     }
