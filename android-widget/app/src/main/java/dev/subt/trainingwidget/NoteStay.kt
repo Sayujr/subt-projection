@@ -15,7 +15,7 @@ object NoteStay {
     /** A result further than this from the town is a wrong match and isn't used. */
     const val MAX_KM = 60.0
     private const val K = "note_stays"
-    private const val RETRY_MS = 3600_000L
+    private const val RETRY_MS = 15 * 60_000L
     private val tried = HashMap<String, Long>()
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences("travel", Context.MODE_PRIVATE)
@@ -60,8 +60,8 @@ object NoteStay {
             if (!wanted(ad, if (used.has(key)) used.getInt(key) else null, RouteStore.stay(ctx, key)?.label, RouteStore.isCentre(ctx, key))) continue
             val now = System.currentTimeMillis()
             if (now - (tried["$key${ad.hashCode()}"] ?: 0L) < RETRY_MS) continue
+            if (Net.offline) continue   // not a try: it is looked up as soon as there is a connection
             tried["$key${ad.hashCode()}"] = now
-            if (Net.offline) continue
             val p = queries(ad, s.city).firstNotNullOfOrNull { q -> choose(StaySearch.phone(ctx, q), s) ?: choose(StaySearch.osm(q), s) }
             if (p == null) { missed += key; DebugLog.decision(ctx, "travel: the address in the note wasn't found"); continue }
             missed -= key; any = true

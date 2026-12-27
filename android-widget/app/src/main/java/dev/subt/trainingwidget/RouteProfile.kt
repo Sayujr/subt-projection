@@ -554,7 +554,7 @@ object RouteCats {
         Cat.HILLY -> if (!heightsKnown) "Heights are still loading." else "Nothing hilly within reach (under 63 ft climb per mile, 12 m per km)."
         Cat.SHADY -> "No route is 40% shaded at your start time."
         Cat.FLAT -> if (!heightsKnown) "Heights are still loading." else "No flat route within reach."
-        Cat.LOOP -> "No loop that fits today's run nearby."
+        Cat.LOOP -> "No loop that fits this run nearby."
         Cat.NIGHT -> "No route is mostly lit and open after dark."
     }
 }

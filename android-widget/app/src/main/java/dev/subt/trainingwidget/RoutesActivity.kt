@@ -272,7 +272,7 @@ class RoutesActivity : Activity() {
         if (input != null) {
             val win = if (input.windowKnown) RGeo.hhmm(minOfDay(input.startMs)) + "–" + RGeo.hhmm(minOfDay(input.endMs)) else "no window yet (07:00 shown)"
             val cloud = o?.cloudPct?.let { if (it >= 80) "cloudy $it%" else if (it <= 25) "clear" else "cloud $it%" }
-            ui.text(col, listOfNotNull(p.label, "${PlanCalc.dur(input.runMin)} ${if (input.runPlanned) input.runName.lowercase().take(24) else "(no run planned)"}", win, cloud).joinToString(" · "),
+            ui.text(col, listOfNotNull(p.label, if (input.date == LocalDate.now()) null else Gym.dayLabel(input.date), "${PlanCalc.dur(input.runMin)} ${if (input.runPlanned) input.runName.lowercase().take(24) else "(no run planned)"}", win, cloud).joinToString(" · "),
                 12.5f, GymColors.DIM).apply { setPadding(ui.dp(4), 0, 0, ui.dp(8)) }
         }
 

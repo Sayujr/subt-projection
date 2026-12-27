@@ -251,6 +251,21 @@ object FocusText {
     /** From the old shade tip, the other pick that stays shaded ("Oak Park stays shaded until 12:00"), or null. */
     fun altTip(tip: String?): String? = tip?.substringAfter("; ", "")?.removeSuffix(".")?.ifBlank { null }
 
+    /** Where the way to a route is measured from; null when only the town is known ([centreLine] says so). */
+    fun fromWord(source: Stay.Source?, kind: Travel.Kind?): String? = when {
+        source == null -> null
+        source == Stay.Source.LIVE -> "from where you are"
+        kind == Travel.Kind.HOTEL -> "from your hotel"
+        else -> "from your stay"
+    }
+
+    /** [inNote]: the trip note has an address for this stop (you may have chosen the city centre, or it is still being looked up). */
+    fun centreLine(inNote: Boolean, notFound: Boolean): String = "from the city centre" + when {
+        notFound -> ": the address in your trip note wasn't found, trying again"
+        !inNote -> ": your trip note has no address here yet"
+        else -> ""
+    }
+
     /** The hero's Where line: "📍 Creek Path · walk 8 min · 80% shaded at 16:30". */
     /** [parts] joined with " · ", without words that are in [shown] (the name above it) or came earlier: "From the door" is said once. */
     fun rest(shown: String?, vararg parts: String?): String {
@@ -260,8 +275,8 @@ object FocusText {
         return out.joinToString(" · ")
     }
 
-    fun whereLine(name: String, access: String, shadePct: Int?, startMin: Int, night: Boolean): String =
-        "📍 " + listOfNotNull(rest(null, name, access), shadePct?.takeIf { !night }?.let { "$it% shaded at ${RGeo.hhmm(startMin)}" }).joinToString(" · ")
+    fun whereLine(name: String, access: String, shadePct: Int?, startMin: Int, night: Boolean, from: String? = null): String =
+        "📍 " + listOfNotNull(rest(null, name, if (from == null || access.isBlank() || access.startsWith("From ")) access else "$access $from"), shadePct?.takeIf { !night }?.let { "$it% shaded at ${RGeo.hhmm(startMin)}" }).joinToString(" · ")
 }
 
 /** The hero's today rows: one per session, its best window or status, and "to do ›" / "done ✓". Pure. */
@@ -622,8 +637,9 @@ object TravelHome {
         }
         // "📍 Creek Path · walk 8 min · 80% shaded at 16:30": the top route near the stay for today's run
         if (shown.any { FocusToday.isRun(it) && it.status != WorkoutStatus.DONE })
-            runCatching { RouteUi.heroWhere(a, onChange) }.onFailure { DebugLog.error("travel focus: where line", it) }.getOrNull()?.let { (t, key) ->
-                panelText(a, panel, t, 13f, 0xFFC9D0DC.toInt(), topDp = 10).setOnClickListener { RouteUi.open(a, key) }
+            runCatching { RouteUi.heroWhere(a, onChange) }.onFailure { DebugLog.error("travel focus: where line", it) }.getOrNull()?.let { w ->
+                panelText(a, panel, w.text, 13f, 0xFFC9D0DC.toInt(), topDp = 10).setOnClickListener { RouteUi.open(a, w.key) }
+                w.warn?.let { l -> panelText(a, panel, l, 12.5f, GymColors.WARN, topDp = 2).setOnClickListener { RouteUi.open(a, w.key) } }
             }
         pastWorkouts(a, panel, today, onChange)
         links(a, panel, null)

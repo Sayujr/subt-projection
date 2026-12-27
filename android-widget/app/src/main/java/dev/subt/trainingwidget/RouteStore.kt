@@ -167,13 +167,15 @@ object RouteStore {
     private fun ptsOf(a: JSONArray?): List<Pair<Double, Double>> = if (a == null) emptyList() else (0 until a.length() / 2).map { a.getDouble(2 * it) to a.getDouble(2 * it + 1) }
 
     data class Summary(val key: String, val date: LocalDate, val at: Long, val window: String?, val startMin: Int, val night: Boolean,
-                       val picks: List<Brief>, val tip: String?, val nightLine: String?)
+                       val picks: List<Brief>, val tip: String?, val nightLine: String?,
+                       /** Where they start ([RouteInputs.startWord]); null = not known, never checked. */
+                       val start: String? = null)
 
-    private const val SUM_V = 3
+    private const val SUM_V = 4
 
     fun saveSummary(ctx: Context, s: Summary) {
         val o = JSONObject().put("k", s.key).put("d", s.date.toString()).put("at", s.at).putOpt("w", s.window).put("sm", s.startMin)
-            .put("v", SUM_V).put("av", SafeAreas.key(ctx)).put("n", s.night).putOpt("tip", s.tip).putOpt("nl", s.nightLine)
+            .put("v", SUM_V).put("av", SafeAreas.key(ctx)).put("n", s.night).putOpt("tip", s.tip).putOpt("nl", s.nightLine).putOpt("st", s.start)
             .put("p", JSONArray().apply {
                 s.picks.forEach { b ->
                     put(JSONObject().put("n", b.name).put("a", b.access).putOpt("s", b.shadePct).put("t", b.tags).put("la", b.lat).put("lo", b.lon)
@@ -188,6 +190,9 @@ object RouteStore {
     fun summary(ctx: Context, key: String): Summary? = runCatching {
         val o = JSONObject(sp(ctx).getString("sum_$key", null) ?: return null)
         if (o.optInt("v") < SUM_V || o.optInt("av") != SafeAreas.key(ctx)) return null   // worked out before the safety rules, or for other areas to avoid: again
+        // your stay was found, changed or taken away since: again from there
+        val st = o.optString("st").ifBlank { null }
+        if (st != null) RouteInputs.startNow(ctx, key, LocalDate.parse(o.getString("d")))?.let { if (it != st) return null }
         val a = o.getJSONArray("p")
         Summary(o.getString("k"), LocalDate.parse(o.getString("d")), o.getLong("at"), o.optString("w").ifBlank { null }, o.optInt("sm"), o.optBoolean("n"),
             (0 until a.length()).map { i ->
@@ -196,7 +201,7 @@ object RouteStore {
                 Brief(b.getString("n"), b.optString("a"), if (b.has("s")) b.getInt("s") else null, b.optString("t"), b.getDouble("la"), b.getDouble("lo"),
                     b.optInt("z", 15), if (h == null) emptyList() else (0 until h.length()).map { h.getInt(it) }, b.optBoolean("ni"), b.optString("kw"),
                     ptsOf(b.optJSONArray("tr")), ptsOf(b.optJSONArray("wy")), if (b.has("om")) b.getDouble("om") else null, b.optInt("rp", 1), if (b.has("np")) b.getInt("np") else null)
-            }, o.optString("tip").ifBlank { null }, o.optString("nl").ifBlank { null })
+            }, o.optString("tip").ifBlank { null }, o.optString("nl").ifBlank { null }, st)
     }.getOrNull()
 
     /** The summary for the stop you're at on [date] (null when not travelling or nothing worked out yet). */

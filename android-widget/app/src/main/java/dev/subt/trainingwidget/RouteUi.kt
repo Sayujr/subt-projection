@@ -20,21 +20,44 @@ object RouteInputs {
 
     const val LIVE = "live"
 
-    /** One chip per stop of the trip that has a place, in order; the date is today while you're there, else your first day there. */
+    /**
+     * One chip per town of the trip that has a place, in order: the town you're in, and those still to come. A line that is over (the drive to
+     * a town) never hides the town's later lines.
+     */
     fun places(ctx: Context): List<Place> {
         val trip = runCatching { TravelStore.trip(ctx) }.getOrNull() ?: return emptyList()
-        val today = LocalDate.now()
-        val out = ArrayList<Place>()
+        val now = runCatching { TravelStore.uiStop(ctx) }.getOrNull()?.let { RouteStore.stopKey(it) }
+        return towns(trip, LocalDate.now(), now).map { (s, d) -> Place(RouteStore.stopKey(s), Travel.splitCity(s.city).first, s, d) }
+    }
+
+    /**
+     * The towns of [trip] still ahead on [today], each with the day its routes are for: today for the town you're in ([nowKey], also on a move
+     * day until you leave), else the first morning you're there. On a move day the run is before the drive, so it isn't the new town's.
+     */
+    fun towns(trip: Travel.Trip, today: LocalDate, nowKey: String?): List<Pair<Travel.Stop, LocalDate>> {
+        val out = ArrayList<Pair<Travel.Stop, LocalDate>>()
         val seen = HashSet<String>()
         for (s in trip.stops) {
-            if (!s.located) continue
-            val city = Travel.splitCity(s.city).first
-            if (!seen.add(city.lowercase())) continue
-            if (s.to.isBefore(today)) continue
-            out += Place(RouteStore.stopKey(s), city, s, if (s.contains(today)) today else s.from)
+            val key = RouteStore.stopKey(s)
+            if (!s.located || (s.to.isBefore(today) && key != nowKey)) continue
+            if (!seen.add(Travel.splitCity(s.city).first.trim().lowercase())) continue
+            val stop = trip.stops.last { it.located && RouteStore.stopKey(it) == key }   // the stay rather than the drive there
+            val from = if (stop.from.isBefore(today)) today else stop.from
+            val day = if (key == nowKey) today
+                else generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(stop.to.plusDays(1)) }.firstOrNull { d -> trip.forecastStop(d)?.let { RouteStore.stopKey(it) } == key } ?: from
+            out += stop to day
         }
         return out
     }
+
+    /** Where the routes were worked out from, to tell when that has changed. */
+    fun startWord(ll: LL): String = String.format(java.util.Locale.US, "%.5f|%.5f", ll.lat, ll.lon)
+
+    /** Where routes for the trip's stop [key] start on [date] now; null when the trip has no such stop. */
+    fun startNow(ctx: Context, key: String, date: LocalDate): String? = runCatching {
+        val s = TravelStore.trip(ctx)?.stops?.lastOrNull { it.located && RouteStore.stopKey(it) == key } ?: return null
+        startWord(Stays.forStop(ctx, s, date)?.ll ?: LL(s.lat!!, s.lon!!))
+    }.getOrNull()
 
     /** The place for today's stop, when travelling. */
     fun today(ctx: Context): Place? {
@@ -117,10 +140,12 @@ object RouteUi {
      */
     fun refreshAsync(a: Activity, place: RouteInputs.Place, after: () -> Unit, force: Boolean = false) {
         if (Net.offline) return
-        if (!force && !RouteStore.due("home|${place.key}|${place.date}", 3 * 3600_000L)) return
+        if (!force && !RouteStore.due("home|${place.key}|${place.date}|${RouteInputs.startNow(a, place.key, place.date)}", 3 * 3600_000L)) return
         synchronized(running) { if (!running.add(place.key)) return; failed.remove(place.key) }
         val ctx = a.applicationContext
         Thread {
+            // an address in the trip note that isn't used yet comes first, so the routes start there
+            runCatching { NoteStay.apply(ctx) }.onFailure { DebugLog.log(ctx, DebugLog.NET, "routes: address in the note not looked up (${it.javaClass.simpleName})") }
             runCatching {
                 val input = RouteInputs.build(ctx, place, null, null, null, allTimes = true) ?: return@runCatching
                 val out = RouteEngine.run(ctx, input)
@@ -150,17 +175,22 @@ object RouteUi {
     }
 
     /**
-     * The travel hero's Where line, "📍 Creek Path · walk 8 min · 80% shaded at 16:30" (your saved pick first), with the place's key;
+     * The travel hero's Where line, "📍 Creek Path · walk 8 min from your hotel · 80% shaded at 16:30" (your saved pick first), with the place's key;
      * null (and the routes worked out in the background) while there are none yet.
      */
-    fun heroWhere(a: Activity, onChange: () -> Unit): Pair<String, String>? {
+    fun heroWhere(a: Activity, onChange: () -> Unit): Where? {
         val place = RouteInputs.today(a) ?: return null
         val sum = RouteStore.summary(a, place.key)?.takeIf { it.date == place.date }
         if (sum == null) { refreshAsync(a, place, onChange); return null }
         val savedName = RouteStore.savedPick(a, place.key)
         val top = sum.picks.firstOrNull { it.name == savedName } ?: sum.picks.firstOrNull() ?: return null
-        return FocusText.whereLine(top.name, top.access, top.shadePct, sum.startMin, sum.night) to place.key
+        val stay = place.stop?.let { Stays.forStop(a, it, place.date) }
+        return Where(FocusText.whereLine(top.name, top.access, top.shadePct, sum.startMin, sum.night, FocusText.fromWord(stay?.source, place.stop?.kind)), place.key,
+            if (stay == null && place.stop != null) FocusText.centreLine(TravelStore.trip(a)?.let { NoteStay.addressOf(it, place.stop) } != null, NoteStay.notFound(place.stop)) else null)
     }
+
+    /** [warn]: the routes start in the middle of the town, because your stay isn't known. */
+    class Where(val text: String, val key: String, val warn: String?)
 
     /** "Where to run near you": three rows, See all ›. */
     fun nearYouCard(a: Activity, col: LinearLayout, onChange: () -> Unit) {

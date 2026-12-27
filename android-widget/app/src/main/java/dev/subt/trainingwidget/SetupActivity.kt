@@ -255,7 +255,7 @@ class SetupActivity : Activity() {
         section("travel", "Travel", BodyClockUi.settingsSub(this), intent?.getStringExtra(EXTRA_OPEN) == "travel", BodyClockUi.settingsViews(this) + travelSwitchViews())
         section("tpreview", "Travel mode preview", PreviewStore.sub(this), false, previewViews())
         section("whatif", "What-if pages", "Swipe the Today chart: skip a run, miss days, doubles", false, whatIfViews())
-        section("home", "Home screen", "Order of the cards on Today, menu on the app's icon", false, homeOrderViews() + iconMenuViews())
+        section("home", "Home screen", "Order of the cards on Today, ☰ More, menu on the app's icon", false, homeOrderViews() + moreMenuViews() + iconMenuViews())
         section("wid", "Widgets", if (widgetMode) "This widget's graphs and period" else "Long-press a widget to change it", widgetMode || intent?.getStringExtra(EXTRA_OPEN) == "wid", listOf(galleryLink()) + groups["wid"]!! + planWidgetViews())
         section("coach", "Read-out tone", "Tone of the read-out you take to the Claude app", false, coachViews())
         section("backup", "Backup", BackupAuto.sub(this), false, backupViews())
@@ -553,6 +553,14 @@ class SetupActivity : Activity() {
             box.addView(smallButton("End: ${hm(QuietHours.to)}") { pick(QuietHours.to) { set(QuietHours.from, it) } })
         }
         draw()
+        return listOf(box)
+    }
+
+    /** Settings › Home screen: the row of four on top of ☰ More ([MoreMenu]). */
+    private fun moreMenuViews(): List<View> {
+        val box = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        row2(box, "Your four on top of ☰ More", "A row above the groups with the four screens you use most. Hold a tile in ☰ More to change them.",
+            MoreMenu.fourOn(this)) { MoreMenu.setFourOn(this, it) }
         return listOf(box)
     }
 

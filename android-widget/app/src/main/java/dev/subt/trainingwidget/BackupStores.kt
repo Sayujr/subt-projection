@@ -69,6 +69,7 @@ object BackupStores {
             Keep.PHONE to listOf("style_*", "period_*"),
         )),
         Store("wifi_only"),
+        Store("more_menu"),                                                               // ☰ More: the row of four, and which
         Store("calendar", rules = rules(Keep.SKIP to listOf("panel_px"))),               // panel width in this screen's pixels
         Store("step_curves", rules = rules(Keep.ADD to listOf("open_*", "closed_*"))),
         Store("answered_cards", default = Keep.ADD),

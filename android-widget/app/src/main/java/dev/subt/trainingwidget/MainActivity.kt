@@ -332,45 +332,37 @@ class MainActivity : Activity() {
             setLineSpacing(0f, 1.15f)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
             setOnClickListener { v ->
-                val pm = android.widget.PopupMenu(this@MainActivity, v)
-                Tab.entries.filter { !it.inBar }.forEachIndexed { i, t -> pm.menu.add(0, t.ordinal, i, "${t.icon}   ${t.label}") }
-                pm.menu.add(0, 85, 85, "◎   Goals")
-                pm.menu.add(0, 97, 97, "🏋   Gym")
-                pm.menu.add(0, 88, 97, "✈   Travel")   // always opens the Travel page, trip or not
-                pm.menu.add(0, 94, 94, "🍽   Food")
-                pm.menu.add(0, 93, 93, "📈   Trends")
-                pm.menu.add(0, 89, 93, "◔   Mechanics")
-                pm.menu.add(0, 92, 92, "⚠   Needs a look")
-                pm.menu.add(0, 87, 97, "📍   Routes")   // near you (Live) without a trip; your trip's stops when travelling
-                pm.menu.add(0, 86, 97, "⛰   Hikes")
-                pm.menu.add(0, 90, 90, "↕   Reorder Today")
-                pm.menu.add(0, 96, 96, "▤   Years")
-                pm.menu.add(0, 95, 95, "▦   Widgets")
-                pm.menu.add(0, 98, 98, "↗   Open intervals.icu")
-                pm.menu.add(0, 99, 99, "⚙   Settings")
-                pm.setOnMenuItemClickListener { item ->
-                    if (item.itemId == 98) runCatching { startActivity(WidgetRenderer.browserIntent(this@MainActivity, "https://intervals.icu/")) }
-                        .onFailure { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://intervals.icu/"))) }
-                    else if (item.itemId == 96) YearsActivity.open(this@MainActivity)
-                    else if (item.itemId == 95) WidgetsActivity.open(this@MainActivity)
-                    else if (item.itemId == 97) startActivity(Intent(this@MainActivity, GymActivity::class.java))
-                    else if (item.itemId == 88) startActivity(TravelActivity.intent(this@MainActivity, TravelActivity.MODE_TRIP))
-                    else if (item.itemId == 85) GoalsActivity.open(this@MainActivity)
-                    else if (item.itemId == 94) FoodActivity.open(this@MainActivity)
-                    else if (item.itemId == 93) TrendsActivity.open(this@MainActivity)
-                    else if (item.itemId == 89) MechanicsActivity.open(this@MainActivity)
-                    else if (item.itemId == 92) Issues.openNow(this@MainActivity)
-                    else if (item.itemId == 87) startActivity(RoutesActivity.intent(this@MainActivity).putExtra(RoutesActivity.EXTRA_LIVE, true))
-                    else if (item.itemId == 86) startActivity(HikesActivity.intent(this@MainActivity))
-                    else if (item.itemId == 90) HomeReorder.open(this@MainActivity) { if (tab == Tab.HOME) drawContent() }
-                    else if (item.itemId == 99) startActivity(Intent(this@MainActivity, SetupActivity::class.java))
-                    else { tab = Tab.entries[item.itemId]; show() }
-                    true
-                }
-                pm.show()
+                MoreMenu.open(this@MainActivity, v.parent as? View ?: v) { openMore(it) }
             }
         }
         bar.addView(menuView)
+    }
+
+    /** A tile of ☰ More. */
+    private fun openMore(i: MoreMenu.Item) {
+        fun go(t: Tab) { tab = t; show() }
+        when (i) {
+            MoreMenu.Item.STREAKS -> go(Tab.STREAKS)
+            MoreMenu.Item.SUBT -> go(Tab.SUBT)
+            MoreMenu.Item.POWER -> go(Tab.POWER)
+            MoreMenu.Item.RACE -> go(Tab.RACE)
+            MoreMenu.Item.RECOVERY -> go(Tab.RECOVERY)
+            MoreMenu.Item.GOALS -> GoalsActivity.open(this)
+            MoreMenu.Item.TRENDS -> TrendsActivity.open(this)
+            MoreMenu.Item.MECHANICS -> MechanicsActivity.open(this)
+            MoreMenu.Item.YEARS -> YearsActivity.open(this)
+            MoreMenu.Item.FOOD -> FoodActivity.open(this)
+            MoreMenu.Item.GYM -> startActivity(Intent(this, GymActivity::class.java))
+            MoreMenu.Item.ROUTES -> startActivity(RoutesActivity.intent(this).putExtra(RoutesActivity.EXTRA_LIVE, true))   // near you (Live) without a trip; your trip's stops when travelling
+            MoreMenu.Item.HIKES -> startActivity(HikesActivity.intent(this))
+            MoreMenu.Item.TRAVEL -> startActivity(TravelActivity.intent(this, TravelActivity.MODE_TRIP))   // always opens the Travel page, trip or not
+            MoreMenu.Item.NEEDS_LOOK -> Issues.openNow(this)
+            MoreMenu.Item.REORDER -> HomeReorder.open(this) { if (tab == Tab.HOME) drawContent() }
+            MoreMenu.Item.WIDGETS -> WidgetsActivity.open(this)
+            MoreMenu.Item.SETTINGS -> startActivity(Intent(this, SetupActivity::class.java))
+            MoreMenu.Item.INTERVALS -> runCatching { startActivity(WidgetRenderer.browserIntent(this, "https://intervals.icu/")) }
+                .onFailure { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://intervals.icu/"))) }
+        }
     }
 
     /** Updates tabs, title and chips, then draws the screen once the layout has settled. */

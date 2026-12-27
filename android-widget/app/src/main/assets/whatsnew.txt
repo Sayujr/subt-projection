@@ -1,3 +1,9 @@
+- ☰ More is now one page of tiles in four groups: Training, Body, Places and App. Everything is still there, one tap each.
+- New: a row with the four screens you use most on top of ☰ More. Switch it on in Settings › Home screen; hold a tile to change them.
+- Routes: the town you're in is back in the list, and so are towns you visit twice. The page opens on the town you're in.
+- Routes: on a day you move, the run is planned where you wake up, before the drive.
+- Routes start again from your hotel as soon as its address is found or changes, and an address that wasn't found is tried again every 15 minutes.
+- Today: the route line says where it is measured from, your hotel or the city centre (orange).
 - Weigh-in reminder: from day 3 with your best guess in it, never while you travel (Food › Settings).
 - New: "Scale result" after a real weigh-in, next to the guess it replaces.
 - New: "Week running over", at most twice a week, while you can still act on it.

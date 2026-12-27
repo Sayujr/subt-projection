@@ -358,7 +358,7 @@ object RouteEngine {
                 if (speed0(o) && p.kind != RouteFinder.Kind.DOOR) nicePct(p) else null)
         }
         val nightLine = if (!o.night && !o.allTimes) o.otherPicks.take(2).joinToString(" or ") { it.name }.ifBlank { null }?.let { "Dawn / night: $it" } else null
-        return RouteStore.Summary(o.input.key, o.input.date, o.at, if (o.input.windowKnown) window(o) else null, o.startMin, o.night, briefs, shadeTip(o), nightLine)
+        return RouteStore.Summary(o.input.key, o.input.date, o.at, if (o.input.windowKnown) window(o) else null, o.startMin, o.night, briefs, shadeTip(o), nightLine, RouteInputs.startWord(o.input.stay))
     }
 }
 

@@ -108,7 +108,8 @@ object RouteNearStay {
         }
         ui.text(col, "Routes near your stay", Ui.TITLE, GymColors.TEXT, bold = true, top = 6).apply { setPadding(ui.dp(4), ui.dp(6), 0, 0) }
         val distWord = o.speed?.let { " · " + RouteProfile.miKm(o.input.runMin * 60.0 * it) } ?: ""
-        val runWord = if (o.input.runPlanned) "today's ${PlanCalc.dur(o.input.runMin)} ${o.input.runName.take(24)}" else "${PlanCalc.dur(o.input.runMin)} (no run planned)"
+        val whose = if (o.input.date == java.time.LocalDate.now()) "today's" else Gym.dayLabel(o.input.date) + "'s"
+        val runWord = if (o.input.runPlanned) "$whose ${PlanCalc.dur(o.input.runMin)} ${o.input.runName.take(24)}" else "${PlanCalc.dur(o.input.runMin)} (no run planned)"
         ui.text(col, "${o.input.place} · $runWord$distWord", Ui.BODY_S, GymColors.DIM).apply { setPadding(ui.dp(4), 0, 0, ui.dp(4)) }
 
         val ready = st.forOut === o
@@ -131,7 +132,7 @@ object RouteNearStay {
         for ((n, pr) in ranked.withIndex()) card(a, ui, col, o, pr.first, pr.second, n + 1)
         val from = if (o.input.exact) "from your exact stay" else "from the city centre (set your stay for better picks)"
         val prefs = if (travel) " · travelling: trails, climbing and shade first" else ""
-        ui.text(col, "Sized to today's planned run · $from$prefs · streets: sidewalk better than shoulder better than none", Ui.LABEL, GymColors.FAINT, top = 2)
+        ui.text(col, "Sized to $whose planned run · $from$prefs · streets: sidewalk better than shoulder better than none", Ui.LABEL, GymColors.FAINT, top = 2)
             .apply { setPadding(ui.dp(4), 0, 0, ui.dp(10)) }
     }
 
