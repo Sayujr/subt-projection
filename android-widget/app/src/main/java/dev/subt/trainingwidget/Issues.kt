@@ -130,9 +130,15 @@ object Issues {
         return fresh(all, shown(ctx), ignored(ctx), sp(ctx).getLong("last", 0L), System.currentTimeMillis())
     }
 
+    @Volatile private var openAt = 0L
+
     /** On opening the app: checks in the background, then one pop-up (only when something new was found). */
     fun checkOnOpen(a: Activity) {
         val app = a.applicationContext
+        // coming back to the app within a quarter of an hour doesn't read the activities again
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (openAt != 0L && now - openAt in 0..15 * 60_000L) return
+        openAt = now
         Thread {
             val list = runCatching { find(app) }.onFailure { DebugLog.error("issues", it) }.getOrDefault(emptyList())
             if (list.isEmpty()) return@Thread

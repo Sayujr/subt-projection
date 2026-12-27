@@ -18,11 +18,20 @@ class DebugLogActivity : Activity() {
     companion object {
         fun open(ctx: Context) = ctx.startActivity(Intent(ctx, DebugLogActivity::class.java).apply { if (ctx !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
 
+        /** Android's clipboard refuses about 1 MB (it crashed the app); this many characters always fit. */
+        const val COPY_MAX = 150_000
+
+        /** The newest whole lines of [text] that fit in [max] characters, and whether that is all of it. */
+        fun newest(text: String, max: Int = COPY_MAX): Pair<String, Boolean> =
+            if (text.length <= max) text to true else text.takeLast(max).let { it.substringAfter('\n', it) } to false
+
         /** Copies [text] to the clipboard (used by every "Copy debug info" menu). */
         fun copy(ctx: Context, text: String, what: String = "Debug info") {
             val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("Training Today debug", text))
-            Toast.makeText(ctx, "$what copied", Toast.LENGTH_SHORT).show()
+            val (t, all) = newest(text)
+            runCatching { cm.setPrimaryClip(ClipData.newPlainText("Training Today debug", t)) }
+                .onSuccess { Toast.makeText(ctx, if (all) "$what copied" else "Newest ${t.count { c -> c == '\n' } + 1} lines copied. Use Share as .txt for all of it.", Toast.LENGTH_LONG).show() }
+                .onFailure { DebugLog.error("copy", it); Toast.makeText(ctx, "Couldn't copy: use Share as .txt", Toast.LENGTH_LONG).show() }
         }
     }
 
@@ -60,7 +69,7 @@ class DebugLogActivity : Activity() {
             val tv = ui.text(body, lines.takeLast(400).asReversed().joinToString("\n"), 11f, GymColors.DIM)
             tv.typeface = android.graphics.Typeface.MONOSPACE
             tv.setTextIsSelectable(true)
-            if (lines.size > 400) ui.text(body, "Showing the newest 400 of ${lines.size} lines. Copy and Share include all of them.", 11.5f, GymColors.FAINT, top = 6)
+            if (lines.size > 400) ui.text(body, "Showing the newest 400 of ${lines.size} lines. Share includes all of them; Copy takes the newest that fit.", 11.5f, GymColors.FAINT, top = 6)
         }
     }
 

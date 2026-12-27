@@ -54,12 +54,15 @@ object MoveDay {
     }
 
     /** Long-press / grip on a row of Today's targets. */
-    fun open(a: Activity, w: Workout, onChange: () -> Unit) {
+    fun open(a: Activity, w: Workout, onChange: () -> Unit) = open(a, w, null, {}, onChange)
+
+    /** [start]: the seven days begin the day after it (default: the session's own day). [onMoved]: right after the write, off the main thread. */
+    fun open(a: Activity, w: Workout, start: LocalDate?, onMoved: () -> Unit, onChange: () -> Unit) {
         val id = w.eventId
         if (id == null) { Toast.makeText(a, "Only a planned session can be moved", Toast.LENGTH_SHORT).show(); return }
         if (PreviewStore.active(a)) { Toast.makeText(a, PreviewStore.NOTHING_SAVED, Toast.LENGTH_SHORT).show(); return }
         val creds = Prefs.credentials(a) ?: return
-        val from = runCatching { LocalDate.parse(w.date) }.getOrNull() ?: LocalDate.now()
+        val from = start ?: runCatching { LocalDate.parse(w.date) }.getOrNull() ?: LocalDate.now()
         Toast.makeText(a, "Reading the next 7 days…", Toast.LENGTH_SHORT).show()
         Thread {
             val r = runCatching { IcuApi(creds).fetchRange(from.plusDays(1), from.plusDays(DAYS + 1)) }
@@ -68,18 +71,18 @@ object MoveDay {
                 r.onFailure { Toast.makeText(a, "Couldn't read your plan: ${ErrText.shown("MoveDay", it)}", Toast.LENGTH_LONG).show() }
                 r.onSuccess { list ->
                     val plan = list.filter { it.status != WorkoutStatus.DONE && it.eventId != id }.groupBy { LocalDate.parse(it.date) }
-                    sheet(a, w, from, options(w, from, plan), onChange)
+                    sheet(a, w, from, options(w, from, plan), onChange, onMoved)
                 }
             }
         }.start()
     }
 
-    private fun sheet(a: Activity, w: Workout, from: LocalDate, opts: List<Option>, onChange: () -> Unit) {
+    private fun sheet(a: Activity, w: Workout, from: LocalDate, opts: List<Option>, onChange: () -> Unit, onMoved: () -> Unit) {
         val dp = a.resources.displayMetrics.density
         fun px(v: Int) = (v * dp).toInt()
         val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(px(16), px(4), px(16), 0) }
         col.addView(TextView(a).apply {
-            text = "${WidgetRenderer.meta(w)} · from ${Gym.dayLabel(from)}"
+            text = "${WidgetRenderer.meta(w)} · from ${runCatching { Gym.dayLabel(LocalDate.parse(w.date)) }.getOrDefault(Gym.dayLabel(from))}"
             setTextColor(0xFF9AA3B2.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); setPadding(0, 0, 0, px(8))
         })
         lateinit var dialog: AlertDialog
@@ -104,7 +107,7 @@ object MoveDay {
                 setTextColor(when (o.tone) { Tone.GOOD -> 0xFF34C77B.toInt(); Tone.WARN -> 0xFFF5C542.toInt(); Tone.BAD -> 0xFFF05A5A.toInt() })
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); setPadding(0, px(4), 0, 0)
             })
-            if (!o.blocked) row.setOnClickListener { dialog.dismiss(); move(a, w, o.date, onChange) }
+            if (!o.blocked) row.setOnClickListener { dialog.dismiss(); move(a, w, o.date, onChange, onMoved) }
             col.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = px(8) })
         }
         dialog = AlertDialog.Builder(a).setTitle("Move ${w.name}")
@@ -113,7 +116,7 @@ object MoveDay {
         dialog.show()
     }
 
-    private fun move(a: Activity, w: Workout, to: LocalDate, onChange: () -> Unit) {
+    private fun move(a: Activity, w: Workout, to: LocalDate, onChange: () -> Unit, onMoved: () -> Unit) {
         val creds = Prefs.credentials(a) ?: return
         val id = w.eventId ?: return
         val ctx = a.applicationContext
@@ -124,6 +127,7 @@ object MoveDay {
                     val time = w.startLocal?.takeIf { it.length > 11 && it[10] == 'T' }?.substring(11) ?: "00:00:00"
                     FixWrite.event(ctx, GymIcu(creds), id, w.date, FixLog.Why.MOVED, "${w.name} → ${Gym.dayLabel(to)}", JSONObject().put("start_date_local", "${to}T$time"))
                 }
+                onMoved()
                 FixLog.all(ctx).lastOrNull { it.why == FixLog.Why.MOVED && it.target == id.toString() && !it.undone }
             }
             a.runOnUiThread {

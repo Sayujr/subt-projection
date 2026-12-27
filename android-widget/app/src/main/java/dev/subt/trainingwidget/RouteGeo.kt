@@ -256,7 +256,8 @@ object RouteReq {
     val OVERPASS_SERVERS = listOf(OVERPASS, OVERPASS_FALLBACK, OVERPASS_FALLBACK2)
     /** Server-side limit for every query, seconds: small areas answer in a few seconds; a busy server gives up instead of queueing. */
     const val OVERPASS_TIMEOUT_S = 25
-    const val ORS = "https://api.openrouteservice.org/v2/directions/"
+    /** openrouteservice.org moved here; the old address (api.openrouteservice.org) was switched off in 2026 and answers 410. */
+    const val ORS = "https://api.heigit.org/openrouteservice/v2/directions/"
     const val STRAVA_API = "https://www.strava.com/api/v3/"
     const val STRAVA_TOKEN = "https://www.strava.com/oauth/token"
     /** A generic name for the app; no personal data. */

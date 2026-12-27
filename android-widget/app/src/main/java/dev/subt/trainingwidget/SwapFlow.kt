@@ -85,15 +85,27 @@ object SwapFlow {
 
     /** "applied" or "dismissed" once you have dealt with that session; null before. */
     fun state(ctx: Context, eventId: Long): String? = sp(ctx).getString("swap_state_$eventId", null)
-    fun mark(ctx: Context, eventId: Long, st: String) { sp(ctx).edit().putString("swap_state_$eventId", st).apply() }
+    fun mark(ctx: Context, eventId: Long, st: String) { memo = null; sp(ctx).edit().putString("swap_state_$eventId", st).apply() }
 
     // ---------------------------------------------------------------- detection
 
     /** Sessions that look missed, or are at risk of being missed, that you haven't dealt with. Strongest first. */
     fun candidates(ctx: Context): List<Cand> {
         if (Prefs.credentials(ctx) == null) return emptyList()
-        val today = LocalDate.now()
         val week = RunWindows.weekRuns(ctx)
+        // one draw of the Today page asks several times: worked out once per few seconds for the same plan
+        val key = 31 * week.hashCode() + System.identityHashCode(RunWindows.data(ctx)); val now = System.currentTimeMillis()
+        memo?.takeIf { it.key == key && now - it.at in 0..MEMO_MS && it.day == LocalDate.now() }?.let { return it.list }
+        return work(ctx, week).also { memo = Memo(key, now, LocalDate.now(), it) }
+    }
+
+    private class Memo(val key: Int, val at: Long, val day: LocalDate, val list: List<Cand>)
+    @Volatile private var memo: Memo? = null
+    private const val MEMO_MS = 4_000L
+    @Volatile private var logged = ""
+
+    private fun work(ctx: Context, week: List<Workout>): List<Cand> {
+        val today = LocalDate.now()
         val out = ArrayList<Cand>()
         fun eligible(date: LocalDate): Workout? {
             val w = Weather.plannedWorkout(week, date.toString()) ?: return null
@@ -127,14 +139,18 @@ object SwapFlow {
             val why = Swaps.atRisk(p, s) ?: continue
             eligible(p.date)?.let { out += Cand(p.date, it, Swaps.Trigger.AT_RISK, why) }
         }
-        DebugLog.decision(ctx, "swap suggestions: ${out.size} candidate(s)" + out.joinToString("") { " [${it.date} '${it.workout.name}' ${it.trigger}${it.why?.let { w -> ": $w" } ?: ""}]" })
+        val line = "swap suggestions: ${out.size} candidate(s)" + out.joinToString("") { " [${it.date} '${it.workout.name}' ${it.trigger}${it.why?.let { w -> ": $w" } ?: ""}]" }
+        if (line != logged) { logged = line; DebugLog.decision(ctx, line) }   // only when it changed
         return out
     }
+
+    private val MISSED = setOf(Swaps.Trigger.MISSED_YESTERDAY, Swaps.Trigger.MISSED_PASSED, Swaps.Trigger.MISSED_LATE)
 
     /** The one prompt for the Today card: missed first, then at-risk today / tomorrow, then a tight window today. */
     fun banner(ctx: Context): Cand? {
         val today = LocalDate.now()
-        val all = candidates(ctx)
+        // missed sub-threshold sessions and long runs have their own card on top of Today ([Missed])
+        val all = candidates(ctx).filterNot { it.trigger in MISSED && Missed.covers(it.workout) }
         return all.firstOrNull { it.trigger == Swaps.Trigger.MISSED_YESTERDAY || it.trigger == Swaps.Trigger.MISSED_PASSED || it.trigger == Swaps.Trigger.MISSED_LATE }
             ?: all.filter { it.trigger == Swaps.Trigger.AT_RISK && !it.date.isAfter(today.plusDays(1)) }.minByOrNull { it.date }
             ?: all.firstOrNull { it.trigger == Swaps.Trigger.TIGHT }

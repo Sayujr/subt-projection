@@ -137,6 +137,9 @@ class RouteMapActivity : Activity() {
     private lateinit var northB: TextView
     private lateinit var tiltB: TextView
     private lateinit var playB: TextView
+    /** Under the map: which way to set off, and the places you pass. */
+    private lateinit var wayBox: LinearLayout
+    private var spots: List<MapPlaces.Place> = emptyList()
 
     private val zone: ZoneId get() = ZoneId.systemDefault()
     private val handler = Handler(Looper.getMainLooper())
@@ -215,6 +218,7 @@ class RouteMapActivity : Activity() {
         frame = FrameLayout(this)
         map = ReliefMapView(this)
         map.layers = loadLayers()
+        map.clear = getSharedPreferences(PREFS, MODE_PRIVATE).getString("style", "clear") != "relief"
         frame.addView(map, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val btns = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
         // Layers: a labelled pill (the round buttons below stay icons)
@@ -245,6 +249,8 @@ class RouteMapActivity : Activity() {
         map.onPopularTap = { showPopular(it) }
         map.onPinTap = { i -> openPhoto(i) }
         map.onMoved = { handler.removeCallbacks(reliefLater); handler.postDelayed(reliefLater, 500) }
+        wayBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setPadding(ui.dp(4), 0, ui.dp(4), 0) }
+        col.addView(wayBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(8) })
         statusT = ui.text(col, "", Ui.SMALL, GymColors.DIM, top = 6)
 
         // Layers
@@ -294,8 +300,18 @@ class RouteMapActivity : Activity() {
     private fun drawLayers() {
         layersBox.removeAllViews()
         ui.text(layersBox, "Layers", Ui.HEAD, GymColors.TEXT, bold = true)
+        val st = FlowRow(this, ui.dp(6))
+        for ((clear, t) in listOf(true to "Clear map", false to "Relief map")) st.addView(ui.chip(t, map.clear == clear) {
+            if (map.clear != clear) {
+                map.clear = clear
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("style", if (clear) "clear" else "relief").apply()
+                repaintRelief(); drawLayers()
+            }
+        })
+        layersBox.addView(st, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(8) })
         val f = FlowRow(this, ui.dp(6))
         for (l in MapLayer.entries) {
+            if (map.clear && l == MapLayer.RELIEF) continue   // height colours belong to the relief map
             val on = l in map.layers
             f.addView(ui.chip(l.label, on) {
                 map.layers = if (on) map.layers - l else map.layers + l
@@ -306,7 +322,8 @@ class RouteMapActivity : Activity() {
             })
         }
         layersBox.addView(f, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(8) })
-        ui.text(layersBox, "Relief: pale = high, green = low; off shows shading only. Shade is at the time you'd pass each point. Tap a name or a popular run for more.", Ui.SMALL, GymColors.FAINT, top = 6)
+        if (map.clear) ui.text(layersBox, "Labels without room show when you zoom in; a coloured dot on the route is a sidewalk note: tap the route there. Shade is at the time you'd pass. Hills are faint here: Relief map has the height colours.", Ui.SMALL, GymColors.FAINT, top = 6)
+        else ui.text(layersBox, "Relief: pale = high, green = low; off shows shading only. Shade is at the time you'd pass each point. Tap a name or a popular run for more.", Ui.SMALL, GymColors.FAINT, top = 6)
     }
 
     private fun loadLayers(): Set<MapLayer> {
@@ -329,12 +346,12 @@ class RouteMapActivity : Activity() {
         fun move(v: View, to: LinearLayout, lp: LinearLayout.LayoutParams, at: Int = -1) { (v.parent as? ViewGroup)?.removeView(v); to.addView(v, at, lp) }
         fun wide(h: Int, top: Int = 0) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h).apply { topMargin = ui.dp(top) }
         if (on) {
-            places = listOf(frame, layersBox, infoBox, profile).map { v -> Spot(v, v.parent as LinearLayout, (v.parent as LinearLayout).indexOfChild(v), v.layoutParams as LinearLayout.LayoutParams) }
+            places = listOf(frame, wayBox, layersBox, infoBox, profile).map { v -> Spot(v, v.parent as LinearLayout, (v.parent as LinearLayout).indexOfChild(v), v.layoutParams as LinearLayout.LayoutParams) }
             val b = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; fitsSystemWindows = true }
             map.fillParent = true; profile.heightDp = 92
             move(frame, b, wide(0).apply { weight = 1f })
             (map.layoutParams as FrameLayout.LayoutParams).height = ViewGroup.LayoutParams.MATCH_PARENT
-            move(layersBox, b, wide(ViewGroup.LayoutParams.WRAP_CONTENT, 6)); move(infoBox, b, wide(ViewGroup.LayoutParams.WRAP_CONTENT, 6)); move(profile, b, wide(ViewGroup.LayoutParams.WRAP_CONTENT, 4))
+            move(wayBox, b, wide(ViewGroup.LayoutParams.WRAP_CONTENT, 6)); move(layersBox, b, wide(ViewGroup.LayoutParams.WRAP_CONTENT, 6)); move(infoBox, b, wide(ViewGroup.LayoutParams.WRAP_CONTENT, 6)); move(profile, b, wide(ViewGroup.LayoutParams.WRAP_CONTENT, 4))
             fullBox = b
             setContentView(b)
         } else {
@@ -454,6 +471,9 @@ class RouteMapActivity : Activity() {
                 if (intent?.getBooleanExtra(EXTRA_FLYOVER, false) == true) handler.postDelayed({ flyover() }, 600)
             }
             val ctx = applicationContext
+            // starting where you stay: say so
+            val stay = runCatching { TravelStore.trip(ctx)?.stops.orEmpty().any { st -> Stays.saved(ctx, st)?.let { RGeo.dist(it.lat, it.lon, s[0].lat, s[0].lon) <= AT_START_M } == true } }.getOrDefault(false)
+            if (stay) onUi(my) { map.startWord = "Your stay"; drawWay() }
             // heights: the file's own, else terrain tiles at zoom 14 (about 7 m), else the map's grid
             if (destroyed) return
             val g = runCatching { TerrainTiles.grid(ctx, b, z, allowNet = true, maxTiles = 49) }.getOrNull()
@@ -491,6 +511,12 @@ class RouteMapActivity : Activity() {
                 refreshModel(); computeSun()
                 if (MapLayer.POPULAR in map.layers) loadPopular()
             }
+            if (destroyed) return
+            // area names and landmarks: their own small request, so the map doesn't wait for them or fail with them
+            runCatching {
+                val key = "rland|" + b.key
+                MapPlaces.parse(RouteStore.cacheGet(ctx, key) ?: RouteApis.overpass(MapPlaces.query(b), deadlineMs = 40_000L).also { RouteStore.cachePut(ctx, key, it) })
+            }.onFailure { DebugLog.error("route map: place names", it) }.onSuccess { l -> onUi(my) { spots = l; map.spots = l; drawWay() } }
         }
     }
 
@@ -534,10 +560,11 @@ class RouteMapActivity : Activity() {
 
     /** Background: the relief bitmap for [layers] (read on the UI thread by the caller); a layer change meanwhile paints again. */
     private fun paintRelief(g: ElevGrid, my: Int, lat: Double, layers: Set<MapLayer>) {
-        val px = runCatching { ReliefPaint.pixels(g, lat, MapLayer.RELIEF in layers, MapLayer.CONTOURS in layers) }.getOrNull() ?: return
+        val clear = map.clear
+        val px = runCatching { ReliefPaint.pixels(g, lat, MapLayer.RELIEF in layers && !clear, MapLayer.CONTOURS in layers) }.getOrNull() ?: return
         val bm = runCatching { Bitmap.createBitmap(px, g.w, g.h, Bitmap.Config.ARGB_8888) }.getOrNull() ?: return
         // a wider picture may have come in the meantime: that one stays
-        onUi(my) { if (grid === g) { map.setRelief(bm, g); if (map.layers != layers) repaintRelief() } }
+        onUi(my) { if (grid === g) { map.setRelief(bm, g); if (map.layers != layers || map.clear != clear) repaintRelief() } }
     }
 
     private fun repaintRelief() {
@@ -692,9 +719,29 @@ class RouteMapActivity : Activity() {
         val kind = when { marks.turnM != null -> "out & back (your turnaround)"; autoTurnM != null -> "out & back"; RouteProfile.isLoop(src) -> "loop"; else -> "one way" }
         subT.text = kind.replaceFirstChar { it.uppercase() } + " · " + RouteProfile.miKm(courseLength()) + dur
         elevT.text = if (pts.any { it.ele != null }) "Elevation · " + RouteProfile.upFtM(up) else "Elevation"
-        drawSummary()
+        drawSummary(); drawWay()
         val st = stretchSel
         if (st != null) setStretch(st.first, st.second) else cursor?.let { setCursor(it) }
+    }
+
+    /** "Start: head north on …", and the places on the way out with their distance; a tap shows one on the map. */
+    private fun drawWay() {
+        wayBox.removeAllViews()
+        if (pts.size < 2) { wayBox.visibility = View.GONE; return }
+        MapPlaces.start(pts, along, spots)?.let { (t, more) ->
+            ui.text(wayBox, t, Ui.BODY, GymColors.TEXT, bold = true)
+            if (more != null) ui.text(wayBox, more, Ui.BODY_S, GymColors.DIM, top = 1)
+        }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        MapPlaces.strip(pts, turnM, along, spots, data, map.startWord).forEachIndexed { i, s ->
+            if (i > 0) row.addView(TextView(this).apply { text = "›"; textSize = 15f; setTextColor(GymColors.FAINT); setPadding(ui.dp(7), ui.dp(4), ui.dp(7), 0) })
+            row.addView(TextView(this).apply {
+                text = "${s.icon} ${s.name}\n${RouteProfile.mi(s.d)}"; textSize = 12.5f; setTextColor(GymColors.TEXT); setPadding(0, ui.dp(4), 0, ui.dp(4)); minHeight = ui.dp(44)
+                setOnClickListener { showAlong(s.d) }
+            })
+        }
+        wayBox.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) })
+        wayBox.visibility = View.VISIBLE
     }
 
     /** The length you'd run: with your own turnaround, out to it and back. */

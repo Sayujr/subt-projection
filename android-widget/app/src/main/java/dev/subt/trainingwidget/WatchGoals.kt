@@ -58,10 +58,13 @@ object WatchGoals {
 
     // ---------------------------------------------------------------- sending
 
+    /** Minutes to wait after the [n]th failed try in a row (0 = the first): 15, 30, 60 … 360. */
+    fun retryMin(n: Int): Long = (15L shl n.coerceIn(0, 5)).coerceAtMost(360L)
+
     private fun sp(ctx: Context) = ctx.getSharedPreferences("goals", Context.MODE_PRIVATE)
     fun garminHere(ctx: Context) = runCatching { ctx.packageManager.getPackageInfo(GARMIN, 0); true }.getOrDefault(false)
     fun on(ctx: Context) = sp(ctx).getBoolean("watch_on", true)
-    fun setOn(ctx: Context, on: Boolean) = sp(ctx).edit().putBoolean("watch_on", on).remove("watch_key").apply()
+    fun setOn(ctx: Context, on: Boolean) = sp(ctx).edit().putBoolean("watch_on", on).remove("watch_key").remove("watch_retry").remove("watch_fails").apply()
     fun line(ctx: Context): String = when { !garminHere(ctx) -> "Needs the Garmin Connect app on this phone"; else -> sp(ctx).getString("watch_line", null) ?: "Sent through Garmin Connect when the numbers change" }
     private fun say(ctx: Context, s: String) = sp(ctx).edit().putString("watch_line", s).apply()
 
@@ -74,10 +77,16 @@ object WatchGoals {
         // once a day even when nothing changed, so the watch doesn't call them old
         val k = "$today " + key(p)
         if (sp(ctx).getString("watch_key", null) == k) return
+        // the watch refused (app not on it, out of reach): wait longer each time, up to 6 hours; the switch in Goals starts afresh
+        val ms = System.currentTimeMillis()
+        if (ms < sp(ctx).getLong("watch_retry", 0L)) return
         val now = java.time.LocalTime.now().let { "%02d:%02d".format(it.hour, it.minute) }
         when (val r = send(ctx, p)) {
-            null -> { sp(ctx).edit().putString("watch_key", k).apply(); say(ctx, "Sent $now") }
-            else -> { say(ctx, "$r · $now"); DebugLog.decision(ctx, "watch goals: $r") }
+            null -> { sp(ctx).edit().putString("watch_key", k).remove("watch_retry").remove("watch_fails").apply(); say(ctx, "Sent $now") }
+            else -> {
+                val n = sp(ctx).getInt("watch_fails", 0)
+                sp(ctx).edit().putInt("watch_fails", n + 1).putLong("watch_retry", ms + retryMin(n) * 60_000L).apply()
+                say(ctx, "$r · $now · next try in ${Fmt.dur(retryMin(n).toInt())}"); DebugLog.decision(ctx, "watch goals: $r") }
         }
     }
 

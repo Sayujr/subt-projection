@@ -210,6 +210,7 @@ object Refresh {
 
     /** [background] = started by the system on a schedule (alarm, widget update), not by the user: it sleeps in [QuietHours]. */
     fun now(ctx: Context, replace: Boolean, background: Boolean = false) {
+        DebugLog.decision(ctx, "refresh asked by ${caller()}${if (background) " (background)" else ""}")
         if (background && !QuietHours.backgroundMayRun()) return
         if (background && WifiOnly.on(ctx)) { queueForWifi(ctx); return }
         WorkManager.getInstance(ctx).enqueueUniqueWork(
@@ -220,6 +221,9 @@ object Refresh {
                 .build(),
         )
     }
+
+    /** The screen or job that asked, for the debug log. */
+    private fun caller(): String = Throwable().stackTrace.firstOrNull { !it.className.contains(".Refresh") }?.let { it.className.substringAfterLast('.').substringBefore('$') } ?: "?"
 
     fun cancel(ctx: Context) {
         WorkManager.getInstance(ctx).cancelUniqueWork(PERIODIC)

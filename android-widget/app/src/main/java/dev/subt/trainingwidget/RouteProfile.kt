@@ -189,7 +189,7 @@ object RouteProfile {
     /** Out to point [i] and back the same way. */
     fun outAndBack(pts: List<LL>, i: Int): List<LL> { val o = pts.subList(0, i.coerceIn(0, pts.lastIndex) + 1); return o + o.dropLast(1).reversed() }
 
-    private fun bearing(a: LL, b: LL): Double {
+    fun bearing(a: LL, b: LL): Double {
         val p1 = Math.toRadians(a.lat); val p2 = Math.toRadians(b.lat); val dl = Math.toRadians(b.lon - a.lon)
         return (Math.toDegrees(atan2(sin(dl) * cos(p2), cos(p1) * sin(p2) - sin(p1) * cos(p2) * cos(dl))) + 360) % 360
     }

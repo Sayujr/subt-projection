@@ -71,6 +71,15 @@ class ReliefMapView(ctx: Context) : View(ctx) {
     var onMoved: (() -> Unit)? = null
     var layers: Set<MapLayer> = MapLayer.entries.filter { it.default }.toSet()
         set(v) { field = v; invalidate() }
+    /** The clear style: dark and quiet, big roads and place names first. Off: the relief map. */
+    var clear = false
+        set(v) { field = v; invalidate() }
+    /** Area names and landmarks (clear style). */
+    var spots: List<MapPlaces.Place> = emptyList()
+        set(v) { field = v; invalidate() }
+    /** What the start is called on the clear map. */
+    var startWord = "Start"
+        set(v) { field = v; invalidate() }
     var tilt = false
         set(v) { field = v; updateTilt(); invalidate(); onMoved?.invoke() }
     var cursor: Int? = null
@@ -170,9 +179,12 @@ class ReliefMapView(ctx: Context) : View(ctx) {
         val s = min((width - 2 * pad) / max(1f, x1 - x0), (height - pad - topPad) / max(1f, y1 - y0))
         m.reset(); m.postTranslate(-(x0 + x1) / 2, -(y0 + y1) / 2); m.postScale(s, s)
         m.postTranslate(width / 2f, topPad + (height - topPad - pad) / 2f)
-        fitted = true; atFit = true
+        fitted = true; atFit = true; fitS = s
         onBearing?.invoke(0f); invalidate(); onMoved?.invoke()
     }
+
+    /** The scale that shows the whole route: labels get more room as you zoom in from there. */
+    private var fitS = 1f
 
     fun northUp() {
         val b = bearing()
@@ -207,12 +219,14 @@ class ReliefMapView(ctx: Context) : View(ctx) {
     private var segs = emptyList<Seg>()
     private val roadP = Path(); private val pathP = Path(); private val waterL = Path(); private val waterA = Path(); private val greenA = Path(); private val litP = Path()
     private val bldA = Path()
+    /** Clear style: streets, main roads and freeways apart. */
+    private val roadC = listOf(Path(), Path(), Path())
     private val lamps = ArrayList<Pair<Float, Float>>()
 
     private var namesOf: Osm.Data? = null
 
     private fun buildPaths() {
-        roadP.reset(); pathP.reset(); waterL.reset(); waterA.reset(); greenA.reset(); litP.reset(); bldA.reset(); lamps.clear()
+        roadP.reset(); pathP.reset(); waterL.reset(); waterA.reset(); greenA.reset(); litP.reset(); bldA.reset(); lamps.clear(); roadC.forEach { it.reset() }
         val mo = model ?: run { segs = emptyList(); return }
         val out = ArrayList<Seg>()
         var cur: Path? = null; var cs: Surface? = null
@@ -242,7 +256,7 @@ class ReliefMapView(ctx: Context) : View(ctx) {
         for (w in data.ways) {
             when {
                 w.tags["waterway"] != null -> add(waterL, w.lat, w.lon, false)
-                RouteTags.isRoad(w.tags) -> add(roadP, w.lat, w.lon, false)
+                RouteTags.isRoad(w.tags) -> { add(roadP, w.lat, w.lon, false); add(roadC[MapPlaces.roadClass(w.hw) - 1], w.lat, w.lon, false) }
                 w.hw != null -> add(pathP, w.lat, w.lon, false)
             }
             if (w.hw != null && Osm.lit(w.tags) == true) add(litP, w.lat, w.lon, false)
@@ -260,7 +274,7 @@ class ReliefMapView(ctx: Context) : View(ctx) {
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
-        c.drawColor(RouteColors.MAP_BG)
+        c.drawColor(if (clear) 0xFF171A20.toInt() else RouteColors.MAP_BG)
         val mo = model ?: return
         updateFull()
         val s = scale()
@@ -269,9 +283,10 @@ class ReliefMapView(ctx: Context) : View(ctx) {
         relief?.let { b ->
             val k = Math.pow(2.0, (z - rz).toDouble())
             val l = (rx * k - ox).toFloat(); val t = (ry * k - oy).toFloat()
-            c.drawBitmap(b, null, RectF(l, t, l + (b.width * k).toFloat(), t + (b.height * k).toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
+            c.drawBitmap(b, null, RectF(l, t, l + (b.width * k).toFloat(), t + (b.height * k).toFloat()), Paint(Paint.FILTER_BITMAP_FLAG).apply { if (clear) alpha = 60 })
         }
         val reliefOn = relief != null
+        if (clear) drawBase(c, s) else {
         c.drawPath(greenA, fill(if (reliefOn) 0x2A3DD68C else 0xFF1F3A2A.toInt()))
         c.drawPath(waterA, fill(0xCC2E6FA8.toInt()))
         c.drawPath(bldA, fill(if (reliefOn) 0x553A3F4A else 0xFF353A45.toInt()))
@@ -279,6 +294,7 @@ class ReliefMapView(ctx: Context) : View(ctx) {
         c.drawPath(roadP, stroke(0xFF3A3F4A.toInt(), 3.6f, s))
         c.drawPath(roadP, stroke(0xFFE6E8EE.toInt(), 2.2f, s))
         c.drawPath(pathP, stroke(0xDD2A2620.toInt(), 1.6f, s).apply { pathEffect = DashPathEffect(floatArrayOf(4 * d / s, 3 * d / s), 0f) })
+        }
         if (MapLayer.LIGHTS in layers) {
             c.drawPath(litP, stroke(0x88FFD54F.toInt(), 6f, s))
             val lp = fill(0xFFFFE082.toInt())
@@ -334,8 +350,154 @@ class ReliefMapView(ctx: Context) : View(ctx) {
             c.drawPath(sp, stroke(0x99FFFFFF.toInt(), 12f, s))
         }
         c.restore()
-        if (MapLayer.NAMES in layers) drawNames(c, w, h)
+        if (MapLayer.NAMES in layers && !clear) drawNames(c, w, h)
+        if (clear) drawArrows(c, mo)
         drawMarks(c, mo, w, h)
+    }
+
+    // ---------------------------------------------------------------- the clear style
+
+    private fun drawBase(c: Canvas, s: Float) {
+        c.drawPath(greenA, fill(0xAA1E4030.toInt()))
+        c.drawPath(bldA, fill(0x30727A8C))
+        c.drawPath(waterA, fill(0xFF1F4E78.toInt()))
+        c.drawPath(waterL, stroke(0xFF2F78B4.toInt(), 3f, s))
+        c.drawPath(pathP, stroke(0xFF5F7466.toInt(), 1.1f, s).apply { pathEffect = DashPathEffect(floatArrayOf(4 * d / s, 3 * d / s), 0f) })
+        // small streets grow as you zoom in
+        val zoom = (s / fitS).coerceIn(1f, 3f)
+        c.drawPath(roadC[0], stroke(0xFF363C48.toInt(), 0.9f * zoom, s))
+        c.drawPath(roadC[1], stroke(0xFF576072.toInt(), 1.9f * zoom.coerceAtMost(2f), s))
+        c.drawPath(roadC[2], stroke(0xFF0F1115.toInt(), 6.5f, s)); c.drawPath(roadC[2], stroke(0xFF7C8598.toInt(), 4.5f, s))
+    }
+
+    /** Small arrows along the way out. */
+    private fun drawArrows(c: Canvas, mo: RouteMapModel) {
+        val end = turnM ?: mo.total
+        var lx = Float.NaN; var ly = 0f; var run = 0f
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF0B0E13.toInt(); style = Paint.Style.STROKE; strokeWidth = 2 * d; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+        for (q in mo.pts) {
+            if (q.d > end) break
+            val (x, y) = toScreen(wx(q.lon), wy(q.lat))
+            if (!lx.isNaN()) {
+                val step = hypot(x - lx, y - ly); if (step < 3 * d) continue
+                run += step
+                if (run >= 64 * d) {
+                    run = 0f
+                    c.save(); c.translate((x + lx) / 2, (y + ly) / 2); c.rotate(Math.toDegrees(atan2((y - ly).toDouble(), (x - lx).toDouble())).toFloat())
+                    c.drawLine(-2 * d, -2.4f * d, 1.2f * d, 0f, p); c.drawLine(1.2f * d, 0f, -2 * d, 2.4f * d, p); c.restore()
+                }
+            }
+            lx = x; ly = y
+        }
+    }
+
+    /** Every label of the clear map, most useful first; one that has no room waits until you zoom in. */
+    private fun drawLabels(c: Canvas, mo: RouteMapModel, w: Float, h: Float) {
+        val pts = mo.pts
+        val used = arrayListOf(RectF(w - 62 * d, 0f, w, 278 * d), RectF(w - 92 * d, 0f, w, 58 * d), RectF(w - 62 * d, h - 74 * d, w, h), RectF(0f, h - (if (thereM != null) 42 else 24) * d, w, h))
+        labelRect?.let { used += RectF(it) }
+        val out = turnM ?: Double.MAX_VALUE
+        // the route itself stays visible under the place names
+        val line = ArrayList<Pair<Float, Float>>()
+        for (q in pts) { if (q.d > out) break; val (x, y) = toScreen(wx(q.lon), wy(q.lat)); if (line.isEmpty() || hypot(line.last().first - x, line.last().second - y) > 6 * d) line += x to y }
+        fun onRoute(r: RectF) = line.any { r.contains(it.first, it.second) }
+        fun free(r: RectF) = r.left >= 2 * d && r.right <= w - 2 * d && r.top >= 2 * d && used.none { RectF.intersects(it, r) }
+        fun at(m: Double): Pair<Float, Float> = pts[mo.indexAt(m)].let { toScreen(wx(it.lon), wy(it.lat)) }
+        fun dot(x: Float, y: Float, r: Float) { used += RectF(x - r, y - r, x + r, y + r) }
+        /** A pill beside [x],[y]: right, left, under or over it, where there is room. [must]: drawn on the right if there is none. */
+        fun pill(t: String, x: Float, y: Float, off: Float, col: Int, bg: Int, must: Boolean = false, size: Float = 11.5f, clearOfRoute: Boolean = false): Boolean {
+            if (!must && (x < 0 || x > w || y < 0 || y > h)) return false
+            val p = Paint(txt).apply { color = col; textSize = size * d }
+            val tw = p.measureText(t) + 12 * d; val hh = (size + 7) * d
+            val opts = listOf(RectF(x + off, y - hh / 2, x + off + tw, y + hh / 2), RectF(x - off - tw, y - hh / 2, x - off, y + hh / 2),
+                RectF(x - tw / 2, y + off, x + tw / 2, y + off + hh), RectF(x - tw / 2, y - off - hh, x + tw / 2, y - off))
+            val r = opts.firstOrNull { free(it) && !onRoute(it) } ?: opts.firstOrNull { !clearOfRoute && free(it) } ?: opts[0].takeIf { must && x in 0f..w && y in 0f..h } ?: return false
+            c.drawRoundRect(r, 6 * d, 6 * d, fill(bg)); c.drawText(t, r.left + 6 * d, r.centerY() + size * 0.36f * d, p)
+            used += r
+            return true
+        }
+        /** Words straight on the map, centred. */
+        fun words(t: String, x: Float, y: Float, col: Int, size: Float, space: Float = 0f): Boolean {
+            val p = Paint(txt).apply { color = col; textSize = size * d; letterSpacing = space }
+            val tw = p.measureText(t); val r = RectF(x - tw / 2 - 4 * d, y - size * d, x + tw / 2 + 4 * d, y + size * 0.6f * d)
+            if (!free(r) || onRoute(r)) return false
+            val e = Paint(p).apply { style = Paint.Style.STROKE; strokeWidth = 3 * d; strokeJoin = Paint.Join.ROUND; color = 0xE6171A20.toInt() }
+            c.drawText(t, x - tw / 2, y + size * 0.3f * d, e); c.drawText(t, x - tw / 2, y + size * 0.3f * d, p)
+            used += r
+            return true
+        }
+        val dark = 0xF20B0E13.toInt(); val white = 0xFFF2F4F8.toInt()
+        // what is drawn already keeps its place: water, your marks
+        if (MapLayer.WATER in layers) for (a in mo.along) if ((a.kind == "water" || a.kind == "toilets") && a.d <= out + 5) at(a.d).let { (x, y) -> dot(x, y - 14 * d, 9 * d) }
+        for (k in marks) at(k.d).let { (x, y) -> dot(x, y, 9 * d) }
+        val (sx, sy) = at(0.0)
+        pill(startWord, sx, sy, 11 * d, dark, white, must = true, size = 12.5f)
+        dot(sx, sy, 8 * d)
+        val tm = turnM
+        if (tm != null) at(tm).let { (x, y) -> pill("⟲ Turn round · ${RouteProfile.mi(tm)}", x, y, 11 * d, RouteColors.TURN, dark, must = true); dot(x, y, 8 * d) }
+        else at(mo.total).let { (x, y) -> if (hypot(x - sx, y - sy) > 12 * d) { pill("Finish · ${RouteProfile.mi(mo.total)}", x, y, 11 * d, RouteColors.TURN, dark, must = true); dot(x, y, 8 * d) } }
+        // photos keep their numbers; the camera says they aren't miles
+        for ((n, pin) in pins.withIndex()) {
+            val (x, y) = pinXY(pin)
+            c.drawLine(x, y, x, y + 22 * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = RouteColors.LINK; strokeWidth = 1.6f * d })
+            val r = RectF(x - 17 * d, y - 10 * d, x + 17 * d, y + 10 * d)
+            c.drawRoundRect(r, 6 * d, 6 * d, fill(dark)); c.drawRoundRect(r, 6 * d, 6 * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.4f * d; color = RouteColors.LINK })
+            c.drawText("📷 ${n + 1}", x, y + 4 * d, Paint(txt).apply { color = white; textAlign = Paint.Align.CENTER; textSize = 10.5f * d })
+            used += r
+        }
+        // mile marks on the way out: all of them when they fit, else every other, every fifth …
+        val miles = MapPlaces.miles(pts, turnM)
+        val gap = if (miles.size > 1) miles.zipWithNext().map { (a, b) -> val p = toScreen(wx(a.second.lon), wy(a.second.lat)); val q = toScreen(wx(b.second.lon), wy(b.second.lat)); hypot(p.first - q.first, p.second - q.second) }.average() else 1e9
+        val every = when { gap > 44 * d -> 1; gap > 22 * d -> 2; gap > 9 * d -> 5; else -> 10 }
+        for ((n, q) in miles) if (n % every == 0) {
+            val (x, y) = toScreen(wx(q.lon), wy(q.lat))
+            c.drawCircle(x, y, 4 * d, fill(dark)); c.drawCircle(x, y, 2.8f * d, fill(white))
+            pill("$n mi", x, y, 8 * d, white, dark, size = 11f)
+        }
+        val more = (scale() / fitS).coerceIn(0.5f, 6f)
+        if (MapLayer.NAMES in layers) {
+            var left = (6 * more).toInt()
+            for (p in spots) if (p.kind != MapPlaces.Kind.AREA && (p.known || p.kind.rank <= 1 || more > 1.8f)) {
+                if (left <= 0) break
+                val (x, y) = toScreen(wx(p.lon), wy(p.lat))
+                if (pill("${p.kind.icon} ${fitText(p.name, txt, 150 * d)}", x, y, 1 * d, 0xFFF7D9A0.toInt(), 0xE6292418.toInt(), clearOfRoute = true)) left--
+            }
+            left = (9 * more).toInt()
+            for (p in spots) if (p.kind == MapPlaces.Kind.AREA && left > 0) { val (x, y) = toScreen(wx(p.lon), wy(p.lat)); if (words(p.name.uppercase(), x, y, 0xFFB4BCCB.toInt(), 11.5f, 0.1f)) left-- }
+        }
+        // missing sidewalks first; a flag without room is a dot until you zoom in
+        if (MapLayer.SIDEWALKS in layers) for (f in MapPlaces.flags(pts, out).sortedBy { when (it.safety) { Safety.NONE, Safety.SHOULDER -> 0; Safety.UNKNOWN -> 1; else -> 2 } }) {
+            val q = pts[(f.from + f.to) / 2]; val (x, y) = toScreen(wx(q.lon), wy(q.lat))
+            val col = when (f.safety) { Safety.SIDEWALK -> GymColors.GOOD; Safety.UNKNOWN -> GymColors.WARN; else -> GymColors.BAD }
+            val bg = when (f.safety) { Safety.SIDEWALK -> RouteColors.GREEN_BG; Safety.UNKNOWN -> 0xEE3A3320.toInt(); else -> 0xEE3A1F22.toInt() }
+            val t = RouteProfile.safetyFlag(f.safety, f.len) ?: continue
+            if (!pill(t, x, y, 10 * d, col, bg, size = 10.5f, clearOfRoute = true)) { c.drawCircle(x, y, 5 * d, fill(dark)); c.drawCircle(x, y, 3.6f * d, fill(col)) }
+        }
+        if (MapLayer.NAMES !in layers) return
+        for (a in mo.data?.areas.orEmpty()) {
+            val k = Osm.kind(a); val name = a.name ?: continue
+            if (k != Osm.Kind.PARK && k != Osm.Kind.WATER) continue
+            val (la, lo, wide) = MapPlaces.middle(a) ?: continue
+            val (x, y) = toScreen(wx(lo), wy(la))
+            val px = wide / Terrain.metersPerPixel(la, z) * scale()
+            if (px > txt.measureText(name) * 0.7f) words(name, x, y, if (k == Osm.Kind.PARK) 0xFF7FD6A4.toInt() else RouteColors.WATER, 11f)
+        }
+        // streets last, big ones first
+        var n = 0
+        for ((k, l) in names.withIndex()) {
+            if (n >= (14 * more).toInt().coerceAtMost(50)) break
+            val (x, y) = onScreen(nameXY[k])
+            if (x.max() < 0 || x.min() > w || y.max() < 0 || y.min() > h) continue
+            val t = MapPlaces.roadLabel(l); val tw = nameP.measureText(t)
+            fun box(mx: Float, my: Float) = RectF(mx - tw / 2 - 5 * d, my - 11 * d, mx + tw / 2 + 5 * d, my + 11 * d)
+            val at = RouteNames.place(x, y, tw, w, h) { mx, my -> val b = box(mx, my); used.none { RectF.intersects(it, b) } } ?: continue
+            val q = RouteNames.piece(x, y, at.first, at.second); if (q.size < 2) continue
+            val p = Path(); q.forEachIndexed { i, v -> if (i == 0) p.moveTo(v.first, v.second) else p.lineTo(v.first, v.second) }
+            nameP.color = if (l.trail) 0xFFE2BE84.toInt() else if (l.rank == 0) 0xFFDDE2EC.toInt() else 0xFF9AA3B4.toInt()
+            c.drawTextOnPath(t, p, 0f, 4 * d, nameEdge); c.drawTextOnPath(t, p, 0f, 4 * d, nameP)
+            val mid = if (q.size == 2) (q[0].first + q[1].first) / 2 to (q[0].second + q[1].second) / 2 else q[q.size / 2]
+            used += box(mid.first, mid.second); n++
+        }
     }
 
     private val nameP = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f * resources.displayMetrics.density; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
@@ -395,7 +557,7 @@ class ReliefMapView(ctx: Context) : View(ctx) {
             c.drawPath(tri, red)
         }
         // road-safety flags on street stretches of 80 m or more
-        if (MapLayer.SIDEWALKS in layers) {
+        if (MapLayer.SIDEWALKS in layers && !clear) {   // the clear map places them with its other labels
             var k = 0
             while (k < pts.size - 1) {
                 val sf = pts[k].safety
@@ -449,13 +611,13 @@ class ReliefMapView(ctx: Context) : View(ctx) {
             val tp = pts[mo.indexAt(tm)]
             val (tx, ty) = toScreen(wx(tp.lon), wy(tp.lat))
             c.drawCircle(tx, ty, 8 * d, fill(RouteColors.TURN))
-            tag(c, "⟲ Turnaround · ${RouteProfile.mi(tm)}", tx + 12 * d, ty + 4 * d, RouteColors.TURN, 0xEE0B0E13.toInt(), w)
+            if (!clear) tag(c, "⟲ Turnaround · ${RouteProfile.mi(tm)}", tx + 12 * d, ty + 4 * d, RouteColors.TURN, 0xEE0B0E13.toInt(), w)
         } else {
             val e = pts.last()
             val (ex, ey) = toScreen(wx(e.lon), wy(e.lat))
             if (hypot(ex - sx, ey - sy) > 12 * d) { c.drawCircle(ex, ey, 7 * d, fill(RouteColors.TURN)) }
         }
-        for ((n, pin) in pins.withIndex()) {
+        if (clear) drawLabels(c, mo, w, h) else for ((n, pin) in pins.withIndex()) {
             val (x, y) = pinXY(pin)
             c.drawLine(x, y, x, y + 22 * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF0B0E13.toInt(); strokeWidth = 2 * d })
             c.drawCircle(x, y, 12 * d, fill(0xFF0B0E13.toInt())); c.drawCircle(x, y, 10.5f * d, fill(RouteColors.LINK))
@@ -521,6 +683,8 @@ class ReliefMapView(ctx: Context) : View(ctx) {
     private var moved = false
     private var pDist = 0f; private var pAng = 0f; private var pMidX = 0f; private var pMidY = 0f
     private var two = false
+    /** How far two fingers have turned; the map turns only after 12°, so a pinch doesn't tip it by accident. */
+    private var turned = 0f; private var turning = false
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -530,7 +694,7 @@ class ReliefMapView(ctx: Context) : View(ctx) {
                 downX = e.x; downY = e.y; lastX = e.x; lastY = e.y; downAt = System.currentTimeMillis(); moved = false; two = false
             }
             MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2) {
-                two = true; moved = true
+                two = true; moved = true; turned = 0f; turning = false
                 val (ax, ay) = untilt(e.getX(0), e.getY(0)); val (bx, by) = untilt(e.getX(1), e.getY(1))
                 pDist = hypot(bx - ax, by - ay); pAng = Math.toDegrees(atan2((by - ay).toDouble(), (bx - ax).toDouble())).toFloat()
                 pMidX = (ax + bx) / 2; pMidY = (ay + by) / 2
@@ -544,7 +708,8 @@ class ReliefMapView(ctx: Context) : View(ctx) {
                         val sc = (dist / pDist).coerceIn(0.5f, 2f)
                         val ns = scale() * sc
                         if (ns in 0.05f..40f) m.postScale(sc, sc, mx, my)
-                        m.postRotate(ang - pAng, mx, my)
+                        var da = ang - pAng; while (da > 180) da -= 360; while (da < -180) da += 360
+                        if (turning) m.postRotate(da, mx, my) else { turned += da; if (abs(turned) > 12) turning = true }
                     }
                     m.postTranslate(mx - pMidX, my - pMidY)
                     pDist = dist; pAng = ang; pMidX = mx; pMidY = my
@@ -574,6 +739,7 @@ class ReliefMapView(ctx: Context) : View(ctx) {
                     }
                 }
                 if (moved) { atFit = false; onMoved?.invoke() }
+                if (two && abs(bearing()) in 0.01f..8f) northUp()   // nearly north: straight again
                 two = false
             }
             MotionEvent.ACTION_CANCEL -> two = false

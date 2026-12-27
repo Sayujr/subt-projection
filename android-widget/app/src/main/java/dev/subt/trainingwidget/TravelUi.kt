@@ -473,6 +473,7 @@ object TravelUi {
         val info = TravelStore.uiPhase(a, today)      // display: the real trip, or the preview
         val stop = TravelStore.uiTripStop(a)
         PreviewUi.banner(a, col, onChange)
+        runCatching { Missed.card(a, col, onChange) }.onFailure { DebugLog.error("travel focus: missed card", it) }
 
         // week numbers for the mini rings and This week
         val s = Prefs.snapshot(a)

@@ -1346,7 +1346,10 @@ class MainActivity : Activity() {
                     // Travel mode: on travel days with Focus on, the focus view replaces the cards; otherwise the ticker, steps pill and walk card on top
                     val focus = TravelUi.focusActive(this)
                     if (focus) runCatching { TravelUi.focus(this, col, wDp) { content.post { drawContent() } } }.onFailure { DebugLog.error("travel focus view", it) }
-                    else runCatching { TravelUi.homeTop(this, col) { content.post { drawContent() } } }
+                    else {
+                        runCatching { TravelUi.homeTop(this, col) { content.post { drawContent() } } }
+                        runCatching { Missed.card(this, col) { content.post { drawContent() } } }.onFailure { DebugLog.error("missed card", it) }
+                    }
                     // Cards in the order set in Settings → Home screen
                     val groups = LinkedHashMap<String, IntRange>()
                     if (!focus) for (key in HomeOrder.load(this)) { val from = col.childCount; when (key) {

@@ -1,3 +1,9 @@
+- New: a missed sub-threshold session or long run stays on top of Today for two days, at home and travelling: Move to today, Other day or Skip it. Only the date changes in intervals.icu, with Undo.
+- If the new day already has a run, Today asks what to do with it. A long run can become 60 minutes in the evening.
+- Routes: a clear map. Main roads, area names, landmarks and mile marks first, "Start: head north" and the places you pass under it. The relief map is under Layers › Relief map.
+- Route map: it no longer tips when you pinch; it turns only when you twist two fingers.
+- Debug log: Copy no longer crashes on a big log. It takes the newest part; Share as .txt has all of it.
+- Battery and data: drive times use openrouteservice's new address and wait after a refusal, the swap check runs once per screen, and the watch isn't tried again and again when it doesn't answer.
 - ☰ More is now one page of tiles in four groups: Training, Body, Places and App. Everything is still there, one tap each.
 - New: a row with the four screens you use most on top of ☰ More. Switch it on in Settings › Home screen; hold a tile to change them.
 - Routes: the town you're in is back in the list, and so are towns you visit twice. The page opens on the town you're in.

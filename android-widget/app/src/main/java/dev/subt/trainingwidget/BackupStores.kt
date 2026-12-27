@@ -58,12 +58,12 @@ object BackupStores {
                 "rw_trip_locs", "rw_m15_mode",
                 // state of the moment and trigger times
                 "error", "refreshing_since", "rw_chain_next", "rw_watch_next", "rw_heads_at", "rw_rb_pause_until", "rw_station_last",
-                "rw_tile_last", "rw_loc_last", "rw_loc_dismiss", "rw_watch_date", "rw_watch_reason", "rw_watch_off", "swap_progress",
+                "rw_tile_last", "rw_loc_last", "rw_loc_dismiss", "rw_watch_date", "rw_watch_reason", "rw_watch_off", "swap_progress", "swap_later_*", "swap_moved_*", "missed_ask",
                 // this phone only: app updates, notices already sent, one-time questions, notification channels, the debug log switch
                 "update_*", "seen_version", "notified_*", "history_fill_asked", "gym_hc_asked", "notify_channels_v15", "debug_log_*",
             ),
             Keep.ADD to listOf("rw_bike_*", "gym_done_*", "gym_avoid_*", "gym_pw_*", "gym_desc_tm_*", "gym_dismiss_*"),
-            Keep.GUARD to listOf("build_push", "fitness_undo", "swap_undo", "swap_state_*", "gym_undo", "gym_routine_ids", "gym_folder_id",
+            Keep.GUARD to listOf("build_push", "fitness_undo", "swap_undo", "swap_state_*", "swap_skip_*", "gym_undo", "gym_routine_ids", "gym_folder_id",
                 "gym_link_backfilled_v2", "run_rating_*"),
             Keep.UNION to listOf("gym_copied", "coach_noted", "coach_seen", "runtgt_seen"),
             Keep.PHONE to listOf("style_*", "period_*"),
@@ -91,7 +91,7 @@ object BackupStores {
         // saved hikes and plans, the rule for a long drive, when Today shows them; the note is read again
         Store("hikes", rules = rules(Keep.SKIP to listOf("note_*"))),
         // Goals page: rings, their order at home and travelling, words, your own goals; not which closings were already celebrated
-        Store("goals", rules = rules(Keep.SKIP to listOf("party_*", "synced_*", "watch_key", "watch_line"))),
+        Store("goals", rules = rules(Keep.SKIP to listOf("party_*", "synced_*", "watch_key", "watch_line", "watch_retry", "watch_fails"))),
         Store("phases", rules = rules(Keep.ADD to listOf("pre_trip_fit*"))),
         Store("long_run", rules = rules(Keep.ADD to listOf("stomach_*", "skip_*"),
             Keep.SKIP to listOf("runs_at", "engine", "engine_at", "notify_checked", "notified", "notify_init"))),

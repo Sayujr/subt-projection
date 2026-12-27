@@ -304,6 +304,13 @@ object RouteApis {
         return d != today || n < 300
     }
 
+    /** After a refusal nothing is asked for a while: a key or address problem for a day, too many requests for an hour, a busy server for 15 minutes. */
+    internal fun orsPauseMin(code: Int): Long = when (code) { 401, 403, 410 -> 24 * 60L; 429 -> 60L; in 500..599 -> 15L; else -> 0L }
+
+    private const val K_ORS_PAUSE = "ors_pause"
+    /** Kept with the address, so a new one is tried at once. */
+    private fun orsPaused(ctx: Context): Boolean = (RouteKeys.getStr(ctx, K_ORS_PAUSE) ?: "").split('|').let { it.getOrNull(0) == RouteReq.ORS && (it.getOrNull(1)?.toLongOrNull() ?: 0L) > System.currentTimeMillis() }
+
     private fun orsCount(ctx: Context) {
         val today = java.time.LocalDate.now().toString()
         val (d, n) = (RouteKeys.getStr(ctx, K_ORS_DAY) ?: "").split('|').let { (it.getOrNull(0) ?: "") to (it.getOrNull(1)?.toIntOrNull() ?: 0) }
@@ -316,10 +323,16 @@ object RouteApis {
         val body = RouteReq.orsBody(from, to, foot)
         val ck = "ors|" + RouteReq.orsUrl(foot) + "|" + body
         val text = RouteStore.cacheGet(ctx, ck) ?: run {
-            if (!net || !orsOk(ctx)) return null
+            if (!net || orsPaused(ctx) || !orsOk(ctx)) return null
             val r = http(RouteReq.orsUrl(foot), "POST", body, "application/json", mapOf("Authorization" to key, "Accept" to "application/json, application/geo+json"))
             orsCount(ctx)
-            if (r.code != 200) return null
+            if (r.code != 200) {
+                orsPauseMin(r.code).takeIf { it > 0 }?.let { m ->
+                    RouteKeys.putStr(ctx, K_ORS_PAUSE, "${RouteReq.ORS}|${System.currentTimeMillis() + m * 60_000L}")
+                    DebugLog.decision(ctx, "openrouteservice answered ${r.code}: not asked again for $m min, drive times are estimates until then")
+                }
+                return null
+            }
             RouteStore.cachePut(ctx, ck, r.body)
             r.body
         }
