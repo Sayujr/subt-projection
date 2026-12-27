@@ -1,5 +1,6 @@
+- Missed workouts: the run already on the new day can move to the next day too, and if that day has a run it asks once more. Undo takes back one step at a time. The 60-minute evening run is offered at home only, not on a trip.
 - New: a missed sub-threshold session or long run stays on top of Today for two days, at home and travelling: Move to today, Other day or Skip it. Only the date changes in intervals.icu, with Undo.
-- If the new day already has a run, Today asks what to do with it. A long run can become 60 minutes in the evening.
+- If the new day already has a run, Today asks what to do with it. At home, a long run can become 60 minutes in the evening.
 - Routes: a clear map. Main roads, area names, landmarks and mile marks first, "Start: head north" and the places you pass under it. The relief map is under Layers › Relief map.
 - Route map: it no longer tips when you pinch; it turns only when you twist two fingers.
 - Debug log: Copy no longer crashes on a big log. It takes the newest part; Share as .txt has all of it.

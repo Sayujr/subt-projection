@@ -70,6 +70,7 @@ class MissedTest {
         val today = LocalDate.now()
         Prefs.saveSnapshot(ctx, Fixture.snapshot().copy(week = listOf(run("6'x6 SubT", today.minusDays(1), 9001, 72)), ahead = emptyList()), 400)
         val sp = ctx.getSharedPreferences("training_widget", 0)
+        TravelStore.saveTrip(ctx, null)
         for (k in sp.all.keys.filter { it.startsWith("swap_") || it == "missed_ask" }) sp.edit().remove(k).commit()
         val a = Robolectric.buildActivity(Activity::class.java).setup().get()
         fun draw(name: String): List<String> {
@@ -85,8 +86,19 @@ class MissedTest {
         sp.edit().putString("swap_skip_9001", today.minusDays(1).toString()).putString("missed_ask", JSONObject().put("rec", "x").put("movedId", 9001).put("movedName", "6'x6 SubT").put("movedMin", 72)
             .put("movedLoad", 70).put("day", today.toString()).put("id", 9002).put("name", "80m Steady").put("min", 80).put("load", 45).put("long", true).toString()).commit()
         val q = draw("missed_question")
-        assertTrue("$q", "And the 80m Steady?" in q && "60m evening" in q && "Keep it" in q && "Undo" in q && "Both today: load 115, about 2h32" in q)
+        assertTrue("$q", "And the 80m Steady?" in q && "Move to tomorrow" in q && "60m this evening" in q && "Keep it today" in q && "Skip it" in q && "Undo" in q && "Both today: load 115, about 2h32" in q)
         assertFalse(q.any { it.startsWith("MISSED") })
+        // on a trip there is no evening double
+        TravelStore.saveTrip(ctx, Travel.Trip(listOf(Travel.Stop(today.minusDays(1), today.plusDays(5), "Town B, ST", Travel.Kind.FLIGHT, "06:00", "18:00", 40.0, 0.0, java.time.ZoneId.systemDefault().id)), "paste", ""))
+        val trip = draw("missed_question_trip")
+        TravelStore.saveTrip(ctx, null)
+        assertTrue("$trip", "Move to tomorrow" in trip && "Keep it today" in trip && "Skip it" in trip && trip.none { "evening" in it })
+        // the easy run on the next day is asked about in the same way
+        sp.edit().putString("missed_ask", JSONObject().put("rec", "y").put("movedId", 9002).put("movedName", "80m Steady").put("movedMin", 80).put("movedLoad", 45).put("day", today.plusDays(1).toString())
+            .put("id", 9003).put("name", "60m Easy").put("min", 60).put("load", 28).put("kind", "EASY").put("time", "00:00:00").put("prev", "{}").toString()).commit()
+        val r = draw("missed_question_next")
+        assertTrue("$r", "80M STEADY MOVED TO TOMORROW ✓" in r && "And the 60m Easy?" in r && "Keep it" in r && r.none { "evening" in it } && r.count { it.startsWith("Move to ") } == 1)
+        assertEquals(listOf(MissedRules.Answer.NEXT, MissedRules.Answer.SKIP, MissedRules.Answer.KEEP), listOf(Swaps.Kind.LONG, Swaps.Kind.EASY, Swaps.Kind.WORKOUT).map { MissedRules.answer(it) })
     }
 
     @Test fun aHugeLogIsCopiedInPart() {
