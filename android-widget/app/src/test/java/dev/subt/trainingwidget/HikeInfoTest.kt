@@ -6,8 +6,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** The note's extra lines about a hike, the latest start, the share text, and the way to a tapped spot. Made-up places. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class HikeInfoTest {
     private val note = """
         # Town A

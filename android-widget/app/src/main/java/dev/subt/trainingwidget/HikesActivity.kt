@@ -427,7 +427,7 @@ class HikesActivity : Activity() {
         for ((n, p) in photos.withIndex()) r.addView(RoutePhotoUi.photo(ui, p.second, HikeInfoUi.near(p.first), p.first.caption) { startActivity(RoutePhotoActivity.intent(this, photos.map { it.first }, n)) },
             LinearLayout.LayoutParams(ui.dp(168), ui.dp(116)).apply { if (n > 0) marginStart = ui.dp(8) })
         ui.addView(col, android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(r) }, top = 10)
-        ui.text(col, "Free photos taken near the start (Wikimedia Commons)." + if (h.link?.contains("alltrails", true) == true) " More on AllTrails." else "", 12f, GymColors.FAINT, top = 4)
+        ui.text(col, "Free photos taken near the start (Wikimedia Commons)." + if (h.link?.contains("alltrails", true) == true) " More on AllTrails." else "", 12f, GymColors.FAINT, top = 4).setPadding(0, 0, 0, ui.dp(8))
     }
 
     /** Why it's worth it, in lines you can send to others. */

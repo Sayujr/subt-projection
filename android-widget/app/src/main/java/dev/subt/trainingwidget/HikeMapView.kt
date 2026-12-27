@@ -74,7 +74,7 @@ class HikeMapView(ctx: Context, private val g: HikeGround, private val big: Bool
         way?.takeIf { it.size > 1 }?.let { w -> c.drawPath(Path().apply { w.forEachIndexed { i, p -> if (i == 0) moveTo(sx(p), sy(p)) else lineTo(sx(p), sy(p)) } }, wayP) }
         for (l in stairs) c.drawPath(path(l), steps)
         // the longest names that fit, never over each other or the start
-        val used = arrayListOf(RectF(sx(g.at) - 36 * d, sy(g.at) - 34 * d, sx(g.at) + 36 * d, sy(g.at) + 12 * d))
+        val used = arrayListOf(RectF(sx(g.at) - 36 * d, sy(g.at) - 34 * d, sx(g.at) + 36 * d, sy(g.at) + 34 * d))
         var left = if (big) 24 else 7
         for (l in lines.filter { it.w.name != null }.sortedByDescending { it.len }.distinctBy { it.w.name }) {
             if (left == 0) break
@@ -89,8 +89,10 @@ class HikeMapView(ctx: Context, private val g: HikeGround, private val big: Bool
         }
         val x = sx(g.at); val y = sy(g.at)
         fill.color = 0xFFF2F4F8.toInt(); c.drawCircle(x, y, 6.5f * d, fill)
-        c.drawRoundRect(RectF(x - 24 * d, y - 31 * d, x + 24 * d, y - 11 * d), 6 * d, 6 * d, fill)
-        tag.color = 0xFF0B0E13.toInt(); c.drawText("Start", x, y - 17 * d, tag)
+        // on the side the way doesn't leave by
+        val top = if (way?.let { w -> w[minOf(3, w.lastIndex)].lat > g.at.lat } == true) y + 11 * d else y - 31 * d
+        c.drawRoundRect(RectF(x - 24 * d, top, x + 24 * d, top + 20 * d), 6 * d, 6 * d, fill)
+        tag.color = 0xFF0B0E13.toInt(); c.drawText("Start", x, top + 14 * d, tag)
         cursor?.let { p -> fill.color = 0xFF0B0E13.toInt(); c.drawCircle(sx(p), sy(p), 8 * d, fill); fill.color = RouteColors.LINK; c.drawCircle(sx(p), sy(p), 6 * d, fill) }
         c.restore()
     }
