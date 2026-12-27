@@ -28,7 +28,7 @@ class HeatCutTest {
         assertEquals(15.0, Weather.heatCut(s, 3)!!, 1e-9)
         assertEquals(20.0, Weather.heatCut(s, 7)!!, 1e-9)
         for (m in 1..12) assertNull("trip, month $m", Weather.heatCut(s.copy(heatBlocks = false), m))
-        assertFalse(TravelStore.overlayStop(s, Travel.Stop(LocalDate.of(2030, 7, 1), LocalDate.of(2030, 7, 3), "Town A", Travel.Kind.STAY, lat = 1.0, lon = 2.0)).heatBlocks)
+        assertFalse(TravelStore.overlayStop(s, Travel.Stop(LocalDate.of(2030, 7, 1), LocalDate.of(2030, 7, 3), "Town A", Travel.Kind.HOTEL, lat = 1.0, lon = 2.0)).heatBlocks)
     }
 
     @Test fun theWindowOpensBeforeTheAirCools() {
