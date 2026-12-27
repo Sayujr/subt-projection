@@ -90,7 +90,8 @@ class FoodWeeksTest {
         val (t, s, key) = FoodWeeks.good(weight(79.5, 79.0), thu)!!
         assertEquals("0.5 kg towards your goal", t); assertEquals("In the week to Sun 11 May. What you ate worked: do the same this week. 3.0 kg to go.", s); assertEquals("2025-05-11", key)
         assertNull("the wrong way", FoodWeeks.good(weight(79.5, 79.9), thu)); assertNull("too long ago", FoodWeeks.good(weight(79.5, 79.0), thu.plusDays(7)))
-        fun w(n: Int, kcal: Double) = FoodWeeks.week((0L until n).associate { mon.plusDays(it) to fig(kcal, 2200.0) }, mon, mon.plusDays(7)); val next = mon.plusDays(7)
+        fun w(n: Int, kcal: Double) = FoodWeeks.week((0L until n).associate { mon.plusDays(it) to fig(kcal, 2200.0) }, mon, mon.plusDays(7))
+        val next = mon.plusDays(7)
         assertNull(FoodWeeks.oneThing(w(0, 1.0), null, next, false)); assertEquals("This week: close every day.", FoodWeeks.oneThing(w(5, 2000.0), null, next, false))
         assertEquals("This week: weigh in twice.", FoodWeeks.oneThing(w(7, 2000.0), mon, next, false)); assertEquals("not while travelling", "This week: the same again.", FoodWeeks.oneThing(w(7, 2000.0), mon, next, true))
         assertEquals("This week: one more day on target than last week.", FoodWeeks.oneThing(w(7, 2500.0), next, next, false))
