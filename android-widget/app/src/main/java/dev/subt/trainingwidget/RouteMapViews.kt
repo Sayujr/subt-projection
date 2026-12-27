@@ -436,6 +436,12 @@ class ReliefMapView(ctx: Context) : View(ctx) {
         val tm = turnM
         if (tm != null) at(tm).let { (x, y) -> pill("⟲ Turn round · ${RouteProfile.mi(tm)}", x, y, 11 * d, RouteColors.TURN, dark, must = true); dot(x, y, 8 * d) }
         else at(mo.total).let { (x, y) -> if (hypot(x - sx, y - sy) > 12 * d) { pill("Finish · ${RouteProfile.mi(mo.total)}", x, y, 11 * d, RouteColors.TURN, dark, must = true); dot(x, y, 8 * d) } }
+        // mile dots lie under the photos
+        val miles = MapPlaces.miles(pts, turnM)
+        val gap = if (miles.size > 1) miles.zipWithNext().map { (a, b) -> val p = toScreen(wx(a.second.lon), wy(a.second.lat)); val q = toScreen(wx(b.second.lon), wy(b.second.lat)); hypot(p.first - q.first, p.second - q.second) }.average() else 1e9
+        val every = when { gap > 44 * d -> 1; gap > 22 * d -> 2; gap > 9 * d -> 5; else -> 10 }
+        val marked = miles.filter { it.first % every == 0 }
+        for ((_, q) in marked) { val (x, y) = toScreen(wx(q.lon), wy(q.lat)); c.drawCircle(x, y, 4 * d, fill(dark)); c.drawCircle(x, y, 2.8f * d, fill(white)) }
         // photos keep their numbers; the camera says they aren't miles
         for ((n, pin) in pins.withIndex()) {
             val (x, y) = pinXY(pin)
@@ -446,12 +452,8 @@ class ReliefMapView(ctx: Context) : View(ctx) {
             used += r
         }
         // mile marks on the way out: all of them when they fit, else every other, every fifth …
-        val miles = MapPlaces.miles(pts, turnM)
-        val gap = if (miles.size > 1) miles.zipWithNext().map { (a, b) -> val p = toScreen(wx(a.second.lon), wy(a.second.lat)); val q = toScreen(wx(b.second.lon), wy(b.second.lat)); hypot(p.first - q.first, p.second - q.second) }.average() else 1e9
-        val every = when { gap > 44 * d -> 1; gap > 22 * d -> 2; gap > 9 * d -> 5; else -> 10 }
-        for ((n, q) in miles) if (n % every == 0) {
+        for ((n, q) in marked) {
             val (x, y) = toScreen(wx(q.lon), wy(q.lat))
-            c.drawCircle(x, y, 4 * d, fill(dark)); c.drawCircle(x, y, 2.8f * d, fill(white))
             pill("$n mi", x, y, 8 * d, white, dark, size = 11f)
         }
         val more = (scale() / fitS).coerceIn(0.5f, 6f)
@@ -482,7 +484,8 @@ class ReliefMapView(ctx: Context) : View(ctx) {
             val px = wide / Terrain.metersPerPixel(la, z) * scale()
             if (px > txt.measureText(name) * 0.7f) words(name, x, y, if (k == Osm.Kind.PARK) 0xFF7FD6A4.toInt() else RouteColors.WATER, 11f)
         }
-        // streets last, big ones first
+        // streets last, big ones first; only the streets you run on may lie over the route
+        val mine = pts.mapNotNull { it.wayName }.toSet()
         var n = 0
         for ((k, l) in names.withIndex()) {
             if (n >= (14 * more).toInt().coerceAtMost(50)) break
@@ -490,13 +493,16 @@ class ReliefMapView(ctx: Context) : View(ctx) {
             if (x.max() < 0 || x.min() > w || y.max() < 0 || y.min() > h) continue
             val t = MapPlaces.roadLabel(l); val tw = nameP.measureText(t)
             fun box(mx: Float, my: Float) = RectF(mx - tw / 2 - 5 * d, my - 11 * d, mx + tw / 2 + 5 * d, my + 11 * d)
-            val at = RouteNames.place(x, y, tw, w, h) { mx, my -> val b = box(mx, my); used.none { RectF.intersects(it, b) } } ?: continue
+            val at = RouteNames.place(x, y, tw, w, h) { mx, my -> val b = box(mx, my); used.none { RectF.intersects(it, b) } && (l.name in mine || !onRoute(b)) } ?: continue
             val q = RouteNames.piece(x, y, at.first, at.second); if (q.size < 2) continue
+            // the whole word, also when it runs up or down the screen
+            val r = 8 * d
+            val cover = q.zipWithNext().flatMap { (a, b) -> val s = (hypot(b.first - a.first, b.second - a.second) / r).toInt() + 1; (0..s).map { i -> val f = i / s.toFloat(); val cx = a.first + (b.first - a.first) * f; val cy = a.second + (b.second - a.second) * f; RectF(cx - r, cy - r, cx + r, cy + r) } }
+            if (cover.any { o -> used.any { RectF.intersects(it, o) } }) continue
             val p = Path(); q.forEachIndexed { i, v -> if (i == 0) p.moveTo(v.first, v.second) else p.lineTo(v.first, v.second) }
             nameP.color = if (l.trail) 0xFFE2BE84.toInt() else if (l.rank == 0) 0xFFDDE2EC.toInt() else 0xFF9AA3B4.toInt()
             c.drawTextOnPath(t, p, 0f, 4 * d, nameEdge); c.drawTextOnPath(t, p, 0f, 4 * d, nameP)
-            val mid = if (q.size == 2) (q[0].first + q[1].first) / 2 to (q[0].second + q[1].second) / 2 else q[q.size / 2]
-            used += box(mid.first, mid.second); n++
+            used += cover; n++
         }
     }
 

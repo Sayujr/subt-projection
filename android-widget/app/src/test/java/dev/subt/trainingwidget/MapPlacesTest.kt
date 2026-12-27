@@ -29,13 +29,13 @@ import java.io.FileOutputStream
 class MapPlacesTest {
     @get:org.junit.Rule val stuck = StuckWatch(60)
     /** About 2.4 miles north, then the same way back. */
-    private val out = (0..180).map { LL(40.0 + it * 0.0002, -105.0 + 0.004 * Math.sin(it / 30.0)) }
+    private val out = (0..180).map { LL(40.0 + it * 0.0002, -105.0 + 0.003 * (1 - Math.cos(it / 30.0))) }
     private val course = out + out.dropLast(1).reversed()
 
     private fun place(name: String, lat: Double, lon: Double, vararg tags: Pair<String, String>) = JSONObject().put("type", "node").put("id", name.hashCode()).put("lat", lat).put("lon", lon)
         .put("tags", JSONObject().put("name", name).apply { tags.forEach { (k, v) -> put(k, v) } })
     private val landmarks = JSONObject().put("elements", JSONArray()
-        .put(place("Old Harbor", 40.012, -105.006, "place" to "neighbourhood")).put(place("Northside", 40.031, -104.994, "place" to "suburb"))
+        .put(place("Old Harbor", 40.012, -104.9995, "place" to "neighbourhood")).put(place("Northside", 40.031, -104.994, "place" to "suburb"))
         .put(place("Town Stadium", 40.02, -104.992, "leisure" to "stadium", "wikidata" to "Q1")).put(place("Town Hall", 40.003, -105.003, "amenity" to "townhall", "wikidata" to "Q2"))
         .put(place("Town Hall", 40.0031, -105.003, "amenity" to "townhall"))).toString()
 
@@ -57,6 +57,9 @@ class MapPlacesTest {
         for ((i, p) in pts.withIndex()) p.safety = when { i in 40..41 -> Safety.OFFROAD; i < 80 -> Safety.SIDEWALK; else -> Safety.NONE }
         val f = MapPlaces.flags(pts, Double.MAX_VALUE)
         assertEquals(listOf(Safety.SIDEWALK, Safety.NONE), f.map { it.safety })
+        // an out and back counts one way only
+        val b = RouteMatch.points(course).onEach { it.safety = Safety.SIDEWALK }; val turn = RouteProfile.length(out)
+        assertEquals(turn, MapPlaces.flags(b, turn).single().len, 30.0)
     }
 
     private fun way(id: Long, pts: List<Pair<Double, Double>>, vararg tags: Pair<String, String>) = JSONObject().put("type", "way").put("id", id)

@@ -131,7 +131,7 @@ object MapPlaces {
         while (k < pts.size - 1) {
             val s = pts[k].safety
             var e = k
-            while (e < pts.size - 1 && pts[e + 1].safety == s) e++
+            while (e < pts.size - 1 && pts[e + 1].safety == s && pts[e + 1].d <= outEnd) e++
             if (s != Safety.OFFROAD && pts[k].d <= outEnd) {
                 val last = out.lastOrNull()
                 val len = pts[e].d - pts[k].d
