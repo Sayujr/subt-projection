@@ -139,8 +139,10 @@ object TravelStore {
         val s = stopFor(ctx, date)
         if (s == null) {
             // at home: "Use live location now" moves run windows to where you are until you switch it off
-            val live = runCatching { Stays.forDate(ctx, date) }.getOrNull() ?: return home
-            return home.copy(lat = live.weatherLat, lon = live.weatherLon, place = "Live location")
+            // (a trip day whose stop has no location yet keeps the home place, but heat doesn't block there either)
+            val base = if (runCatching { isTravelDay(ctx, date) }.getOrDefault(false)) home.copy(heatBlocks = false) else home
+            val live = runCatching { Stays.forDate(ctx, date) }.getOrNull() ?: return base
+            return base.copy(lat = live.weatherLat, lon = live.weatherLon, place = "Live location")
         }
         return overlayStop(home, s)
     }
@@ -148,7 +150,7 @@ object TravelStore {
     /** Run-window settings at a stop [s] (already [placed]): its place and the travel hours 05:00–23:00. */
     fun overlayStop(home: RwSettings, s: Travel.Stop): RwSettings =
         home.copy(lat = s.lat, lon = s.lon, place = Travel.splitCity(s.city).first + " (travel)", auto = false,
-            summerFrom = TRAVEL_FROM, summerTo = TRAVEL_TO, winterFrom = TRAVEL_FROM, winterTo = TRAVEL_TO)
+            summerFrom = TRAVEL_FROM, summerTo = TRAVEL_TO, winterFrom = TRAVEL_FROM, winterTo = TRAVEL_TO, heatBlocks = false)
 
     // ---------------------------------------------------------------- display only: the preview ("Try travel mode")
     // These follow the real trip OR the preview. They are for drawing screens and widgets only: every rule (gym, notifications,

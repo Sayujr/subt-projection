@@ -204,7 +204,7 @@ object RunWindows {
         val origin = sp.origin.stop?.takeIf { it.located }?.let { TravelStore.placed(ctx, it, date) }
         // the origin by name, not "today's place": that is the destination once you've left
         val os = if (origin != null) TravelStore.overlayStop(home, origin) else if (TravelStore.rawStopFor(ctx, date) == null) RwStore.loadFor(ctx, date) else home
-        return MoveParts(sp, os, TravelStore.overlayStop(home, dest))
+        return MoveParts(sp, os.copy(heatBlocks = false), TravelStore.overlayStop(home, dest))
     }
 
     /** One side's plan: that place's forecast, in that side's time zone, cut to its hours (before leaving / after arriving). */

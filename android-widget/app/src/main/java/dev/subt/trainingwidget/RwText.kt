@@ -68,6 +68,27 @@ object RwText {
     fun remaining(p: Weather.DayPlan, nowSec: Long?): List<Weather.Window> =
         Weather.ahead(p.windows, nowSec, p.needSec, Weather.fitSec(p.needSec, p.run.minutes))
 
+    /**
+     * Why the next window doesn't start earlier: "Before 17:30: 69°F (21°C), over your 68°F (20°C) limit · sunset 16:52 is close",
+     * "Before 15:45: UV 0.9 needs 75%+ cloud". Null when it has started, or nothing about the weather holds it back.
+     */
+    fun beforeLine(p: Weather.DayPlan, s: RwSettings, zone: ZoneId, nowSec: Long?): String? {
+        val start = remaining(p, nowSec).firstOrNull()?.start ?: return null
+        val slot = start - 900L
+        if (nowSec != null && slot < nowSec) return null
+        val hour = Math.floorDiv(slot, 3600L) * 3600L
+        val fine = p.fine.firstOrNull { it.t == slot }
+        val why = (if (fine != null) p.why[slot] else p.why[hour]) ?: return null
+        val head = "Before ${Weather.hhmm(start, zone)}: "
+        if (!why.startsWith("too hot")) return head + why
+        val h = fine ?: p.hours.firstOrNull { it.t == hour } ?: return head + why
+        val eff = Weather.effTemp(h.temp, h.feels) ?: return head + why
+        val cut = Weather.heatCut(s, p.date.monthValue) ?: return head + why
+        val over = if (Fmt.temp(eff) == Fmt.temp(cut)) "at" else "over"
+        val near = p.sun?.set?.takeIf { start - it in 1L..3600L }?.let { " · sunset ${Weather.hhmm(it, zone)} is close" } ?: ""
+        return head + "${Fmt.temp(eff)}, $over your ${Fmt.temp(cut)} limit" + near
+    }
+
     class Head(val text: String, val tight: Boolean, val none: Boolean)
 
     /**

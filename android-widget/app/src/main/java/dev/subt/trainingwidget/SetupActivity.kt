@@ -1238,9 +1238,9 @@ class SetupActivity : Activity() {
         out += stepper("Max UV (even under cloud)", "Above this UV an hour is never runnable, whatever the cloud.",
             { RwStore.load(c).uvLimit }, { RwStore.putFloat(c, RwStore.K_UV, it) }, 0.5, 11.0, 0.5, "", 1)
         // Temperatures are shown and stepped in whole °F (°C in brackets); the stored rule stays in °C.
-        out += stepper("Hot (Nov–Mar)", "From this temperature a winter hour counts as hot.",
+        out += stepper("Hot (Nov–Mar)", "Colours an hour as hot. In March it also rules out SubT and TT; November to February, and on any trip, heat never does.",
             { Fmt.cToF(RwStore.load(c).hotWinter) }, { RwStore.putFloat(c, RwStore.K_HOT_W, Fmt.thresholdStoreC(it)) }, 46.0, 86.0, 1.0, "°F", show = Fmt::thresholdText)
-        out += stepper("Hot (Apr–Oct)", "From this temperature a summer hour counts as hot.",
+        out += stepper("Hot (Apr–Oct)", "From this temperature an hour counts as hot, and SubT and TT are ruled out. Never on a trip.",
             { Fmt.cToF(RwStore.load(c).hotSummer) }, { RwStore.putFloat(c, RwStore.K_HOT_S, Fmt.thresholdStoreC(it)) }, 50.0, 95.0, 1.0, "°F", show = Fmt::thresholdText)
         out += stepper("Cold", "Below this an hour counts as cold (feels-like is used below 41°F (5°C) and above 77°F (25°C)).",
             { Fmt.cToF(RwStore.load(c).cold) }, { RwStore.putFloat(c, RwStore.K_COLD, Fmt.thresholdStoreC(it)) }, 14.0, 54.0, 1.0, "°F", show = Fmt::thresholdText)

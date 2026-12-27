@@ -20,9 +20,11 @@ object TravelDry {
 
     /**
      * Lines for [date]: [refStart]..[refEnd] (epoch s) is the window drawn (the best stretch, else the first window), null when none.
-     * Hours that have passed ([nowSec]) are left out.
+     * Hours that have passed ([nowSec]) are left out. [why] (slot start → reason, [Weather.DayPlan.why]): no "earlier run possible"
+     * through hours the run windows rule out for sun or heat, so the two never contradict each other.
      */
-    fun lines(hours: List<Weather.Combined>, date: LocalDate, refStart: Long?, refEnd: Long?, nowSec: Long?, zone: ZoneId): List<Line> {
+    fun lines(hours: List<Weather.Combined>, date: LocalDate, refStart: Long?, refEnd: Long?, nowSec: Long?, zone: ZoneId,
+              why: Map<Long, String> = emptyMap()): List<Line> {
         val byH = HashMap<Int, Weather.Combined>()
         for (h in hours) {
             val z = Instant.ofEpochSecond(h.t).atZone(zone)
@@ -32,6 +34,7 @@ object TravelDry {
         val nowH = nowSec?.let { Instant.ofEpochSecond(it).atZone(zone) }?.takeIf { it.toLocalDate() == date }?.hour
         val lo = maxOf(FROM_H, nowH ?: FROM_H)
         fun isDry(h: Int) = byH[h]?.let { dry(it) } == true
+        fun blocked(h: Int): Boolean { val t = byH[h]?.t ?: return false; return (0 until 4).any { (t + it * 900L) in why } }
         fun hh(h: Int) = RGeo.hhmm(h * 60)
         val out = ArrayList<Line>()
         if (refStart != null && refEnd != null) {
@@ -49,7 +52,7 @@ object TravelDry {
             }
             // before the window, from 05:00 (or now)
             var b = startH
-            while (b - 1 >= lo && isDry(b - 1)) b--
+            if (!(zs.minute > 0 && blocked(startH))) while (b - 1 >= lo && isDry(b - 1) && !blocked(b - 1)) b--
             if (b < startH && startH - b >= 1)
                 out += Line(if (b == FROM_H) "Dry from ${hh(FROM_H)} — early run possible" else "Dry from ${hh(b)} — earlier run possible", false)
         }

@@ -37,6 +37,8 @@ data class RwSettings(
     val lat: Double? = null,
     val lon: Double? = null,
     val place: String = "",
+    /** False on a trip: heat never blocks a run there, whatever the month (see [Weather.heatCut]). */
+    val heatBlocks: Boolean = true,
 )
 
 /**
@@ -669,6 +671,9 @@ object Weather {
 
     fun hotLimit(s: RwSettings, month: Int) = if (month in 4..10) s.hotSummer else s.hotWinter
 
+    /** From this temperature (°C) a SubT or TT hour is not runnable; null = heat never blocks: November to February, and any day of a trip. */
+    fun heatCut(s: RwSettings, month: Int): Double? = if (!s.heatBlocks || month >= 11 || month <= 2) null else hotLimit(s, month)
+
     fun classify(h: Combined, s: RwSettings, month: Int, night: Boolean): HourClass {
         val eff = effTemp(h.temp, h.feels) ?: 10.0
         val hot = hotLimit(s, month)
@@ -1004,7 +1009,8 @@ object Weather {
         }
         if (type == RunType.SUBT || type == RunType.TT) {
             val eff = effTemp(h.temp, h.feels)
-            if (eff != null && eff >= hotLimit(s, month)) return "too hot (${Fmt.temp(eff)})"
+            val cut = heatCut(s, month)
+            if (eff != null && cut != null && eff >= cut) return "too hot (${Fmt.temp(eff)})"
         }
         return null
     }

@@ -1496,6 +1496,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             }
             text(c, line, 13.5f, DIM, top = 3)
         }
+        RwText.beforeLine(p, s, zone, nowSec)?.let { text(c, it, 13f, DIM, top = 3) }
         RwText.bestLine(p.best, p.run, p.hours, zone)?.let { text(c, it, 13.5f, GOOD, top = 3) }
         if (today && !passed && nowSec != null && p.run.planned && !p.run.done && p.second == null)
             RwText.remaining(p, nowSec).firstOrNull()?.let { w -> RwText.cutLine(p.run.type, p.run.minutes, p.needSec, nowSec, w, zone)?.let { it to w } }?.let { (line, w) ->
@@ -1626,7 +1627,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         if (travel) runCatching {
             // what's dry outside the drawn window (05–23 while travelling), and rain in the morning or at night
             val ref = p.best ?: RwText.remaining(p, System.currentTimeMillis() / 1000).firstOrNull() ?: p.window
-            TravelDry.lines(p.hours, today, ref?.start, ref?.end, System.currentTimeMillis() / 1000, zone)
+            TravelDry.lines(p.hours, today, ref?.start, ref?.end, System.currentTimeMillis() / 1000, zone, p.why)
                 .forEach { text(c, it.text, 13f, if (it.warn) WARN else GOOD, top = 3) }
         }.onFailure { DebugLog.error("travel run window: dry hours", it) }
         if (travel) {
