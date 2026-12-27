@@ -232,7 +232,7 @@ object Missed {
                 background = GradientDrawable().apply { cornerRadius = ui.dp(11).toFloat(); setColor(if (b.primary) GymColors.LINK else 0xFF343947.toInt()) }
                 setPadding(ui.dp(6), ui.dp(8), ui.dp(6), ui.dp(8))
                 setOnClickListener { v -> v.isEnabled = false; v.postDelayed({ v.isEnabled = true }, 3000); b.run() }
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, if (b.primary && bs.size > 2) 1.4f else 1f).apply { if (n > 0) leftMargin = ui.dp(8) })
+            }, LinearLayout.LayoutParams(0, if (pad) ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT, if (b.primary && bs.size > 2) 1.4f else 1f).apply { if (n > 0) leftMargin = ui.dp(8) })
         }
         if (pad) r.addView(android.view.View(ui.a), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = ui.dp(8) })
         c.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(if (pad) 8 else 11) })

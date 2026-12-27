@@ -79,6 +79,10 @@ class MissedTest {
             col.measure(View.MeasureSpec.makeMeasureSpec(824, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED); col.layout(0, 0, 824, col.measuredHeight)
             val b = Bitmap.createBitmap(824, col.measuredHeight.coerceAtLeast(1), Bitmap.Config.ARGB_8888); col.draw(Canvas(b))
             FileOutputStream(File(File(System.getProperty("screens.dir") ?: "build/screens").apply { mkdirs() }, "$name.png")).use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            // every button is big enough to tap
+            fun low(v: View): List<String> = (if (v is TextView && v.hasOnClickListeners() && v.gravity and android.view.Gravity.CENTER == android.view.Gravity.CENTER && v.height < 80) listOf("${v.text} ${v.height}") else emptyList()) +
+                ((v as? ViewGroup)?.let { g -> (0 until g.childCount).flatMap { low(g.getChildAt(it)) } } ?: emptyList())
+            assertEquals(name, emptyList<String>(), low(col).filterNot { it.startsWith("Undo") || "›" in it })
             return texts(col)
         }
         val t = draw("missed_card")
