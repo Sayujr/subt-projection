@@ -4,13 +4,14 @@ import kotlin.math.roundToInt
 
 /**
  * The load chooser's maths and text. intervals.icu works out three loads for a run (HR, power, pace); the one it uses is
- * icu_training_load, which follows the HR load until you set it by hand. "Typical" is fitted to your own past picks:
- * halfway between the middle of the three and their average, rounded, plus a small learned offset (the average of
- * your pick minus that formula over your last [WINDOW] hand-set runs, clipped to ±[CLIP]). Pure; no Android.
+ * icu_training_load, which follows the HR load until you set it by hand. "Typical" is your own way of choosing:
+ * pace when it is the highest and close to the others; else HR when it is at or above power; else power, taken down a bit when HR is much
+ * lower (less when pace backs power up). Only a suggestion; the numbers are intervals.icu's. Pure; no Android.
  */
 object LoadPick {
-    const val WINDOW = 30
-    const val CLIP = 5.0
+    /** Within this share two loads count as close (and always within [CLOSE_POINTS] for pace, so short runs aren't ruled out by rounding). */
+    const val CLOSE = 0.05
+    const val CLOSE_POINTS = 2
     /** A typed load outside this range is refused. */
     const val MAX_LOAD = 1000
 
@@ -19,14 +20,19 @@ object LoadPick {
         val complete get() = hr != null && power != null && pace != null
     }
 
-    /** (middle of the three + their average) / 2, not rounded. */
-    fun raw(a: Int, b: Int, c: Int): Double {
-        val s = listOf(a, b, c).sorted()
-        return (s[1] + (a + b + c) / 3.0) / 2.0
-    }
+    /** The suggested load and, in a few words, why. */
+    data class Typical(val load: Int, val why: String)
 
-    /** The base formula: round((middle + average) / 2), half up. */
-    fun formula(a: Int, b: Int, c: Int): Int = Math.round(raw(a, b, c)).toInt()
+    fun pick(hr: Int, power: Int, pace: Int): Typical {
+        val top = maxOf(hr, power)
+        if (pace > top && pace - top <= maxOf(CLOSE_POINTS.toDouble(), CLOSE * top)) return Typical(pace, "pace is highest and close to the others, so pace")
+        val off = if (pace > top) "pace is too far above the others; " else ""
+        if (hr >= power) return Typical(hr, off + (if (hr == power) "HR and power agree, so that" else "HR is higher than power, so HR"))
+        val gap = power - hr
+        if (gap <= CLOSE * power) return Typical(power, off + "HR is close to power, so power")
+        return if (pace >= power * (1 - CLOSE)) Typical(Math.round(power - gap / 6.0).toInt(), off + "HR is much lower but pace is up with power, so just under power")
+        else Typical(Math.round(power - gap / 3.0).toInt(), off + "HR is much lower than power, so power taken down a bit")
+    }
 
     /** Set by hand: all three loads exist and the load used isn't the HR load. */
     fun handEdited(l: Loads): Boolean = l.complete && l.current != null && l.current != l.hr
@@ -34,22 +40,8 @@ object LoadPick {
     /** Still intervals.icu's default: the load used equals the HR load. */
     fun untouched(l: Loads): Boolean = l.hr != null && l.current == l.hr
 
-    /**
-     * The learned offset and how many runs it came from: the average of (your pick − formula) over the newest [WINDOW] hand-set runs
-     * in [newestFirst], clipped to ±[CLIP]. (0.0, 0) when there are none.
-     */
-    fun offset(newestFirst: List<Loads>): Pair<Double, Int> {
-        val picks = newestFirst.filter { handEdited(it) }.take(WINDOW)
-        if (picks.isEmpty()) return 0.0 to 0
-        val avg = picks.map { it.current!! - formula(it.hr!!, it.power!!, it.pace!!) }.average()
-        return avg.coerceIn(-CLIP, CLIP) to picks.size
-    }
-
-    /** Typical for a run: formula + offset, rounded. Null unless all three loads exist. */
-    fun typical(l: Loads, offset: Double): Int? {
-        if (!l.complete) return null
-        return Math.round(formula(l.hr!!, l.power!!, l.pace!!) + offset).toInt()
-    }
+    /** Typical for a run; null unless all three loads exist. */
+    fun typical(l: Loads): Typical? = if (!l.complete) null else pick(l.hr!!, l.power!!, l.pace!!)
 
     /** A typed load: a whole number (a decimal is rounded) from 0 to [MAX_LOAD]; null for anything else. */
     fun parseLoad(s: CharSequence?): Int? {
@@ -75,8 +67,6 @@ object LoadPick {
         return noticeLine(name, l) + "\n" + (if (typical != null) "Typical $typical. " else "") + keep
     }
 
-    /** The card's note under the tiles. */
-    fun typicalNote(picks: Int): String =
-        "Typical = halfway between the middle one and the average of all three." +
-            if (picks > 0) " Learned from your last $picks pick" + (if (picks == 1) "." else "s.") else " No hand-set loads found yet to learn from."
+    /** The card's note under the tiles: which part of your rule gave the number. */
+    fun typicalNote(t: Typical?): String = if (t == null) "Typical needs all three loads." else "Typical ${t.load}: ${t.why}."
 }

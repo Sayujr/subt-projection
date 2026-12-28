@@ -44,24 +44,6 @@ object LoadPickStore {
         return o.optString("type").contains("Run", ignoreCase = true) && (l.power ?: 0) > 0 && l.hr != null && o.opt("id") != null
     }
 
-    /** The cached offset and how many picks it came from (0.0, 0 before the first read). */
-    fun cachedOffset(ctx: Context): Pair<Double, Int> = sp(ctx).getFloat("off", 0f).toDouble() to sp(ctx).getInt("off_n", 0)
-
-    /** The learned offset, read from your last year of runs at most once a day (the cached one when the read fails). */
-    fun offset(ctx: Context, creds: Credentials, force: Boolean = false): Pair<Double, Int> {
-        val today = LocalDate.now().toString()
-        if (!force && sp(ctx).getString("off_day", null) == today) return cachedOffset(ctx)
-        val r = runCatching {
-            val rows = IcuApi(creds).fetchActivitiesRaw(LocalDate.now().minusDays(365), LocalDate.now())
-                .filter { it.optString("type").contains("Run", ignoreCase = true) }
-                .sortedByDescending { it.optString("start_date_local") }
-                .map { loadsOf(it) }
-            LoadPick.offset(rows)
-        }.onFailure { DebugLog.error("load chooser: offset not read", it) }.getOrNull() ?: return cachedOffset(ctx)
-        sp(ctx).edit().putFloat("off", r.first.toFloat()).putInt("off_n", r.second).putString("off_day", today).apply()
-        return r
-    }
-
     /** The reminder went out for this run (or you already chose on the card): never again. */
     fun asked(ctx: Context, actId: String): Boolean = sp(ctx).getBoolean("asked_$actId", false)
     fun setAsked(ctx: Context, actId: String) = sp(ctx).edit().putBoolean("asked_$actId", true).apply()
@@ -121,14 +103,13 @@ object LoadPickNotify {
         val cands = acts.filter { LoadPickStore.eligible(it) && LoadPick.untouched(LoadPickStore.loadsOf(it)) && !LoadPickStore.asked(ctx, it.opt("id").toString()) }
             .sortedBy { it.optString("start_date_local") }.take(IDS.size)
         if (cands.isEmpty()) return
-        val (off, _) = LoadPickStore.offset(ctx, creds)
         cands.forEachIndexed { i, a ->
             val nid = IDS[i]
             if (!runCatching { PhaseStore.notifyAllowed(ctx, nid) }.getOrDefault(true)) return@forEachIndexed
             val id = a.opt("id").toString()
             val l = LoadPickStore.loadsOf(a)
             val name = a.optString("name").ifBlank { "Run" }
-            showAsk(ctx, nid, id, name, l, LoadPick.typical(l, off))
+            showAsk(ctx, nid, id, name, l, LoadPick.typical(l)?.load)
             LoadPickStore.setAsked(ctx, id)
             DebugLog.decision(ctx, "load chooser: reminder for $id")
         }

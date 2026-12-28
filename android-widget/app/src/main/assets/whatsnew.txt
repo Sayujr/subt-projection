@@ -1,3 +1,4 @@
+- Load for a run: Typical now follows your own rule. Pace when it is highest and close to the others; else HR when it is at or above power; else power, a bit lower when HR is much lower. It never goes outside the three, and the line under the tiles says why.
 - Run windows, on a travel day: one card for both towns. It shows the windows until you leave, then what waits in the next town after the drive, and the chart changes from one town's weather to the other's at the dashed line.
 - Run windows, on a travel day you drive: drag the round handle to see both towns' windows for another leaving time. Dragging changes nothing; "Save to trip note" shows the one changed line, asks first, and has Undo.
 - Run windows, on a travel day: the drive now counts, so windows in the next town start when you get there. The time is by road when the app can look it up, else about; holiday traffic is not included.

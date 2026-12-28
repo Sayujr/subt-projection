@@ -57,7 +57,6 @@ class LoadPickCard private constructor(
 
     private var picked: Opt? = null
     private var custom: Int? = null
-    private var offset = LoadPickStore.cachedOffset(a)
     private var busy = false
     private var status: Pair<String, Int>? = null
 
@@ -65,17 +64,15 @@ class LoadPickCard private constructor(
     private fun dp(v: Int) = (v * d).roundToInt()
     private val actId get() = act.opt("id")?.toString().orEmpty()
 
-    /** Reads the run again (someone may have set the load in intervals.icu since it was cached) and the learned offset, then redraws. */
+    /** Reads the run again (someone may have set the load in intervals.icu since it was cached), then redraws. */
     private fun refresh() {
         val creds = Prefs.credentials(a) ?: return
         val app = a.applicationContext
         val id = actId
         Thread {
             val fresh = runCatching { GymIcu(creds).getActivity(id) }.onFailure { DebugLog.error("load chooser: run $id not read again", it) }.getOrNull()
-            val off = runCatching { LoadPickStore.offset(app, creds) }.getOrNull()
             a.runOnUiThread {
                 if (a.isFinishing) return@runOnUiThread
-                if (off != null) offset = off
                 if (fresh != null) {
                     val changed = LoadPickStore.loadsOf(fresh) != LoadPickStore.loadsOf(act)
                     for (k in listOf("icu_training_load", "hr_load", "power_load", "pace_load")) act.put(k, if (fresh.has(k)) fresh.opt(k) else JSONObject.NULL)
@@ -148,7 +145,8 @@ class LoadPickCard private constructor(
             CardLines.add(a, box, CardLines.loadLine(l), listOf(CardLines.Action("Change") { openCards += actId; draw() }))
             return
         }
-        val typical = LoadPick.typical(l, offset.first)
+        val suggested = LoadPick.typical(l)
+        val typical = suggested?.load
         if (picked == null) picked = defaultPick(l, typical)
 
         val c = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setBackgroundResource(R.drawable.tile_bg); setPadding(dp(14), dp(12), dp(14), dp(14)) }
@@ -169,7 +167,7 @@ class LoadPickCard private constructor(
         tile(r2, Opt.TYPICAL, "Typical", typical?.toString() ?: "–", if (typical != null) "your usual pick" else "needs all three", l, typical, true)
         tile(r2, Opt.CUSTOM, "Custom", custom?.toString() ?: "✎", "type a number", l, typical, false)
         c.addView(r2)
-        c.addView(tv(LoadPick.typicalNote(offset.second), Ui.SMALL, FAINT).apply { setPadding(0, dp(8), 0, 0) })
+        c.addView(tv(LoadPick.typicalNote(suggested), Ui.SMALL, FAINT).apply { setPadding(0, dp(8), 0, 0) })
 
         // Save + Undo in Changes
         val pickVal = picked?.let { value(it, l, typical) }
