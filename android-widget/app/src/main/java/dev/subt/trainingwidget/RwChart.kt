@@ -468,12 +468,23 @@ object RwChart {
     }
 
     private fun drawCompact(c: Canvas, spec: Spec, g: Geo, full: Geo, shade: List<Pair<Int, Int>>?) {
+        c.save()
+        c.clipPath(Path().apply { addRoundRect(RectF(g.x0, 0f, g.x1, C_SKY), 8f, 8f, Path.Direction.CW) })
+        compactSky(c, spec, g, full, tempRange(spec), g.start, g.end)
+        c.restore()
+        compactAxis(c, g)
+        // the window row, then the shade row (hours today's top route is 60 %+ shaded)
+        windowRow(c, g, listOf(spec))
+        if (shade != null) shadeRow(c, g, shade, g.start, g.end)
+    }
+
+    /** The compact chart's sky box from hour [from] to [to] (a move day shows two towns side by side; the caller clips the box). */
+    private fun compactSky(c: Canvas, spec: Spec, g: Geo, full: Geo, range: Pair<Double, Double>?, from: Float, to: Float) {
         val start = spec.start
-        val x0 = g.x0; val x1 = g.x1; val w = g.w
         fun X(h: Float) = g.x(h)
         val sy = C_SKY / (BASE - TOP)
         c.save()
-        c.clipPath(Path().apply { addRoundRect(RectF(x0, 0f, x1, C_SKY), 8f, 8f, Path.Direction.CW) })
+        c.clipRect(X(from), 0f, X(to), C_SKY)
         // the full chart's sky and temperature line, squeezed into the shorter box
         c.save()
         c.scale(1f, sy)
@@ -485,7 +496,7 @@ object RwChart {
         c.translate(-full.x(g.start), 0f)
         drawSky(c, spec, full)
         c.restore()
-        tempRange(spec)?.let { tr ->
+        range?.let { tr ->
             val path = Path()
             var first = true
             spec.hours.forEachIndexed { i, h ->
@@ -498,10 +509,12 @@ object RwChart {
         c.restore()
         // rain boxed, with its hours when they fit
         val rainT = textPaint(0xFFDCE6FF.toInt(), 9.5f, align = Paint.Align.LEFT).apply { setShadowLayer(2f, 0f, 0.5f, 0xCC000000.toInt()) }
-        for ((ra, rb) in rainSpans(spec)) {
-            val a = X(ra.toFloat()); val b = X(rb.toFloat())
+        for ((sa, sb) in rainSpans(spec)) {
+            val ra = max(sa.toFloat(), if (from > g.start) from else sa.toFloat()); val rb = min(sb.toFloat(), if (to < g.end) to else sb.toFloat())
+            if (rb - ra < 0.05f) continue
+            val a = X(ra); val b = X(rb)
             c.drawRect(RectF(a + 1f, 1f, b - 1f, C_SKY - 1f), stroke(0xFF8FB8FF.toInt(), 1.2f))
-            val t = "rain ${hhmm(ra.toFloat())}–${hhmm(rb.toFloat())}"
+            val t = "rain ${hhmm(ra)}–${hhmm(rb)}"
             if (b - a > rainT.measureText(t) + 8f) c.drawText(t, a + 5f, C_SKY - 6f, rainT)
             else if (b - a > rainT.measureText("rain") + 8f) c.drawText("rain", a + 5f, C_SKY - 6f, rainT)
         }
@@ -519,29 +532,117 @@ object RwChart {
             if (h > g.start && h < g.end) c.drawLine(X(h), 0f, X(h), C_SKY, stroke(0xB3FFFFFF.toInt(), 1f).apply { pathEffect = DashPathEffect(floatArrayOf(3f, 3f), 0f) })
         }
         c.restore()
-        // hour labels every 3 h
+    }
+
+    /** Hour labels every 3 h under the compact sky. */
+    private fun compactAxis(c: Canvas, g: Geo) {
         val axisP = textPaint(DIM, 9.5f)
-        for (hh in g.start.toInt()..g.end.toInt()) if (hh % 3 == 0) c.label("${hh % 24}:00", X(hh.toFloat()), C_SKY + 12f, axisP, w)
-        // the window row, then the shade row (hours today's top route is 60 %+ shaded)
-        val lab = textPaint(FAINT, 8.5f, align = Paint.Align.LEFT)
-        var y = C_SKY + 16f
-        c.drawText("window", x0, y + 7f, lab)
-        c.drawRoundRect(RectF(x0, y + 9f, x1, y + 14f), 2.5f, 2.5f, fill(0xFF262C3A.toInt()))
+        for (hh in g.start.toInt()..g.end.toInt()) if (hh % 3 == 0) c.label("${hh % 24}:00", g.x(hh.toFloat()), C_SKY + 12f, axisP, g.w)
+    }
+
+    /** The bar row: your windows, and on a move day the [drive] (from, to) as a grey bar with a car over it. */
+    private fun windowRow(c: Canvas, g: Geo, specs: List<Spec>, drive: Pair<Float, Float>? = null) {
+        val y = C_SKY + 16f
+        c.drawText("window", g.x0, y + 7f, textPaint(FAINT, 8.5f, align = Paint.Align.LEFT))
+        c.drawRoundRect(RectF(g.x0, y + 9f, g.x1, y + 14f), 2.5f, 2.5f, fill(0xFF262C3A.toInt()))
         fun bar(a: Float, b: Float, col: Int) {
             val l = max(a, g.start); val r = min(b, g.end)
-            if (r > l) c.drawRoundRect(RectF(X(l), y + 9f, X(r), y + 14f), 2.5f, 2.5f, fill(col))
+            if (r > l) c.drawRoundRect(RectF(g.x(l), y + 9f, g.x(r), y + 14f), 2.5f, 2.5f, fill(col))
         }
-        for (s in spec.wins) if (s.usableFrom < s.b) bar(s.usableFrom, s.b, if (s.tight) AMBER else GOOD)
-        spec.best?.let { b -> bar(b.a, b.b, 0xFF1E9E63.toInt()) }
-        if (shade != null) {
-            y += 16f
-            c.drawText(if (shade.isEmpty()) "shade · under 60% all day" else "shade", x0, y + 7f, lab)
-            c.drawRoundRect(RectF(x0, y + 9f, x1, y + 14f), 2.5f, 2.5f, fill(0xFF262C3A.toInt()))
-            for ((sa, sb) in shade) {
-                val a = max(sa.toFloat(), g.start); val b = min(sb.toFloat(), g.end)
-                if (b > a) c.drawRoundRect(RectF(X(a), y + 9f, X(b), y + 14f), 2.5f, 2.5f, fill(0xFF2E8B57.toInt()))
-            }
+        for (spec in specs) {
+            for (s in spec.wins) if (s.usableFrom < s.b) bar(s.usableFrom, s.b, if (s.tight) AMBER else GOOD)
+            spec.best?.let { b -> bar(b.a, b.b, 0xFF1E9E63.toInt()) }
         }
+        drive?.let { (a, b) ->
+            bar(a, b, 0xFF7E889C.toInt())
+            val m = (g.x(a) + g.x(min(b, g.end))) / 2f
+            if (m > g.x0 + 44f) c.label("🚗", m, y + 7.5f, textPaint(WHITE, 9.5f), g.w)
+        }
+    }
+
+    private fun shadeRow(c: Canvas, g: Geo, shade: List<Pair<Int, Int>>, from: Float, to: Float) {
+        val y = C_SKY + 32f
+        c.drawText(if (shade.isEmpty()) "shade · under 60% all day" else "shade", g.x0, y + 7f, textPaint(FAINT, 8.5f, align = Paint.Align.LEFT))
+        c.drawRoundRect(RectF(g.x0, y + 9f, g.x1, y + 14f), 2.5f, 2.5f, fill(0xFF262C3A.toInt()))
+        for ((sa, sb) in shade) {
+            val a = max(sa.toFloat(), from); val b = min(sb.toFloat(), to)
+            if (b > a) c.drawRoundRect(RectF(g.x(a), y + 9f, g.x(b), y + 14f), 2.5f, 2.5f, fill(0xFF2E8B57.toInt()))
+        }
+    }
+
+    // ================================================================ a move day: two towns in one compact chart
+
+    /** Room over the sky box for the towns' names and the handle (dp). */
+    const val MOVE_HEAD = 26f
+    private const val HANDLE_Y = 12f
+
+    /** What the move chart draws: each town's day, when you leave and arrive (hours after midnight), the plan's leaving time, and the names. */
+    class MoveSpec(
+        val origin: Spec, val dest: Spec, val leave: Float, val arrive: Float, val planned: Float,
+        val originName: String, val destName: String, val handle: Boolean, val left: Boolean, val shade: List<Pair<Int, Int>>?,
+    )
+
+    /** One scale for both towns: the travel hours. */
+    fun moveGeo(m: MoveSpec, w: Float): Geo {
+        val lo = max(max(m.origin.start, m.dest.start), TravelDry.FROM_H); val hi = min(min(m.origin.end, m.dest.end), TravelDry.TO_H)
+        val h = compactHeight(m.shade != null)
+        return if (hi - lo >= 6) Geo(w, h, lo.toFloat(), hi.toFloat(), 0f, 0f) else Geo(w, h, TravelDry.FROM_H.toFloat(), TravelDry.TO_H.toFloat(), 0f, 0f)
+    }
+
+    private fun moveRange(m: MoveSpec): Pair<Double, Double>? {
+        val r = listOfNotNull(tempRange(m.origin), tempRange(m.dest))
+        return if (r.isEmpty()) null else r.minOf { it.first } to r.maxOf { it.second }
+    }
+
+    fun renderMove(m: MoveSpec, widthPx: Int, d: Float): Bitmap {
+        val g = moveGeo(m, widthPx / d)
+        val bmp = Bitmap.createBitmap(widthPx.coerceAtLeast(1), ceil((g.h + MOVE_HEAD) * d).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.scale(d, d)
+        c.translate(0f, MOVE_HEAD)
+        fun full(s: Spec) = Geo(g.w, g.h, s.start.toFloat(), s.end.toFloat(), 0f, 0f)
+        val at = m.leave.coerceIn(g.start, g.end)
+        val x = g.x(at)
+        val tr = moveRange(m)
+        c.save()
+        c.clipPath(Path().apply { addRoundRect(RectF(g.x0, 0f, g.x1, C_SKY), 8f, 8f, Path.Direction.CW) })
+        if (at > g.start) compactSky(c, m.origin, g, full(m.origin), tr, g.start, at)
+        if (at < g.end) compactSky(c, m.dest, g, full(m.dest), tr, at, g.end)
+        if (m.left) c.drawRect(g.x0, 0f, x, C_SKY, fill(0x9E0F1218.toInt()))
+        c.restore()
+        if (abs(m.planned - m.leave) > 0.01f && m.planned > g.start && m.planned < g.end)
+            c.drawLine(g.x(m.planned), 0f, g.x(m.planned), C_SKY, stroke(0x66FFFFFF, 1f).apply { pathEffect = DashPathEffect(floatArrayOf(2f, 4f), 0f) })
+        c.drawLine(x, if (m.handle) HANDLE_Y - MOVE_HEAD else 9f - MOVE_HEAD, x, C_SKY + 3f, stroke(WHITE, 1.6f).apply { pathEffect = DashPathEffect(floatArrayOf(4f, 3f), 0f) })
+        // the towns on their sides of the line, each when it fits
+        val gap = if (m.handle) 15f else 6f
+        val name = textPaint(if (m.left) FAINT else 0xFFC9CED8.toInt(), 11f, align = Paint.Align.RIGHT)
+        val by = HANDLE_Y - MOVE_HEAD + 4f
+        fun fit(t: String, room: Float, p: Paint) = TextUtils.ellipsize(t, TextPaint(p), room, TextUtils.TruncateAt.END).toString().takeIf { it.length >= 4 || it == t }
+        fit(m.originName, x - gap - g.x0, name)?.let { c.drawText(it, x - gap, by, name) }
+        val name2 = textPaint(0xFFC9CED8.toInt(), 11f, align = Paint.Align.LEFT)
+        fit(m.destName, g.x1 - x - gap, name2)?.let { c.drawText(it, x + gap, by, name2) }
+        if (m.handle) {
+            val hy = HANDLE_Y - MOVE_HEAD
+            c.drawCircle(x, hy, 9.5f, fill(WHITE))
+            val ar = stroke(0xFF232732.toInt(), 1.6f).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+            c.drawPath(Path().apply { moveTo(x - 2.5f, hy - 3f); lineTo(x - 5.5f, hy); lineTo(x - 2.5f, hy + 3f); moveTo(x + 2.5f, hy - 3f); lineTo(x + 5.5f, hy); lineTo(x + 2.5f, hy + 3f) }, ar)
+        }
+        compactAxis(c, g)
+        windowRow(c, g, if (m.left) listOf(m.dest) else listOf(m.origin, m.dest), if (m.arrive - m.leave > 0.2f) m.leave to m.arrive else null)
+        m.shade?.let { s -> shadeRow(c, g, s, if (m.left) at else g.start, if (m.left) g.end else at) }
+        return bmp
+    }
+
+    /** Hold and slide on the move chart: the hour in the town you'd be in then. */
+    fun moveScrub(m: MoveSpec, widthPx: Int, d: Float, xPx: Float): Scrubber.Info? {
+        val g = moveGeo(m, widthPx / d)
+        val h = g.hourAt(xPx / d)
+        val dest = h >= m.leave
+        val shade = m.shade?.takeIf { dest == m.left }
+        val i = compactInfo(if (dest) m.dest else m.origin, g, d, shade, xPx, moveRange(m)) ?: return null
+        val lines = listOf(Scrubber.Line(if (dest) m.destName else m.originName, DIM)) +
+            if (dest && h < m.arrive) i.lines.filterNot { it.text.startsWith("✗") || it.text.startsWith("✓") } + Scrubber.Line("🚗 on the road", DIM) else i.lines
+        return Scrubber.Info(i.x, i.dots.map { Scrubber.Dot(it.y + MOVE_HEAD * d, it.color) }, lines)
     }
 
     /** Hold and slide on the compact chart: the time, sky, temperature, rain, window and (when known) shade there. [xPx] in bitmap pixels. */
@@ -550,13 +651,16 @@ object RwChart {
         val full = Geo(w, compactHeight(shade != null), spec.start.toFloat(), spec.end.toFloat(), 0f, 0f)
         val lo = max(spec.start, TravelDry.FROM_H); val hi = min(spec.end, TravelDry.TO_H)
         val g = if (hi - lo >= 6) Geo(w, full.h, lo.toFloat(), hi.toFloat(), 0f, 0f) else full
+        return compactInfo(spec, g, d, shade, xPx, tempRange(spec))
+    }
+
+    private fun compactInfo(spec: Spec, g: Geo, d: Float, shade: List<Pair<Int, Int>>?, xPx: Float, tr: Pair<Double, Double>?): Scrubber.Info? {
         val p = probe(spec, g, xPx / d) ?: return null
         val h = p.hour
         val dots = ArrayList<Scrubber.Dot>()
         val lines = ArrayList<Scrubber.Line>()
         lines += Scrubber.Line("${p.time(spec.zone)} · ${RwText.skyEmoji(h?.cloud, p.rain, p.night)} ${RwText.skyLabel(h?.cloud, p.rain, p.night)}")
         // the temperature on the drawn line (hour points at the middle of each hour), squeezed into the sky box as drawn
-        val tr = tempRange(spec)
         if (tr != null) {
             val f = g.hourAt(p.x) - spec.start - 0.5f
             val k = floor(f).toInt()

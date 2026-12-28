@@ -1,3 +1,6 @@
+- Run windows, on a travel day: one card for both towns. It shows the windows until you leave, then what waits in the next town after the drive, and the chart changes from one town's weather to the other's at the dashed line.
+- Run windows, on a travel day you drive: drag the round handle to see both towns' windows for another leaving time. Dragging changes nothing; "Save to trip note" shows the one changed line, asks first, and has Undo.
+- Run windows, on a travel day: the drive now counts, so windows in the next town start when you get there. The time is by road when the app can look it up, else about; holiday traffic is not included.
 - Run windows: heat no longer rules out SubT and TT from November to February, nor on a trip in any month. Rain, ice, bad air and UV still do.
 - Run windows: a line says why a window does not start earlier, for example "Before 17:30: over your heat limit". "Earlier run possible" no longer shows through hours ruled out for sun or heat.
 - Hikes: a hike's page now says whether its start was checked, where to meet, parking, opening hours and the latest start before sunset or closing. A start found by name is marked as a best guess.

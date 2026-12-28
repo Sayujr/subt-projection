@@ -7,7 +7,7 @@ import java.time.ZoneId
  * Run windows on a move day, the pure part: before you leave they are at the origin (its place, forecast and time zone), after you arrive
  * at the destination (its place and forecast, in the destination's local time). Leaving is the line's "depart HH:MM", else 12:00, in the
  * origin's time. Arriving is "arrive HH:MM" in the destination's time; without it, the moment you leave, seen on the destination's clock.
- * No airport buffer.
+ * No airport buffer. A drive without an arrival time takes as long as the map says (see [of]).
  */
 object MoveSplit {
     const val DEFAULT_DEPART = 12 * 60
@@ -28,17 +28,26 @@ object MoveSplit {
 
     /**
      * The split for [date] when it is a move day of [trip], else null. [homeZone] is the zone of home (and of a stop without one).
-     * [dayFrom] / [dayTo]: the running hours of a travel day.
+     * [dayFrom] / [dayTo]: the running hours of a travel day. [driveMin]: how long a drive without an arrival time takes. [departAt]: leave
+     * then instead (minutes, where you leave from); a noted arrival moves with it.
      */
-    fun of(trip: Travel.Trip, date: LocalDate, homeZone: ZoneId, dayFrom: Int = TravelStore.TRAVEL_FROM, dayTo: Int = TravelStore.TRAVEL_TO): Split? {
+    fun of(trip: Travel.Trip, date: LocalDate, homeZone: ZoneId, dayFrom: Int = TravelStore.TRAVEL_FROM, dayTo: Int = TravelStore.TRAVEL_TO,
+           driveMin: Int = 0, departAt: Int? = null): Split? {
         if (!trip.isMoveDay(date)) return null
         val dest = trip.moveDest(date) ?: return null
         val origin = trip.originOn(date)
         val oz = zoneOf(origin, homeZone)
         val dz = zoneOf(dest, homeZone)
-        val departMin = Travel.minuteOf(dest.depart) ?: DEFAULT_DEPART
+        val planned = Travel.minuteOf(dest.depart) ?: DEFAULT_DEPART
+        val departMin = departAt ?: planned
         val departSec = Weather.atMinutes(date, departMin, oz)
-        val arriveSec = Travel.minuteOf(dest.arrive)?.let { Weather.atMinutes(date, it, dz) }?.takeIf { it >= departSec } ?: departSec
+        val plannedSec = Weather.atMinutes(date, planned, oz)
+        val noted = Travel.minuteOf(dest.arrive)?.let { Weather.atMinutes(date, it, dz) }?.takeIf { it >= plannedSec }
+        val arriveSec = when {
+            noted != null -> departSec + (noted - plannedSec)
+            dest.kind == Travel.Kind.ROAD -> departSec + driveMin.coerceAtLeast(0) * 60L
+            else -> departSec
+        }
         val arriveLocal = java.time.Instant.ofEpochSecond(arriveSec).atZone(dz)
         val arriveMin = when {
             arriveLocal.toLocalDate().isAfter(date) -> 24 * 60

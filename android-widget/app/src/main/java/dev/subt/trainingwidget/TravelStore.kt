@@ -208,6 +208,17 @@ object TravelStore {
         return p
     }
 
+    /** The intervals.icu note the trip was read from; null for a pasted trip. */
+    fun noteId(ctx: Context): Long? = if (trip(ctx)?.source != "note") null else sp(ctx).getLong(K_NOTE_ID, 0L).takeIf { it != 0L }
+
+    /** The app changed the trip note itself (a new leaving time, or its Undo): the trip follows at once, and "I've left" for today is forgotten. */
+    fun noteChanged(ctx: Context, text: String) {
+        applyText(ctx, text, "note")
+        sp(ctx).edit().remove(K_LEFT).remove(K_NOTE_VER).apply()   // the version is read again with the note
+        sync(ctx, Prefs.credentials(ctx), force = true)
+        widgets(ctx)
+    }
+
     /** Looks up every stop that has no place yet (approximate: 2 decimals). Blocking; call off the main thread. Returns how many were found. */
     fun geocodeMissing(ctx: Context): Int {
         val t = trip(ctx) ?: return 0

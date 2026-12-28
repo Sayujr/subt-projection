@@ -1470,7 +1470,21 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
 
     /** The v3 window block for one day: headline, sub lines, best stretch, the chart, the bike swap, and the links. */
     private fun windowBlock(c: LinearLayout, p: Weather.DayPlan, s: RwSettings, zone: java.time.ZoneId, today: Boolean,
-                            compact: Boolean = false, shade: List<Pair<Int, Int>>? = null) {
+                            compact: Boolean = false, shade: List<Pair<Int, Int>>? = null, move: MoveCard? = null) {
+        if (move != null) MoveCardUi(a, move, shade, { l, q -> windowTop(l, q, s, zone, today) }, onChange).add(c)
+        else {
+            windowTop(c, p, s, zone, today)
+            // travel: the compact chart (05–23, rain and windows boxed) with the window row and the top route's shade row; links come later
+            val chart = if (compact) RwUi.compactChart(a, p, s, today, shade) else RwUi.chart(a, p, s, today)
+            c.addView(chart, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        }
+        RunWindows.asOf(a)?.let { text(c, "Forecast $it", 12f, WARN, top = 4) }
+        if (p.bikeSwap != null) RwUi.bikeBox(a, c, p, onChange)
+        if (!compact) rwLinks(c, p)
+    }
+
+    /** The words over the chart: headline, sub lines, best stretch, and today's advice. */
+    private fun windowTop(c: LinearLayout, p: Weather.DayPlan, s: RwSettings, zone: java.time.ZoneId, today: Boolean) {
         val nowSec = if (today) System.currentTimeMillis() / 1000 else null
         val head = RwText.headline(p, zone, nowSec)
         val passed = p.windows.isNotEmpty() && head.none
@@ -1512,12 +1526,6 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         p.summary.note?.let { text(c, it, 12.5f, DIM, top = 2) }
         if (head.none && !passed && p.split == null) text(c, p.summary.pick, 13f, DIM, top = 2)
         if (today) Watch.reason(a)?.let { text(c, "Watching closely: $it", 12.5f, GOOD, top = 2) }
-        // travel: the compact chart (05–23, rain and windows boxed) with the window row and the top route's shade row; links come later
-        val chart = if (compact) RwUi.compactChart(a, p, s, today, shade) else RwUi.chart(a, p, s, today)
-        c.addView(chart, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-        RunWindows.asOf(a)?.let { text(c, "Forecast $it", 12f, WARN, top = 4) }
-        if (p.bikeSwap != null) RwUi.bikeBox(a, c, p, onChange)
-        if (!compact) rwLinks(c, p)
     }
 
     /** Links: the hour list always, Sky now (travel: the Right-now chips as a small sheet), options when the window is tight or at risk. */
@@ -1588,12 +1596,14 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         }
         val travelNote = if (travel) TRAVEL_NOTE else null
         val t = plans.getOrNull(1)
+        // travel, a day you change towns: both of them on one card
+        fun moveOn(d: LocalDate): MoveCard? = if (!travel) null else runCatching { RunWindows.moveCard(a, d)?.takeIf { it.sameClock } }.onFailure { DebugLog.error("travel run windows: move day", it) }.getOrNull()
         val lead = RunWindows.leadDay(java.time.LocalTime.now().hour, p.passed, p.run.done, p.window != null, p.split != null)
         if (lead == RunWindows.Lead.TOMORROW && t != null && !t.noData) {
             // Evening, today's run done, or nothing left today: tomorrow leads, today shrinks to one line
             rwLabel(c, t, "TOMORROW", travelNote)
             swapBanner(c, today.plusDays(1))
-            windowBlock(c, t, s, zone, today = false, compact = travel)
+            windowBlock(c, t, s, zone, today = false, compact = travel, move = moveOn(today.plusDays(1)))
             val pw = p.window
             val todayLine = when {
                 p.run.done -> "Today: ✓ run done"
@@ -1623,8 +1633,9 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             val top = sum.picks.firstOrNull { it.name == RouteStore.savedPick(a, place.key) } ?: sum.picks.firstOrNull() ?: return@runCatching null
             top.byHour.takeIf { h -> h.any { it >= 0 } }?.let { FocusText.shadeSpans(it) }
         }.getOrNull() else null
-        windowBlock(c, p, s, zone, today = true, compact = travel, shade = shade)
-        if (travel) runCatching {
+        val move = moveOn(today)
+        windowBlock(c, p, s, zone, today = true, compact = travel, shade = shade, move = move)
+        if (travel && move == null) runCatching {
             // what's dry outside the drawn window (05–23 while travelling), and rain in the morning or at night
             val ref = p.best ?: RwText.remaining(p, System.currentTimeMillis() / 1000).firstOrNull() ?: p.window
             TravelDry.lines(p.hours, today, ref?.start, ref?.end, System.currentTimeMillis() / 1000, zone, p.why)
