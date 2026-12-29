@@ -1,3 +1,4 @@
+- Routes, Safety: police reports after dark now cover Philadelphia too.
 - Travel, steps to 20k: when the step count is over 2 hours old, the evening notice says when it was last updated and asks for a watch sync, not a wrong number to go. No notice when there is too little of the evening left to walk the rest.
 - Routes, Safety: police reports after dark near a route (robberies and serious assaults, last 100 days), with where along the path most of them are. Los Angeles only so far; anywhere else it says there is no data.
 - Fitness, during and after a trip: the date your plan gets Fitness back to what it was before the trip. On the Fitness page and under This week while you travel.

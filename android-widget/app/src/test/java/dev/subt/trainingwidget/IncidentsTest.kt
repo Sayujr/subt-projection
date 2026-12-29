@@ -56,6 +56,17 @@ class IncidentsTest {
         assertFalse(u.contains("34.1036") || u.contains("118.3567"))
     }
 
+    @Test fun philadelphiaSaysHomesAreIn() {
+        val route = listOf(LL(39.9300, -75.1000), LL(39.9330, -75.1000))
+        assertEquals(Incidents.City.PHILADELPHIA, Incidents.city(route))
+        val u = java.net.URLDecoder.decode(Incidents.url(Incidents.tiles(route)[0], from, Incidents.City.PHILADELPHIA), "UTF-8")
+        assertTrue(u, u.contains("point_y >= 39.90 and point_y < 39.95"))
+        val d = Incidents.parse("""{"rows":[{"hndrdth_lat":39.9301,"hndrdth_lon":-75.1000,"n":4,"s":2,"d":"2025-03-20"}],"time":0.1}""", from, homes = true)
+        val n = Incidents.near(d, route)!!
+        assertEquals(2, n.count)
+        assertTrue(Incidents.line(n).first.contains("inside homes"))
+    }
+
     @Test fun readsTheRows() {
         val d = Incidents.parse("""[{"hndrdth_lat":"34.1000","hndrdth_lon":"-118.4000","n":"5","s":"2","d":"2025-03-20T21:00:00.000"},{"n":"3","s":"1"}]""", from)
         assertEquals(1, d.blocks.size); assertEquals(2, d.blocks[0].dark); assertEquals(to, d.to)
