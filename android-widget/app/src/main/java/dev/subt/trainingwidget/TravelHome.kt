@@ -836,6 +836,7 @@ object TravelHome {
             card.addView(sr)
             ui.addView(card, TravelUi.ProgressView(a, if (c.subtPlanned == 0) 1.0 else c.subtDone / c.subtPlanned.toDouble(), if (subtCol == GymColors.GOOD) GymColors.GOOD else BLUE), ui.dp(6), 6)
             ui.text(card, TravelPlan.whereText(c), 12f, GymColors.DIM, top = 8)
+            Prefs.snapshot(a)?.let { FitnessBack.of(a, it) }?.let { ui.text(card, FitnessBack.line(it), 12f, GymColors.DIM, top = 4) }
         } else card.addView(row)
         // travel days: "Count running steps today" (the step targets count non-running steps otherwise)
         if (v != null) runCatching { NonRunUi.toggleRow(a, card, onChange, 12) }.onFailure { DebugLog.error("count running steps switch", it) }

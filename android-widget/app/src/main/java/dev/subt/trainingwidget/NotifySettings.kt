@@ -109,7 +109,7 @@ object NotifySettings {
             group = G_OTHER, example = "What's the plan for tomorrow?"),
         Cat("travel_long", "Travel: long run due", "No run of 90 min or more in 5+ days while travelling", true, 7 * 60, group = G_OTHER,
             example = "Time for a long run\nNo run of 90 min or more in 6 days."),
-        Cat("travel_steps", "Travel: steps to 20k", "Evening nudge on travel days while you're under 20,000 steps", true, 19 * 60, group = G_OTHER,
+        Cat("travel_steps", "Travel: steps to 20k", "Evening nudge on travel days while you're under 20,000 steps and there is time left to walk them. When the count is over 2 hours old it asks for a watch sync instead", true, 19 * 60, group = G_OTHER,
             example = "6,200 steps to 20k"),
         Cat("travel_home", "Travel: home again?", "On the trip's last day and daily after it until you answer: ends travel mode and starts build-out (travel ends on its own 2 days after the last stop). Not silenced by the Other switch", true, 17 * 60, group = G_OTHER,
             example = "Home again?"),

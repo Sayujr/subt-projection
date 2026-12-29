@@ -13,6 +13,7 @@ object StepsStore {
     private const val K_DAYS = "days"
     private const val K_FULL_AT = "full_at"
     private const val K_SYNCED_AT = "synced_at"
+    private const val K_COUNT_AT = "count_at"
     private const val HISTORY_YEARS = 6L
     private const val K_RUNS = "run_days"
     private const val K_COUNT_RUN = "count_run_day"
@@ -63,6 +64,21 @@ object StepsStore {
     /** When today's count was last read from intervals.icu (0 = never): a walk is only added on its own from a fresh count. */
     fun syncedAt(ctx: Context): Long = sp(ctx).getLong(K_SYNCED_AT, 0L)
 
+    /** Notes when today's count last changed: intervals.icu's own time for the day, kept while the count stays the same. */
+    private fun noteCount(ctx: Context, today: LocalDate, date: String, steps: Int, updated: String) {
+        if (date != today.toString()) return
+        val at = runCatching { java.time.OffsetDateTime.parse(updated).toInstant().toEpochMilli() }.getOrNull() ?: return
+        val was = sp(ctx).getString(K_COUNT_AT, null)
+        if (was == null || !was.startsWith("$date|$steps|")) sp(ctx).edit().putString(K_COUNT_AT, "$date|$steps|$at").apply()
+    }
+
+    /** When today's count last changed in intervals.icu, or null when not known. */
+    fun countAt(ctx: Context, today: LocalDate = LocalDate.now()): java.time.LocalDateTime? {
+        val p = sp(ctx).getString(K_COUNT_AT, null)?.split('|') ?: return null
+        if (p.size != 3 || p[0] != today.toString()) return null
+        return p[2].toLongOrNull()?.let { java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(it), java.time.ZoneId.systemDefault()) }
+    }
+
     fun save(ctx: Context, m: Map<LocalDate, Int>) {
         val o = JSONObject(); for ((k, v) in m) o.put(k.toString(), v)
         sp(ctx).edit().putString(K_DAYS, o.toString()).apply()
@@ -93,7 +109,7 @@ object StepsStore {
             var recentOk = false
             while (!from.isAfter(today)) {
                 val to = minOf(from.plusYears(1).minusDays(1), today)
-                runCatching { got.putAll(api.fetchSteps(from, to)) }.onSuccess { if (to == today) recentOk = true }.onFailure { ok = false }
+                runCatching { got.putAll(api.fetchSteps(from, to) { d, n, u -> noteCount(ctx, today, d, n, u) }) }.onSuccess { if (to == today) recentOk = true }.onFailure { ok = false }
                 syncRuns(ctx, api, from, to)
                 from = to.plusDays(1)
             }
@@ -102,7 +118,7 @@ object StepsStore {
             if (recentOk) sp(ctx).edit().putLong(K_SYNCED_AT, System.currentTimeMillis()).apply()
         } else {
             val from = recentFrom(today, syncedAt(ctx))
-            merge(ctx, api.fetchSteps(from, today))
+            merge(ctx, api.fetchSteps(from, today) { d, n, u -> noteCount(ctx, today, d, n, u) })
             sp(ctx).edit().putLong(K_SYNCED_AT, System.currentTimeMillis()).apply()
             // once: the last year's runs again, so runs past midnight are shared between their two days
             if (!sp(ctx).getBoolean(K_SPLIT, false)) { if (syncRuns(ctx, api, today.minusYears(1), today)) sp(ctx).edit().putBoolean(K_SPLIT, true).apply() }

@@ -200,6 +200,7 @@ class FitnessActivity : Activity() {
             text(c, "${race.name.take(28)} in $days days · target Fitness about ${band.cap.roundToInt()} at the taper" +
                 (race.projCtl?.let { " · plan reaches ${it.roundToInt()}" } ?: ""), 13f, DIM, top = 4)
         }
+        FitnessBack.of(this, s)?.let { text(c, FitnessBack.line(it) + ".", 14f, TEXT, top = 6) }
         val reading = FitnessPlan.reading(s)
         if (reading.isNotEmpty()) text(c, reading + ".", 14f, TEXT, top = 6)
     }

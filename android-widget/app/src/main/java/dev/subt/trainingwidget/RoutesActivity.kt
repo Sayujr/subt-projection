@@ -64,6 +64,9 @@ class RoutesActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var runMin: Int? = null
     private var out: RouteEngine.Output? = null
+    /** Police reports near the picks after dark, once read ([Incidents]); [incFor]: the picks they are for. */
+    private var inc: Incidents.Found? = null
+    private var incFor = ""
     private var loading = false
     private var error: String? = null
     private var detail: String? = null
@@ -207,14 +210,27 @@ class RoutesActivity : Activity() {
             runOnUiThread {
                 if (my != gen || isFinishing) return@runOnUiThread
                 loading = false; refining = false
-                r.onSuccess { out = it; error = null }.onFailure {
+                r.onSuccess { out = it; error = null; loadIncidents(it) }.onFailure {
                     DebugLog.error("routes", it)
                     // picks already shown: keep them, say the extras didn't load
                     if (out?.input?.key == input.key && out?.partial == true) ui.toast("Shade from buildings couldn't be added: ${ErrText.plain(it)}")
                     else error = ErrText.plain(it)
+                    out?.let { o -> loadIncidents(o) }
                 }
                 render()
             }
+        }.start()
+    }
+
+    /** Reads the after-dark reports for the picks on the screen, once per set of picks; the page is drawn again when they are in. */
+    private fun loadIncidents(o: RouteEngine.Output) {
+        val picks = (o.picks + o.otherPicks + o.short).distinctBy { it.id }
+        val key = o.input.key + picks.joinToString("|") { it.id }
+        if (key == incFor && inc?.failed != true) return
+        incFor = key; inc = null
+        Thread {
+            val f = Incidents.forPicks(applicationContext, picks)
+            runOnUiThread { if (key == incFor && !isFinishing && !isDestroyed) { inc = f; render() } }
         }.start()
     }
 
@@ -440,7 +456,7 @@ class RoutesActivity : Activity() {
         val f = flow(c)
         for ((t, color) in RouteEngine.tags(pk, o)) f.addView(FlowRow.tag(this, t, color))
         RouteSplitUi.small(ui, c, pk, o.speed != null)
-        RouteSafetyUi.small(ui, c, pk, o)
+        RouteSafetyUi.small(ui, c, pk, o, inc)
         val b = flow(c, 10)
         b.addView(FlowRow.tag(this, "Map & shade ›", GymColors.LINK) { detail = pk.id; render(); scroll.scrollTo(0, 0) })
         b.addView(FlowRow.tag(this, "Route map ›", GymColors.LINK) { RouteMapActivity.openPick(this, o, pk) })
@@ -471,7 +487,7 @@ class RoutesActivity : Activity() {
         ui.text(col, "Two fingers zoom · double tap: whole route · " + (if (pk.access.mode == RouteFinder.Mode.DOOR) "" else "dashed: getting there · ") +
             "green: the path · dark green: trees" + (if (pk.crossings.isNotEmpty()) " · red □: road crossing" else "") + (if (SafeAreas.near(o.avoid.areas, pk.bbox).isNotEmpty()) " · red area: avoid" else ""), 12f, GymColors.DIM, top = 6)
         if (o.speed != null) RouteSplitUi.card(ui, col, pk, o.input.runMin)
-        RouteSafetyUi.card(ui, col, pk, o)
+        RouteSafetyUi.card(ui, col, pk, o, inc)
 
         // for the planned run
         val win = if (o.input.windowKnown) RouteEngine.window(o) else "07:00 (no window yet)"

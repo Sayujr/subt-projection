@@ -101,9 +101,12 @@ object TravelNotify {
         // non-running steps only, unless "Count running steps today" was switched on
         val steps = StepsStore.targetToday(ctx, ui = false)
         val nonRun = StepsStore.nonRunTargetsToday(ctx, ui = false) && StepsStore.runDays(ctx)[today] != null
-        if (steps != null && steps < Steps.TRAVEL_LINE && due("travel_steps", 3)) Notifier.once(ctx, "travel_steps", today.toString()) {
-            Notifier.post(ctx, Notifier.DAILY, STEPS_ID, "${Steps.fmt(Steps.TRAVEL_LINE - steps)} steps to 20k",
-                "${Steps.fmt(steps)}${if (nonRun) " non-running steps" else ""} so far today. About ${Fmt.dur((Steps.TRAVEL_LINE - steps) / ProxyWalk.STEPS_PER_MIN)} of walking.", "STEPS")
+        if (steps != null && due("travel_steps", 3)) {
+            val quiet = if (QuietHours.none) null else QuietHours.from
+            StepsNudge.of(steps, nonRun, StepsStore.countAt(ctx, today), today.atTime(now), StepsNudge.until(now.hour * 60 + now.minute, quiet))?.let { n ->
+                // asking for a sync goes out once; the number may still follow that evening
+                Notifier.once(ctx, if (n.sync) "travel_steps_sync" else "travel_steps", today.toString()) { Notifier.post(ctx, Notifier.DAILY, STEPS_ID, n.title, n.text, "STEPS") }
+            }
         }
         // "Up next": a saved plan pick starting within the next hour (the exact alarm usually sends it first; each goes out once)
         if (on("travel_upnext")) upNext(ctx, today, now.hour * 60 + now.minute, 60)

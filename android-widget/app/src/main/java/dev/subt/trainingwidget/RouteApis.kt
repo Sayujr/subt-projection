@@ -40,6 +40,13 @@ object RouteApis {
 
     private fun form(vararg kv: Pair<String, String>) = kv.joinToString("&") { (k, v) -> URLEncoder.encode(k, "UTF-8") + "=" + URLEncoder.encode(v, "UTF-8") }
 
+    /** Police reports a city publishes, for a whole map square ([Incidents.url]); no key. */
+    fun incidents(url: String): String {
+        val r = http(url)
+        if (r.code != 200) throw IOException("incident data answered ${r.code}")
+        return r.body
+    }
+
     // ================================================================ Overpass (OpenStreetMap)
 
     /** Thrown when no map data server answered in time; [message] is shown on the screen. */

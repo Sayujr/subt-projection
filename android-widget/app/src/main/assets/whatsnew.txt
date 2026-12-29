@@ -1,3 +1,6 @@
+- Travel, steps to 20k: when the step count is over 2 hours old, the evening notice says when it was last updated and asks for a watch sync, not a wrong number to go. No notice when there is too little of the evening left to walk the rest.
+- Routes, Safety: police reports after dark near a route (robberies and serious assaults, last 100 days), with where along the path most of them are. Los Angeles only so far; anywhere else it says there is no data.
+- Fitness, during and after a trip: the date your plan gets Fitness back to what it was before the trip. On the Fitness page and under This week while you travel.
 - Load for a run: Typical now follows your own rule. Pace when it is highest and close to the others; else HR when it is at or above power; else power, a bit lower when HR is much lower. It never goes outside the three, and the line under the tiles says why.
 - Run windows, on a travel day: one card for both towns. It shows the windows until you leave, then what waits in the next town after the drive, and the chart changes from one town's weather to the other's at the dashed line.
 - Run windows, on a travel day you drive: drag the round handle to see both towns' windows for another leaving time. Dragging changes nothing; "Save to trip note" shows the one changed line, asks first, and has Undo.

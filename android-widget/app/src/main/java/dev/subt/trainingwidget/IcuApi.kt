@@ -817,14 +817,14 @@ class IcuApi(private val creds: Credentials) {
             }.sortedBy { it.date }
     }
 
-    /** Daily steps from intervals.icu wellness (synced from the watch): date → steps; days without a count are left out. Read-only. */
-    fun fetchSteps(oldest: LocalDate, newest: LocalDate): Map<String, Int> {
+    /** Daily steps from intervals.icu wellness (synced from the watch): date → steps; days without a count are left out. Read-only. [updated]: also when intervals.icu last changed that day (date, steps, ISO time). */
+    fun fetchSteps(oldest: LocalDate, newest: LocalDate, updated: ((String, Int, String) -> Unit)? = null): Map<String, Int> {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
         val out = sortedMapOf<String, Int>()
-        for (o in getArray("/athlete/$ath/wellness", mapOf("oldest" to oldest.toString(), "newest" to newest.toString(), "cols" to "id,steps")).objects()) {
+        for (o in getArray("/athlete/$ath/wellness", mapOf("oldest" to oldest.toString(), "newest" to newest.toString(), "cols" to "id,steps,updated")).objects()) {
             val d = o.optString("id")
             val st = o.optNum("steps")?.takeIf { it > 0 } ?: continue
-            if (d.length == 10) out[d] = st.roundToInt()
+            if (d.length == 10) { out[d] = st.roundToInt(); if (!o.isNull("updated")) updated?.invoke(d, st.roundToInt(), o.optString("updated")) }
         }
         return out
     }
