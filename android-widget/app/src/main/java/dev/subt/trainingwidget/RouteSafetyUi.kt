@@ -45,7 +45,7 @@ object RouteSafetyUi {
             else if (near == null && inc.failed) "Police reports didn't load; open Routes again to retry" to false
             else Incidents.line(near)
         ui.text(c, "●  $t", 14f, if (warn) GymColors.WARN else GymColors.DIM, top = 6)
-        ui.text(c, "From your trip note and the street lights on the map; main streets without light data count as lit. Police reports cover Los Angeles (about two weeks behind) and Philadelphia. Not live: ask at the hotel too.", 12.5f, GymColors.DIM, top = 8)
+        ui.text(c, "From your trip note and the street lights on the map; main streets without light data count as lit. Police reports are counted from your door when you run or walk to the path. They cover Los Angeles (about two weeks behind) and Philadelphia. Not live: ask at the hotel too.", 12.5f, GymColors.DIM, top = 8)
     }
 
     /** Areas in the note without readable corners: routes can't go around them. */

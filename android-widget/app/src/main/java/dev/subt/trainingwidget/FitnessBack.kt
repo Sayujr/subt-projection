@@ -14,13 +14,16 @@ object FitnessBack {
     /** [on]: the day the plan gets there; null when it doesn't within the plan, then [best] is the highest it reaches. */
     data class Back(val was: Double, val wasOn: LocalDate, val on: LocalDate?, val best: Double, val until: LocalDate)
 
+    /** Shown until this long after the trip's last day. */
+    const val KEEP_DAYS = 56L
+
     private fun r1(v: Double) = (v * 10).roundToInt()
     private fun d(s: String) = runCatching { LocalDate.parse(s) }.getOrNull()
 
-    /** Null before the trip, without the numbers, or once Fitness is back. */
-    fun of(s: Snapshot, tripStart: LocalDate): Back? {
+    /** Null before the trip, without the numbers, once Fitness is back, or [KEEP_DAYS] after the trip. */
+    fun of(s: Snapshot, tripStart: LocalDate, tripEnd: LocalDate? = null): Back? {
         val today = d(s.today) ?: return null
-        if (today.isBefore(tripStart)) return null
+        if (today.isBefore(tripStart) || (tripEnd != null && today.isAfter(tripEnd.plusDays(KEEP_DAYS)))) return null
         val on = tripStart.minusDays(1)
         val was = s.days.firstOrNull { it.date == on.toString() }?.ctl ?: return null
         // back already, on any day since the trip's first dip
@@ -31,7 +34,7 @@ object FitnessBack {
         return Back(was, on, ahead.firstOrNull { r1(it.ctl) >= r1(was) }?.let { d(it.date) }, ahead.maxOf { it.ctl }, d(ahead.last().date)!!)
     }
 
-    fun of(ctx: Context, s: Snapshot): Back? = TravelStore.trip(ctx)?.takeIf { it.stops.isNotEmpty() }?.let { of(s, it.start) }
+    fun of(ctx: Context, s: Snapshot): Back? = TravelStore.trip(ctx)?.takeIf { it.stops.isNotEmpty() }?.let { of(s, it.start, it.end) }
 
     private fun f1(v: Double) = String.format(Locale.US, "%.1f", v)
     private fun day(d: LocalDate) = d.format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH))

@@ -16,6 +16,12 @@ class FitnessBackTest {
         assertEquals("Fitness back to 40.0, as before the trip: 20 Mar on your plan", FitnessBack.line(b))
     }
 
+    @Test fun goesAwayEightWeeksAfterTheTrip() {
+        val days = listOf(d(9, 40.0), d(12, 38.0)); val p = listOf(d(13, 38.4), d(20, 39.1))
+        assertEquals(39.1, FitnessBack.of(snap(12, days, p), start, LocalDate.of(2025, 1, 15))!!.best, 0.001)   // 56 days after
+        assertNull(FitnessBack.of(snap(12, days, p), start, LocalDate.of(2025, 1, 14)))
+    }
+
     @Test fun planNeverGetsThere() {
         val b = FitnessBack.of(snap(12, listOf(d(9, 40.0), d(12, 38.0)), listOf(d(13, 38.4), d(20, 39.1), d(21, 38.8))), start)!!
         assertNull(b.on)

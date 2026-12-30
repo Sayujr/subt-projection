@@ -32,6 +32,11 @@ class IncidentsTest {
         assertEquals("7 after-dark reports nearby", Incidents.small(n))
     }
 
+    @Test fun fromYourDoorSaysSo() {
+        val n = Incidents.near(Incidents.Data(from, to, quiet + b(2150.0, 60.0, 9, 6)), line, door = true)!!
+        assertTrue(Incidents.line(n).first.contains("1.4 mi (2.2 km) from your start"))
+    }
+
     @Test fun noneIsNeverCalledSafe() {
         val n = Incidents.near(Incidents.Data(from, to, quiet), line)!!
         val (t, warn) = Incidents.line(n)

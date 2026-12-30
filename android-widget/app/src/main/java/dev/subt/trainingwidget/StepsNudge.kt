@@ -5,11 +5,13 @@ import java.time.format.DateTimeFormatter
 
 /**
  * The evening "steps to 20k" notice on travel days, pure. The count comes from the watch by way of intervals.icu, so it can be hours old:
- * then the notice says so and gives no number to go. Too little of the evening left to walk the rest: no notice.
+ * then the notice says so and gives no number to go. More than [MAX_WALK_MIN] minutes of walking to go, or too little of the evening left for it: no notice.
  */
 object StepsNudge {
     /** A count older than this is not used for "steps to go". */
     const val OLD_MIN = 120L
+    /** More walking than this to reach the line: no notice. */
+    const val MAX_WALK_MIN = 90
 
     /** [sync]: it asks for a sync instead of giving a number (the number may still follow once the count is new). */
     data class Note(val title: String, val text: String, val sync: Boolean)
@@ -23,7 +25,7 @@ object StepsNudge {
             return Note("Steps last updated $at", "Too old to say how far you are from 20k. Sync your watch in Garmin Connect, then refresh Today.", true)
         }
         val walk = togo / ProxyWalk.STEPS_PER_MIN
-        if (walk > untilMin) return null
+        if (walk > minOf(untilMin, MAX_WALK_MIN)) return null
         return Note("${Steps.fmt(togo)} steps to 20k", "${Steps.fmt(steps)}${if (nonRun) " non-running steps" else ""} so far today. About ${Fmt.dur(walk)} of walking.", false)
     }
 

@@ -30,6 +30,11 @@ class StepsNudgeTest {
         assertEquals("1,100 steps to 20k", StepsNudge.of(18_900, false, null, now, 10)!!.title)
     }
 
+    @Test fun quietWhenItIsMoreThanOneLongWalk() {
+        assertNull(StepsNudge.of(9_000, false, now.minusMinutes(5), now, 210))      // 100 min
+        assertEquals("9,900 steps to 20k", StepsNudge.of(10_100, false, now.minusMinutes(5), now, 210)!!.title)   // 90 min
+    }
+
     @Test fun timeLeft() {
         assertEquals(210, StepsNudge.until(19 * 60 + 30, 23 * 60))
         assertEquals(270, StepsNudge.until(19 * 60 + 30, null))

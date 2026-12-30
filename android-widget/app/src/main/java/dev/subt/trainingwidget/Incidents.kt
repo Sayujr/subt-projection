@@ -40,7 +40,9 @@ object Incidents {
     class Data(val from: LocalDate, val to: LocalDate, val blocks: List<Block>, val homes: Boolean = false)
 
     /** [count] reports within [NEAR_M]; [covered] the part of the route the data covers (0..1); [worstM] metres along it where most are. */
-    class Near(val count: Int, val covered: Double, val worstM: Double?, val from: LocalDate, val to: LocalDate, val homes: Boolean = false)
+    class Near(val count: Int, val covered: Double, val worstM: Double?, val from: LocalDate, val to: LocalDate, val homes: Boolean = false,
+               /** The line starts where you stay (the way to the path is counted too), so [worstM] is from your start. */
+               val door: Boolean = false)
 
     /** The map squares a route touches (south-west corners in steps of [TILE]), or none outside the city or for a very large area. */
     fun tiles(line: List<LL>): List<Pair<Int, Int>> {
@@ -98,7 +100,7 @@ object Incidents {
     fun join(l: List<Data>): Data? = if (l.isEmpty()) null else Data(l.minOf { it.from }, l.maxOf { it.to }, l.flatMap { it.blocks }, l.any { it.homes })
 
     /** The reports along [line], each block once, however often the route passes it. */
-    fun near(d: Data, line: List<LL>): Near? {
+    fun near(d: Data, line: List<LL>, door: Boolean = false): Near? {
         if (line.isEmpty()) return null
         val p = RGeo.Proj(line[0].lat, line[0].lon)
         val pts = ArrayList<DoubleArray>()   // x, y, metres along
@@ -122,7 +124,7 @@ object Incidents {
             by.merge((q[2] / 400.0).toInt(), b.dark, Int::plus)
         }
         val worst = by.maxByOrNull { it.value }?.takeIf { sum >= 3 && it.value * 2 >= sum }?.let { it.key * 400.0 + 200.0 }
-        return Near(sum, hit.toDouble() / pts.size, worst, d.from, d.to, d.homes)
+        return Near(sum, hit.toDouble() / pts.size, worst, d.from, d.to, d.homes, door)
     }
 
     private fun day(d: LocalDate) = d.format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH))
@@ -133,7 +135,7 @@ object Incidents {
         val part = if (n.covered < 0.9) " Part of the route has no data." else ""
         val when_ = "${day(n.from)} to ${day(n.to)}, 18:00–06:00"
         if (n.count == 0) return "No robberies or serious assaults reported within a block after dark ($when_). That doesn't make it safe.$part" to false
-        val most = n.worstM?.let { " Most are around ${RGeo.miKm(it)} along the path." } ?: ""
+        val most = n.worstM?.let { " Most are around ${RGeo.miKm(it)} ${if (n.door) "from your start" else "along the path"}." } ?: ""
         val homes = if (n.homes) " Includes ones inside homes: this city doesn't say which." else ""
         return "${n.count} ${if (n.count == 1) "robbery or serious assault" else "robberies or serious assaults"} reported within a block after dark ($when_).$most$homes$part" to true
     }
@@ -157,13 +159,19 @@ object Incidents {
         }
     }) }
 
+    /** The whole run: the way from where you stay to the path (run or walked; not a drive) and the path, and whether it starts at your stay. */
+    fun whole(pk: RouteFinder.Pick): Pair<List<LL>, Boolean> {
+        val there = pk.access.path.takeIf { pk.access.mode != RouteFinder.Mode.DRIVE && it.size >= 2 }
+        return if (there == null) pk.trail to false else (there + pk.trail) to true
+    }
+
     /** Everything known about a pick: [failed] when the reading failed. */
     class Found(val near: Map<String, Near>, val failed: Boolean = false)
 
     fun forPicks(ctx: Context, picks: List<RouteFinder.Pick>): Found {
         val m = HashMap<String, Near>()
         var bad = false
-        for (pk in picks) runCatching { read(ctx, pk.trail)?.let { near(it, pk.trail) }?.let { m[pk.id] = it } }
+        for (pk in picks) runCatching { whole(pk).let { (l, door) -> read(ctx, l)?.let { near(it, l, door) } }?.let { m[pk.id] = it } }
             .onFailure { bad = true; DebugLog.log(null, "NET", "routes: incident data not read: ${it.javaClass.simpleName}") }
         return Found(m, bad)
     }
