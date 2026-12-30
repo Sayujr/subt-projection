@@ -22,6 +22,8 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         const val FORCE = "force"
         /** Set on refreshes the user asked for (they always run); everything else is background and sleeps in [QuietHours]. */
         const val USER = "user"
+        /** A refresh after a change made in the app (not one you asked for): may be a fast one right after a full one. */
+        const val LIGHT = "light"
 
         /**
          * One refresh at a time in this process (the hourly job, the widget / alarm refreshes and the user's own can be started together):
@@ -63,6 +65,7 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         val creds = Prefs.credentials(ctx)
         val user = inputData.getBoolean(USER, false)
         val force = inputData.getBoolean(FORCE, false)
+        val light = inputData.getBoolean(LIGHT, false)
         // A background refresh minutes after another (an alarm or a widget right after the hourly job): the data is fresh, so the network
         // part is skipped; Health Connect, the notifications and the widgets still run. Refreshes you start always run in full.
         val snap0 = if (user) null else runCatching { Prefs.snapshot(ctx) }.getOrNull()
@@ -72,7 +75,7 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
             DebugLog.decision(ctx, "worker: background refresh skipped the network (data ${(nowMs - (snap0?.fetchedAt ?: nowMs)) / 60_000} min old)")
             RefreshShared.start(null, fromDiskIfFresh = true)
             healthConnect(ctx, force)
-        } else network(ctx, creds, user, force)
+        } else network(ctx, creds, user, force, light)
         if (!skip) runCatching { Updater.check(ctx, force = force) }
         Prefs.setRefreshing(ctx, false)
         WidgetRenderer.renderAll(ctx)
@@ -111,7 +114,7 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
      * The network part: the snapshot (fast or full, [RefreshSplit]), then the other intervals.icu reads. The snapshot's activity and
      * calendar lists are shared with steps, walks, the long-run notice and the Stryd CP alert for the rest of this run ([RefreshShared]).
      */
-    private fun network(ctx: Context, creds: Credentials?, user: Boolean, force: Boolean) {
+    private fun network(ctx: Context, creds: Credentials?, user: Boolean, force: Boolean, light: Boolean = false) {
         DebugLog.decision(ctx, "worker: background refresh started (credentials ${if (creds != null) "set" else "missing"})")
         var newActivity = false
         if (creds != null) {
@@ -120,13 +123,13 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                 Prefs.buildHidden(ctx)   // originals a pending Build push replaced stay out of the planned totals
                 val kept = RefreshRawStore.load(ctx)
                 val nowMs = System.currentTimeMillis()
-                val wantFast = RefreshSplit.wantFast(user, kept?.day, kept?.fullAt, java.time.LocalDate.now().toString(), nowMs)
-                val r = IcuApi(creds).fetchSnapshotSplit(historyDays = history.toLong(), knownForms = Prefs.formCache(ctx), cached = kept, wantFast = wantFast)
+                val wantFast = RefreshSplit.wantFast(user, kept?.day, kept?.fullAt, java.time.LocalDate.now().toString(), nowMs, light)
+                val r = IcuApi(creds).fetchSnapshotSplit(historyDays = history.toLong(), knownForms = Prefs.formCache(ctx), cached = kept, wantFast = wantFast, fullCalendar = user)
                 Prefs.saveSnapshot(ctx, r.snapshot, history)
                 RefreshRawStore.save(ctx, r.raw)
                 RefreshShared.start(r.raw)
                 newActivity = r.newActivity
-                DebugLog.decision(ctx, "worker: snapshot ${if (r.fast) "fast (recent days only)" else "full"}${if (r.newActivity) ", new activity" else ""}")
+                DebugLog.decision(ctx, "worker: snapshot ${if (r.fast) (if (user) "fast (recent days and the whole calendar, after a change in the app)" else "fast (recent days only)") else "full"}${if (r.newActivity) ", new activity" else ""}")
             } catch (e: AuthException) {
                 DebugLog.error("worker refresh: API key rejected", e)
                 Prefs.setError(ctx, "check API key")
@@ -208,16 +211,20 @@ object Refresh {
         )
     }
 
-    /** [background] = started by the system on a schedule (alarm, widget update), not by the user: it sleeps in [QuietHours]. */
-    fun now(ctx: Context, replace: Boolean, background: Boolean = false) {
-        DebugLog.decision(ctx, "refresh asked by ${caller()}${if (background) " (background)" else ""}")
+    /**
+     * [background] = started by the system on a schedule (alarm, widget update), not by the user: it sleeps in [QuietHours].
+     * [asked] = you asked for it yourself (pull-down, the widget's refresh): always a full read. Any other refresh follows a change made in
+     * the app and may be a fast one right after a full one ([RefreshSplit.wantFast]).
+     */
+    fun now(ctx: Context, replace: Boolean, background: Boolean = false, asked: Boolean = false) {
+        DebugLog.decision(ctx, "refresh asked by ${caller()}${if (background) " (background)" else if (asked) " (you asked)" else ""}")
         if (background && !QuietHours.backgroundMayRun()) return
         if (background && WifiOnly.on(ctx)) { queueForWifi(ctx); return }
         WorkManager.getInstance(ctx).enqueueUniqueWork(
             NOW,
             if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<RefreshWorker>()
-                .setInputData(workDataOf(RefreshWorker.FORCE to replace, RefreshWorker.USER to !background))
+                .setInputData(workDataOf(RefreshWorker.FORCE to replace, RefreshWorker.USER to !background, RefreshWorker.LIGHT to (!background && !asked)))
                 .build(),
         )
     }

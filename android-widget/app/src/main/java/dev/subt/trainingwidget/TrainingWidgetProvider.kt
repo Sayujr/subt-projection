@@ -40,7 +40,7 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
         if (intent.action == ACTION_REFRESH) {
             Prefs.setRefreshing(ctx, true)
             WidgetRenderer.renderAll(ctx)
-            Refresh.now(ctx, replace = true)
+            Refresh.now(ctx, replace = true, asked = true)
             return
         }
         super.onReceive(ctx, intent)

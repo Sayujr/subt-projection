@@ -630,7 +630,7 @@ class MainActivity : Activity() {
         Prefs.saveWidget(this, WidgetRenderer.APP_ID, GraphStyle.AUTO, days)
         if (Prefs.historyNeeded(this) > Prefs.historyFetched(this)) {
             Prefs.setRefreshing(this, true)
-            Refresh.now(this, replace = true)
+            Refresh.now(this, replace = true, asked = true)
         }
         show()
     }

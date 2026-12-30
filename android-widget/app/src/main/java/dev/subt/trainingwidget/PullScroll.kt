@@ -82,7 +82,7 @@ object TodayRefresh {
     fun start(ctx: Context, pulled: Boolean) {
         pulledAt = if (pulled) System.currentTimeMillis() else 0L
         Prefs.setRefreshing(ctx, true)
-        Refresh.now(ctx, replace = true)
+        Refresh.now(ctx, replace = true, asked = true)
     }
 
     /** A failed update, as stored: no answer at all is "offline"; an answer that couldn't be used is "update failed". Pure. */

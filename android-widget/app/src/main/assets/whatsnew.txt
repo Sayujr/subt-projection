@@ -1,3 +1,4 @@
+- Battery and data: after you save, move or undo something, the app reads only recent days and the calendar when it read everything in the last 15 minutes. Pulling down still reads everything.
 - Routes, Safety: police reports are now counted for the whole run, from your door, when you run or walk to the path.
 - Travel, steps to 20k: the evening notice only goes out when 90 minutes of walking or less would get you there.
 - Fitness back after a trip: the line goes away 8 weeks after the trip's last day.

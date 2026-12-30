@@ -42,6 +42,10 @@ class RefreshSplitTest {
 
     @Test fun fastOnlyInTheBackgroundWithListsFromAFullRefreshToday() {
         assertTrue(RefreshSplit.wantFast(false, todayStr, now - 3 * 3600_000L, todayStr, now))
+        assertTrue("after a change in the app, 5 min after a full one: fast", RefreshSplit.wantFast(true, todayStr, now - 5 * 60_000L, todayStr, now, light = true))
+        assertFalse("16 min after: full", RefreshSplit.wantFast(true, todayStr, now - 16 * 60_000L, todayStr, now, light = true))
+        assertFalse("you pulled down: full", RefreshSplit.wantFast(true, todayStr, now - 5 * 60_000L, todayStr, now, light = false))
+        assertFalse("after a change, lists from yesterday: full", RefreshSplit.wantFast(true, d(1), now - 5 * 60_000L, todayStr, now, light = true))
         assertFalse("you asked: full", RefreshSplit.wantFast(true, todayStr, now - 3 * 3600_000L, todayStr, now))
         assertFalse("first refresh of the day: full", RefreshSplit.wantFast(false, d(1), now - 3 * 3600_000L, todayStr, now))
         assertFalse("nothing kept: full", RefreshSplit.wantFast(false, null, null, todayStr, now))

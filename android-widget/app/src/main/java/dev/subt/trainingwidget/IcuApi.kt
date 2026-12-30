@@ -36,12 +36,13 @@ class IcuApi(private val creds: Credentials) {
     /**
      * The snapshot, as [fetchSnapshot]. With [wantFast] and [cached] lists from a full refresh earlier today, only the recent part of the
      * wellness, activity and calendar lists is read and spliced into them ([RefreshSplit]); the power curve is taken from them. A new
-     * activity, or lists that don't cover what is needed now, make it a full refresh.
+     * activity, or lists that don't cover what is needed now, make it a full refresh. [fullCalendar]: the whole planned calendar is read
+     * even then (after a change made in the app, which may have moved a workout to any day).
      */
     fun fetchSnapshotSplit(
         today: LocalDate = LocalDate.now(), historyDays: Long = 42,
         knownForms: Map<String, Triple<Double, Double, Double>> = emptyMap(),
-        cached: RefreshSplit.Raw? = null, wantFast: Boolean = false,
+        cached: RefreshSplit.Raw? = null, wantFast: Boolean = false, fullCalendar: Boolean = false,
     ): SplitResult {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
         val todayStr = today.toString()
@@ -139,7 +140,7 @@ class IcuApi(private val creds: Credentials) {
         val evFrom = today.minusDays(56).toString()
         val evTo = fetchTo.plusDays(1).toString()
         val planned = { o: JSONObject -> val cat = o.optString("category"); cat == "WORKOUT" || cat.startsWith("RACE") }
-        val eventList: List<JSONObject> = if (fast && kept != null && RefreshSplit.covers(kept.evFrom, kept.evTo, evFrom, evTo)) {
+        val eventList: List<JSONObject> = if (fast && kept != null && !fullCalendar && RefreshSplit.covers(kept.evFrom, kept.evTo, evFrom, evTo)) {
             val ahead = today.plusDays(RefreshSplit.FAST_AHEAD)
             val fresh = getArray("/athlete/$ath/events", mapOf("oldest" to recentFrom.minusDays(1).toString(), "newest" to ahead.plusDays(1).toString()))
                 .objects().filter(planned)

@@ -15,7 +15,8 @@ import java.time.LocalDate
  * splices it into the kept lists ([splice]) and builds the snapshot from them with exactly the same code, so every screen gets the same
  * full structure as before.
  *
- * A refresh is full when: you asked for it (any refresh you start, and opening the app), there are no kept lists, they are from another
+ * A refresh is full when: you asked for it (pulling down, the widget's refresh, opening the app; a refresh after a change you made in the
+ * app too, unless a full one ran in the last [LIGHT_MS], and then it still reads the whole calendar), there are no kept lists, they are from another
  * day or over [FULL_MAX_MS] old, they don't cover what's needed now (a longer history, a later A race), or a new activity appeared.
  */
 object RefreshSplit {
@@ -27,6 +28,8 @@ object RefreshSplit {
     const val FULL_MAX_MS = 24 * 3600_000L
     /** A background refresh that finds the snapshot younger than this skips the network part. */
     const val FRESH_SKIP_MS = 15 * 60_000L
+    /** A refresh after something you did in the app is a fast one when a full refresh read everything less than this ago. */
+    const val LIGHT_MS = 15 * 60_000L
 
     /** Whether a background (not [user]) refresh skips the network: the snapshot is from today and under [FRESH_SKIP_MS] old. */
     fun skipNetwork(user: Boolean, fetchedAt: Long?, snapToday: String?, today: String, nowMs: Long): Boolean {
@@ -36,10 +39,12 @@ object RefreshSplit {
     }
 
     /** Whether this refresh may be a fast one: a background refresh with lists kept today by a full refresh under [FULL_MAX_MS] ago. */
-    fun wantFast(user: Boolean, rawDay: String?, rawFullAt: Long?, today: String, nowMs: Long): Boolean {
-        if (user || rawDay == null || rawFullAt == null) return false
+    fun wantFast(user: Boolean, rawDay: String?, rawFullAt: Long?, today: String, nowMs: Long, light: Boolean = false): Boolean {
+        if (rawDay == null || rawFullAt == null) return false
         if (rawDay != today) return false
         val age = nowMs - rawFullAt
+        // a refresh the app starts after something you did in it (a save, a move, an undo; not a pull-down): fast only right after a full one
+        if (user) return light && age in 0 until LIGHT_MS
         return age in 0 until FULL_MAX_MS
     }
 
