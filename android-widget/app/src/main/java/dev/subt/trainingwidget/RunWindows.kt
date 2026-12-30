@@ -136,6 +136,7 @@ object RunWindows {
         }).distinct()
         // the drive of a move day by road, asked once and kept (between the towns, never your exact stay)
         for (i in 0..6) runCatching { moveDrive(ctx, today.plusDays(i.toLong()), net = true) }
+        for (i in 0..6) runCatching { flightPre(ctx, today.plusDays(i.toLong()), net = true) }
         for ((la, lo) in need) {
             val id = locId(la, lo)
             val c = RwStore.cache(ctx, id)
@@ -189,7 +190,7 @@ object RunWindows {
     // ---------------------------------------------------------------- travel: the move-day split
 
     /** A move day's two sides: the split ([MoveSplit]) and each side's run-window settings (at its exact stay when set). */
-    class MoveParts(val split: MoveSplit.Split, val originSettings: RwSettings, val destSettings: RwSettings, val drive: HikeDrive?)
+    class MoveParts(val split: MoveSplit.Split, val originSettings: RwSettings, val destSettings: RwSettings, val drive: HikeDrive?, val flight: FlightDay.Pre? = null)
 
     private val driveMemo = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, HikeDrive>>()
 
@@ -213,6 +214,39 @@ object RunWindows {
         return HikeFinder.drive(ctx, a, b, net).also { driveMemo[key] = now to it }
     }
 
+    /**
+     * A flight day's time before the flight: the drive to the airport of the trip note ("from XXX") from the town you leave, by road with your
+     * OpenRouteService key, else about. Without an airport in the note, or from home, a round guess; home's place is never sent.
+     */
+    fun flightPre(ctx: Context, date: LocalDate, net: Boolean = false): FlightDay.Pre? {
+        val t = TravelStore.trip(ctx) ?: return null
+        val to = t.moveDest(date)?.takeIf { it.kind == Travel.Kind.FLIGHT } ?: return null
+        val ap = Airports.of(to.airport) ?: return FlightDay.Pre(to.airport, FlightDay.DRIVE_DEFAULT, true)
+        val o = t.originOn(date)
+        if (o == null) {
+            val h = RwStore.loadHome(ctx)
+            val d = Hikes.about(LL(h.lat ?: return FlightDay.Pre(to.airport, FlightDay.DRIVE_DEFAULT, true), h.lon ?: return FlightDay.Pre(to.airport, FlightDay.DRIVE_DEFAULT, true)), ap)
+            return FlightDay.Pre(to.airport, d.minutes, true)
+        }
+        val a = LL(o.lat ?: return FlightDay.Pre(to.airport, FlightDay.DRIVE_DEFAULT, true), o.lon ?: return FlightDay.Pre(to.airport, FlightDay.DRIVE_DEFAULT, true))
+        val key = "${a.lat},${a.lon},${ap.lat},${ap.lon}"
+        val now = System.currentTimeMillis()
+        val d = driveMemo[key]?.takeIf { (at, d) -> !d.about || (!net && now - at in 0..60_000L) }?.second
+            ?: HikeFinder.drive(ctx, a, ap, net).also { driveMemo[key] = now to it }
+        return FlightDay.Pre(to.airport, d.minutes, d.about)
+    }
+
+    /** "✈ 21:00 from SFO · be there 19:00 · leave by 18:10 · run done by 16:40 · start your 1h12 by 15:28" on a day you fly (before the flight); else null. */
+    fun flightLine(ctx: Context, date: LocalDate): String? = runCatching {
+        val t = TravelStore.trip(ctx) ?: return@runCatching null
+        if (!TravelStore.isTravelDay(ctx, date)) return@runCatching null
+        val pre = flightPre(ctx, date) ?: return@runCatching null
+        val dep = Travel.minuteOf(t.moveDest(date)?.depart) ?: return@runCatching null
+        if (date == LocalDate.now() && java.time.LocalTime.now().let { it.hour * 60 + it.minute } >= dep) return@runCatching null
+        val run = Weather.runOf(runCatching { weekRuns(ctx) }.getOrDefault(emptyList()), date.toString())
+        FlightDay.line(dep, pre, run.minutes.takeIf { run.planned && !run.done })
+    }.getOrNull()
+
     /** The destination of a move day, at its exact place when one is set; null when [date] is not a move day. */
     private fun moveDest(ctx: Context, date: LocalDate): Travel.Stop? {
         val t = TravelStore.trip(ctx) ?: return null
@@ -224,12 +258,13 @@ object RunWindows {
     private fun moveParts(ctx: Context, trip: Travel.Trip, date: LocalDate): MoveParts? {
         val dest = moveDest(ctx, date) ?: return null
         val drive = runCatching { moveDrive(ctx, date) }.getOrNull()
-        val sp = MoveSplit.of(trip, date, TravelStore.homeZone(ctx), driveMin = drive?.minutes ?: 0) ?: return null
+        val flight = runCatching { flightPre(ctx, date) }.getOrNull()
+        val sp = MoveSplit.of(trip, date, TravelStore.homeZone(ctx), driveMin = drive?.minutes ?: 0, preMin = flight?.total ?: 0) ?: return null
         val home = RwStore.loadHome(ctx)
         val origin = sp.origin.stop?.takeIf { it.located }?.let { TravelStore.placed(ctx, it, date) }
         // the origin by name, not "today's place": that is the destination once you've left
         val os = if (origin != null) TravelStore.overlayStop(home, origin) else if (TravelStore.rawStopFor(ctx, date) == null) RwStore.loadFor(ctx, date) else home
-        return MoveParts(sp, os.copy(heatBlocks = false), TravelStore.overlayStop(home, dest), drive)
+        return MoveParts(sp, os.copy(heatBlocks = false), TravelStore.overlayStop(home, dest), drive, flight)
     }
 
     /** One side's plan: that place's forecast, in that side's time zone, cut to its hours (before leaving / after arriving). */
@@ -263,7 +298,7 @@ object RunWindows {
         val os = TravelStore.travelHours(mv.originSettings); val ds = TravelStore.travelHours(mv.destSettings)
         return MoveCard(date, trip, TravelStore.homeZone(ctx), mv.drive?.minutes ?: 0, mv.drive?.about ?: true, TravelStore.noteId(ctx) != null,
             wholePlan(ctx, date, os, mv.split.origin.zone, s, d, week, run, now), wholePlan(ctx, date, ds, mv.split.dest.zone, s, d, week, run, now),
-            os, ds, now) { BusyStore.apply(ctx, it, now) }
+            os, ds, now, mv.flight) { BusyStore.apply(ctx, it, now) }
     }
 
     /** Both sides of a move day, each with its own plan; null when [date] is not a move day (or no forecast is cached). */

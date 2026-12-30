@@ -16,6 +16,8 @@ class MoveCard(
     private val originFull: Weather.DayPlan, private val destFull: Weather.DayPlan,
     val originS: RwSettings, val destS: RwSettings,
     val nowSec: Long?,
+    /** A flight day: getting ready, the drive to the airport and the time there ([FlightDay]); null on a drive. */
+    val flight: FlightDay.Pre? = null,
     /** Your busy times, cut from a plan. */
     private val busy: (Weather.DayPlan) -> Weather.DayPlan = { it },
 ) {
@@ -43,7 +45,7 @@ class MoveCard(
     val movable: Boolean get() = road && sameClock && !plan.left && !trip.staying(date) && lo() < HI
 
     private fun cut(min: Int?): View? {
-        val sp = MoveSplit.of(trip, date, homeZone, driveMin = driveMin, departAt = min) ?: return null
+        val sp = MoveSplit.of(trip, date, homeZone, driveMin = driveMin, departAt = min, preMin = flight?.total ?: 0) ?: return null
         fun part(p: Weather.DayPlan, part: MoveSplit.Part) =
             busy(runCatching { BusyTimes.trimPlan(p, MoveSplit.cutsOf(part), BusyTimes.Buffers(0, 0), part.zone, nowSec) }.getOrDefault(p))
         return View(sp, part(originFull, sp.origin), part(destFull, sp.dest), MoveSplit.destNow(sp, nowSec))
@@ -71,6 +73,7 @@ class MoveCard(
             v.left -> "$destName · left $originName $t"
             v.departMin != planMin -> "If you leave $originName at $t · plan ${BusyTimes.hhmm(planMin)}"
             leg?.depart == null -> "$originName until $t (no leaving time in your trip)"
+            flight != null -> "$originName · " + FlightDay.line(v.departMin, flight, null)
             else -> "$originName until $t"
         }
     }

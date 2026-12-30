@@ -14,6 +14,7 @@ object StepsStore {
     private const val K_FULL_AT = "full_at"
     private const val K_SYNCED_AT = "synced_at"
     private const val K_COUNT_AT = "count_at"
+    private const val K_SEEN = "seen_counts"
     private const val HISTORY_YEARS = 6L
     private const val K_RUNS = "run_days"
     private const val K_COUNT_RUN = "count_run_day"
@@ -61,13 +62,33 @@ object StepsStore {
 
     fun today(ctx: Context): Int? = all(ctx)[LocalDate.now()]
 
+    /** When any of the last three days' step counts last changed in intervals.icu: about when the watch last synced. Null = not known. */
+    fun lastChange(ctx: Context): java.time.LocalDateTime? = runCatching {
+        val o = JSONObject(sp(ctx).getString(K_SEEN, null) ?: return null)
+        o.keys().asSequence().mapNotNull { o.optString(it).substringAfter('|', "").toLongOrNull() }.maxOrNull()
+            ?.let { java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(it), java.time.ZoneId.systemDefault()) }
+    }.getOrNull()
+
+    /** "I missed the run": the "Watch not synced?" question isn't asked again for this planned run. */
+    fun sure(ctx: Context, eventId: Long): Boolean = sp(ctx).getBoolean("sure_$eventId", false)
+    fun setSure(ctx: Context, eventId: Long) = sp(ctx).edit().putBoolean("sure_$eventId", true).apply()
+
     /** When today's count was last read from intervals.icu (0 = never): a walk is only added on its own from a fresh count. */
     fun syncedAt(ctx: Context): Long = sp(ctx).getLong(K_SYNCED_AT, 0L)
 
     /** Notes when today's count last changed: intervals.icu's own time for the day, kept while the count stays the same. */
     private fun noteCount(ctx: Context, today: LocalDate, date: String, steps: Int, updated: String) {
-        if (date != today.toString()) return
         val at = runCatching { java.time.OffsetDateTime.parse(updated).toInstant().toEpochMilli() }.getOrNull() ?: return
+        // the last three days' counts and when each last changed: together they say when the watch last synced ([lastChange])
+        if (date >= today.minusDays(2).toString() && date <= today.toString()) runCatching {
+            val o = JSONObject(sp(ctx).getString(K_SEEN, null) ?: "{}")
+            if (o.optString(date).substringBefore('|') != steps.toString()) {
+                o.put(date, "$steps|$at")
+                for (k in o.keys().asSequence().toList()) if (k < today.minusDays(2).toString()) o.remove(k)
+                sp(ctx).edit().putString(K_SEEN, o.toString()).apply()
+            }
+        }
+        if (date != today.toString()) return
         val was = sp(ctx).getString(K_COUNT_AT, null)
         if (was == null || !was.startsWith("$date|$steps|")) sp(ctx).edit().putString(K_COUNT_AT, "$date|$steps|$at").apply()
     }

@@ -86,6 +86,10 @@ object TravelStore {
     fun setBuildOut(ctx: Context, d: Int) = sp(ctx).edit().putInt(K_OUT, d).apply()
 
     /** The day you confirmed you're home (travel ended the day before), or null. */
+    /** The trip wrap-up card ([TripWrap]) waiting for "Got it"; null = none. */
+    fun wrap(ctx: Context): String? = sp(ctx).getString("wrap", null)
+    fun setWrap(ctx: Context, s: String?) = sp(ctx).edit().apply { if (s == null) remove("wrap") else putString("wrap", s) }.apply()
+
     fun homeOn(ctx: Context): LocalDate? = sp(ctx).getString(K_HOME, null)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 
     fun phase(ctx: Context, d: LocalDate = LocalDate.now()): TravelPhases.Info =
@@ -379,6 +383,7 @@ object TravelStore {
      */
     fun confirmHome(ctx: Context) {
         val t = trip(ctx)
+        if (t != null && t.stops.isNotEmpty() && homeOn(ctx) == null) TripWrap.make(ctx, t)   // the wrap-up card, once
         val day = if (t != null) TravelPhases.homeDay(t, LocalDate.now()) else LocalDate.now()
         ignoreCurrentNote(ctx)
         sp(ctx).edit().putString(K_HOME, day.toString()).putLong(K_FOCUS_OFF, 0L).apply()

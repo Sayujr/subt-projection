@@ -1474,6 +1474,8 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         if (move != null) MoveCardUi(a, move, shade, { l, q -> windowTop(l, q, s, zone, today) }, onChange).add(c)
         else {
             windowTop(c, p, s, zone, today)
+            // a day you fly: when to be at the airport, when to leave, and the latest the run can end
+            RunWindows.flightLine(a, p.date)?.let { t -> c.addView(TextView(a).apply { text = t; setTextColor(0xFFC9CED8.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f); setPadding(0, dp(4), 0, 0) }) }
             // travel: the compact chart (05–23, rain and windows boxed) with the window row and the top route's shade row; links come later
             val chart = if (compact) RwUi.compactChart(a, p, s, today, shade) else RwUi.chart(a, p, s, today)
             c.addView(chart, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })

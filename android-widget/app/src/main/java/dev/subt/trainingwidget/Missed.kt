@@ -51,6 +51,10 @@ object MissedRules {
      * The first day from [from] (three days on at most) where it can go: never next to another hard session or a race; a long run not onto
      * another long run. Null when there is none ("Other day" still lists all seven).
      */
+    /** The watch may not have synced since the run could have happened: its step counts last changed before [SYNC_BY] on the run's day. */
+    const val SYNC_BY = 20
+    fun notSynced(lastChange: java.time.LocalDateTime?, runDay: LocalDate): Boolean = lastChange != null && lastChange.isBefore(runDay.atTime(SYNC_BY, 0))
+
     fun target(missed: Swaps.Kind, from: LocalDate, plan: (LocalDate) -> List<Workout>, kind: (Workout) -> Swaps.Kind): LocalDate? =
         (0L..3L).map { from.plusDays(it) }.firstOrNull { d ->
             plan(d).filter { isRun(it) || it.status == WorkoutStatus.RACE }.none { w -> w.status == WorkoutStatus.RACE || kind(w).let { hard(it) || (missed == Swaps.Kind.LONG && it == Swaps.Kind.LONG) } }
@@ -156,7 +160,26 @@ object Missed {
         ask(a)?.let { askCard(a, col, it, today, onChange) }
         val week = RunWindows.weekRuns(a)
         val items = MissedRules.find(week + lastWeek(a, today, onChange), today, todayGone(a), { SwapFlow.kindOf(it) }) { hidden(a, it) }
-        for (i in items.take(2)) one(a, col, i, week, today, onChange)
+        val last = runCatching { StepsStore.lastChange(a) }.getOrNull()
+        for (i in items.take(2)) {
+            val id = i.w.eventId
+            // no run, and no new step count since before the run could have been: ask first, the run may only be waiting on the watch
+            if (id != null && MissedRules.notSynced(last, i.date) && !StepsStore.sure(a, id)) syncCard(a, col, i, last!!, today, onChange)
+            else one(a, col, i, week, today, onChange)
+        }
+    }
+
+    private fun syncCard(a: Activity, col: LinearLayout, i: MissedRules.Item, last: java.time.LocalDateTime, today: LocalDate, onChange: () -> Unit) {
+        val (ui, c) = box(a, col)
+        val day = if (last.toLocalDate() == today) "" else Gym.dayLabel(last.toLocalDate()) + " "
+        ui.text(c, "WATCH NOT SYNCED?", 11.5f, GymColors.WARN, bold = true).letterSpacing = 0.08f
+        ui.text(c, i.w.name, 18f, GymColors.TEXT, bold = true, top = 2)
+        ui.text(c, "No run for ${MissedRules.word(i.date, today)} yet, and your steps last changed $day${last.toLocalTime().let { "%02d:%02d".format(it.hour, it.minute) }}.", 14f, GymColors.TEXT, top = 4)
+        ui.text(c, "If you ran, sync in Garmin Connect first.", 13f, GymColors.DIM, top = 4)
+        buttons(ui, c, listOf(
+            Btn("I synced, refresh", true) { TodayRefresh.start(a.applicationContext, pulled = true); onChange() },
+            Btn("I missed the run", false) { i.w.eventId?.let { StepsStore.setSure(a, it) }; onChange() },
+        ))
     }
 
     private fun box(a: Activity, col: LinearLayout): Pair<GymUi, LinearLayout> {

@@ -10,7 +10,8 @@ import java.time.temporal.ChronoUnit
  * (build-in before it, the travel days, build-out after it). Stored on the device only ([TravelStore]); never in the repo.
  *
  * Itinerary lines (one stop per line, from an intervals.icu NOTE named "Travel itinerary" or pasted / shared into the app):
- *   `YYYY-MM-DD[..YYYY-MM-DD] [flight|road] <City, ST> [family|hotel] [depart HH:MM] [arrive HH:MM] [@ exact address]`
+ *   `YYYY-MM-DD[..YYYY-MM-DD] [flight|road] <City, ST> [family|hotel] [depart HH:MM] [arrive HH:MM] [from XXX] [@ exact address]`
+ *   ("from XXX": a flight's airport code)
  * Blank lines and lines starting with # are skipped; a line that can't be read is reported, never guessed.
  */
 object Travel {
@@ -23,12 +24,14 @@ object Travel {
         val lat: Double? = null, val lon: Double? = null, val zone: String? = null,
         /** The stay's street address, when the line ends with "@ …" ([NoteStay]). Never logged. */
         val address: String? = null,
+        /** A flight's airport, the line's "from XXX" (three capital letters); for the drive to it ([FlightDay]). */
+        val airport: String? = null,
     ) {
         fun contains(d: LocalDate) = !d.isBefore(from) && !d.isAfter(to)
         val located get() = lat != null && lon != null
 
         fun toJson(): JSONObject = JSONObject().put("f", from.toString()).put("t", to.toString()).put("c", city).put("k", kind.name)
-            .putOpt("dp", depart).putOpt("ar", arrive).putOpt("la", lat).putOpt("lo", lon).putOpt("z", zone).putOpt("ad", address)
+            .putOpt("dp", depart).putOpt("ar", arrive).putOpt("la", lat).putOpt("lo", lon).putOpt("z", zone).putOpt("ad", address).putOpt("ap", airport)
 
         companion object {
             fun fromJson(o: JSONObject): Stop? = runCatching {
@@ -37,7 +40,7 @@ object Travel {
                     o.optString("dp").ifBlank { null }, o.optString("ar").ifBlank { null },
                     if (o.has("la") && !o.isNull("la")) o.getDouble("la") else null,
                     if (o.has("lo") && !o.isNull("lo")) o.getDouble("lo") else null,
-                    o.optString("z").ifBlank { null }, o.optString("ad").ifBlank { null })
+                    o.optString("z").ifBlank { null }, o.optString("ad").ifBlank { null }, o.optString("ap").ifBlank { null })
             }.getOrNull()
         }
     }
@@ -118,7 +121,7 @@ object Travel {
                 at = t
                 var dep = r.road?.depart ?: r.to.depart; var arr = r.road?.arrive ?: r.to.arrive
                 if (last && mine != null) { dep = hhmm(t); if ((minuteOf(arr) ?: 0) <= t) arr = null }
-                Leg(r.from, r.to.copy(kind = r.road?.kind ?: Kind.ROAD, depart = dep, arrive = arr), t)
+                Leg(r.from, r.to.copy(kind = r.road?.kind ?: Kind.ROAD, depart = dep, arrive = arr, airport = r.road?.airport ?: r.to.airport), t)
             }
         }
 
@@ -181,6 +184,7 @@ object Travel {
 
     private val LINE = Regex("^(\\d{4}-\\d{2}-\\d{2})(?:\\s*\\.\\.\\s*(\\d{4}-\\d{2}-\\d{2}))?\\s+(.+)$")
     private val KEYWORD = Regex("\\b(family|hotel|depart|departs|arrive|arrives)\\b", RegexOption.IGNORE_CASE)
+    private val AIRPORT = Regex("\\bfrom\\s+([A-Z]{3})\\b")
     private val TIME = Regex("\\b(depart|departs|arrive|arrives)\\s+(\\d{1,2}):(\\d{2})\\b", RegexOption.IGNORE_CASE)
 
     /** Reads itinerary lines (see the object text). Ranges whose end is before their start, or longer than 120 days, are errors. */
@@ -203,6 +207,8 @@ object Travel {
                 kind = if (first == "flight") Kind.FLIGHT else Kind.ROAD
                 rest = rest.substringAfter(' ', "").trim()
             }
+            val airport = AIRPORT.find(rest)?.groupValues?.get(1)
+            if (airport != null) rest = AIRPORT.replace(rest, " ").replace(Regex("\\s{2,}"), " ").trim()
             val kw = KEYWORD.find(rest)
             val city = (if (kw == null) rest else rest.substring(0, kw.range.first)).trim().trimEnd(',', ';', '-', '·').trim()
             if (city.isEmpty()) { errors += whole; continue }
@@ -218,7 +224,7 @@ object Travel {
                 val hhmm = String.format(java.util.Locale.US, "%02d:%02d", h, mi)
                 if (t.groupValues[1].lowercase().startsWith("depart")) depart = hhmm else arrive = hhmm
             }
-            stops += Stop(from, to, city, kind, depart, arrive, address = address)
+            stops += Stop(from, to, city, kind, depart, arrive, address = address, airport = airport)
         }
         return Parsed(stops.sortedBy { it.from }, errors)
     }

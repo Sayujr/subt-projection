@@ -718,6 +718,7 @@ object TravelHome {
         panelText(a, panel, head, 16.5f, if (ok) GymColors.GOOD else GymColors.WARN, bold = true)
         // which place each window is for: "Town A 07:00–09:00 · Town B 17:00–20:00 (local)"
         runCatching { RunWindows.moveLine(a, today) }.getOrNull()?.let { panelText(a, panel, it, 13f, GymColors.DIM, topDp = 4) }
+        RunWindows.flightLine(a, today)?.let { panelText(a, panel, it, 13f, 0xFFC9CED8.toInt(), topDp = 4) }
 
         // the run, with the top route at the origin
         val todays = Prefs.snapshot(a)?.workouts.orEmpty()

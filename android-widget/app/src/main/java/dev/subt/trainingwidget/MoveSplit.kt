@@ -7,7 +7,7 @@ import java.time.ZoneId
  * Run windows on a move day, the pure part: before you leave they are at the origin (its place, forecast and time zone), after you arrive
  * at the destination (its place and forecast, in the destination's local time). Leaving is the line's "depart HH:MM", else 12:00, in the
  * origin's time. Arriving is "arrive HH:MM" in the destination's time; without it, the moment you leave, seen on the destination's clock.
- * No airport buffer. A drive without an arrival time takes as long as the map says (see [of]).
+ * A flight day keeps time for the airport ([FlightDay]). A drive without an arrival time takes as long as the map says (see [of]).
  */
 object MoveSplit {
     const val DEFAULT_DEPART = 12 * 60
@@ -29,10 +29,11 @@ object MoveSplit {
     /**
      * The split for [date] when it is a move day of [trip], else null. [homeZone] is the zone of home (and of a stop without one).
      * [dayFrom] / [dayTo]: the running hours of a travel day. [driveMin]: how long a drive without an arrival time takes. [departAt]: leave
-     * then instead (minutes, where you leave from); a noted arrival moves with it.
+     * then instead (minutes, where you leave from); a noted arrival moves with it. [preMin]: on a flight day the run is done this long before
+     * the flight ([FlightDay.Pre.total]), so the windows where you leave from end then.
      */
     fun of(trip: Travel.Trip, date: LocalDate, homeZone: ZoneId, dayFrom: Int = TravelStore.TRAVEL_FROM, dayTo: Int = TravelStore.TRAVEL_TO,
-           driveMin: Int = 0, departAt: Int? = null): Split? {
+           driveMin: Int = 0, departAt: Int? = null, preMin: Int = 0): Split? {
         if (!trip.isMoveDay(date)) return null
         val dest = trip.moveDest(date) ?: return null
         val origin = trip.originOn(date)
@@ -55,7 +56,7 @@ object MoveSplit {
             else -> arriveLocal.hour * 60 + arriveLocal.minute
         }
         return Split(date,
-            Part(origin, oz, dayFrom, minOf(dayTo, departMin)),
+            Part(origin, oz, dayFrom, minOf(dayTo, (departMin - if (dest.kind == Travel.Kind.FLIGHT) preMin.coerceAtLeast(0) else 0).coerceAtLeast(0))),
             Part(dest, dz, maxOf(dayFrom, arriveMin), dayTo),
             departSec, arriveSec)
     }

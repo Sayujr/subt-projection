@@ -40,6 +40,7 @@ object TravelUi {
         runCatching { stepsPill(a, ui, col) }.onFailure { DebugLog.error("steps pill", it) }
         runCatching { walksPill(a, ui, col, onChange) }.onFailure { DebugLog.error("walks from steps pill", it) }
         runCatching { homeAgainCard(a, ui, col, onChange) }.onFailure { DebugLog.error("home again card", it) }
+        runCatching { TripWrap.card(a, ui, col, onChange) }.onFailure { DebugLog.error("trip wrap-up card", it) }
         runCatching { offerCard(a, ui, col, onChange) }.onFailure { DebugLog.error("itinerary offer card", it) }
         runCatching { homeByLocation(a, onChange) }.onFailure { DebugLog.error("home by location", it) }
     }
