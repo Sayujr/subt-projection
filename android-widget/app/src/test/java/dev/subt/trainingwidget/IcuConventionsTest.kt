@@ -82,9 +82,9 @@ class IcuConventionsTest {
     @Test fun snapshotKeepsTheSettingTheWeekLoadsAndIntervalsRampAndEftp() {
         val t = LocalDate.now()
         val days = listOf(Day(t.minusDays(1).toString(), 56.0, 57.0), Day(t.toString(), 50.0, 48.0, load = 31.5, rampRate = 1.2244, runEftp = 341.789))
-        val s = Snapshot(1L, t.toString(), days, emptyList(), formPercent = true, weekLoads = mapOf("2026-11-30" to 415))
+        val s = Snapshot(1L, t.toString(), days, emptyList(), formPercent = true, weekLoads = mapOf("2026-11-30" to 419))
         val back = Snapshot.fromJson(s.toJson())!!
-        assertTrue(back.formPercent); assertEquals(mapOf("2026-11-30" to 415), back.weekLoads)
+        assertTrue(back.formPercent); assertEquals(mapOf("2026-11-30" to 419), back.weekLoads)
         assertTrue("reading a snapshot switches the unit", FormCalc.percent)
         assertEquals(1.2244, back.days.last().rampRate!!, 1e-9); assertEquals(341.789, back.days.last().runEftp!!, 1e-9)
         assertNull(back.days.first().rampRate)
@@ -117,7 +117,7 @@ class IcuConventionsTest {
     @Test fun streakLoadIndexIsVersionedSoPastWeeksAreJudgedAgain() {
         ctx.getSharedPreferences("training_widget", Context.MODE_PRIVATE).edit().putString("load_index", """{"a":{"2026-11-30":1},"p":{}}""").commit()
         assertNull("the old activity-sum index is not read any more", Prefs.loadIndex(ctx))
-        Prefs.saveLoadIndex(ctx, mapOf("2026-11-30" to 415), mapOf("2026-12-01" to 70))
+        Prefs.saveLoadIndex(ctx, mapOf("2026-11-30" to 419), mapOf("2026-12-01" to 70))
         assertEquals(419, Prefs.loadIndex(ctx)!!.first["2026-11-30"])
     }
 
@@ -130,7 +130,7 @@ class IcuConventionsTest {
         assertEquals((c - a) / c * 100, FitnessPlan.formAfterWeek(50.0, 50.0, 0.0), 1e-9)
     }
 
-    // ---- Load and time: intervals.icu's own totals (its week row 30 Nov - 6 Dec: Load 415, 10h48m)
+    // ---- Load and time: intervals.icu's own totals (a made-up week)
 
     private fun w(d: String, name: String, secs: Int, load: Int, id: String?) =
         Workout(name, if (id != null && GymLink.isStravaId(id)) "" else "Run", secs, load, 0.0, WorkoutStatus.DONE, date = d, activityId = id)
