@@ -235,6 +235,37 @@ class NavRunTest {
         assertEquals(200.0, st.targetM!!, 5.0)
     }
 
+    // ---------------------------------------------------------------- loops
+
+    /** A 2 km square loop, back to its first point. */
+    private fun square(): List<NavGpx.Pt> {
+        val p = ArrayList<NavGpx.Pt>()
+        for (i in 0..50) p += pt(i * 10.0, 0.0); for (i in 1..50) p += pt(500.0, i * 10.0)
+        for (i in 49 downTo 0) p += pt(i * 10.0, 500.0); for (i in 49 downTo 0) p += pt(0.0, i * 10.0)
+        return p
+    }
+
+    @Test fun aLoopDoesNotEndAtItsStart() {
+        val line = NavLine(square())
+        assertTrue(line.isLoop()); assertFalse(NavLine(outBack()).isLoop()); assertFalse(NavLine(lRoute()).isLoop())
+        val tr = NavTracker(line, emptyList(), null, line.total, emptyList(), null, 3.0, 0L)
+        val said = ArrayList<Pair<Double, String>>()
+        var t = 0L
+        fun go(x: Double, y: Double) { val (st, say) = tr.update(lat(y), lon(x), 5f, t, null); say.forEach { said += st.doneM to it }; t += 1000 }
+        // waiting at the start, the first fixes 60 m off on the side the loop comes back on
+        for (i in 0..20) go(-60.0 + i, 20.0)
+        for (i in 0..20) go(-40.0 + 2 * i, 20.0 - i)
+        assertFalse(said.any { it.second.startsWith("End of route") })
+        assertTrue("near the start: ${tr.last!!.alongM}", tr.last!!.alongM < 200)
+        var a = 0.0
+        while (a < line.total * 0.9) { val p = line.llAt(a); val (st, say) = tr.update(p.lat, p.lon, 5f, t, null); say.forEach { said += st.doneM to it }; a += 3; t += 1000 }
+        assertFalse(said.any { it.second.startsWith("End of route") })
+        assertEquals(line.total * 0.9, tr.last!!.alongM, 40.0)
+        while (a <= line.total) { val p = line.llAt(a); val (st, say) = tr.update(p.lat, p.lon, 5f, t, null); say.forEach { said += st.doneM to it }; a += 3; t += 1000 }
+        assertEquals("ends once, at the end", 1, said.count { it.second.startsWith("End of route") })
+        assertTrue(said.single { it.second.startsWith("End of route") }.first > line.total * 0.9)
+    }
+
     // ---------------------------------------------------------------- time-based turnaround
 
     @Test fun timeTurnaroundFlat() {

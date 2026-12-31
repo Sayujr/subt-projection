@@ -163,9 +163,9 @@ class NavLine(val pts: List<NavGpx.Pt>) {
     /**
      * Nearest point on the line. With a [hint] (the last place along), segments from [behind] before it to [ahead] after it are searched
      * first; where the route runs over itself (out-and-back), near-equal matches go to the one just ahead of the hint, never back to the
-     * other half. Without a hint, or when nothing in the window is close, the whole line is searched.
+     * other half. Without a hint, or when nothing in the window is close, the whole line is searched, up to [until].
      */
-    fun locate(lat: Double, lon: Double, hint: Double?, ahead: Double = 300.0, behind: Double = 80.0): Fix {
+    fun locate(lat: Double, lon: Double, hint: Double?, ahead: Double = 300.0, behind: Double = 80.0, until: Double = total): Fix {
         val qx = proj.x(lon); val qy = proj.y(lat)
         if (n < 2) return Fix(0.0, sqrt(qx * qx + qy * qy), x[0], y[0])
         fun pick(range: IntRange): Fix? {
@@ -178,15 +178,19 @@ class NavLine(val pts: List<NavGpx.Pt>) {
             // then the nearest point on that pass
             return fixes.filter { abs(it.along - chosen.along) <= 50.0 }.minByOrNull { it.off } ?: chosen
         }
+        val end = min(n - 2, seg(until))
         if (hint != null) {
-            val lo = seg(hint - behind); val hi = min(n - 2, seg(hint + ahead))
+            val lo = seg(hint - behind); val hi = min(end, seg(hint + ahead)).coerceAtLeast(lo)
             val local = pick(lo..hi)
             if (local != null && local.off <= 40.0) return local
-            val global = pick(0..n - 2)!!
+            val global = pick(0..end)!!
             return if (local == null || global.off < local.off - 10.0) global else local
         }
-        return pick(0..n - 2)!!
+        return pick(0..end)!!
     }
+
+    /** The route ends where it starts without running back over itself: a loop, or a loop on a stem. */
+    fun isLoop(): Boolean = n >= 4 && total >= 400 && !isOutAndBack() && RGeo.dist(pts.first().lat, pts.first().lon, pts.last().lat, pts.last().lon) <= 150
 
     /** The route ends near where it starts and runs back over itself (an out-and-back). */
     fun isOutAndBack(): Boolean {

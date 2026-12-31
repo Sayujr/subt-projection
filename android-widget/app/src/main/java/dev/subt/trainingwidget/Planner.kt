@@ -191,6 +191,12 @@ object Planner {
     /** The day of and the day before a race or a test: left alone. */
     private fun guarded(d: Data): Set<LocalDate> = tests(d).flatMap { listOf(it, it.minusDays(1)) }.toSet()
 
+    /** Race and test days, and the day before each. */
+    fun guardDays(d: Data): Set<LocalDate> = guarded(d)
+
+    /** The race or test that makes [day] a day to leave alone: that day's or the next day's. */
+    fun guardReason(d: Data, day: LocalDate): Ev? = d.events.filter { (it.race || TEST.containsMatchIn(it.name)) && (it.date == day || it.date == day.plusDays(1)) }.minByOrNull { it.date }
+
     /** Days that have a double in [events]. */
     fun doubled(events: List<Ev>, today: LocalDate): Set<LocalDate> =
         Doubles.days(events.filter { it.isRun && !it.race }.map { Doubles.Run(it.date, it.name, it.seconds, it.paired || !it.date.isBefore(today)) })
@@ -318,6 +324,42 @@ object Planner {
     fun minutesPerWeek(changes: List<Change>, weeks: Int): Map<Tool, Int> =
         changes.groupBy { it.tool }.mapValues { (_, cs) -> (cs.sumOf { it.minutesDelta }.toDouble() / weeks.coerceAtLeast(1)).roundToInt() }
 
+    // ------------------------------------------------------------------ your limits, week by week
+
+    /** What you want a week to stay under: Fitness gained in the week, and the lowest Form. They only warn. */
+    data class Limits(val ramp: Double = 2.0, val form: Double = -30.0)
+
+    /** A Monday to Sunday week of a projection. [gain] is Fitness on its Sunday less the Sunday before: intervals.icu's ramp rate on that day. */
+    class Week(val end: LocalDate, val gain: Double, val load: Double, val lowForm: Double?, val overRamp: Boolean, val overForm: Boolean) {
+        val over: Boolean get() = overRamp || overForm
+    }
+
+    /** Compared as shown (one decimal), so "+2.0" is not over a limit of +2.0. */
+    fun overRamp(gain: Double?, l: Limits): Boolean = gain != null && Math.round(gain * 10) > Math.round(l.ramp * 10)
+    fun overForm(form: Double?, l: Limits): Boolean = form != null && form.roundToInt() < l.form.roundToInt()
+
+    /** Each week from this one to [until]. */
+    fun weeks(d: Data, s: Series, changes: List<Change>, l: Limits, until: LocalDate): List<Week> {
+        val extra = HashMap<LocalDate, Double>()
+        for (c in changes) extra[c.date] = (extra[c.date] ?: 0.0) + c.loadDelta * LoadFactors.of(c.type, d.factors).ctl
+        val out = ArrayList<Week>()
+        var sun = d.today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
+        while (!sun.isAfter(until)) {
+            val end = s.ctlOn(sun) ?: break
+            val before = s.ctlOn(sun.minusDays(7)) ?: d.byDate[sun.minusDays(7)]?.ctl
+            if (before != null) {
+                val days = (0L..6L).map { sun.minusDays(it) }
+                val low = days.mapNotNull { s.formOn(it) }.minOrNull()
+                out += Week(sun, end - before, days.sumOf { (d.byDate[it]?.fit ?: 0.0) + (extra[it] ?: 0.0) }, low, overRamp(end - before, l), overForm(low, l))
+            }
+            sun = sun.plusWeeks(1)
+        }
+        return out
+    }
+
+    /** Names one change, so a tick stays with it when the page is drawn again. */
+    fun key(c: Change): String = c.tool.key + "|" + c.date + "|" + when (c) { is Change.Swap -> c.ev.id; is Change.Resize -> c.ev.id; is Change.Add -> c.name; is Change.Slip -> "slip" }
+
     // ------------------------------------------------------------------ the dip, and the line without it
 
     /** [before] is Fitness the day before the dip began. [line] is Fitness day by day had the dip not happened, from [start] on. */
@@ -379,8 +421,9 @@ object Planner {
         val estimate: Boolean get() = changes.any { it.estimate }
     }
 
-    fun result(d: Data, sc: Scenario?, dip: Dip?): Result? {
-        val ch = if (sc == null) emptyList() else changes(d, sc)
+    /** [keep]: the changes to count (the ones ticked on the review page). */
+    fun result(d: Data, sc: Scenario?, dip: Dip?, keep: (Change) -> Boolean = { true }): Result? {
+        val ch = if (sc == null) emptyList() else changes(d, sc).filter(keep)
         val s = project(d, ch) ?: return null
         val horizon = if (sc == null) d.last else window(d, sc).second
         val back = dip?.let { dp -> s.dates.indices.firstOrNull { Math.round(s.ctl[it] * 10) / 10.0 >= Math.round(dp.before * 10) / 10.0 }?.let { s.dates[it] } }

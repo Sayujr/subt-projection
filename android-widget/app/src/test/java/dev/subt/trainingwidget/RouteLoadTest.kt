@@ -116,5 +116,11 @@ class RouteLoadTest {
         assertEquals("shaded from 15:00", RouteFinder.shadeSpan((6..18).associateWith { if (it >= 15) 0.7 else 0.2 }))
         assertEquals("shaded all day", RouteFinder.shadeSpan((6..18).associateWith { 0.9 }))
         assertNull(RouteFinder.shadeSpan(null))
+        // before sunrise is not shade: 06 all dark, 07 mostly, 08 a fifth
+        val shade = mapOf(6 to 1.0, 7 to 0.9, 8 to 0.4, 9 to 0.3, 10 to 0.37); val dark = mapOf(6 to 1.0, 7 to 0.7, 8 to 0.2)
+        assertEquals("shaded until 08:00", RouteFinder.shadeSpan(shade))
+        val sun = RouteShade.lightOnly(shade, dark)
+        assertEquals(setOf(8, 9, 10), sun.keys); assertEquals(0.25, sun[8]!!, 1e-9); assertEquals(0.37, sun[10]!!, 1e-9)
+        assertEquals("little shade", RouteFinder.shadeSpan(sun))
     }
 }

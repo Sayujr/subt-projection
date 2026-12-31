@@ -168,7 +168,7 @@ object GymRules {
             return ExTarget(k.weight, null, true, "estimated from $c", k.step, k.reps)
         }
         val kind = kindOf(title)
-        val base = if (kind == ExKind.BIG_LEG) (e1rm[Gym.Lift.SQUAT] ?: 174.0) * 0.8 else (e1rm[Gym.Lift.BENCH] ?: 143.0) * 0.25
+        val base = if (kind == ExKind.BIG_LEG) (e1rm[Gym.Lift.SQUAT] ?: 135.0) * 0.8 else (e1rm[Gym.Lift.BENCH] ?: 115.0) * 0.25
         return ExTarget(max(5.0, Gym.round5(base)), null, true, "estimated from your ${if (kind == ExKind.BIG_LEG) "squat" else "bench"} e1RM", 5.0, 12)
     }
 

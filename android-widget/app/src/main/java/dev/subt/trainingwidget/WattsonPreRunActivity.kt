@@ -46,6 +46,8 @@ class WattsonPreRunActivity : Activity() {
     private var targetA: String = ""
     private var targetB: String = ""
     private var raceLoaded = false
+    /** You switched race mode on for a run that isn't a race or a test. */
+    private var racePicked = false
     // time trial / CP test: the power target, and the "Targets: 19:59, 370 W" line read from the workout notes in intervals.icu
     private var targetW: String = ""
     private var notesState = "idle"   // idle, loading, ok, failed
@@ -186,11 +188,14 @@ class WattsonPreRunActivity : Activity() {
             Triple("Set up", false) { WattsonSettingsActivity.open(this) },
         ))
 
-        // race or time trial: distance and A / B targets, for race mode (pace and time goals)
+        // race or time trial: distance and A / B targets, for race mode (pace and time goals). Any other run is a normal run until you switch it on
         val p0 = plan
         val distStep = p0?.steps?.filter { it.kind.isWork && (it.distanceM ?: 0.0) >= 800 }?.maxByOrNull { it.distanceM ?: 0.0 }
         val ttOrCp = TtNotes.isTtOrCpTest(run.name)
-        if (type == WRunType.RACE || distStep != null || ttOrCp) {
+        val raceDay = type == WRunType.RACE || ttOrCp
+        if (!raceDay && !racePicked) {
+            if (distStep != null) ui.text(col, "Practice race? Switch on race mode ›", 13.5f, GymColors.LINK, top = 2).apply { setPadding(ui.dp(4), ui.dp(6), 0, ui.dp(12)) }.setOnClickListener { racePicked = true; render() }
+        } else {
             if (!raceLoaded) {
                 raceLoaded = true
                 val sp = getSharedPreferences("wattson_coach", MODE_PRIVATE)
@@ -230,6 +235,7 @@ class WattsonPreRunActivity : Activity() {
             fun paceOf(t: String): String? = secs(t)?.let { sec -> d?.takeIf { it > 0 }?.let { km -> val p = (sec / km).roundToInt(); "${WattsonRace.clock((p * 1.609344).roundToInt())} /mi (${WattsonRace.clock(p)} /km)" } }
             listOfNotNull(paceOf(targetA)?.let { "A: $it" }, paceOf(targetB)?.let { "B: $it" }).takeIf { it.isNotEmpty() }?.let { ui.text(rc, it.joinToString("\n"), 12.5f, GymColors.DIM, top = 4) }
             if (ttOrCp) ttCards(rc, p0)
+            if (!raceDay) ui.smallButtons(rc, listOf(Triple("Switch race mode off", false) { racePicked = false; render() }))
         }
 
         // audio and ECG for this run
@@ -288,7 +294,8 @@ class WattsonPreRunActivity : Activity() {
         val p = plan ?: WattsonPlanner.planFrom(null, run, WattsonPlanner.cp(this))
         var st = WattsonPlanner.buildStart(this, p, mode, ecg, audio, WattsonPlanner.weather(this))
         val km = raceKm.replace(",", ".").toDoubleOrNull()?.takeIf { it > 0 }
-        if (raceLoaded && km != null) {
+        val racing = raceLoaded && (racePicked || WattsonPlanner.runType(run) == WRunType.RACE || TtNotes.isTtOrCpTest(run.name))
+        if (racing && km != null) {
             st = st.copy(raceDistM = km * 1000, targetASec = secs(targetA), targetBSec = secs(targetB), powerTargetW = TtTargets.parsePower(targetW))
             // the race step (its distance is the race distance) is a work step that ends at the distance, whatever intervals.icu flags it as
             st.plan?.let { pl ->
@@ -300,7 +307,7 @@ class WattsonPreRunActivity : Activity() {
                 .putString("race_w_$key", targetW).apply()
         }
         // typed targets that differ from the notes go into the workout notes (Undo in the change log)
-        if (raceLoaded && targetsChanged()) saveNotes()
+        if (racing && targetsChanged()) saveNotes()
         runCatching { WattsonLink.send(this, WattsonLink.ACTION_START, st.toBundle()) }
             .onFailure { ui.toast("Couldn't start Wattson: ${ErrText.shown("WattsonPreRunActivity", it)}"); return }
         WattsonLiveActivity.open(this)

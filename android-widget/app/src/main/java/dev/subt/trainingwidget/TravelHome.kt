@@ -241,12 +241,16 @@ object FocusText {
      * The Where card's tip: "☀ Shaded until 10:00 · best start 16:30 · lit after dark", from the top route's shade by hour and the run
      * window's best start; only the parts that are known (no shade part at night); null when none is.
      */
-    fun tip(byHour: List<Int>, night: Boolean, bestStartMin: Int?, lit: Boolean): String? {
+    fun tip(byHour: List<Int>, night: Boolean, bestStartMin: Int?, lit: Boolean, start: String? = null): String? {
         val known = (6..18).mapNotNull { h -> byHour.getOrNull(h - 6)?.takeIf { it >= 0 }?.let { h to it / 100.0 } }.toMap()
         val shade = if (night || known.isEmpty()) null else RouteFinder.shadeSpan(known)?.replaceFirstChar { it.uppercase() }
-        val parts = listOfNotNull(shade, bestStartMin?.let { "best start ${RGeo.hhmm(it)}" }, if (lit) "lit after dark" else null)
+        val parts = listOfNotNull(shade, start ?: bestStartMin?.let { "best start ${RGeo.hhmm(it)}" }, if (lit) "lit after dark" else null)
         return if (parts.isEmpty()) null else "☀ " + parts.joinToString(" · ")
     }
+
+    /** "best start 10:00 for weather (☁️ 90%, UV 0.4)" from [bestLine] (RwText); without a best stretch, "run window opens 10:00". Shade is the route's; this is the weather's. */
+    fun bestStart(at: String, bestLine: String?): String =
+        if (bestLine == null) "run window opens $at" else "best start $at for weather" + bestLine.substringAfter(" · ", "").let { if (it.isEmpty()) "" else " ($it)" }
 
     /** From the old shade tip, the other pick that stays shaded ("Oak Park stays shaded until 12:00"), or null. */
     fun altTip(tip: String?): String? = tip?.substringAfter("; ", "")?.removeSuffix(".")?.ifBlank { null }

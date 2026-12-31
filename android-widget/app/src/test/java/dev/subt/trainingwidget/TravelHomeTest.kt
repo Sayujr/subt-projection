@@ -266,6 +266,21 @@ class TravelHomeTest {
         assertEquals(listOf(6 to 9), FocusText.shadeSpans(listOf(70, 70, 70, 10), min = 60))
     }
 
+    @Test fun theCardsClimbRunsFromYourStayToTheTurn() {
+        val trail = (0..10).map { 40.0 + it * 0.001 to -105.0 }
+        val way = listOf(39.998 to -105.0, 39.999 to -105.0, 40.0 to -105.0)
+        val b = RouteStore.Brief("Creek Trail", "Run there", 40, "", 40.0, -105.0, 14, emptyList(), false, "out & back", trail, way, 1100.0)
+        assertEquals(39.998, RouteClimb.line(b).first().lat, 1e-9); assertEquals(40.01, RouteClimb.line(b).last().lat, 1e-9)
+        assertEquals("stored the other way round", 39.998, RouteClimb.line(b.copy(way = way.reversed())).first().lat, 1e-9)
+        // 5% up all the way
+        val m = RouteClimb.model(b) { l -> l.map { 100.0 + RGeo.dist(39.998, -105.0, it.lat, it.lon) * 0.05 } }!!
+        val w = RouteClimb.words(m)
+        assertTrue(w, w.startsWith("↑ 2") && w.endsWith("steepest 5%"))
+        assertTrue(RouteClimb.at(m, m.pts.size / 2), RouteClimb.at(m, m.pts.size / 2).startsWith("5% ↑ · "))
+        assertNull("no heights, no graph", RouteClimb.model(b) { l -> l.map { null } })
+        assertNull(RouteClimb.model(b.copy(trail = emptyList(), way = emptyList())) { l -> l.map { 1.0 } })
+    }
+
     @Test fun combinedTip() {
         assertEquals("☀ Shaded until 10:00 · best start 16:30 · lit after dark", FocusText.tip(byHour, false, 16 * 60 + 30, true))
         assertEquals("only the parts that are known", "☀ best start 16:30", FocusText.tip(List(13) { -1 }, false, 16 * 60 + 30, false))
@@ -273,6 +288,11 @@ class TravelHomeTest {
         assertEquals("☀ Shaded from 14:00", FocusText.tip(listOf(10, 10, 10, 10, 10, 10, 10, 10, 70, 70, 70, 70, 70), false, null, false))
         assertEquals("☀ Shaded all day", FocusText.tip(List(13) { 90 }, false, null, false))
         assertNull(FocusText.tip(emptyList(), false, null, false))
+        // the best start is the weather's, and says so
+        val why = FocusText.bestStart("10:00", "Best 10:00–12:00 · ☁️ 90%, UV 0.4")
+        assertEquals("best start 10:00 for weather (☁️ 90%, UV 0.4)", why)
+        assertEquals("run window opens 10:00", FocusText.bestStart("10:00", null))
+        assertEquals("☀ Shaded until 10:00 · $why", FocusText.tip(byHour, false, null, false, why))
         assertTrue(FocusText.lit("best by day · OK at night · lit"))
         assertFalse(FocusText.lit("partly lit · creek"))
         assertFalse(FocusText.lit("day only · unlit"))

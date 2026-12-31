@@ -20,15 +20,15 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Year-by-year numbers. Shown from the bundled snapshot (assets/years.json) at once; a refresh re-reads the daily wellness
+ * Year-by-year numbers. Shown from the last read, kept on this phone; the first time the page reads them itself. A read takes the daily wellness
  * (Fitness / Fatigue / load) year by year from intervals.icu, recomputes the same aggregates and caches them in the app's files.
  */
 object YearsData {
     data class Year(val year: Int, val days: Int, val avgLoad: Double, val totalLoad: Int, val avgCtl: Double, val peakCtl: Double, val avgAtl: Double, val avgForm: Double, val endCtl: Double)
     data class Month(val month: String, val avgLoad: Double, val avgCtl: Double, val avgForm: Double)
-    /** [updated]: the day a refresh from intervals.icu was cached; null for the bundled snapshot ([fetched] is its date). */
+    /** [updated]: the day a refresh from intervals.icu was cached; null when not known. */
     data class Data(val first: String, val years: List<Year>, val months: List<Month>, val updated: String? = null, val fetched: String? = null,
-        /** Whether avgForm is intervals.icu's percentage form (the bundled snapshot is in points). */
+        /** Whether avgForm is intervals.icu's percentage form (older reads are in points). */
         val formPercent: Boolean = false) {
         fun monthsOf(y: Int) = months.filter { it.month.startsWith("$y-") }
     }
@@ -46,7 +46,7 @@ object YearsData {
 
     private fun r1(v: Double) = Math.round(v * 10) / 10.0
 
-    /** The same aggregates as years.json from daily rows: per year and per month (form = Fitness − Fatigue). */
+    /** The page's numbers from daily rows: per year and per month (form = Fitness − Fatigue). */
     fun aggregate(rows: List<Row>, first: String = rows.minByOrNull { it.id }?.id ?: "", pct: Boolean = FormCalc.percent): Data {
         val sorted = rows.sortedBy { it.id }
         val years = sorted.groupBy { it.id.take(4) }.toSortedMap().map { (y, l) ->
@@ -64,18 +64,23 @@ object YearsData {
         .put("months", JSONArray().apply { d.months.forEach { put(JSONObject().put("month", it.month).put("avgLoad", it.avgLoad).put("avgCtl", it.avgCtl).put("avgForm", it.avgForm)) } })
 
     private fun cacheFile(ctx: Context) = File(ctx.filesDir, "years_cache.json")
-    private fun bundled(ctx: Context): Data? = runCatching { parse(ctx.assets.open("years.json").bufferedReader().use { it.readText() }) }.getOrNull()
 
-    /** The cached refresh when there is one, else the bundled snapshot. */
-    fun load(ctx: Context): Data? = runCatching { cacheFile(ctx).takeIf { it.exists() }?.let { parse(it.readText()) } }.getOrNull() ?: bundled(ctx)
+    /** The last read; null before the first. */
+    fun load(ctx: Context): Data? = runCatching { cacheFile(ctx).takeIf { it.exists() }?.let { parse(it.readText()) } }.getOrNull()
 
     /** Re-reads wellness for every year (one request per year), recomputes and caches. Throws when nothing could be read. */
     fun refresh(ctx: Context, today: LocalDate = LocalDate.now()): Data {
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
         val api = IcuApi(creds)
-        val first = bundled(ctx)?.first?.takeIf { it.length >= 4 }?.take(4)?.toIntOrNull() ?: 2016
         val rows = ArrayList<Row>()
-        for (y in first..today.year) rows += runCatching { api.fetchWellnessYear(y, today) }.recoverCatching { if (it is AuthException) throw it else api.fetchWellnessYear(y, today) }.getOrThrow()
+        // back from this year until two years in a row have nothing (at most 25)
+        var empty = 0
+        for (y in today.year downTo today.year - 25) {
+            val l = runCatching { api.fetchWellnessYear(y, today) }.recoverCatching { if (it is AuthException) throw it else api.fetchWellnessYear(y, today) }.getOrThrow()
+            rows += l
+            empty = if (l.isEmpty()) empty + 1 else 0
+            if (empty == 2) break
+        }
         if (rows.isEmpty()) throw java.io.IOException("intervals.icu returned no wellness data")
         val d = aggregate(rows)
         cacheFile(ctx).writeText(toJson(d, today.toString()).toString())
@@ -129,7 +134,15 @@ class YearsActivity : Activity() {
         // the bundled / cached numbers were made in the other Form unit: read the wellness again
         if (data != null && data.formPercent != FormCalc.percent && !busy && Prefs.credentials(this) != null) col.post { refresh() }
         ui.header(col, "Years", "Training load and fitness, year by year")
-        if (data == null || data.years.isEmpty()) { ui.text(ui.card(col), "The years snapshot is missing from this build.", 14f, GymColors.WARN); return }
+        if (data == null || data.years.isEmpty()) {
+            // the first time: read them now
+            val c = ui.card(col)
+            val can = Prefs.credentials(this) != null
+            if (can && !busy && status == null) { refresh(); return }
+            ui.text(c, status ?: "Connect intervals.icu first (Settings).", 14f, GymColors.DIM)
+            if (can && !busy) ui.button(c, "Try again") { refresh() }
+            return
+        }
         val chart = ui.card(col)
         ui.label(chart, "Average fitness by year", "Average Fitness (CTL) over each year's days. The green column is the year with the highest average.")
         ui.addView(chart, YearBars(this, data.years.filter { it.days >= 30 }.map { it.year.toString() to it.avgCtl }), h = ui.dp(130), top = 8)
@@ -153,7 +166,7 @@ class YearsActivity : Activity() {
         val act = ui.card(col)
         ui.button(act, if (busy) "Refreshing…" else "Refresh from intervals.icu", enabled = !busy && Prefs.credentials(this) != null) { refresh() }
         status?.let { ui.text(act, it, 12.5f, GymColors.DIM, top = 6) }
-        ui.text(act, data.updated?.let { "Updated ${fmtDate(it)}" } ?: "Snapshot from intervals.icu, 29 Nov 2026", 11.5f, GymColors.FAINT, top = 6)
+        ui.text(act, data.updated?.let { "Updated ${fmtDate(it)}" } ?: "From intervals.icu", 11.5f, GymColors.FAINT, top = 6)
         ui.text(act, "After changing loads, intervals.icu needs a minute to recalculate Fitness: refresh then.", 11.5f, GymColors.FAINT, top = 2)
     }
 

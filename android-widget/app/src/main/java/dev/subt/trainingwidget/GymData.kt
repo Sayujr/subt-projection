@@ -323,7 +323,7 @@ object GymPlan {
 
     /** Training maxes (advanced by every session logged since last time), current / best e1RM and the iso weights. [persist] saves the TM state. */
     fun targets(ctx: Context, hevy: List<HevyWorkout>, today: LocalDate, persist: Boolean = true): Targets {
-        val ref = mapOf(Gym.Lift.SQUAT to 174.0, Gym.Lift.DEADLIFT to 208.0, Gym.Lift.BENCH to 143.0, Gym.Lift.PRESS to 96.0)
+        val ref = mapOf(Gym.Lift.SQUAT to 135.0, Gym.Lift.DEADLIFT to 185.0, Gym.Lift.BENCH to 115.0, Gym.Lift.PRESS to 75.0)   // only until Hevy has the lift
         val tm = HashMap<Gym.Lift, Gym.TmState>(); val e1 = HashMap<Gym.Lift, Double>(); val best = HashMap<Gym.Lift, Double>(); val notes = HashMap<Gym.Lift, String>()
         for (l in Gym.Lift.entries) {
             val sessions = hevy.mapNotNull { w ->
@@ -332,7 +332,8 @@ object GymPlan {
                 d to ex.logs
             }.sortedBy { it.first }
             if (sessions.isEmpty()) {
-                val r = ref.getValue(l)
+                // a press never logged starts at about two thirds of your bench
+                val r = (if (l == Gym.Lift.PRESS) hevy.flatMap { w -> w.exercises.filter { Gym.liftOfExercise(it.title) == Gym.Lift.BENCH } }.mapNotNull { bestE1rm(it.logs) }.maxOrNull()?.let { Math.round(it * 0.67).toDouble() } else null) ?: ref.getValue(l)
                 tm[l] = Gym.TmState(Gym.initialTm(r), "", r, 0); e1[l] = r; best[l] = r
                 continue
             }
@@ -576,7 +577,7 @@ object GymPlan {
 
     fun hhmm(min: Int) = String.format(java.util.Locale.US, "%02d:%02d", min / 60, min % 60)
 
-    fun bodyweightLb(ctx: Context): Double = Prefs.snapshot(ctx)?.weight?.let { Gym.kgToLb(it) } ?: 183.0
+    fun bodyweightLb(ctx: Context): Double = Prefs.snapshot(ctx)?.weight?.let { Gym.kgToLb(it) } ?: 165.0
 
     /** Gym sessions logged in Hevy (one per day). */
     fun sessionDates(b: Built): List<LocalDate> = b.logged.toList()

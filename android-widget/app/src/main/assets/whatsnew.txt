@@ -1,3 +1,11 @@
+- Routes near you on Today: the route now shows its climb under the little map, from your stay to the turn, coloured by how steep it is. Slide along it for the grade and height at any point.
+- Shade on routes: the dark before sunrise no longer counts as shade, so "shaded until" means shade from trees and buildings once the sun is up. "Best start" now says it is about the weather, and why.
+- Plan ahead, weekly limits: a bar for the Fitness each week adds, with your limit as a line. Weeks over it are marked. Set your own limits for Fitness a week and lowest Form. It warns and never blocks.
+- Plan ahead, every change: before you apply a scenario you see all of its changes, week by week, and can untick any of them. The numbers at the top follow what you ticked.
+- Plan ahead, Get back by a date (new): pick a date and a target, and it finds the lightest mix of your tools that gets there within your limits. If the date is too soon it says which one works.
+- Wattson: race mode is on only for races and time trials. For any other run with a long step you can switch it on yourself for a practice race.
+- Navigation on loop routes: "End of route" no longer comes at the start, where the loop begins and ends in the same place, so the "Not back yet?" reminder stays on.
+- Years: the numbers are read from intervals.icu the first time you open the page. They no longer come with the app.
 - No doubles while you travel, and at most one a week at home. Every page that can suggest or add a second run now counts the whole week, and checks your calendar again before it writes one.
 - Widgets: until the first update of the day, the title gives the day the numbers are from ("Last update · Wed 4 Mar") and says it is waiting for today's.
 - Notifications that couldn't be sent in time are no longer lost: the ones that still make sense come the next morning, the others are in the list behind the bell on Today.

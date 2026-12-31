@@ -59,14 +59,14 @@ Units: **lb** everywhere in UI (Hevy stores kg → convert, 1 kg = 2.20462 lb). 
 - **Back to best**: while current e1RM < all-time best e1RM, double positive adjustments.
 - Initial TM: 90% of best recent e1RM (Epley `w × (1 + reps/30)`, or RPE-adjusted via Tuchscherer chart when RPE logged; reps ≤ 10, exclude 1-rep iso holds). Use Hevy's own 1RM if the API exposes it.
 - If the user logs a big jump themselves (weight > planned + 10%), accept it as new baseline and show a note.
-- Starting reference (verify against Hevy): squat e1RM 174, deadlift 208, bench 143, seated press 96 (OHP working ~50 lb is correct/weak).
+- Starting reference (verify against Hevy): your own recent bests; the app falls back to small made-up numbers.
 - **Iso work sets** (2×12 @ RPE ~8): gentle double progression — when both sets hit 12 reps at RPE ≤ 8, next time +1 increment; if RPE ≥ 9.5 or reps < 10, hold.
 - **Accessories**: same double progression ("next time 35 lb").
 
 ## 7. Screens
 - **Today**: gym card (draggable in HomeOrder like other cards), per mockup: gym chips Gym A/Gym B (your names) (remember choice), title, summary line, "after your run" timing using run window, ▶ Start in Hevy, Swap to isometric (compound days), last-time line. On isometric days show "Next compound: date · lift (in N days)". Card taps open the gym detail.
 - **Gym tab** (new activity, reachable from home nav and the card): month calendar (prev/next month), legend, streak, 6-month mix bars. Tap a day → detail (past) or plan view with Move/Swap options.
-- **Progress** (tab inside Gym): per lift est. 1RM, × bodyweight (weight from intervals wellness, default 183 lb), standards bars (Novice/Intermediate/Advanced: squat 1.0/1.5/2.0, deadlift 1.25/1.75/2.25, bench 0.75/1.0/1.5, press 0.5/0.7/1.0 × BW), next milestone with projected date at current frequency, path chart for each lift (working weight, "every session clears", "one repeat a month").
+- **Progress** (tab inside Gym): per lift est. 1RM, × bodyweight (weight from intervals wellness, else a made-up default), standards bars (Novice/Intermediate/Advanced: squat 1.0/1.5/2.0, deadlift 1.25/1.75/2.25, bench 0.75/1.0/1.5, press 0.5/0.7/1.0 × BW), next milestone with projected date at current frequency, path chart for each lift (working weight, "every session clears", "one repeat a month").
 - **Suggested changes** card on Gym tab and Today (when relevant): fatigue (Form < −10, low HRV) with a heavy compound before a long run/race → options (move to next hard day / technique / swap lift); **How do you feel** (Good / Tired / Something hurts → body part → adjusts that day: knee → iso leg ext/curl only, back → no deadlift/squat, shoulder → no press/bench, calf/Achilles → no calf raises); **Missed gym day** (compound not logged → next hard day takes that lift). All Apply/Undo.
 - **Streak**: a week counts when ≥ 3 gym sessions are done (from Hevy). Show "N gym · streak needs 3+ ✓ · W wk 🔥".
 

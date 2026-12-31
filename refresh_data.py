@@ -6,7 +6,7 @@ Runs daily via .github/workflows/refresh-data.yml.
 
 Required env vars:
   INTERVALS_ICU_API_KEY     — set as repo secret
-  INTERVALS_ICU_ATHLETE_ID  — set as repo secret (e.g. "i252754")
+  INTERVALS_ICU_ATHLETE_ID  — set as repo secret (e.g. "i123456")
 """
 from __future__ import annotations
 import asyncio

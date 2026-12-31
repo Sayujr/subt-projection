@@ -171,7 +171,7 @@ object RouteStore {
                        /** Where they start ([RouteInputs.startWord]); null = not known, never checked. */
                        val start: String? = null)
 
-    private const val SUM_V = 4
+    private const val SUM_V = 5
 
     fun saveSummary(ctx: Context, s: Summary) {
         val o = JSONObject().put("k", s.key).put("d", s.date.toString()).put("at", s.at).putOpt("w", s.window).put("sm", s.startMin)

@@ -97,7 +97,7 @@ class GymRulesTest {
         val known = mapOf("Seated Leg Curl (Machine)" to GymRules.ExTarget(175.0, null, false, "", 5.0, 12))
         val e = GymRules.estimate("Lying Leg Curl (Machine)", known, emptyMap())
         assertTrue(e.estimated); assertEquals(175.0, e.weight, 0.0); assertTrue(e.basis.contains("Seated Leg Curl"))
-        val f = GymRules.estimate("Cable Fly", emptyMap(), mapOf(Gym.Lift.BENCH to 143.0))
+        val f = GymRules.estimate("Cable Fly", emptyMap(), mapOf(Gym.Lift.BENCH to 140.0))
         assertTrue(f.estimated); assertEquals(35.0, f.weight, 0.0)
         assertNull(GymRules.closest("Cable Fly", listOf("Seated Leg Curl (Machine)")))
     }

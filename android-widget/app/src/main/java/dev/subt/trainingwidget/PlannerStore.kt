@@ -53,6 +53,10 @@ object PlannerStore {
     fun dropDraft(ctx: Context, id: String) = putDrafts(ctx, drafts(ctx).filter { it.id != id })
     private fun putDrafts(ctx: Context, l: List<Planner.Scenario>) { sp(ctx).edit().putString("drafts", JSONArray(l.map { toJson(it) }).toString()).apply() }
 
+    /** Your weekly limits (the ramp limit warning). */
+    fun limits(ctx: Context): Planner.Limits = Planner.Limits().let { Planner.Limits(sp(ctx).getFloat("limRamp", it.ramp.toFloat()).toDouble(), sp(ctx).getFloat("limForm", it.form.toFloat()).toDouble()) }
+    fun saveLimits(ctx: Context, l: Planner.Limits) { sp(ctx).edit().putFloat("limRamp", l.ramp.toFloat()).putFloat("limForm", l.form.toFloat()).apply() }
+
     fun picked(ctx: Context): List<String> = strs(runCatching { JSONArray(sp(ctx).getString("picked", "[]")) }.getOrNull())
     fun setPicked(ctx: Context, ids: List<String>) { sp(ctx).edit().putString("picked", JSONArray(ids).toString()).apply() }
 

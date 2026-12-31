@@ -157,7 +157,7 @@ object RouteEngine {
             val other = RouteFinder.rank(of(!night), { it.metrics() }, RouteStore.order(ctx, !night), !night, cloudy, popKnown)
             if (!input.allTimes) return Triple(RouteFinder.rank(of(night), { it.metrics() }, RouteStore.order(ctx, night), night, cloudy, popKnown), other, emptyMap())
             val b = RouteFinder.blend(of(dark), { it.metrics() }, RouteStore.order(ctx, false), RouteStore.order(ctx, true), cloudy, popKnown)
-            val tags = b.associate { x -> x.item.id to RouteFinder.whenTags(x, x.item.litFrac, x.item.shade?.byHour) }
+            val tags = b.associate { x -> x.item.id to RouteFinder.whenTags(x, x.item.litFrac, x.item.shade?.sunHours) }
             // a run in the dark: only what is good enough then, also in "All times"
             if (dark) return Triple(RouteFinder.Ranked(b.filter { it.nightWhy == null }.map { it.item }, b.filter { it.nightWhy != null }.map { it.item to it.nightWhy!! }), other, tags)
             return Triple(RouteFinder.Ranked(b.map { it.item }, emptyList()), other, tags)
@@ -351,7 +351,7 @@ object RouteEngine {
             val c = center(p)
             RouteStore.Brief(p.name, accessText(p.access), if (o.night) null else shadePct(p),
                 tags(p, o).filter { !it.first.startsWith("shade") }.take(3).joinToString(" · ") { it.first }, c.lat, c.lon, zoom(p),
-                (6..18).map { h -> p.shade?.byHour?.get(h)?.let { (it * 100).roundToInt() } ?: -1 }, o.night,
+                (6..18).map { h -> p.shade?.sunHours?.get(h)?.let { (it * 100).roundToInt() } ?: -1 }, o.night,
                 if (p.kind == RouteFinder.Kind.LOOP) "loop" else if (p.kind == RouteFinder.Kind.DOOR) "from the door" else "out & back",
                 RouteStore.thin(p.trail.map { it.lat to it.lon }),
                 if (p.access.mode == RouteFinder.Mode.DRIVE) emptyList() else RouteStore.thin(p.access.path.map { it.lat to it.lon }, 20), p.outM, p.reps,

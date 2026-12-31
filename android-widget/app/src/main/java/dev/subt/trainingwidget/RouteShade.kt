@@ -164,7 +164,13 @@ object RouteShade {
         /** Shaded fraction from trees / woods alone at the reference hour (for the "Trees" line), and from buildings alone. */
         val treeFrac: Double,
         val buildingFrac: Double,
-    )
+    ) {
+        /** Shade while the sun is up, by start hour: the dark part of a run is left out, and a run mostly in the dark has none (before sunrise is not shade). */
+        val sunHours: Map<Int, Double> get() = lightOnly(byHour, darkByHour)
+    }
+
+    fun lightOnly(shade: Map<Int, Double>, dark: Map<Int, Double>): Map<Int, Double> = shade.filterKeys { (dark[it] ?: 0.0) < 0.5 }
+        .mapValues { (h, s) -> val k = dark[h] ?: 0.0; ((s - k) / (1 - k)).coerceIn(0.0, 1.0) }
 
     /**
      * Visits of an out-and-back: [access] (run there and back, when it is run) and the [trail] out and back, every [step] m, at [speed] m/s.

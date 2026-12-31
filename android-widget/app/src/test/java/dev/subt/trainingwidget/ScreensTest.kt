@@ -223,12 +223,13 @@ class ScreensTest {
             ctl.pause().stop().destroy()
         }
         // Plan ahead: compare, the toolkit, and the apply page (made-up data; nothing is read or written)
-        for ((name, mode) in listOf("planner_compare" to null, "planner_build" to "build", "planner_review" to "review")) safely(name) {
+        for ((name, mode) in listOf("planner_compare" to null, "planner_build" to "build", "planner_review" to "review", "planner_solve" to "solve")) safely(name) {
             PlannerStore.saveData(ctx, PlannerFixture.data(Fixture.today))
             PlannerStore.saveScenarios(ctx, if (mode == null) PlannerFixture.scenarios else PlannerFixture.scenarios.reversed())
             PlannerStore.setPicked(ctx, PlannerFixture.scenarios.map { it.id })
             val ctl = Robolectric.buildActivity(PlannerActivity::class.java, Intent(ctx, PlannerActivity::class.java).apply { if (mode != null) putExtra(PlannerActivity.EXTRA_MODE, mode) }).setup()
             settle()
+            if (mode == "solve") { Thread.sleep(3000); settle() }
             capture(name, ctl.get().window.decorView)
             ctl.pause().stop().destroy()
         }
@@ -802,6 +803,8 @@ class ScreensTest {
             ctl.pause().stop().destroy()
         }
         safely("years") {
+            val made = (2017..2026).flatMap { y -> (1..12).map { m -> YearsData.Row("%d-%02d-15".format(y, m), 30.0 + (y - 2017) + m * 0.5, 32.0 + (y - 2017), 30.0 + m) } }
+            ctx.filesDir.resolve("years_cache.json").writeText(YearsData.toJson(YearsData.aggregate(made), Fixture.today.toString()).toString())
             val ctl = Robolectric.buildActivity(YearsActivity::class.java, Intent(ctx, YearsActivity::class.java)).setup()
             settle()
             val root = ctl.get().window.decorView
@@ -809,7 +812,7 @@ class ScreensTest {
             val texts = ArrayList<String>()
             fun walk(v: View) { if (v is TextView) texts += v.text.toString(); if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i)) }
             walk(root)
-            assertTrue("a row per year and the snapshot note: $texts", texts.contains("2026") && texts.contains("2017") && texts.contains("Snapshot from intervals.icu, 29 Nov 2026"))
+            assertTrue("a row per year and the snapshot note: $texts", texts.contains("2026") && texts.contains("2017") && texts.any { it.startsWith("Updated ") })
             // tap 2025: its months open
             val row = find(root) { it is TextView && it.text.toString() == "2025" }!!.parent.parent as View
             row.performClick(); settle()

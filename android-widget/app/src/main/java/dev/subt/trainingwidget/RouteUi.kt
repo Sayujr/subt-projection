@@ -274,7 +274,10 @@ object RouteUi {
             val saved = RouteStore.savedPick(a, place.key)
             val best = sum.picks.firstOrNull { it.name == saved } ?: sum.picks.first()
             val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(10), 0, 0); setOnClickListener { open(a, place.key) } }
-            row.addView(MiniRouteView(a, best), LinearLayout.LayoutParams(0, ui.dp(132), 0.42f))
+            val left = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+            left.addView(MiniRouteView(a, best), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(132)))
+            RouteClimb.add(a, ui, left, best)
+            row.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.42f))
             val r = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(12), 0, 0, 0) }
             r.addView(TextView(a).apply { text = best.name; textSize = 16.5f; setTextColor(GymColors.TEXT); maxLines = 2
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL) })
@@ -306,7 +309,7 @@ object RouteUi {
         }
         // one tip line: when the top route is shaded, the run window's best start, lit after dark (only the parts that are known)
         val top = sum.picks.firstOrNull { it.name == RouteStore.savedPick(a, place.key) } ?: sum.picks.firstOrNull()
-        val tip = top?.let { FocusText.tip(it.byHour, sum.night, if (place.date == LocalDate.now()) bestStartMin(a) else null, FocusText.lit(it.tags)) }
+        val tip = top?.let { FocusText.tip(it.byHour, sum.night, null, FocusText.lit(it.tags), if (place.date == LocalDate.now()) bestStart(a) else null) }
         if (tip != null) ui.text(c, tip, 12.5f, RouteColors.WATER, top = 10).apply {
             background = GradientDrawable().apply { cornerRadius = ui.dp(10).toFloat(); setColor(RouteColors.BLUE_BG) }
             setPadding(ui.dp(10), ui.dp(6), ui.dp(10), ui.dp(6))
@@ -318,11 +321,12 @@ object RouteUi {
         sum.nightLine?.let { ui.text(c, it, 12f, RouteColors.PURPLE, top = 8) }
     }
 
-    /** Today's run window's best start (the best stretch, else the next window), in minutes of the day; null when there is none. */
-    private fun bestStartMin(a: Activity): Int? = runCatching {
+    /** Today's run window's best start and what makes it best ("best start 10:00: ☁️ 90%, UV 0.4"), else when the next window opens; null when there is none. */
+    private fun bestStart(a: Activity): String? = runCatching {
         val p = RunWindows.plans(a, LocalDate.now(), 1, travelHours = true).getOrNull(0)?.takeIf { !it.noData } ?: return@runCatching null
         val w = p.best ?: RwText.remaining(p, System.currentTimeMillis() / 1000).firstOrNull() ?: p.window ?: return@runCatching null
-        java.time.Instant.ofEpochSecond(w.start).atZone(ZoneId.systemDefault()).toLocalTime().let { it.hour * 60 + it.minute }
+        val at = java.time.Instant.ofEpochSecond(w.start).atZone(ZoneId.systemDefault()).toLocalTime().let { RGeo.hhmm(it.hour * 60 + it.minute) }
+        FocusText.bestStart(at, p.best?.let { RwText.bestLine(it, p.run, p.hours, ZoneId.systemDefault()) })
     }.getOrNull()
 
     /** Tomorrow (or today) is a move day: run before you leave at the origin, or after you arrive at the destination. */

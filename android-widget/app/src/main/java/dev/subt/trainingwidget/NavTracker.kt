@@ -31,6 +31,9 @@ class NavTracker(
     }
 
     val outAndBack = line.isOutAndBack()
+    /** On a loop the start and the end are the same place: until half its length has been run, its last stretch is not looked at. */
+    private val loop = line.isLoop()
+    private fun until(): Double = if (loop && done < line.total * 0.5) line.total - minOf(400.0, line.total * 0.25) else line.total
     var turnaround: Double? = turnaround
         private set
     private val turns: List<NavTurn> = turnsAll.filter { t ->
@@ -106,7 +109,7 @@ class NavTracker(
         if (gpsBearing != null) heading = gpsBearing
 
         // where on the route
-        var f = line.locate(lat, lon, hint)
+        var f = line.locate(lat, lon, hint, until = until())
         val taOrMid = turnaround ?: line.farthestAlong()
         if (outAndBack && !mirrored && maxAlong >= 200 && maxAlong - f.along > 40 && f.along < taOrMid - 20 && f.off < OFF_M) {
             // turned back before the turnaround (time-based, or by choice): carry on along the way back, which lies on the same path
@@ -164,7 +167,7 @@ class NavTracker(
         val ta = turnaround
         if (!taSaid && ta != null && along >= ta - 15 && along <= ta + 100) { taSaid = true; say += "Turnaround. Head back the way you came." }
         val endReady = !outAndBack || taSaid || mirrored || ta == null
-        if (!endSaid && endReady && along >= endAlong - 20 && maxAlong >= endAlong * 0.5) { endSaid = true; say += "End of route. Nice run." }
+        if (!endSaid && endReady && (!loop || done >= endAlong * 0.5) && along >= endAlong - 20 && maxAlong >= endAlong * 0.5) { endSaid = true; say += "End of route. Nice run." }
 
         // no-sidewalk stretches ahead
         var warn: String? = null

@@ -221,6 +221,79 @@ class PlannerTest {
         assertEquals(emptyList<Planner.Change>(), Planner.changes(after, sc))
     }
 
+    // ------------------------------------------------------------------ weekly limits, ticks, and getting back by a date
+
+    @Test fun weeksOverTheLimitAreMarked() {
+        val d = data()
+        val r = Planner.result(d, Planner.Scenario("a", "A", setOf(Planner.Tool.BIKE, Planner.Tool.EASY_LONG), weeks = 4), null)!!
+        val until = today.plusDays(27)
+        val w = Planner.weeks(d, r.series, r.changes, Planner.Limits(2.0, -30.0), until)
+        assertEquals((0..3).map { today.plusDays(6 + 7L * it) }, w.map { it.end })
+        assertEquals(r.series.ctlOn(today.plusDays(13))!! - r.series.ctlOn(today.plusDays(6))!!, w[1].gain, 1e-9)
+        assertEquals("the first week counts from last Sunday's own Fitness", r.series.ctlOn(today.plusDays(6))!! - d.byDate[today.minusDays(1)]!!.ctl, w[0].gain, 1e-9)
+        assertEquals(week.values.sum() + r.changes.filter { it.date <= today.plusDays(6) }.sumOf { it.loadDelta }, w[0].load, 0.01)
+        assertTrue("a low limit marks them", Planner.weeks(d, r.series, r.changes, Planner.Limits(0.1, -30.0), until).all { it.overRamp })
+        assertFalse("shown as +2.0 is not over +2.0", Planner.overRamp(2.04, Planner.Limits(2.0)))
+        assertTrue(Planner.overRamp(2.06, Planner.Limits(2.0)))
+        assertFalse(Planner.overForm(-30.4, Planner.Limits())); assertTrue(Planner.overForm(-30.6, Planner.Limits()))
+    }
+
+    @Test fun onlyTickedChangesCount() {
+        val d = data(); val sc = Planner.Scenario("a", "A", setOf(Planner.Tool.BIKE, Planner.Tool.EASY_LONG), weeks = 3)
+        val all = Planner.result(d, sc, null)!!
+        assertEquals("each change has its own key", all.writes.size, all.writes.map { Planner.key(it) }.toSet().size)
+        val off = Planner.key(all.writes.first())
+        val less = Planner.result(d, sc, null) { Planner.key(it) != off }!!
+        assertEquals(all.writes.size - 1, less.writes.size)
+        assertTrue(less.series.ctlOn(all.horizon)!! < all.series.ctlOn(all.horizon)!!)
+        val none = Planner.result(d, sc, null) { false }!!
+        assertEquals(Planner.result(d, null, null)!!.series.ctlOn(all.horizon)!!, none.series.ctlOn(all.horizon)!!, 1e-9)
+    }
+
+    @Test fun theLightestMixThatReachesTheNumber() {
+        val d = data(); val by = today.plusDays(34)
+        val base = Planner.project(d)!!.ctlOn(by)!!
+        val tools = setOf(Planner.Tool.EASY_LONG, Planner.Tool.DOUBLE, Planner.Tool.BIKE, Planner.Tool.BIKE_WEEKEND, Planner.Tool.WALKS)
+        val ask = PlannerSolve.Ask(PlannerSolve.Goal.NUMBER, by, tools, number = Math.round((base + 2) * 10) / 10.0, limits = Planner.Limits(6.0, -50.0))
+        val a = PlannerSolve.solve(d, null, ask)!!
+        assertFalse(a.already); assertTrue(a.ways.isNotEmpty())
+        assertEquals("Least extra time", a.ways[0].title)
+        assertTrue(a.ways.all { it.minutes >= a.ways[0].minutes })
+        assertTrue(a.ways.filter { it.title == "No extra running" }.all { w -> w.scenario.on.none { it in PlannerSolve.RUN_TOOLS } })
+        // the quick sums agree with the planner's own projection
+        for (w in a.ways) {
+            val guard = Planner.guardDays(d)
+            val r = Planner.result(d, w.scenario, null) { !(it is Planner.Change.Add && it.date in guard) }!!
+            assertEquals(r.series.ctlOn(by)!!, w.ctl, 1e-6)
+            assertTrue(w.ctl >= ask.number - 0.05)
+            assertTrue(PlannerSolve.words(w.scenario).isNotBlank())
+        }
+    }
+
+    @Test fun tooSoonNamesTheFirstDateThatWorks() {
+        val d = data(); val dip = Planner.dip(d)
+        val tools = setOf(Planner.Tool.EASY_LONG, Planner.Tool.BIKE, Planner.Tool.WALKS)
+        val by = PlannerSolve.firstSunday(d)
+        val a = PlannerSolve.solve(d, dip, PlannerSolve.Ask(PlannerSolve.Goal.BEFORE, by, tools, limits = Planner.Limits(3.0, -30.0)))!!
+        assertFalse(a.already); assertTrue(a.ways.isEmpty())
+        assertTrue("${a.earliest}", a.earliest == null || a.earliest!!.isAfter(by))
+        val there = PlannerSolve.solve(d, dip, PlannerSolve.Ask(PlannerSolve.Goal.NUMBER, by, tools, number = 10.0))!!
+        assertTrue(there.already)
+        assertTrue("no tools, no ways", PlannerSolve.solve(d, dip, PlannerSolve.Ask(PlannerSolve.Goal.NUMBER, by, emptySet(), number = 200.0))!!.ways.isEmpty())
+    }
+
+    @Test fun aWeekOverTheLimitIsNeverAdded() {
+        val d = data(); val by = today.plusDays(41); val lim = Planner.Limits(2.5, -30.0)
+        val base = Planner.project(d)!!
+        val before = Planner.weeks(d, base, emptyList(), lim, by).filter { it.over }.map { it.end }.toSet()
+        val a = PlannerSolve.solve(d, null, PlannerSolve.Ask(PlannerSolve.Goal.NUMBER, by, Planner.Tool.values().toSet() - Planner.Tool.SUNDAY - Planner.Tool.MIDWEEK, number = Math.round((base.ctlOn(by)!! + 1.5) * 10) / 10.0, limits = lim))!!
+        for (w in a.ways) {
+            val guard = Planner.guardDays(d)
+            val r = Planner.result(d, w.scenario, null) { !(it is Planner.Change.Add && it.date in guard) }!!
+            assertTrue(w.title, before.containsAll(Planner.weeks(d, r.series, r.changes, lim, by).filter { it.over }.map { it.end }))
+        }
+    }
+
     @Test fun whatIsSavedReadsBackTheSame() {
         val sc = Planner.Scenario("a", "A plan", setOf(Planner.Tool.SUNDAY, Planner.Tool.WALKS), weeks = 5, sunday = listOf("Long A", "Long B"), easyTo = 75, easyEvery = 3,
             doublesPerWeek = 2, doubleMin = 30, bikeMin = 40, bikeWeekendMin = 20, walkMin = 30, realistic = true)

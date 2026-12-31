@@ -431,7 +431,7 @@ class BatchRulesTest {
         val zone = java.time.ZoneOffset.UTC
         val plan = Workout("Gym · Isometric", "WeightTraining", 1200, 5, 0.0, WorkoutStatus.PLANNED, date = "2026-12-12", eventId = 1L)
         val stub = Workout("Intervals.icu Activity", "", 0, 0, 0.0, WorkoutStatus.DONE, date = "2026-12-12", activityId = "21325841657", startLocal = "2026-12-12T19:24:18")
-        val other = stub.copy(date = "2026-12-11", activityId = "21325841600")      // no gym planned that day: left alone
+        val other = stub.copy(date = "2026-12-11", activityId = "20000000009")      // no gym planned that day: left alone
         val hevyOld = HevyWorkout("h0", "Isometrics", java.time.Instant.parse("2026-12-08T01:46:47Z"), java.time.Instant.parse("2026-12-08T02:11:27Z"), emptyList())
         val shown = GymLink.fillStravaFromHevy(listOf(plan, stub, other), listOf(hevyOld), zone)
         assertEquals(GymLink.BLANK_NAME, shown[1].name)

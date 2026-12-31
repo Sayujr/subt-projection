@@ -17,7 +17,7 @@
 - "• Activity Mon" in Done this week: an unnamed activity, probably the gym session; show it as Gym with its type.
 
 ## Bug: SubT run shows "No planned power targets found" (built)
-Seen on the 28 Nov "10'x3 SubT Repeats @30KW" run, which intervals.icu has paired with its planned event (event 152918418, paired_activity_id i215874417, power steps in %FTP).
+Seen on the 28 Nov "10'x3 SubT Repeats @30KW" run, which intervals.icu has paired with its planned event (event 100000007, paired_activity_id i100000006, power steps in %FTP).
 Likely cause: the workout detail caches the raw activity JSON forever (`WorkoutDetail.save/cached`). If the first fetch happened before intervals.icu paired the activity, or the event GET failed (it's wrapped in runCatching), the cache has no planned event ("e") and never gets one. Since 1.175, run ratings fetch on refresh right after the run syncs, which makes the too-early fetch much more likely.
 Fix:
 - Never treat a cached raw without "e" as final: re-fetch the event when the activity now has paired_event_id, on open and on refresh.
@@ -47,7 +47,7 @@ Test: redaction of api-key / Authorization / Ocp-Apim-Subscription-Key; size cap
 ## Queued 29 Nov (built)
 1. **Step without a band (long run cut short):** 120m E-Steady planned 10′ / 60′ @64–67% / 60′ @67–70% / 10′. Done 10:01 / 37:11 / 28:27 / 6:03. The third step showed as a plain "Step" with no target: matching gives up when a step is shorter than planned. Fix: match laps to plan steps in order, allowing short steps (a lap that ends early still takes that step's target); the last lap before a long gap maps to cool-down.
 2. **Completed vs plan** (mockup docs/mockups/dur.png): on SubT, TT and long-run days a card at the top shows run time done vs planned and work time done vs planned (reps x/y on rep workouts), with load done vs planned. Each step shows "done / planned" with ✓ when ≥ 90%, else an amber % pill and a thin bar.
-3. **Gym session stuck at 0 s / no load:** the activity Hevy made (id 21159756823, no "i" prefix) comes via Strava. intervals.icu keeps Strava activities read-only through its API, so the app's writes fail silently. Fix: on a Hevy day where the only gym activity is a Strava placeholder, create a manual intervals.icu activity "Gym · Isometric" (type WeightTraining, Hevy's start and duration, load 5/10, ratings description, paired with the plan) and hide the Strava placeholder in the app's lists. Log it in Fixed by Training Today; Undo deletes the manual activity. The history fill already skips Strava stubs.
+3. **Gym session stuck at 0 s / no load:** the activity Hevy made (id 20000000007, no "i" prefix) comes via Strava. intervals.icu keeps Strava activities read-only through its API, so the app's writes fail silently. Fix: on a Hevy day where the only gym activity is a Strava placeholder, create a manual intervals.icu activity "Gym · Isometric" (type WeightTraining, Hevy's start and duration, load 5/10, ratings description, paired with the plan) and hide the Strava placeholder in the app's lists. Log it in Fixed by Training Today; Undo deletes the manual activity. The history fill already skips Strava stubs.
 4. **Week won't pass → suggest walks and hikes:** when the outlook is At risk or Won't pass for "too fresh" / low fatigue, and the plan has no room for more running (rest of week is long-run or race only), propose walks or hikes that close the gap (e.g. "Walk 60 min Sun → Form 4 ✓"), allowed on any day including the long-run day, with "Add to intervals.icu" (planned Walk event with HR steps so its load counts) and Undo. Try a walk first (load ~0.3/min), then a hike (~0.5/min), then a combination.
 ## Post-race week resets the streak (built)
 Streaks.kt: only the 3 days after a race are EXEMPT, and a week is skipped only when ≥4 of its days are taper/race/exempt.
@@ -265,7 +265,7 @@ Timing: merge with what's coming in running: the week before an A/B race, the 3 
 week (within 2 weeks), else next week. No signals → no deload, however long it's been. Low running load (Form > +5, no race/TT within
 10 days) → suggest a compound top-set day instead.
 Lighter week: compounds 2×3 at ~80% TM, no top set; isos same weights, 1 work set; gym load in intervals.icu lowered to match.
-Card shows the exact evidence and dates, e.g. "Squat e1RM flat 3 sessions (174, 173, 174) · 145×5 RPE 8 → 9 · race Dec 21 → lighter week
+Card shows the exact evidence and dates, e.g. "Squat e1RM flat 3 sessions (180, 179, 180) · 150×5 RPE 8 → 9 · race Dec 21 → lighter week
 Dec 14–20", with Apply / Keep; nothing changes without Apply; Undo restores.
 
 ### Built notes (gym, 4 Dec)
@@ -357,7 +357,7 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - Hevy's session reaches intervals.icu through Strava with the heart-rate load, but Strava activities can't be paired with the plan through the API.
 - So the app keeps a copy for each Strava gym session: same start time, Hevy's name and ratings, **load 0**, paired with the planned session so it shows as done.
 - Nothing ever puts a load on a copy (gym link fixes, planned-load copy, renames); a copy found with a load is set back to 0 (logged).
-- Dec 2–5 copies were recreated this way by hand on 6 Dec (i218888879, i218888884, i218888889, i218888894).
+- Dec 2–5 copies were recreated this way by hand on 6 Dec (i100000001, i100000002, i100000003, i100000004).
 - Built 6 Dec with lap anchoring, gym naming from Hevy and load-preserving renames.
 - Built 6 Dec: what-if feedback on 1.225 and the lighter-week card rethink.
 
@@ -400,14 +400,14 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - Week 1 after the race (7-day A-race recovery window): unchanged — a fail doesn't count and doesn't break the streak.
 - Week 2 (days 8–14 after an A race): judged, and a pass counts, but with relaxed limits:
   - (user: "not that relaxed — I want to be building fitness after a race, but I'm also fresh, so account for that")
-  - calibrated on 30 Nov – 6 Dec (after an A race) as the borderline pass — the user's exemplar of "just enough":
+  - calibrated on one example week after an A race as the borderline pass ("just enough"):
   - average Form at most +12% (that week +11%); lower limit unchanged (−10%)
   - average Fatigue ÷ Fitness at least 87% (that week 88%)
   - a pass within 2 points of any limit is labelled "Pass, borderline" with the margins, e.g. "Form +11% (limit +12%) · Fatigue 88% (limit 87%)"
   - NEW, building: Fitness must rise over the week (Sunday's Fitness above the previous Sunday's)
   - exit Fitness floor and exit Form in the Grey zone unchanged: by Sunday back in normal training
 - Labelled "2nd week after <race> (relaxed)" with the relaxed limits in the reasons.
-- Check: 30 Nov – 6 Dec after an A race: avg Form +11%, Fatigue 88% of Fitness, Fitness up slightly, exit −1% → passes; streak 12 Oct → 6 Dec = 7.
+- Check: the example week passes.
 - Reason wording everywhere: the value and the zone, e.g. "Average Form +11% (Grey zone is −10% to +5%)", not "11% outside Grey".
 - All past weeks re-judged with this rule.
 
@@ -535,10 +535,10 @@ Seen: "Lighter gym week Dec 16–18?" because this week's plan is 153 % of a 4-w
 - Build triggered 11 Dec: What-if make-up options (one double this week / one a week).
 
 ## Fixed 11 Dec — one gym session showed twice (copy + Strava twin) (code committed, not built)
-- Thu 10 Dec: planned "Gym · Isometric" (event 136501142) paired with the app's copy i221113863 (load 0), plus the Strava stub 21302930593 with its heart-rate load 10 (named from Hevy). Done this week showed two rows (5 and 10) and "Strength 2/6" counted it twice.
+- Thu 10 Dec: planned "Gym · Isometric" (event 100000008) paired with the app's copy i100000005 (load 0), plus the Strava stub 20000000006 with its heart-rate load 10 (named from Hevy). Done this week showed two rows (5 and 10) and "Strength 2/6" counted it twice.
 - `GymLink.mergeTwins` (applied in `Prefs.snapshot` after `hideStravaStubs` and `fillStravaFromHevy`, so every screen and widget reading the snapshot gets it): per day, an editable gym row pairs with a real Strava gym row (load and time on it) and the two become one row: the copy (keeps its activityId for the detail with the Hevy description, and the plan's eventId / plannedLoad), duration from the copy, load from the Strava twin (never the copy's 0 or the plan's 5), name of what was done (the copy's own name; a row still named after the plan takes the Strava twin's Hevy name). One gym activity per day. Display and counting only: `LoadTotals.reconcile` already ran on the stored data, week totals are intervals.icu's and do not change. `GymStore.items` is not merged, because the gym sync needs both rows to recognise copies (`GymLink.copies`).
 - `IcuApi.merge`: a done WeightTraining row shows the paired activity's name when it is a real (non-placeholder) one that differs from the event's; runs keep the event name.
-- Test: `RulesTest.copyAndStravaTwinAreOneSession` with the 10 Dec data. Not run here: no Android SDK; CI compiles and runs it.
+- Test: `RulesTest.copyAndStravaTwinAreOneSession`. Not run here: no Android SDK; CI compiles and runs it.
 
 ## Done 11 Dec — dated bests in the SubT trend line, season best always shown, tappable workout mentions (code committed, not built)
 - Why "best this season (2026)" was missing: `RepJudge.trend` took the season best only from earlier similar reps (today's own excluded) since the season start (30 Nov), and there were none yet, so the clause returned null and vanished. Not a cache or fetch problem (seasons are cached by `RefreshWorker` daily and read by `Coach.repCtx`). Now today's reps count: with nothing earlier in the season it reads "best this season (2026) 320 W (today, rep 2)"; beating an earlier one: "a new best this season (2026) (was 326 W, Tue 18 Nov, rep 4)"; when the season and 12-month best are the same rep they are one clause: "best this season (2026) and in 12 months 326 W (Tue 18 Nov, rep 4)".

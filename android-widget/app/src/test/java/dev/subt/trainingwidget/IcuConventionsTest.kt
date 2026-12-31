@@ -118,7 +118,7 @@ class IcuConventionsTest {
         ctx.getSharedPreferences("training_widget", Context.MODE_PRIVATE).edit().putString("load_index", """{"a":{"2026-11-30":1},"p":{}}""").commit()
         assertNull("the old activity-sum index is not read any more", Prefs.loadIndex(ctx))
         Prefs.saveLoadIndex(ctx, mapOf("2026-11-30" to 415), mapOf("2026-12-01" to 70))
-        assertEquals(415, Prefs.loadIndex(ctx)!!.first["2026-11-30"])
+        assertEquals(419, Prefs.loadIndex(ctx)!!.first["2026-11-30"])
     }
 
     @Test fun fitnessPlanWeekFormUsesTheUnit() {
@@ -137,52 +137,52 @@ class IcuConventionsTest {
 
     /** The week as the activity list gives it: Strava gym sessions are empty stubs. */
     private fun week() = listOf(
-        w("2026-12-01", "SubT", 3707, 69, "i1"),
-        w("2026-12-02", "Run", 3293, 33, "i2"), w("2026-12-02", "Walk", 1101, 5, "i3"), w("2026-12-02", "Gym copy", 974, 5, "i4"), w("2026-12-02", "Activity", 0, 0, "21209086804"),
-        w("2026-12-03", "Walk", 164, 0, "i5"), w("2026-12-03", "Run", 4170, 73, "i6"), w("2026-12-03", "Gym copy", 1430, 5, "i7"), w("2026-12-03", "Walk", 352, 2, "i8"), w("2026-12-03", "Activity", 0, 0, "21221069724"),
-        w("2026-12-04", "Run", 3843, 41, "i9"), w("2026-12-04", "Gym copy", 1282, 5, "i10"), w("2026-12-04", "Activity", 0, 0, "21231183216"),
-        w("2026-12-05", "SubT", 4398, 78, "i11"), w("2026-12-05", "Gym copy", 2085, 5, "i12"), w("2026-12-05", "Walk", 367, 2, "i13"), w("2026-12-05", "Activity", 0, 0, "21244031138"),
-        w("2026-12-06", "Long", 7095, 82, "i14"),
+        w("2026-12-01", "SubT", 3600, 70, "i1"),
+        w("2026-12-02", "Run", 3300, 30, "i2"), w("2026-12-02", "Walk", 1200, 5, "i3"), w("2026-12-02", "Gym copy", 900, 5, "i4"), w("2026-12-02", "Activity", 0, 0, "20000000002"),
+        w("2026-12-03", "Walk", 200, 0, "i5"), w("2026-12-03", "Run", 4200, 75, "i6"), w("2026-12-03", "Gym copy", 1400, 5, "i7"), w("2026-12-03", "Walk", 400, 2, "i8"), w("2026-12-03", "Activity", 0, 0, "20000000003"),
+        w("2026-12-04", "Run", 3800, 40, "i9"), w("2026-12-04", "Gym copy", 1300, 5, "i10"), w("2026-12-04", "Activity", 0, 0, "20000000004"),
+        w("2026-12-05", "SubT", 4400, 80, "i11"), w("2026-12-05", "Gym copy", 2000, 5, "i12"), w("2026-12-05", "Walk", 400, 2, "i13"), w("2026-12-05", "Activity", 0, 0, "20000000005"),
+        w("2026-12-06", "Long", 7200, 85, "i14"),
     )
 
     private val dayTotals = mapOf(
-        "2026-11-30" to LoadTotals.Tot(0, 0), "2026-12-01" to LoadTotals.Tot(69, 3707), "2026-12-02" to LoadTotals.Tot(43, 6319),
-        "2026-12-03" to LoadTotals.Tot(84, 7507), "2026-12-04" to LoadTotals.Tot(46, 5576), "2026-12-05" to LoadTotals.Tot(91, 8705),
-        "2026-12-06" to LoadTotals.Tot(82, 7095),
+        "2026-11-30" to LoadTotals.Tot(0, 0), "2026-12-01" to LoadTotals.Tot(70, 3600), "2026-12-02" to LoadTotals.Tot(40, 6000),
+        "2026-12-03" to LoadTotals.Tot(86, 7600), "2026-12-04" to LoadTotals.Tot(45, 6400), "2026-12-05" to LoadTotals.Tot(93, 8800),
+        "2026-12-06" to LoadTotals.Tot(85, 7200),
     )
 
     @Test fun weekLoadAndTimeComeFromIntervalsDailyTotals() {
         val raw = week()
-        assertEquals("summing the activity list misses the Strava sessions", 405, LoadTotals.doneLoad(raw))
+        assertEquals("summing the activity list misses the Strava sessions", 409, LoadTotals.doneLoad(raw))
         val fixed = LoadTotals.reconcile(raw, dayTotals)
-        assertEquals(415, LoadTotals.doneLoad(fixed))
-        assertEquals(38909, fixed.sumOf { it.seconds })
+        assertEquals(419, LoadTotals.doneLoad(fixed))
+        assertEquals(39600, fixed.sumOf { it.seconds })
         // the shortfall sits on that day's Strava stub, so no extra row appears
         assertEquals(raw.size, fixed.size)
-        assertEquals(4, fixed.single { it.activityId == "21221069724" }.load)
-        assertEquals(6, fixed.single { it.activityId == "21244031138" }.load)
-        assertEquals("no heart-rate load on that stub", 0, fixed.single { it.activityId == "21209086804" }.load)
-        assertEquals(951, fixed.single { it.activityId == "21209086804" }.seconds)
+        assertEquals(4, fixed.single { it.activityId == "20000000003" }.load)
+        assertEquals(6, fixed.single { it.activityId == "20000000005" }.load)
+        assertEquals("no heart-rate load on that stub", 0, fixed.single { it.activityId == "20000000002" }.load)
+        assertEquals(600, fixed.single { it.activityId == "20000000002" }.seconds)
         assertEquals("a day that already adds up is left alone", raw.filter { it.date == "2026-12-06" }, fixed.filter { it.date == "2026-12-06" })
     }
 
     @Test fun weekTotalsFromTheWeekRowGiveTheSameWeek() {
-        val fixed = LoadTotals.reconcile(week(), mapOf("2026-11-30" to LoadTotals.Tot(415, 38909)), LoadTotals::mondayOf)
-        assertEquals(415, LoadTotals.doneLoad(fixed)); assertEquals(38909, fixed.sumOf { it.seconds })
+        val fixed = LoadTotals.reconcile(week(), mapOf("2026-11-30" to LoadTotals.Tot(419, 39600)), LoadTotals::mondayOf)
+        assertEquals(419, LoadTotals.doneLoad(fixed)); assertEquals(39600, fixed.sumOf { it.seconds })
         assertEquals("2026-11-30", LoadTotals.mondayOf("2026-12-06")); assertEquals("2026-12-07", LoadTotals.mondayOf("2026-12-07"))
     }
 
     @Test fun loadWithNoStravaStubShowsAsOther() {
-        val items = listOf(w("2026-12-03", "Run", 4170, 73, "i6"))
+        val items = listOf(w("2026-12-03", "Run", 4200, 75, "i6"))
         val fixed = LoadTotals.reconcile(items, mapOf("2026-12-03" to LoadTotals.Tot(80, 5000)))
         assertEquals(2, fixed.size)
         val other = fixed.single { it.name == LoadTotals.OTHER_NAME }
-        assertEquals(7, other.load); assertEquals(830, other.seconds); assertEquals("2026-12-03", other.date); assertNull(other.activityId)
+        assertEquals(5, other.load); assertEquals(800, other.seconds); assertEquals("2026-12-03", other.date); assertNull(other.activityId)
         assertEquals(80, LoadTotals.doneLoad(fixed))
         // no totals (offline) or planned sessions: nothing changes
         assertEquals(items, LoadTotals.reconcile(items, emptyMap()))
         val planned = items + Workout("Plan", "Run", 3600, 40, 0.0, WorkoutStatus.PLANNED, date = "2026-12-03")
-        assertEquals(40, LoadTotals.reconcile(planned, mapOf("2026-12-03" to LoadTotals.Tot(73, 4170))).single { it.status == WorkoutStatus.PLANNED }.load)
+        assertEquals(40, LoadTotals.reconcile(planned, mapOf("2026-12-03" to LoadTotals.Tot(75, 4200))).single { it.status == WorkoutStatus.PLANNED }.load)
     }
 
     // ---- hidden (Strava) activities get their sport, time and load from intervals.icu's split per sport
@@ -249,8 +249,8 @@ class IcuConventionsTest {
     }
 
     @Test fun stravaGymLoadAndSyncComeFromTheReconciledStubs() {
-        val stub = Workout("Activity", "", 1391, 4, 0.0, WorkoutStatus.DONE, date = "2026-12-03", activityId = "21221069724")
-        val run = Workout("Run", "Run", 4170, 73, 0.0, WorkoutStatus.DONE, date = "2026-12-03", activityId = "i6")
+        val stub = Workout("Activity", "", 1400, 4, 0.0, WorkoutStatus.DONE, date = "2026-12-03", activityId = "20000000003")
+        val run = Workout("Run", "Run", 4200, 75, 0.0, WorkoutStatus.DONE, date = "2026-12-03", activityId = "i6")
         assertEquals(4, GymLink.stravaGymLoad(listOf(stub, run), "2026-12-03"))
         assertEquals(0, GymLink.stravaGymLoad(listOf(stub, run), "2026-12-04"))
         assertTrue(GymLink.stravaGymSynced(listOf(stub, run), "2026-12-03", "2026-12-03"))              // time on it today: arrived

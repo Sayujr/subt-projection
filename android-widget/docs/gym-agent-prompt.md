@@ -8,7 +8,7 @@ You have access to my intervals.icu calendar and my Hevy history. I'm a runner t
 
 ## 1. Context
 
-- **Me:** about 83 kg (183 lb). I run 5–7 days a week, with SubT/TT workouts usually on **Tue, Thu, Sat** and a long run on **Sun**.
+- **Me:** about 75 kg (165 lb), an example. I run 5–7 days a week, with SubT/TT workouts usually on **Tue, Thu, Sat** and a long run on **Sun**.
 - **Gyms:** I train at two, **Gym A** and **Gym B**. They have different machines (see section 5).
 - **Time:** every gym session is **25 minutes total**, then I leave. I can't wait for machines, so every slot needs alternatives.
 - **Current calendar:** lots of events named **"Gym#1"** (and similar). These are my isometric sessions. Each has a planned load and duration, and keeps the same day and time unless the rules below change it.
@@ -136,28 +136,28 @@ Accessories (8 min): seated calf raise 2×15 · Pallof press 2×10/side · Copen
 
 ## 7. Progression and goals: put this in every compound description and in a summary
 
-**Current estimated 1RMs** (from my latest Hevy sets; re-check them against my Hevy history and correct them if you find newer data):
+**Current estimated 1RMs** (made-up examples; re-check them against my Hevy history and correct them if you find newer data):
 
 | Lift | Est. 1RM now | Working weight now (5s) | First milestone |
 |---|---|---|---|
-| Squat | 174 lb | ~145 lb | 200 lb × 5 |
-| Deadlift | 208 lb | ~175 lb | 235 lb × 5 |
-| Barbell seated press | 96 lb | ~80 lb | 100 lb × 5 |
-| Bench | 143 lb | ~120 lb | 150 lb × 5 |
+| Squat | 180 lb | ~150 lb | 200 lb × 5 |
+| Deadlift | 220 lb | ~185 lb | 235 lb × 5 |
+| Barbell seated press | 90 lb | ~75 lb | 100 lb × 5 |
+| Bench | 130 lb | ~110 lb | 150 lb × 5 |
 
 **Progression rule:**
 - **Clear:** two clean sets of 5 at RPE ≤ 8 → **+5 lb** next time that lift comes up (+10 lb for deadlift while it's below 200 lb × 5).
 - **Not clear:** repeat the same weight.
 - **Two misses in a row:** drop 10% and build back.
 
-**Where I'm heading:** standards for about 183 lb bodyweight, as multiples of bodyweight. Show where I am now and when I reach each level if every session clears.
+**Where I'm heading:** standards for an example 165 lb bodyweight, as multiples of bodyweight. Show where I am now and when I reach each level if every session clears.
 
 | Lift | Novice | Intermediate | Advanced |
 |---|---|---|---|
-| Squat | 1.0× (183 lb) | 1.5× (275 lb) | 2.0× (365 lb) |
-| Deadlift | 1.25× (230 lb) | 1.75× (320 lb) | 2.25× (410 lb) |
-| Bench | 0.75× (137 lb) | 1.0× (183 lb) | 1.5× (275 lb) |
-| Seated/overhead press | 0.5× (92 lb) | 0.7× (128 lb) | 1.0× (183 lb) |
+| Squat | 1.0× (165 lb) | 1.5× (250 lb) | 2.0× (330 lb) |
+| Deadlift | 1.25× (205 lb) | 1.75× (290 lb) | 2.25× (370 lb) |
+| Bench | 0.75× (125 lb) | 1.0× (165 lb) | 1.5× (250 lb) |
+| Seated/overhead press | 0.5× (85 lb) | 0.7× (115 lb) | 1.0× (165 lb) |
 
 **Month-by-month path:**
 - Give a table with each lift's planned working weight and estimated 1RM at the end of each month (Dec to May).

@@ -13,6 +13,7 @@ import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -84,6 +85,21 @@ class TravelScreensTest {
         assertTrue("the action chips: $t", t.contains("Plan ahead ›") && t.contains("📍 Routes ›") && t.contains("Trip & changes ›"))
         assertTrue("no separate Today card: $t", !t.contains("TODAY"))
         assertTrue("no separate timeline card: $t", !t.contains("TRIP"))
+    }
+
+    /** The top route's card: mini-map with the elevation profile under it. */
+    @Test fun travelHomeRouteWithClimb() {
+        val stay = Travel.Stop(today.minusDays(1), today.plusDays(1), "Example City, ST", Travel.Kind.FAMILY, lat = 40.02, lon = -105.27)
+        TravelStore.saveTrip(ctx, Travel.Trip(listOf(stay), "paste", "placeholder"))
+        val trail = (0..20).map { i -> 40.02 + i * 0.0008 to -105.27 + i * 0.0011 * (if (i > 10) 0.6 else 1.0) }
+        val b = RouteStore.Brief("Creek Trail", "Run there 0.4 mi", 37, "best by day · shaded until 09:00 · day only · unlit", 40.028, -105.26, 15, listOf(-1, -1, 80, 40, 37, 30, 20, 20, 20, 20, 20, 20, 20),
+            false, "out & back", trail, listOf(40.015 to -105.271, 40.02 to -105.27), 3300.0)
+        RouteClimb.keep(b, RouteClimb.model(b) { l -> l.mapIndexed { i, _ -> 1600.0 + i * 0.5 + 14 * Math.sin(i / 14.0) } }!!)
+        RouteStore.saveSummary(ctx, RouteStore.Summary(RouteInputs.today(ctx)!!.key, today, System.currentTimeMillis(), null, 600, false, listOf(b, b.copy(name = "Oak Loop")), null, null))
+        val t = render("travel_home_route")
+        assertTrue("the route: $t", t.contains("Creek Trail"))
+        assertTrue("climb and grade: $t", t.any { it.contains("steepest") })
+        assertFalse("before sunrise is not shade: $t", t.any { it.contains("until 08:00") })
     }
 
     @Test fun travelHomeMoveDay() {

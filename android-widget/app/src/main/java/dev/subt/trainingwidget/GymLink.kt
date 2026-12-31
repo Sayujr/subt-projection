@@ -147,7 +147,7 @@ object GymLink {
 
     // ---------------------------------------------------------------- Strava gym activities (read-only in intervals.icu)
 
-    /** intervals.icu's own activities have ids like "i215874417"; Strava ones are plain numbers and can't be edited through the API. */
+    /** intervals.icu's own activities have ids like "i100000006"; Strava ones are plain numbers and can't be edited through the API. */
     fun isStravaId(id: String?) = id != null && id.isNotEmpty() && id.all { it.isDigit() }
 
     private fun gymish(w: Workout) = weights(w) || (untyped(w) && isPlaceholder(w))

@@ -40,7 +40,7 @@ class PlannerActivity : Activity() {
         private val DAY = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
     }
 
-    private enum class Mode { COMPARE, BUILD, REVIEW }
+    private enum class Mode { COMPARE, BUILD, REVIEW, SOLVE }
 
     private lateinit var ui: GymUi
     private lateinit var col: LinearLayout
@@ -54,6 +54,21 @@ class PlannerActivity : Activity() {
     private var busy = false
     private var loading = false
     private var status: String? = null
+    /** Ticks you changed on the review page, by [Planner.key]; the rest follow [ticked]. */
+    private val ticks = HashMap<String, Boolean>()
+    /** Weeks (their Monday) folded open or shut by you on the review page. */
+    private val folds = HashMap<LocalDate, Boolean>()
+    /** The week picked on the weekly chart (its Sunday). */
+    private var weekPick: LocalDate? = null
+    private var limitsOpen = false
+    // "Get back by a date"
+    private var goal: PlannerSolve.Goal? = null
+    private var by: LocalDate? = null
+    private var number: Double? = null
+    private var solveTools: Set<Planner.Tool>? = null
+    private var answer: PlannerSolve.Answer? = null
+    private var asked: PlannerSolve.Ask? = null
+    private var shownWay = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -66,12 +81,17 @@ class PlannerActivity : Activity() {
         setUp()
         when (intent?.getStringExtra(EXTRA_MODE)) {
             "build" -> { editing = scenarios.firstOrNull(); if (editing != null) mode = Mode.BUILD }
+            "solve" -> mode = Mode.SOLVE
             "review" -> { editing = scenarios.firstOrNull(); if (editing != null) mode = Mode.REVIEW }
         }
         // the phone was turned (or the page was rebuilt): the same screen, with your edits
         savedInstanceState?.getString("editing")?.let { j ->
             runCatching { editing = PlannerStore.scenario(org.json.JSONObject(j)); mode = Mode.valueOf(savedInstanceState.getString("mode")!!) }.onFailure { editing = null; mode = Mode.COMPARE }
         }
+        savedInstanceState?.getString("ticks")?.let { j -> runCatching { val o = org.json.JSONObject(j); for (k in o.keys()) ticks[k] = o.getBoolean(k) } }
+        savedInstanceState?.getStringArrayList("solve")?.let { l -> runCatching {
+            goal = PlannerSolve.Goal.valueOf(l[0]); by = LocalDate.parse(l[1]); number = l[2].toDoubleOrNull(); solveTools = l.drop(3).mapNotNull { Planner.Tool.of(it) }.toSet(); mode = Mode.SOLVE
+        } }
         render()
         reload()
     }
@@ -79,6 +99,9 @@ class PlannerActivity : Activity() {
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
         editing?.let { out.putString("editing", PlannerStore.toJson(it).toString()); out.putString("mode", mode.name) }
+        if (ticks.isNotEmpty()) out.putString("ticks", org.json.JSONObject(ticks as Map<*, *>).toString())
+        val g = goal; val b = by
+        if (mode == Mode.SOLVE && g != null && b != null) out.putStringArrayList("solve", ArrayList(listOf(g.name, b.toString(), number.toString()) + solveTools.orEmpty().map { it.key }))
     }
 
     /** Keeps the edits on the phone until they are saved or discarded; edits that end where they began are no draft. */
@@ -93,6 +116,7 @@ class PlannerActivity : Activity() {
         when (mode) {
             Mode.REVIEW -> { mode = Mode.BUILD; render() }
             Mode.BUILD -> { mode = Mode.COMPARE; editing = null; render() }
+            Mode.SOLVE -> { mode = Mode.COMPARE; render() }
             Mode.COMPARE -> super.onBackPressed()
         }
     }
@@ -166,7 +190,7 @@ class PlannerActivity : Activity() {
             if (!loading) ui.button(c, "Try again") { reload(); render() }
             return
         }
-        when (mode) { Mode.COMPARE -> compare(d); Mode.BUILD -> build(d); Mode.REVIEW -> review(d) }
+        when (mode) { Mode.COMPARE -> compare(d); Mode.BUILD -> build(d); Mode.REVIEW -> review(d); Mode.SOLVE -> solve(d) }
     }
 
     // ---------------------------------------------------------------- 1. compare
@@ -192,14 +216,16 @@ class PlannerActivity : Activity() {
         chart(c, d, base.series, lines, bold?.let { b -> shown.indexOfFirst { it.id == b }.takeIf { it >= 0 } }, until)
 
         val planMin = Planner.plannedMinutesPerWeek(d, 8)
+        val lim = PlannerStore.limits(this)
+        fun over(r: Planner.Result, to: LocalDate) = Planner.weeks(d, r.series, r.changes, lim, to).count { it.over }.let { if (it > 0) " · ⚠ $it ${if (it == 1) "week" else "weeks"} over your limit" else "" }
         val pc = ui.card(col)
-        row(pc, PlannerChart.PLAN, "Current plan", summary(base, planMin), ticked = null, isBold = false, onTick = null, onName = { bold = null; render() }, onEdit = null)
+        row(pc, PlannerChart.PLAN, "Current plan", summary(base, planMin) + over(base, until), ticked = null, isBold = false, onTick = null, onName = { bold = null; render() }, onEdit = null)
         val drafts = PlannerStore.drafts(this)
         for (s in scenarios) {
             val r = results[s.id] ?: continue
             val slot = shown.indexOf(s)
             row(pc, if (slot >= 0) PlannerChart.SLOTS[slot] else GymColors.FAINT, s.name,
-                summary(r, Planner.plannedMinutesPerWeek(d, s.weeks) + r.minutes.values.sum()) + (if (r.estimate) " · est." else "") + (if (drafts.any { it.id == s.id }) " · unsaved edits: tap Edit" else ""),
+                summary(r, Planner.plannedMinutesPerWeek(d, s.weeks) + r.minutes.values.sum()) + (if (r.estimate) " · est." else "") + over(r, r.horizon) + (if (drafts.any { it.id == s.id }) " · unsaved edits: tap Edit" else ""),
                 ticked = slot >= 0, isBold = bold == s.id,
                 onTick = {
                     if (s.id in picked) { picked.remove(s.id); if (bold == s.id) bold = null }
@@ -216,6 +242,9 @@ class PlannerActivity : Activity() {
             editing = Planner.Scenario("s" + System.currentTimeMillis(), "Scenario ${scenarios.size + 1}")
             mode = Mode.BUILD; render()
         }
+        ui.button(pc, "Get back by a date ›") { mode = Mode.SOLVE; render() }
+        val b = bold?.let { results[it] }
+        weekCard(d, b ?: base, b?.scenario?.name ?: "Current plan", b?.horizon ?: until, if (b != null) ({ s -> editing = b.scenario; openReview(s) }) else null)
         undoCard()
         if (loading) ui.text(col, "Reading intervals.icu…", 12f, GymColors.FAINT, top = 2)
     }
@@ -276,6 +305,8 @@ class PlannerActivity : Activity() {
         val parts = Planner.Tool.values().filter { (r.shares[it] ?: 0.0) > 0.0 }
         if (parts.isNotEmpty()) cc.addView(BandViews.stripView(this, parts.map { r.shares[it]!! }, parts.map { TOOL_COLOR[it]!! }, resources.displayMetrics.widthPixels - ui.dp(52)))
 
+        weekCard(d, r, null, r.horizon, if (r.writes.isNotEmpty()) ({ w -> save(); openReview(w) }) else null)
+
         val tc = ui.card(col)
         ui.label(tc, "Your tools")
         val runs = d.lib.filter { it.type.contains("Run", true) }
@@ -308,7 +339,7 @@ class PlannerActivity : Activity() {
         stepper(hc, "Run for", "${s.weeks} weeks", { set(s.copy(weeks = (s.weeks - 1).coerceAtLeast(2))) }, { set(s.copy(weeks = (s.weeks + 1).coerceAtMost(12))) })
 
         ui.button(col, "Save", primary = true) { save(); mode = Mode.COMPARE; editing = null; render() }
-        ui.button(col, "Review changes", enabled = r.writes.isNotEmpty()) { save(); mode = Mode.REVIEW; render() }
+        ui.button(col, "Review changes", enabled = r.writes.isNotEmpty()) { save(); openReview(null) }
         if (scenarios.any { it.id == s.id }) ui.button(col, "Delete this scenario") {
             AlertDialog.Builder(this).setTitle("Delete \"${s.name}\"?").setMessage("The scenario goes from this page and can't be brought back. Nothing in intervals.icu changes.")
                 .setPositiveButton("Delete") { _, _ ->
@@ -380,46 +411,209 @@ class PlannerActivity : Activity() {
 
     // ---------------------------------------------------------------- 3. apply
 
-    private fun describe(c: Planner.Change): String = when (c) {
-        is Planner.Change.Swap -> "${Swaps.dayLabel(c.date)}: ${c.ev.name} → ${c.to.name} (${if (c.estimate) "about " else ""}${Planner.signed1(c.loadDelta)} load)"
-        is Planner.Change.Resize -> "${Swaps.dayLabel(c.date)}: ${c.ev.name}, ${c.ev.minutes} → ${c.toMin} min (about ${Planner.signed1(c.loadDelta)} load)"
-        is Planner.Change.Add -> "${Swaps.dayLabel(c.date)}: add ${c.name} (about ${Planner.signed1(c.loadDelta)} load)"
+    /** Opens the review page; [week] (a Sunday) is folded open, the others follow the usual. */
+    private fun openReview(week: LocalDate?) {
+        mode = Mode.REVIEW; folds.clear(); status = null
+        if (week != null) { val mon = Doubles.monday(week); folds[mon] = true }
+        render()
+    }
+
+    /** Ticked unless you said otherwise; a ride or walk on a race or test day, or the day before, starts unticked. */
+    private fun ticked(d: Planner.Data, c: Planner.Change): Boolean = !c.writes || ticks[Planner.key(c)] ?: !(c is Planner.Change.Add && c.date in Planner.guardDays(d))
+
+    private fun title(c: Planner.Change): String = when (c) {
+        is Planner.Change.Swap -> "${c.ev.name} → ${c.to.name}"
+        is Planner.Change.Resize -> "${c.ev.name} → ${if (c.newName != c.ev.name) c.newName else "${c.toMin} min"}"
+        is Planner.Change.Add -> "add ${c.name}"
         is Planner.Change.Slip -> ""
+    }
+
+    private fun detail(d: Planner.Data, c: Planner.Change, on: Boolean): String {
+        fun steps(t: String?) = t.orEmpty().lines().map { it.trim().removePrefix("-").trim() }.filter { it.isNotEmpty() }.joinToString(" · ").take(90)
+        if (!on) {
+            val why = if (ticks[Planner.key(c)] == null) Planner.guardReason(d, c.date) else null
+            return if (why != null) "Left out: ${why.name} is on ${Swaps.dayLabel(why.date)}. You can tick it." else "You unticked this"
+        }
+        return when (c) {
+            is Planner.Change.Swap -> "library workout, ${Planner.dur(c.to.seconds / 60)}" + if (c.estimate) "" else ", its own load"
+            is Planner.Change.Resize -> steps(c.newDescription)
+            is Planner.Change.Add -> steps(c.description).ifEmpty { "${c.minutes} min, no steps" } + if (c.startMin > 0) " · at ${Swaps.hhmm(c.startMin)}" else ""
+            is Planner.Change.Slip -> ""
+        }
     }
 
     private fun review(d: Planner.Data) {
         val s = editing ?: return
-        val r = Planner.result(d, s, dip) ?: return
+        val all = Planner.result(d, s, dip) ?: return
+        val r = Planner.result(d, s, dip) { ticked(d, it) } ?: return
+        val base = Planner.result(d, null, dip) ?: return
         val (from, end) = Planner.window(d, s)
-        ui.header(col, "Put it in intervals.icu?", "${s.name} · ${day(from)} to ${day(end)}", onBack = { mode = Mode.BUILD; render() })
+        val every = all.writes.sortedWith(compareBy({ it.date }, { it.tool.ordinal }))
         val w = r.writes
-        val c = ui.card(col)
-        ui.label(c, "What changes", "Changed events keep their day and time; their old name, steps and length are kept so Undo can put them back. Added events are new, and Undo removes only those. None of your own events is deleted.")
-        for (t in Planner.Tool.values()) {
-            val cs = w.filter { it.tool == t }
-            if (cs.isEmpty()) continue
-            val adds = cs.count { it is Planner.Change.Add }
-            ui.row(c, t.label, listOfNotNull((cs.size - adds).takeIf { it > 0 }?.let { "$it changed" }, adds.takeIf { it > 0 }?.let { "$it added" }).joinToString(", "))
+        ui.header(col, "Put it in intervals.icu?", "${s.name} · ${w.size} of ${every.size} changes ticked", onBack = { mode = Mode.BUILD; render() })
+        if (every.isEmpty()) ui.text(ui.card(col), "Nothing in this scenario changes your calendar.", 14f, GymColors.DIM)
+        else {
+            val lim = PlannerStore.limits(this)
+            fun gain(x: Planner.Result) = Planner.signed1((x.series.ctlOn(all.horizon) ?: 0.0) - (base.series.ctlOn(all.horizon) ?: 0.0))
+            fun overs(x: Planner.Result) = Planner.weeks(d, x.series, x.changes, lim, all.horizon).count { it.over }
+            val c = ui.card(col)
+            ui.label(c, "With what you ticked", "Changed events keep their day and time; their old name, steps and length are kept so Undo can put them back. Added events are new, and Undo removes only those. None of your own events is deleted.")
+            ui.row(c, "Fitness on ${day(all.horizon)}", gain(r) + if (w.size < every.size) " (${gain(all)} with all)" else "")
+            ui.row(c, "Extra time", "${Planner.dur(r.minutes.values.sum().coerceAtLeast(0))} a week")
+            val o = overs(r); val oa = overs(all)
+            ui.row(c, "Weeks over your limit", (if (o == 0) "none" else "$o") + if (oa != o) " (${if (oa == 0) "none" else "$oa"} with all)" else "", if (o > 0) GymColors.WARN else GymColors.TEXT)
         }
-        if (w.isEmpty()) ui.text(c, "Nothing in this scenario changes your calendar.", 14f, GymColors.DIM, top = 6)
-        val lc = ui.card(col)
-        ui.label(lc, "First changes")
-        for (ch in w.sortedBy { it.date }.take(10)) ui.text(lc, "• " + describe(ch), 13.5f, GymColors.TEXT, top = 4)
-        if (w.size > 10) ui.text(lc, "and ${w.size - 10} more", 13f, GymColors.DIM, top = 6)
-        if (r.estimate) ui.text(lc, "\"About\" marks a load the app scaled from your own workouts. Once written, intervals.icu scores each workout itself and the graph follows its numbers.", 12.5f, GymColors.DIM, top = 8)
-        if (s.realistic) ui.text(lc, "\"Allow for missed days\" is not written: the calendar gets the full plan.", 12.5f, GymColors.DIM, top = 6)
+
+        every.groupBy { Doubles.monday(it.date) }.entries.forEachIndexed { i, (mon, list) ->
+            val open = folds[mon] ?: (i < 2 && folds.values.none { it })
+            val n = list.count { ticked(d, it) }
+            val c = ui.card(col)
+            val h = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            h.addView(TextView(this).apply {
+                text = "${if (open) "▾" else "▸"}  WEEK OF ${Swaps.dayLabel(mon).uppercase(Locale.getDefault())} · $n OF ${list.size}"; letterSpacing = 0.06f
+                setTextColor(GymColors.DIM); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); setPadding(0, ui.dp(8), 0, ui.dp(8))
+                contentDescription = "${if (open) "Close" else "Open"} the week of ${Swaps.dayLabel(mon)}, $n of ${list.size} ticked"
+                setOnClickListener { folds[mon] = !open; if (!folds.containsKey(mon.minusWeeks(1)) && i == 1) folds[mon.minusWeeks(1)] = true; render() }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            h.addView(TextView(this).apply {
+                text = if (n > 0) "None" else "All"; setTextColor(GymColors.LINK); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f); setPadding(ui.dp(14), ui.dp(8), 0, ui.dp(8))
+                contentDescription = "${if (n > 0) "Untick" else "Tick"} every change in the week of ${Swaps.dayLabel(mon)}"
+                setOnClickListener { for (ch in list) ticks[Planner.key(ch)] = n == 0; render() }
+            })
+            c.addView(h)
+            if (open) for (ch in list) changeRow(c, d, ch)
+        }
 
         val ac = ui.card(col)
+        if (r.estimate) ui.text(ac, "\"~\" marks a load the app scaled from your own workouts. Once written, intervals.icu scores each workout itself and the graph follows its numbers.", 12.5f, GymColors.DIM)
+        if (s.realistic) ui.text(ac, "\"Allow for missed days\" is not written: the calendar gets the full plan.", 12.5f, GymColors.DIM, top = 6)
         val pending = PlannerFlow.pending(this)
         status?.let { ui.text(ac, it, 13f, GymColors.DIM) }
         if (pending != null) ui.text(ac, "A plan applied ${if (pending.day == LocalDate.now().toString()) "today" else pending.day} can still be undone. Undo it before applying another.", 13f, GymColors.WARN, top = 2)
-        ui.button(ac, "Apply", primary = true, enabled = !busy && w.isNotEmpty() && pending == null && Prefs.credentials(this) != null) {
+        ui.button(ac, if (w.isEmpty()) "Nothing ticked" else "Apply ${w.size} ${if (w.size == 1) "change" else "changes"}", primary = true, enabled = !busy && w.isNotEmpty() && pending == null && Prefs.credentials(this) != null) {
             AlertDialog.Builder(this).setTitle("Apply in intervals.icu?")
-                .setMessage("${w.count { it !is Planner.Change.Add }} events will be changed and ${w.count { it is Planner.Change.Add }} added, from ${day(from)} to ${day(end)}.\n\nNone of your events is deleted. Undo puts everything back for ${UndoWindow.DAYS} days.")
+                .setMessage("${w.count { it !is Planner.Change.Add }} events will be changed and ${w.count { it is Planner.Change.Add }} added, from ${day(from)} to ${day(end)}." +
+                    (if (w.size < every.size) " The ${every.size - w.size} you left unticked stay as they are." else "") + "\n\nNone of your events is deleted. Undo puts everything back for ${UndoWindow.DAYS} days.")
                 .setPositiveButton("Apply") { _, _ -> runWrite("Applying…", "Couldn't apply") { PlannerFlow.apply(applicationContext, s.name, w) } }
                 .setNegativeButton("Cancel", null).show()
         }
         if (pending != null) ui.button(ac, "Undo last apply", enabled = !busy) { runWrite("Undoing…", "Couldn't undo") { PlannerFlow.undo(applicationContext) } }
+    }
+
+    private fun changeRow(parent: LinearLayout, d: Planner.Data, ch: Planner.Change) {
+        val on = ticked(d, ch)
+        val name = "${Swaps.dayLabel(ch.date)} · ${title(ch)}"
+        val r = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, ui.dp(8), 0, ui.dp(8))
+            contentDescription = "$name, ${if (on) "ticked" else "not ticked"}"
+            setOnClickListener { ticks[Planner.key(ch)] = !on; render() }
+        }
+        r.addView(TextView(this).apply { text = if (on) "☑" else "☐"; setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f); setTextColor(if (on) TOOL_COLOR[ch.tool]!! else GymColors.FAINT); setPadding(0, 0, ui.dp(12), 0) })
+        val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        t.addView(TextView(this).apply { text = name; setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f); setTextColor(if (on) GymColors.TEXT else GymColors.DIM) })
+        t.addView(TextView(this).apply { text = detail(d, ch, on); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f); setTextColor(GymColors.DIM) })
+        r.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        r.addView(TextView(this).apply { text = (if (ch.estimate) "~" else "") + Planner.signed1(ch.loadDelta).removeSuffix(".0"); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f); setTextColor(if (on) GymColors.TEXT else GymColors.FAINT); setPadding(ui.dp(10), 0, 0, 0) })
+        parent.addView(r)
+    }
+
+    // ---------------------------------------------------------------- your limits, week by week
+
+    /** Fitness gained each week against your limit. [open]: opens one week's changes (scenarios only). */
+    private fun weekCard(d: Planner.Data, r: Planner.Result, name: String?, until: LocalDate, open: ((LocalDate) -> Unit)?) {
+        val lim = PlannerStore.limits(this)
+        val weeks = Planner.weeks(d, r.series, r.changes, lim, until)
+        if (weeks.isEmpty()) return
+        val over = weeks.filter { it.over }
+        val c = ui.card(col)
+        ui.label(c, "Fitness gained each week", "Each bar is a Monday to Sunday week: Fitness on its Sunday less the Sunday before, the same as intervals.icu's ramp rate that day. The dashed line is your limit; orange is over it. It warns and never blocks. " +
+            "Form of −30% is where intervals.icu's High Risk zone starts. Tap a bar to read its week.",
+            right = if (over.isEmpty()) "within your limit" else "${over.size} over", rightColor = if (over.isEmpty()) GymColors.DIM else GymColors.WARN)
+        if (name != null) ui.text(c, name + if (bold == null) " · tap a scenario's name above to see its weeks" else "", 12.5f, GymColors.DIM, top = 2)
+        val pickAt = weeks.indexOfFirst { it.end == weekPick }
+        c.addView(PlannerWeeksView(this, weeks, lim.ramp, pickAt) { weekPick = if (weekPick == weeks[it].end) null else weeks[it].end; render() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(150)).apply { topMargin = ui.dp(6) })
+        val rows = (over + listOfNotNull(weeks.getOrNull(pickAt)?.takeIf { !it.over })).sortedBy { it.end }
+        for (w in rows) {
+            ui.text(c, (if (w.over) "⚠ " else "") + "Week ending ${Swaps.dayLabel(w.end)}", 14f, if (w.over) GymColors.WARN else GymColors.TEXT, bold = true, top = 8)
+            ui.text(c, "Fitness ${Planner.signed1(w.gain)} · load ${w.load.roundToInt()}" + (w.lowForm?.let { " · lowest Form ${FormCalc.fmt(it)}" } ?: "") +
+                (if (w.overForm) " · under your Form limit" else ""), 13f, GymColors.DIM, top = 1)
+            if (open != null && r.writes.any { Doubles.monday(it.date) == Doubles.monday(w.end) })
+                ui.text(c, "Open that week's changes ›", 13.5f, GymColors.LINK, top = 4).setOnClickListener { open(w.end) }
+        }
+        ui.text(c, "Your limits: +${f1(lim.ramp)} a week · Form ${FormCalc.fmt(lim.form)} " + if (limitsOpen) "▾" else "▸", 13.5f, GymColors.LINK, top = 10).setOnClickListener { limitsOpen = !limitsOpen; render() }
+        if (limitsOpen) {
+            fun put(l: Planner.Limits) { PlannerStore.saveLimits(this, l); render() }
+            stepper(c, "Fitness per week", "+${f1(lim.ramp)}", { put(lim.copy(ramp = (lim.ramp - 0.5).coerceAtLeast(0.5))) }, { put(lim.copy(ramp = (lim.ramp + 0.5).coerceAtMost(6.0))) })
+            stepper(c, "Form not below", FormCalc.fmt(lim.form), { put(lim.copy(form = (lim.form - 5).coerceAtLeast(-50.0))) }, { put(lim.copy(form = (lim.form + 5).coerceAtMost(-5.0))) })
+        }
+    }
+
+    // ---------------------------------------------------------------- get back by a date
+
+    private fun solve(d: Planner.Data) {
+        ui.header(col, "Get back by a date", "Finds the lightest mix of your tools that gets there", onBack = { mode = Mode.COMPARE; render() })
+        val base = Planner.result(d, null, dip) ?: run { ui.text(ui.card(col), "Not enough Fitness history from intervals.icu yet.", 14f, GymColors.DIM); return }
+        val first = PlannerSolve.firstSunday(d)
+        val latest = first.plusWeeks(11).let { m -> if (m.isAfter(d.last)) first.plusWeeks(java.time.temporal.ChronoUnit.WEEKS.between(first, d.last)) else m }
+        if (latest.isBefore(first)) { ui.text(ui.card(col), "Your plan in intervals.icu ends before the first Sunday. Plan more weeks there first.", 14f, GymColors.DIM); return }
+        val goals = PlannerSolve.Goal.values().filter { it == PlannerSolve.Goal.NUMBER || dip != null }
+        val g = goal?.takeIf { it in goals } ?: goals.first().also { goal = it }
+        val on = (by ?: first.plusWeeks(3)).coerceIn(first, latest).also { by = it }
+        val num = number ?: Math.ceil(base.series.ctlOn(on) ?: 50.0).let { it + 1 }.also { number = it }
+        // the two rotations use the workouts you picked in a scenario
+        val sun = scenarios.firstOrNull { it.sunday.isNotEmpty() }?.sunday.orEmpty(); val mid = scenarios.firstOrNull { it.midweek.isNotEmpty() }?.midweek.orEmpty()
+        val usable = Planner.Tool.values().filter { !(it == Planner.Tool.SUNDAY && sun.isEmpty()) && !(it == Planner.Tool.MIDWEEK && mid.isEmpty()) }
+        val tools = (solveTools ?: usable.toSet()).intersect(usable.toSet())
+
+        val c = ui.card(col)
+        ui.label(c, "Target")
+        for (x in goals) ui.chipRow(c, listOf(ui.chip(x.label, x == g) { goal = x; render() }))
+        if (g == PlannerSolve.Goal.NUMBER) stepper(c, "Fitness", f1(num), { number = num - 1; render() }, { number = num + 1; render() })
+        stepper(c, "By", Swaps.dayLabel(on), { by = on.minusWeeks(1); render() }, { by = on.plusWeeks(1); render() })
+        ui.text(c, "Tools it may use (tap to rule one out)", 12.5f, GymColors.DIM, top = 12)
+        for (l in usable.chunked(2)) ui.chipRow(c, l.map { t -> ui.chip(t.label, t in tools) { solveTools = if (t in tools) tools - t else tools + t; render() } })
+        if (usable.size < Planner.Tool.values().size) ui.text(c, "Long run rotation and Midweek long run join in once you have picked their workouts in a scenario.", 12f, GymColors.FAINT, top = 6)
+
+        val ask = PlannerSolve.Ask(g, on, tools, num, sun, mid, PlannerStore.limits(this))
+        val ac = ui.card(col)
+        if (asked != ask) {
+            asked = ask; answer = null; shownWay = 0
+            val dp = dip
+            Thread {
+                val r = runCatching { PlannerSolve.solve(d, dp, ask) }.onFailure { DebugLog.error("get back by a date", it) }.getOrNull()
+                runOnUiThread { if (asked == ask) { answer = r ?: PlannerSolve.Answer(0.0, 0.0, false, emptyList(), null); if (!isFinishing && mode == Mode.SOLVE) render() } }
+            }.start()
+        }
+        val a = answer
+        when {
+            a == null -> { ui.label(ac, "Ways to get there"); ui.text(ac, "Trying your tools…", 14f, GymColors.DIM, top = 6) }
+            a.already -> { ui.label(ac, "Already there"); ui.text(ac, "Your plan as it stands reaches Fitness ${f1(a.now)} by ${day(on)}. Nothing to add.", 14f, GymColors.GOOD, top = 6) }
+            a.ways.isEmpty() -> {
+                ui.label(ac, "Not by ${day(on)}")
+                ui.text(ac, if (tools.isEmpty()) "Pick at least one tool." else "No mix of these tools gets there within your limits (+${f1(ask.limits.ramp)} a week, Form ${FormCalc.fmt(ask.limits.form)}).", 14f, GymColors.WARN, top = 6)
+                val e = a.earliest
+                if (e != null) { ui.text(ac, "Earliest within them: ${Swaps.dayLabel(e)}.", 14f, top = 4); ui.button(ac, "Use ${day(e)} instead") { by = e; render() } }
+                else if (tools.isNotEmpty()) ui.text(ac, "Not in the next 12 weeks either. A later date, a lower target or more tools would help.", 13f, GymColors.DIM, top = 4)
+            }
+            else -> {
+                ui.label(ac, "Ways to get there", "It tries every mix of the tools above and keeps those that reach the target without adding a week over your limits. Loads of longer runs, rides and walks are the app's estimates from your own workouts.")
+                val way = a.ways[shownWay.coerceIn(a.ways.indices)]
+                fun named(x: PlannerSolve.Way) = x.scenario.copy(id = "s" + System.currentTimeMillis(), name = "By ${day(on)}: ${x.title.lowercase(Locale.ENGLISH)}")
+                Planner.result(d, way.scenario, dip) { !(it is Planner.Change.Add && it.date in Planner.guardDays(d)) }?.let { r ->
+                    chart(ac, d, base.series, listOf(PlannerChart.Line(way.title, PlannerChart.SLOTS[0], r.series)), null, r.horizon)
+                }
+                a.ways.forEachIndexed { i, x ->
+                    val here = x === way
+                    ui.text(ac, (if (here) "● " else "○ ") + x.title, 15f, if (here) GymColors.TEXT else GymColors.DIM, bold = true, top = 12).setOnClickListener { shownWay = i; render() }
+                    ui.text(ac, PlannerSolve.words(x.scenario), 13.5f, top = 2)
+                    ui.text(ac, "${Planner.dur(x.minutes.coerceAtLeast(0))} more a week · Fitness ${f1(x.ctl)} · lowest Form ${FormCalc.fmt(x.lowestForm)}" +
+                        (if (x.weeksOver > 0) " · ⚠ ${x.weeksOver} ${if (x.weeksOver == 1) "week" else "weeks"} over your limit, as in your plan now" else ""), 12.5f, GymColors.DIM, top = 1)
+                    ui.smallButtons(ac, listOfNotNull(if (here) null else Triple("Show on graph", false) { shownWay = i; render() }, Triple("Use this", here) { editing = named(x); keepDraft(); mode = Mode.BUILD; render() }))
+                }
+            }
+        }
+        ui.text(col, "It keeps your rules: one double a week at most, nothing added on race or test days or the day before, nothing during a trip. It only suggests; you still review and apply.", 12f, GymColors.FAINT, top = 2)
     }
 
     private fun runWrite(doing: String, failed: String, work: () -> String) {
