@@ -254,6 +254,28 @@ class ScreensTest {
             shot("xfactor_review", PlannerActivity::class.java) { putExtra(PlannerActivity.EXTRA_MODE, XFactorCard.MODE_REVIEW) }
             shot("races", RacesActivity::class.java)
             shot("races_add", RacesActivity::class.java) { putExtra(RacesActivity.EXTRA_ADD, true) }
+            // Finding a race, one found, and the race page with everything looked up. Made-up races.
+            val now = java.time.LocalDateTime.now()
+            fun found(id: Long, name: String, days: Long, price: Double, charity: Boolean = false) = RaceFind.Found(id, id, name, "Half Marathon", t.plusDays(days), 480, 21097.5, "1 Example Park", "Sampletown", "IL", "60000",
+                "https://example.org/$id", charity, listOf(RaceFind.Period(now.minusDays(30), now.plusDays(20), price, 6.7), RaceFind.Period(now.plusDays(20), now.plusDays(90), price + 15, 6.7)))
+            val list = listOf(found(1, "Riverside Half", 120, 95.0), found(2, "Old Mill Half", 134, 42.0), found(3, "Harbour Half", 127, 140.0, true))
+            PlannerStore.saveText(ctx, "findZip", "60601")
+            val m = java.time.YearMonth.now()
+            RaceFindActivity.last = "2|60601|50|${m.plusMonths(3)},${m.plusMonths(4)}" to list
+            shot("race_find", RaceFindActivity::class.java)
+            val info = RaceInfo.Info(LL(41.9, -87.6), false, RaceInfo.Drive(154_000.0, 6600.0), RaceWeather.Usual(5.0, 78, 8.0, 70, -1.0, 13.0, 2, 10), false, list[0], true)
+            RaceInfo.saveStart(ctx, RaceInfo.Start("Example School", LL(41.8, -87.7)))
+            RaceInfoUi.mem["f1"] = info
+            shot("race_found", RaceInfoActivity::class.java) { putExtra(RaceInfoActivity.EXTRA, list[0].toJson()) }
+            val r0 = Race(race.toString(), "Riverside Half", "Run", "RACE_A", 61.0, 52.0, 21097.5, 9001, RaceAdd.description(RaceInfoActivity.draft(list[0], "A")), "${race}T08:00:00")
+            Prefs.saveSnapshot(ctx, Prefs.snapshot(ctx)!!.copy(races = listOf(r0)))
+            val gpx = "<gpx><trk><name>Riverside</name><trkseg>" + (0..210).joinToString("") { i -> val km = i / 10.0
+                "<trkpt lat=\"${41.0 + km / 111.2}\" lon=\"-87.0\"><ele>${100 + 18 * Math.sin(km / 1.6) + (if (km in 13.0..18.0) (km - 13) * 11 else if (km > 18) 55.0 - (km - 18) * 15 else 0.0)}</ele></trkpt>" } + "</trkseg></trk></gpx>"
+            RaceWeekStore.save(ctx, r0, RaceWeekStore.load(ctx, r0).copy(course = RaceWeekStore.keepCourse(ctx, r0, "Riverside", gpx)))
+            RaceInfoUi.mem[RaceWeek.key(r0)] = info
+            shot("race_page", MainActivity::class.java) { putExtra(MainActivity.EXTRA_TAB, "RACE") }
+            assertTrue("the race's own course is on its page", RaceWeekStore.courseFile(ctx, RaceWeekStore.load(ctx, r0)) != null)
+            RaceWeekStore.save(ctx, r0, RaceWeek.State()); RaceInfo.saveStart(ctx, null); RaceInfoUi.mem.clear(); RaceFindActivity.last = null
             assertTrue("the card says yes", XFactorCard.state(Prefs.snapshot(ctx)!!, t).good)
             Prefs.saveSnapshot(ctx, base, 400)
         }

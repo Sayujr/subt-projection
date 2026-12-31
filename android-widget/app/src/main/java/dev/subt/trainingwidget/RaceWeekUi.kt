@@ -62,6 +62,14 @@ object RaceWeekUi {
         undo = null
         RaceWeekStore.save(ctx, r, RaceWeekStore.load(ctx, r).copy(course = c))
         live?.get()?.invoke()
+        RaceInfoUi.live?.get()?.invoke()
+    }
+
+    /** The course picker, for the race page's Course card. */
+    internal fun pickCourse(a: Activity, r: Race) {
+        val keep = live
+        RaceWeekSection(a, LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }, r).pickCourse()
+        live = keep
     }
 }
 
@@ -620,7 +628,7 @@ private class RaceWeekSection(private val a: Activity, private val box: LinearLa
     }
 
     /** A route on this phone, one of your Strava routes, a GPX file, or the Routes screen. */
-    private fun pickCourse() {
+    fun pickCourse() {
         val app = a.applicationContext
         Thread {
             val l = runCatching { RaceWeekStore.courses(app) }.getOrDefault(emptyList())

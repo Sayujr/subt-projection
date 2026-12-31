@@ -73,6 +73,7 @@ object NotifyChannels {
         // Running load
         4, 70, 71, 72, 73 -> LOAD                 // taper off target, Wed load pace, load gap (one-tap add), fitness trend, week at risk
         196 -> LOAD                               // good time for a faster session ([XFactorNotify.ID])
+        197 -> LOAD                               // the taper starts ([RaceNotify.TAPER_ID])
         // Run windows (today, alert)
         8, 7 -> RW_TODAY                          // today's workout (+ today's windows), workout not done
         24, 25 -> RW_TODAY                        // window missed (+ night run / treadmill fallback), 1h30 left / too tight / possible again
@@ -118,6 +119,7 @@ object NotifyChannels {
         192 -> REPORTS                            // monthly mechanics report
         193 -> REPORTS                            // shoes past the miles you set ([ShoesNotify.NOTIFY_ID])
         125, 127, 129 -> REPORTS                  // last week's food, scale result, good week ([FoodAlerts.WEEK_ID])
+        198 -> REPORTS                            // a race's price goes up ([RaceNotify.PRICE_ID])
         195 -> REPORTS                            // backup due, or not saved for 14 days
         // Motivation
         81, 82, 89 -> MOTIVATION                  // lift progress, why it matters, missed-day recovery
@@ -157,7 +159,7 @@ object NotifyChannels {
     /** Every notification id the app posts today (see [channelOrNull]). */
     val KNOWN_IDS: List<Int> = listOf(1, 2, 3, 4, 5, 6, 7, 8, 20, 21, 22, 23, 24, 25, 40, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69,
         70, 71, 72, 73, 74, 75, 76, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129,
-        130, 131, 140, 141, 150, 160, 161, 177, 178, 191, 192, 193, 194, 195, 0x4E41, 0x4E44, 0x4E45, 0x4E51)
+        130, 131, 140, 141, 150, 160, 161, 177, 178, 191, 192, 193, 194, 195, XFactorNotify.ID, RaceNotify.TAPER_ID, RaceNotify.PRICE_ID, 0x4E41, 0x4E44, 0x4E45, 0x4E51)
 
     /** The old channels whose types now go out on [newChannel]. */
     fun sourcesOf(newChannel: String): List<String> =

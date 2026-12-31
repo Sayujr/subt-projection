@@ -185,6 +185,7 @@ object NotifyExtras {
     fun run(ctx: Context) {
         runCatching { LoadNotify.check(ctx) }.onFailure { DebugLog.error("load notifications failed", it) }
         runCatching { XFactorNotify.check(ctx) }.onFailure { DebugLog.error("faster-session notice failed", it) }
+        runCatching { RaceNotify.check(ctx) }.onFailure { DebugLog.error("race notices failed", it) }
         runCatching { LongBoostNotify.check(ctx) }.onFailure { DebugLog.error("long-run boost notification failed", it) }
         runCatching { LoadPickNotify.check(ctx) }.onFailure { DebugLog.error("load chooser reminder failed", it) }
         runCatching { GymNotify.check(ctx) }.onFailure { DebugLog.error("gym notifications failed", it) }

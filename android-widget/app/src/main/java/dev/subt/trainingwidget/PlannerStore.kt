@@ -59,12 +59,28 @@ object PlannerStore {
     fun limits(ctx: Context): Planner.Limits = Planner.Limits().let { Planner.Limits(sp(ctx).getFloat("limRamp", it.ramp.toFloat()).toDouble(), sp(ctx).getFloat("limForm", it.form.toFloat()).toDouble()) }
     fun saveLimits(ctx: Context, l: Planner.Limits) { sp(ctx).edit().putFloat("limRamp", l.ramp.toFloat()).putFloat("limForm", l.form.toFloat()).apply() }
 
-    /** True the first time it is asked about [race]: the faster-session notice goes out once for each. */
+    /** True the first time it is asked about [race]: each race notice goes out once. */
     fun tellX(ctx: Context, race: String): Boolean {
         val told = strs(runCatching { JSONArray(sp(ctx).getString("xTold", "[]")) }.getOrNull())
         if (race in told) return false
-        sp(ctx).edit().putString("xTold", JSONArray((told + race).takeLast(12)).toString()).apply()
+        sp(ctx).edit().putString("xTold", JSONArray((told + race).takeLast(60)).toString()).apply()
         return true
+    }
+
+    /** Small texts about your races: "startAt" (where you drive from), "findZip", "rp_" places and "rs_" signed up. On this phone only. */
+    fun text(ctx: Context, key: String): String? = sp(ctx).getString(key, null)
+    fun saveText(ctx: Context, key: String, v: String?) { sp(ctx).edit().apply { if (v == null) remove(key) else putString(key, v) }.apply() }
+
+    private const val CACHE = "rc_"
+    /** Something looked up online for a race, if it is younger than [maxAgeMs]. */
+    fun cached(ctx: Context, key: String, maxAgeMs: Long): String? = sp(ctx).getString(CACHE + key, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        ?.takeIf { System.currentTimeMillis() - it.optLong("t") < maxAgeMs }?.optString("v")
+    fun cache(ctx: Context, key: String, v: String) {
+        val old = System.currentTimeMillis() - 90L * 24 * 3600_000
+        sp(ctx).edit().apply {
+            for ((k, x) in sp(ctx).all) if (k.startsWith(CACHE) && (runCatching { JSONObject(x as String).optLong("t") }.getOrDefault(0L)) < old) remove(k)
+            putString(CACHE + key, JSONObject().put("t", System.currentTimeMillis()).put("v", v).toString())
+        }.apply()
     }
 
     fun picked(ctx: Context): List<String> = strs(runCatching { JSONArray(sp(ctx).getString("picked", "[]")) }.getOrNull())

@@ -252,6 +252,8 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
 
         // The last 7 days before the race: race week cards right under the header
         RaceWeekUi.add(a, col, race)
+        // Course, usual weather, finish time, cost, getting there, hotels
+        RaceInfoUi.add(a, col, RaceInfo.of(a, race))
 
         // Series: history + projection, from 90 days before the race to race eve
         val series = (s.days + s.proj).distinctBy { it.date }.sortedBy { it.date }
@@ -2387,7 +2389,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         val pbs = Prefs.effectivePbs(a)
         row(c, listOf("" to FAINT, "POWER" to FAINT, "@ W" to FAINT, "VDOT" to FAINT, "PB" to FAINT), header = true, weights = listOf(0.9f, 1.1f, 0.8f, 1.1f, 1.1f))
         divider(c)
-        val rows = listOf(Triple("5K", 5000.0, 1.04), Triple("10K", 10000.0, 1.00), Triple("Half", 21097.5, 0.94), Triple("Marathon", 42195.0, fm))
+        val rows = listOf(RaceDistance.K5, RaceDistance.K10, RaceDistance.HALF, RaceDistance.FULL).map { Triple(it.label, it.metres, PowerModel.share(a, it)!!) }
         for ((name, dist, share) in rows) {
             val tp = PowerModel.time(dist, p.cp, share, re, kg)
             val vd = subt?.let { when (name) { "5K" -> SubtModel.fiveK(it); "Half" -> SubtModel.half(it); "Marathon" -> SubtModel.full(it); else -> null } }

@@ -1,3 +1,7 @@
+- Find a race (new, on the Races page): search US races by distance, area and month, with today's price including fees. Filter by price and day, see how each fits your plan, and add one as A, B or C. It asks first, with Undo for 7 days.
+- Race page: now has the course profile with its climb and hardest part (add a GPX or Strava route), usual weather over the last 10 years, your finish time if you raced today, cost with the next price, drive time, and links for maps, trains, flights and hotels.
+- Races page, Start point for drives: set a school or shop near you once and every race shows its drive. It stays on this phone.
+- Two race notifications, each once: the taper starts, with your planned load before and after, and a race's price is about to go up. Tap "I've signed up" and the price one stops.
 - Races (new): your races from intervals.icu with the countdown, taper and Fitness on the day, and "Add a race I know". It asks before it saves, with Undo for 7 days. Open it from the Fitness page or Goals.
 - Fitness page, Faster session (X-factor): says when a hill or short fast session is worth adding, with the three signs it waits for: SubT feels controlled, Form has stopped falling, and a race to aim at. It suggests the swap; nothing changes until you confirm. One notification the first time all three say yes.
 - Plan ahead, Faster session tool: puts one in place of Thursday's SubT every second week or less, and shows what it costs in Fitness. The graph now shows your race, the weeks for faster sessions (yellow) and the taper (green).

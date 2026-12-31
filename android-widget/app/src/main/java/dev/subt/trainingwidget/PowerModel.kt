@@ -54,6 +54,9 @@ object PowerModel {
     /** Race time (s) for a distance at a share of CP, given RE and weight. */
     fun time(distance: Double, cp: Double, share: Double, re: Double, kg: Double): Double = distance / (re * (cp * share / kg))
 
+    /** Race power as a share of CP; null for a distance without one. */
+    fun share(ctx: Context, d: RaceDistance): Double? = when (d) { RaceDistance.K5 -> 1.04; RaceDistance.K10 -> 1.00; RaceDistance.HALF -> 0.94; RaceDistance.FULL -> fmShare(ctx); else -> null }
+
     fun fmShare(ctx: Context) = Prefs.fmPct(ctx) / 100.0
 
     /** CP needed for a target marathon time. */

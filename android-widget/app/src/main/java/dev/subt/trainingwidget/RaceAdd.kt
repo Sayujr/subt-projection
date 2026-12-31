@@ -10,7 +10,9 @@ object RaceAdd {
     val DISTANCES = listOf("5K" to 5000.0, "10K" to 10000.0, "Half" to 21097.5, "Marathon" to 42195.0)
     const val MILE = 1609.344
 
-    class Draft(val name: String, val date: LocalDate, val startMin: Int, val distanceM: Double?, val priority: String, val price: String = "", val link: String = "")
+    class Draft(val name: String, val date: LocalDate, val startMin: Int, val distanceM: Double?, val priority: String, val price: String = "", val link: String = "",
+                /** Town or start address, and the sign-up site's own numbers for it ("RunSignup 12/34"). */
+                val place: String = "", val listing: String = "")
 
     /** What is missing or wrong, or null when it can be saved. */
     fun problem(d: Draft, today: LocalDate): String? = when {
@@ -26,13 +28,18 @@ object RaceAdd {
         return s.takeIf { Regex("^https?://[^\\s/]+\\.[^\\s/]+\\S*$", RegexOption.IGNORE_CASE).matches(it) }
     }
 
-    fun description(d: Draft): String = listOfNotNull(d.price.trim().takeIf { it.isNotEmpty() }?.let { "Entry: $it" }, d.link.takeIf { it.isNotBlank() }?.let { url(it) }?.let { "Sign-up: $it" }).joinToString("\n")
+    fun description(d: Draft): String = listOfNotNull(d.price.trim().takeIf { it.isNotEmpty() }?.let { "Entry: $it" }, d.place.trim().takeIf { it.isNotEmpty() }?.let { "Where: ${it.take(120)}" },
+        d.listing.takeIf { it.isNotEmpty() }?.let { "Listing: $it" }, d.link.takeIf { it.isNotBlank() }?.let { url(it) }?.let { "Sign-up: $it" }).joinToString("\n")
 
     fun body(d: Draft): JSONObject = JSONObject().put("category", "RACE_${d.priority}").put("type", "Run").put("name", d.name.trim())
         .put("start_date_local", "${d.date}T${String.format(Locale.US, "%02d:%02d", d.startMin / 60, d.startMin % 60)}:00").put("distance", d.distanceM)
         .apply { description(d).takeIf { it.isNotEmpty() }?.let { put("description", it) } }
 
-    fun entry(notes: String?): String? = notes?.lines()?.firstOrNull { it.trim().startsWith("Entry:", true) }?.substringAfter(":")?.trim()?.takeIf { it.isNotEmpty() }
+    private fun line(notes: String?, key: String): String? = notes?.lines()?.firstOrNull { it.trim().startsWith("$key:", true) }?.substringAfter(":")?.trim()?.takeIf { it.isNotEmpty() }
+    fun entry(notes: String?): String? = line(notes, "Entry")
+    fun place(notes: String?): String? = line(notes, "Where")
+    /** RunSignup's race and event numbers. */
+    fun listing(notes: String?): Pair<Long, Long>? = line(notes, "Listing")?.let { Regex("""^RunSignup (\d+)/(\d+)$""").find(it) }?.let { it.groupValues[1].toLong() to it.groupValues[2].toLong() }
     fun link(notes: String?): String? = notes?.let { Regex("https?://\\S+").find(it)?.value }
 
     /** Writes it (blocking). A race with the same name on that day is never added twice. */

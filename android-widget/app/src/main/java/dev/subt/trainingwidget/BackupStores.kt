@@ -82,8 +82,9 @@ object BackupStores {
         Store("travel", rules = rules(Keep.SKIP to listOf("note_at", "note_offer", "loc_applied", "focus_off_until", "left_today"))),
         Store("travel_writes", default = Keep.GUARD),                                     // walks already added to intervals.icu, the saved plan
         Store("travel_removed", default = Keep.GUARD),                                    // sessions a trip took off the calendar, for Undo
-        // the planner: saved scenarios and ticks; the last read is a cache; Undo belongs to this phone's calendar writes
-        Store("planner", rules = rules(Keep.SKIP to listOf("data"), Keep.GUARD to listOf("undo"))),
+        // the planner: saved scenarios and ticks; the last read is a cache, and so is what was looked up for a race;
+        // where you drive from stays on this phone; Undo belongs to this phone's calendar writes
+        Store("planner", rules = rules(Keep.SKIP to listOf("data", "rc_*", "startAt", "findZip"), Keep.GUARD to listOf("undo"))),
         Store("busy_times", rules = rules(Keep.SKIP to listOf("cal_*"))),                  // the phone calendar's switch and ignored events belong to this phone
         // the miles you want to be told at, per pair; the list itself is read again from intervals.icu
         Store("shoes", default = Keep.SKIP, rules = rules(Keep.ADD to listOf("at_*", "told_*"))),

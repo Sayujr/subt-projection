@@ -30,6 +30,16 @@ class RacesActivity : Activity() {
         private val FULL = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.ENGLISH)
         private val DAY = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
         private const val OTHER = 4
+
+        /** Asks before a race is written; says exactly what goes on the calendar. */
+        fun confirm(a: Activity, d: RaceAdd.Draft, today: LocalDate, yes: (RaceAdd.Draft) -> Unit) {
+            RaceAdd.problem(d, today)?.let { GymUi(a).toast(it); return }
+            val m = d.distanceM!!
+            AlertDialog.Builder(a).setTitle("Add this race to intervals.icu?")
+                .setMessage("${d.name.trim()}\n${d.date.format(FULL)} at ${RaceInfo.hm(d.startMin)}\n" + String.format(Locale.US, "%.1f mi (%.1f km)", m / RaceAdd.MILE, m / 1000) + " · ${d.priority} race\n" +
+                    RaceAdd.description(d).let { if (it.isEmpty()) "" else it + "\n" } + "\nOne new event. Your taper starts ${XFactor.Aim(d.date, d.name, d.priority).taperFrom.format(DAY)}. No other session changes. Undo for ${UndoWindow.DAYS} days.")
+                .setPositiveButton("Add") { _, _ -> yes(d) }.setNegativeButton("Cancel", null).show()
+        }
     }
 
     private lateinit var ui: GymUi
@@ -38,7 +48,7 @@ class RacesActivity : Activity() {
     private var busy = false
     private var status: String? = null
     private var name = ""; private var date: LocalDate? = null; private var startMin = 8 * 60
-    private var dist = -1; private var other = ""; private var priority = "A"; private var price = ""; private var link = ""
+    private var dist = -1; private var other = ""; private var priority = "A"; private var price = ""; private var link = ""; private var place = ""
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, k -> if (k == "snapshot" && !adding) runOnUiThread { if (!isFinishing) render() } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,14 +60,14 @@ class RacesActivity : Activity() {
         adding = intent?.getBooleanExtra(EXTRA_ADD, false) == true
         savedInstanceState?.getStringArrayList("form")?.let { f -> runCatching {
             adding = f[0] == "1"; name = f[1]; date = f[2].takeIf { it.isNotEmpty() }?.let { LocalDate.parse(it) }; startMin = f[3].toInt(); dist = f[4].toInt()
-            other = f[5]; priority = f[6]; price = f[7]; link = f[8]
+            other = f[5]; priority = f[6]; price = f[7]; link = f[8]; place = f[9]
         } }
         render()
     }
 
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
-        out.putStringArrayList("form", arrayListOf(if (adding) "1" else "0", name, date?.toString().orEmpty(), "$startMin", "$dist", other, priority, price, link))
+        out.putStringArrayList("form", arrayListOf(if (adding) "1" else "0", name, date?.toString().orEmpty(), "$startMin", "$dist", other, priority, price, link, place))
     }
 
     override fun onResume() { super.onResume(); getSharedPreferences("training_widget", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(listener); if (!adding) render() }
@@ -84,7 +94,14 @@ class RacesActivity : Activity() {
             status?.let { ui.text(c, it, 13.5f, GymColors.DIM) }
             if (u != null) ui.button(c, "Undo adding ${u.label.take(30)}", enabled = !busy) { write("Undoing…") { RaceAdd.undo(applicationContext, u) } }
         }
-        if (adding) form(today) else ui.button(col, "+ Add a race I know", primary = races.isEmpty()) { adding = true; status = null; render() }
+        if (adding) form(today) else ui.button(col, "+ Add a race I know", primary = false) { adding = true; status = null; render() }
+        if (!adding) ui.button(col, "Find a race ›", primary = races.isEmpty()) { RaceFindActivity.open(this) }
+        val st = RaceInfo.start(this)
+        val sc = ui.card(col)
+        ui.label(sc, "Start point for drives", "Used for the distance and drive time to each race. A school or shop near you is enough. It stays on this phone, out of backups, and goes only to the map services that work out the drive.")
+        ui.text(sc, st?.label ?: "Not set", 15f, if (st == null) GymColors.DIM else GymColors.TEXT, top = 2)
+        ui.smallButtons(sc, listOfNotNull(Triple(if (st == null) "Set it ›" else "Change ›", false) { RaceInfoUi.askStart(this) { render() } },
+            if (st == null) null else Triple("Remove", false) { RaceInfo.saveStart(this, null); RaceInfoUi.mem.clear(); render() }))
     }
 
     private fun race(r: Race, s: Snapshot, today: LocalDate) {
@@ -103,7 +120,7 @@ class RacesActivity : Activity() {
         RaceAdd.entry(r.notes)?.let { ui.row(c, "Entry", it) }
         if (daysClose(s, d)) ui.text(c, "Your plan has a test or another race within a week of it.", 13f, GymColors.WARN, top = 6)
         val l = ArrayList<Triple<String, Boolean, () -> Unit>>()
-        l += Triple("Race page ›", false) { startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "RACE").putExtra(MainActivity.EXTRA_RACE, r.date)) }
+        l += Triple("Course, weather, cost, travel ›", false) { startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "RACE").putExtra(MainActivity.EXTRA_RACE, r.date)) }
         RaceAdd.link(r.notes)?.let { u -> l += Triple("Sign-up ↗", false) { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))) }.onFailure { ui.toast("No app to open that link") } } }
         ui.smallButtons(c, l)
     }
@@ -141,6 +158,7 @@ class RacesActivity : Activity() {
         for (row in names.indices.chunked(3)) ui.chipRow(c, row.map { i -> ui.chip(names[i], i == dist) { dist = i; render() } })
         if (dist == OTHER) field(c, "Distance in miles", other, InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL) { other = it }
         ui.chipRow(c, listOf("A" to "A · main goal", "B" to "B", "C" to "C · tune-up").map { (p, t) -> ui.chip(t, p == priority) { priority = p; render() } })
+        field(c, "Town or start address (optional)", place, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS) { place = it }
         field(c, "Price, e.g. \$95 (optional)", price, InputType.TYPE_CLASS_TEXT) { price = it }
         field(c, "Sign-up link (optional)", link, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI) { link = it }
         status?.let { ui.text(c, it, 13.5f, GymColors.WARN, top = 8) }
@@ -151,14 +169,8 @@ class RacesActivity : Activity() {
     private fun ask(today: LocalDate) {
         val d = date ?: run { ui.toast("Pick the date"); return }
         val m = if (dist == OTHER) other.replace(',', '.').toDoubleOrNull()?.let { it * RaceAdd.MILE } else RaceAdd.DISTANCES.getOrNull(dist)?.second
-        val draft = RaceAdd.Draft(name, d, startMin, m, priority, price, link)
-        RaceAdd.problem(draft, today)?.let { ui.toast(it); return }
-        val aim = XFactor.Aim(d, draft.name, priority)
-        AlertDialog.Builder(this).setTitle("Add this race to intervals.icu?")
-            .setMessage("${draft.name.trim()}\n${d.format(FULL)} at ${hm(startMin)}\n" + String.format(Locale.US, "%.1f mi (%.1f km)", m!! / RaceAdd.MILE, m / 1000) + " · $priority race\n" +
-                RaceAdd.description(draft).let { if (it.isEmpty()) "" else it + "\n" } + "\nOne new event. Your taper starts ${aim.taperFrom.format(DAY)}. No other session changes. Undo for ${UndoWindow.DAYS} days.")
-            .setPositiveButton("Add") { _, _ -> write("Saving…") { RaceAdd.save(applicationContext, draft).also { runOnUiThread { adding = false; name = ""; date = null; dist = -1; other = ""; price = ""; link = "" } } } }
-            .setNegativeButton("Cancel", null).show()
+        val draft = RaceAdd.Draft(name, d, startMin, m, priority, price, link, place)
+        confirm(this, draft, today) { _ -> write("Saving…") { RaceAdd.save(applicationContext, draft).also { runOnUiThread { adding = false; name = ""; date = null; dist = -1; other = ""; price = ""; link = ""; place = "" } } } }
     }
 
     private fun write(doing: String, f: () -> String) {
