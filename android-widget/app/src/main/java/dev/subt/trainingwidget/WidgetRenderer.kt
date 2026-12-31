@@ -41,6 +41,8 @@ object WidgetRenderer {
         val hrvToday = Prefs.hrvOverride(ctx)
         val today: LocalDate = LocalDate.now()
         val isToday get() = snap?.today == today.toString()
+        /** The day the numbers are from when that isn't today: the widget has not been updated yet. */
+        val staleDay: LocalDate? get() = snap?.today?.takeIf { it != today.toString() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     }
 
     private enum class OneVariant { TILE, PLAIN, SLIM }
@@ -108,7 +110,7 @@ object WidgetRenderer {
         val style = Prefs.style(ctx, id).let { if (it == GraphStyle.AUTO) GraphStyle.ONE else it }
         val views = RemoteViews(ctx.packageName, R.layout.widget_full)
 
-        views.setTextViewText(R.id.title, titleText(s.today))
+        views.setTextViewText(R.id.title, titleText(s))
         views.setTextViewText(R.id.updated, updatedText(ctx, s))
         views.setOnClickPendingIntent(R.id.refresh, refreshIntent(ctx, TrainingWidgetProvider::class.java))
         if (inApp) views.setTextViewText(R.id.verdict, "") else setVerdict(views, s)   // app shows the verdict card
@@ -187,7 +189,7 @@ object WidgetRenderer {
         val style = Prefs.style(ctx, id).let { if (it == GraphStyle.AUTO) GraphStyle.ONE else it }
         val views = RemoteViews(ctx.packageName, R.layout.widget_compact)
 
-        views.setTextViewText(R.id.title, titleText(s.today) + (if (s.refreshing) "  ·  updating…" else ""))
+        views.setTextViewText(R.id.title, titleText(s) + (if (s.refreshing) "  ·  updating…" else ""))
         views.setOnClickPendingIntent(R.id.refresh, refreshIntent(ctx, CompactWidgetProvider::class.java))
         setVerdict(views, s)
         setupList(ctx, views, s, id)
@@ -206,7 +208,7 @@ object WidgetRenderer {
     fun buildWorkouts(ctx: Context, id: Int): RemoteViews {
         val s = State(ctx)
         val views = RemoteViews(ctx.packageName, R.layout.widget_workouts)
-        views.setTextViewText(R.id.title, titleText(s.today) + (if (s.refreshing) "  ·  updating…" else ""))
+        views.setTextViewText(R.id.title, titleText(s) + (if (s.refreshing) "  ·  updating…" else ""))
         views.setOnClickPendingIntent(R.id.refresh, refreshIntent(ctx, WorkoutsWidgetProvider::class.java))
         setupList(ctx, views, s, id)
         return views
@@ -307,7 +309,7 @@ object WidgetRenderer {
     private fun workoutMessage(s: State): String? = when {
         s.creds == null -> "Tap to connect intervals.icu"
         s.snap == null -> if (s.error != null) "⚠ ${s.error}" else "Loading…"
-        !s.isToday -> "Updating for today…"
+        !s.isToday -> if (s.refreshing) "Updating for today…" else "Waiting for today's update"
         s.snap.workouts.isEmpty() -> "Rest day · nothing planned"
         else -> null
     }
@@ -367,6 +369,9 @@ object WidgetRenderer {
         views.setTextColor(R.id.form_zone, zone.color)
     }
 
+    /** "TODAY · THU 5 MAR", or "LAST UPDATE · WED 4 MAR" while the numbers are still an earlier day's. */
+    internal fun titleText(s: State): String = s.staleDay?.let { "LAST UPDATE · ${it.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())).uppercase(Locale.getDefault())}" } ?: titleText(s.today)
+
     internal fun titleText(today: LocalDate): String {
         val d = today.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))
         return "TODAY · ${d.uppercase(Locale.getDefault())}"
@@ -374,11 +379,14 @@ object WidgetRenderer {
 
     internal fun updatedText(ctx: Context, s: State): String = when {
         s.refreshing -> "updating…"
-        s.error != null && s.snap != null -> "⚠ ${time(ctx, s.snap.fetchedAt)}"
+        s.error != null && s.snap != null -> "⚠ ${s.stamp(ctx)}"
         s.error != null -> "⚠ ${s.error}"
-        s.snap != null -> time(ctx, s.snap.fetchedAt)
+        s.snap != null -> s.stamp(ctx)
         else -> ""
     }
+
+    /** When the numbers were read: "14:32", with the day in front when it wasn't today. */
+    private fun State.stamp(ctx: Context): String = (staleDay?.let { it.format(DateTimeFormatter.ofPattern("EEE ", Locale.getDefault())) } ?: "") + time(ctx, snap!!.fetchedAt)
 
     internal fun setDelta(views: RemoteViews, viewId: Int, delta: Double?, upColor: Int, downColor: Int, label: String = "7d") {
         if (delta == null) {

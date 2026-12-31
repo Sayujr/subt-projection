@@ -1384,7 +1384,7 @@ class MainActivity : Activity() {
                                 if (wiPages.isNotEmpty()) wi.dots(col, 0, wiPages.size)
                                 // Today's done workouts open their detail screen
                                 val rows = card.findViewById<ViewGroup>(R.id.workouts)
-                                val todays = Prefs.snapshot(this)?.workouts.orEmpty()
+                                val todays = Prefs.snapshot(this)?.takeIf { it.today == LocalDate.now().toString() }?.workouts.orEmpty()   // an older day's rows aren't drawn
                                 // workouts the build-in / build-out / taper picks changed or added carry a small tag (tap: Changes page)
                                 val phaseTags = if (rows != null && todays.any { it.eventId != null }) runCatching { PhaseStore.tags(this) }.getOrDefault(emptyMap()) else emptyMap()
                                 if (rows != null) for (i in 0 until minOf(rows.childCount, todays.size)) {

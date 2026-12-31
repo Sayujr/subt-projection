@@ -231,8 +231,8 @@ object Missed {
         val b = ArrayList<Btn>()
         // a race day takes nothing extra
         if (plan(next).none { it.status == WorkoutStatus.RACE }) b += Btn("Move to ${MissedRules.word(next, today)}", main == MissedRules.Answer.NEXT) { moveOn(a, q, next, MissedRules.clash(plan(next), q.id), onChange) }
-        // no doubles on a trip: no evening run there
-        val evening = q.kind == Swaps.Kind.LONG && !TravelStore.isTravelling(a, q.day)
+        // no doubles on a trip, and one a week: no evening run then
+        val evening = q.kind == Swaps.Kind.LONG && Doubles.blocked(a, q.day, except = q.day) == null
         if (evening) b += Btn(if (q.day == today) "${MissedRules.EVENING_MIN}m this evening" else "${MissedRules.EVENING_MIN}m evening", false) { evening(a, q, onChange) }
         b += Btn(if (q.day == today) "Keep it today" else "Keep it", main == MissedRules.Answer.KEEP) { setAsk(a, null); onChange() }
         b += Btn("Skip it", main == MissedRules.Answer.SKIP) { sp(a).edit().putString("swap_skip_${q.id}", q.day.toString()).apply(); setAsk(a, null); onChange(); skippedNote(a, q.id, q.name, onChange) }
@@ -345,6 +345,7 @@ object Missed {
             try {
                 PreviewAsk.check(app)
                 val rec = IcuWriteLock.hold {
+                    Doubles.check(app, IcuApi(creds), q.day, except = q.day)
                     val pct = SwapFlow.weekEasyPct(app, IcuApi(creds))
                     val m = MissedRules.EVENING_MIN
                     FixWrite.event(app, GymIcu(creds), q.id, q.day.toString(), FixLog.Why.PLAN_CHANGE, "${q.name} → ${m}m Easy (double)", JSONObject()

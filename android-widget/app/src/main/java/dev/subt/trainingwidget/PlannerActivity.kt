@@ -68,8 +68,24 @@ class PlannerActivity : Activity() {
             "build" -> { editing = scenarios.firstOrNull(); if (editing != null) mode = Mode.BUILD }
             "review" -> { editing = scenarios.firstOrNull(); if (editing != null) mode = Mode.REVIEW }
         }
+        // the phone was turned (or the page was rebuilt): the same screen, with your edits
+        savedInstanceState?.getString("editing")?.let { j ->
+            runCatching { editing = PlannerStore.scenario(org.json.JSONObject(j)); mode = Mode.valueOf(savedInstanceState.getString("mode")!!) }.onFailure { editing = null; mode = Mode.COMPARE }
+        }
         render()
         reload()
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        editing?.let { out.putString("editing", PlannerStore.toJson(it).toString()); out.putString("mode", mode.name) }
+    }
+
+    /** Keeps the edits on the phone until they are saved or discarded; edits that end where they began are no draft. */
+    private fun keepDraft() {
+        val e = editing ?: return
+        val saved = scenarios.firstOrNull { it.id == e.id }
+        if (e == saved || (saved == null && e.on.isEmpty())) PlannerStore.dropDraft(this, e.id) else PlannerStore.saveDraft(this, e)
     }
 
     @Deprecated("Deprecated in Java")
@@ -178,11 +194,12 @@ class PlannerActivity : Activity() {
         val planMin = Planner.plannedMinutesPerWeek(d, 8)
         val pc = ui.card(col)
         row(pc, PlannerChart.PLAN, "Current plan", summary(base, planMin), ticked = null, isBold = false, onTick = null, onName = { bold = null; render() }, onEdit = null)
+        val drafts = PlannerStore.drafts(this)
         for (s in scenarios) {
             val r = results[s.id] ?: continue
             val slot = shown.indexOf(s)
             row(pc, if (slot >= 0) PlannerChart.SLOTS[slot] else GymColors.FAINT, s.name,
-                summary(r, Planner.plannedMinutesPerWeek(d, s.weeks) + r.minutes.values.sum()) + if (r.estimate) " · est." else "",
+                summary(r, Planner.plannedMinutesPerWeek(d, s.weeks) + r.minutes.values.sum()) + (if (r.estimate) " · est." else "") + (if (drafts.any { it.id == s.id }) " · unsaved edits: tap Edit" else ""),
                 ticked = slot >= 0, isBold = bold == s.id,
                 onTick = {
                     if (s.id in picked) { picked.remove(s.id); if (bold == s.id) bold = null }
@@ -191,8 +208,10 @@ class PlannerActivity : Activity() {
                     PlannerStore.setPicked(this, picked); render()
                 },
                 onName = { if (s.id in picked) { bold = if (bold == s.id) null else s.id; render() } },
-                onEdit = { editing = s; mode = Mode.BUILD; render() })
+                onEdit = { editing = drafts.firstOrNull { it.id == s.id } ?: s; mode = Mode.BUILD; render() })
         }
+        for (s in drafts.filter { x -> scenarios.none { it.id == x.id } }) row(pc, GymColors.FAINT, s.name, "Not saved yet", ticked = null, isBold = false, onTick = null,
+            onName = { editing = s; mode = Mode.BUILD; render() }, onEdit = { editing = s; mode = Mode.BUILD; render() })
         ui.button(pc, "+ New scenario") {
             editing = Planner.Scenario("s" + System.currentTimeMillis(), "Scenario ${scenarios.size + 1}")
             mode = Mode.BUILD; render()
@@ -227,7 +246,8 @@ class PlannerActivity : Activity() {
 
     // ---------------------------------------------------------------- 2. the toolkit
 
-    private fun set(s: Planner.Scenario) { editing = s; render() }
+    /** [s] is the scenario with one setting changed; the name is the one in the box now, which may have been typed since. */
+    private fun set(s: Planner.Scenario) { editing = s.copy(name = editing?.name ?: s.name); keepDraft(); render() }
 
     private fun build(d: Planner.Data) {
         val s = editing ?: return
@@ -242,7 +262,7 @@ class PlannerActivity : Activity() {
             setText(s.name); setTextColor(GymColors.TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f); setSingleLine(); setBackgroundResource(R.drawable.input_bg)
             setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8))
             addTextChangedListener(object : TextWatcher {
-                override fun afterTextChanged(e: Editable?) { editing = editing?.copy(name = e?.toString()?.trim().orEmpty().ifEmpty { "Scenario" }) }
+                override fun afterTextChanged(e: Editable?) { editing = editing?.copy(name = e?.toString()?.trim().orEmpty().ifEmpty { "Scenario" }); keepDraft() }
                 override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
                 override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
             })
@@ -274,7 +294,6 @@ class PlannerActivity : Activity() {
                     stepper(tc, "How often", if (s.easyEvery == 1) "every week" else "every ${s.easyEvery} weeks", { set(s.copy(easyEvery = (s.easyEvery - 1).coerceAtLeast(1))) }, { set(s.copy(easyEvery = (s.easyEvery + 1).coerceAtMost(4))) })
                 }
                 Planner.Tool.DOUBLE -> {
-                    stepper(tc, "A week", "${s.doublesPerWeek}", { set(s.copy(doublesPerWeek = (s.doublesPerWeek - 1).coerceAtLeast(1))) }, { set(s.copy(doublesPerWeek = (s.doublesPerWeek + 1).coerceAtMost(2))) })
                     stepper(tc, "Length", "${s.doubleMin} min", { set(s.copy(doubleMin = (s.doubleMin - 10).coerceAtLeast(20))) }, { set(s.copy(doubleMin = (s.doubleMin + 10).coerceAtMost(60))) })
                 }
                 Planner.Tool.BIKE -> stepper(tc, "A day", "${s.bikeMin} min", { set(s.copy(bikeMin = (s.bikeMin - 10).coerceAtLeast(10))) }, { set(s.copy(bikeMin = (s.bikeMin + 10).coerceAtMost(120))) })
@@ -291,9 +310,18 @@ class PlannerActivity : Activity() {
         ui.button(col, "Save", primary = true) { save(); mode = Mode.COMPARE; editing = null; render() }
         ui.button(col, "Review changes", enabled = r.writes.isNotEmpty()) { save(); mode = Mode.REVIEW; render() }
         if (scenarios.any { it.id == s.id }) ui.button(col, "Delete this scenario") {
-            scenarios.removeAll { it.id == s.id }; picked.remove(s.id)
-            PlannerStore.saveScenarios(this, scenarios); PlannerStore.setPicked(this, picked)
-            mode = Mode.COMPARE; editing = null; render()
+            AlertDialog.Builder(this).setTitle("Delete \"${s.name}\"?").setMessage("The scenario goes from this page and can't be brought back. Nothing in intervals.icu changes.")
+                .setPositiveButton("Delete") { _, _ ->
+                    scenarios.removeAll { it.id == s.id }; picked.remove(s.id)
+                    PlannerStore.saveScenarios(this, scenarios); PlannerStore.setPicked(this, picked); PlannerStore.dropDraft(this, s.id)
+                    mode = Mode.COMPARE; editing = null; render()
+                }
+                .setNegativeButton("Cancel", null).show()
+        }
+        if (PlannerStore.drafts(this).any { it.id == s.id }) ui.button(col, "Discard edits") {
+            AlertDialog.Builder(this).setTitle("Discard your edits?").setMessage(if (scenarios.any { it.id == s.id }) "The scenario goes back to how you last saved it." else "This scenario was never saved, so it goes away.")
+                .setPositiveButton("Discard") { _, _ -> PlannerStore.dropDraft(this, s.id); mode = Mode.COMPARE; editing = null; render() }
+                .setNegativeButton("Cancel", null).show()
         }
     }
 
@@ -301,7 +329,7 @@ class PlannerActivity : Activity() {
         Planner.Tool.SUNDAY -> s.sunday.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "Sunday · pick up to three library workouts"
         Planner.Tool.MIDWEEK -> s.midweek.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "Wednesday · pick up to two library workouts"
         Planner.Tool.EASY_LONG -> "Mon, Fri · to ${s.easyTo} min"
-        Planner.Tool.DOUBLE -> "Easy ${s.doubleMin} min at 18:00, on an easy day"
+        Planner.Tool.DOUBLE -> "Easy ${s.doubleMin} min at 18:00, one easy day a week"
         Planner.Tool.BIKE -> "Mon to Fri · easy"
         Planner.Tool.BIKE_WEEKEND -> "Sat, Sun · easy"
         Planner.Tool.WALKS -> "Mon, Wed, Fri"
@@ -347,7 +375,7 @@ class PlannerActivity : Activity() {
         val s = editing ?: return
         val i = scenarios.indexOfFirst { it.id == s.id }
         if (i >= 0) scenarios[i] = s else { scenarios.add(s); if (picked.size < Planner.MAX_PICKED) picked.add(s.id) }
-        PlannerStore.saveScenarios(this, scenarios); PlannerStore.setPicked(this, picked)
+        PlannerStore.saveScenarios(this, scenarios); PlannerStore.setPicked(this, picked); PlannerStore.dropDraft(this, s.id)
     }
 
     // ---------------------------------------------------------------- 3. apply

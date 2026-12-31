@@ -260,8 +260,8 @@ object TravelPlan {
 
     /**
      * Fills free sections: the calendar's planned sessions first (they stay as they are), then in priority order a long run (no run of 90 min or
-     * more in 5+ days; one per plan, capped at 2h20), SubT minutes still short this week (reminders, your own workouts), any run (20/30/40 min, or
-     * a double when that week is under its floor), then gym in the evening on at most [GYM_MAX_WEEK] days a week. Runs go to the best outdoor
+     * more in 5+ days; one per plan, capped at 2h20), SubT minutes still short this week (reminders, your own workouts), any run (20/30/40 min;
+     * never a second run on a day), then gym in the evening on at most [GYM_MAX_WEEK] days a week. Runs go to the best outdoor
      * window at that day's stop (or the treadmill). Sections you set yourself (busy, walk, run, gym) are kept. Each Mon–Sun week is counted on
      * its own (its own done load, planned load and floor).
      */
@@ -323,14 +323,7 @@ object TravelPlan {
                         }
                     }
                 }
-            } else if (projOf(mon) < c.floorOf(mon)) {
-                // under that week's floor: a short easy double in a later free section
-                val s = Sec.entries.filter { it.from >= 14 }.firstOrNull { free(d(), it) && placeRun(it, 30, d0.date, c) != null }
-                if (s != null) runPick(Kind.DOUBLE, "Easy double 30m", 30, floor(30 * c.easyPerMin), s, d0.date, c, write = true)?.let { p ->
-                    slots[s] = d().slot(s).copy(pick = p)
-                    addProj(mon, p.load)
-                }
-            }
+            }   // a day with a run gets no second one: no doubles on a trip, also when the week is under its floor
             // gym: an evening section that's still free, unless the calendar or you already have gym that day, at most 3 days a week
             val gymThere = c.planned[d0.date].orEmpty().any { it.type.contains("Weight", true) } || slots.values.any { it.use == Use.GYM }
             if (slots.values.any { it.use == Use.GYM } && !c.planned[d0.date].orEmpty().any { it.type.contains("Weight", true) }) gyms[mon] = gymsOf(mon) + 1
@@ -350,6 +343,12 @@ object TravelPlan {
         val out = ArrayList<Pick>()
         val otherLong = all.any { d -> d.date != day.date && d.picks.any { it.kind == Kind.LONG } }
         fun add(p: Pick?) { if (p != null) out += p }
+        // no doubles on a trip: a day that has a run (planned, or in another section) is offered no other
+        val runKinds = setOf(Kind.LONG, Kind.SUBT, Kind.RUN, Kind.DOUBLE)
+        if (c.planned[day.date].orEmpty().any { it.type.contains("Run", true) } || Sec.entries.any { it != sec && day.slot(it).let { x -> x.use == Use.RUN || x.pick?.kind in runKinds } }) {
+            out += Pick(Kind.GYM, "Gym · Isometric 20m", 20, GYM_ISO_LOAD, startOf(sec), type = "WeightTraining")
+            return out
+        }
         if (!otherLong) for (m in listOf(90, 120, LONG_CAP)) add(runPick(Kind.LONG, "Long run ${Fmt.dur(m)} easy", m, floor(m * c.easyPerMin), sec, day.date, c, write = true))
         for ((n, w) in SUBT_WORKOUTS) add(runPick(Kind.SUBT, n, w + 30, floor((w + 30) * c.subtPerMin), sec, day.date, c, subtMin = w))
         for (m in RUN_MINUTES + 45 + 60) add(runPick(Kind.RUN, "Easy run ${Fmt.dur(m)}", m, floor(m * c.easyPerMin), sec, day.date, c, write = true))

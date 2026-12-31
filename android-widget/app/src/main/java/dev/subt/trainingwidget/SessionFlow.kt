@@ -40,6 +40,7 @@ object SessionFlow {
         val d = dateOf(w) ?: return false
         val runs = RunWindows.weekRuns(ctx).filter { it.date == w.date && isRun(it) }.let { l -> if (l.any { it.eventId == w.eventId }) l else l + w }
         val now = LocalTime.now()
+        if (Doubles.blocked(ctx, d) != null) return false
         return SessionRules.canDouble(d, LocalDate.now(), now.hour * 60 + now.minute, runs.map { SwapFlow.kindOf(it) })
     }
 
@@ -200,6 +201,7 @@ object SessionFlow {
                     // the calendar is read again: a second run may have been added since the sheet opened
                     val runs = api.fetchBuildEvents(date, date).filter { it.optString("type").contains("Run", ignoreCase = true) && it.optString("start_date_local").startsWith(date.toString()) }
                     if (runs.size >= 2) throw IllegalStateException("That day already has two runs")
+                    Doubles.check(app, api, date)
                     val id = api.createRunEvent(date.toString(), SessionRules.DOUBLE_START_MIN, name, minutes, text)
                     val r = FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), date.toString(), FixLog.Why.PLAN_CHANGE, FixLog.Kind.EVENT_CREATED, id.toString(),
                         "Double on ${Gym.dayLabel(date)}: $name", null, JSONObject().put("name", name))

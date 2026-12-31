@@ -76,7 +76,9 @@ object SwapFlow {
         val slots = slots(ctx)
         val missed = sessionOf(w)
         val dbl = Swaps.doubleMinutes(slots, date)
-        return Swaps.options(missed, date, slots, winFn(ctx, dbl), LocalDate.now())
+        // the session being replaced doesn't count as the week's double
+        val doubled = Prefs.snapshot(ctx)?.let { Doubles.of(it, LocalDate.now(), w.eventId) }.orEmpty()
+        return Swaps.options(missed, date, slots, winFn(ctx, dbl), LocalDate.now()) { d -> !TravelStore.isTravelling(ctx, d) && !Doubles.weekTaken(d, doubled) }
     }
 
     // ---------------------------------------------------------------- what you have dealt with
@@ -231,6 +233,8 @@ object SwapFlow {
             val saved = savedProgress(ctx, key)
             val start = (saved?.first ?: 0).coerceAtMost(opt.changes.size)
             val set = saved?.second ?: IcuSets.newId(IcuSets.Owner.SWAP)
+            // read before anything moves: a half-done swap can have two runs on a day for a moment
+            if (start == 0) for (ch in opt.changes.filterIsInstance<Swaps.Change.AddDouble>()) Doubles.check(ctx, api, ch.date, without = missedEventId)
             // intervals.icu only counts load for planned runs written as workout steps ("- 35m 61-65%"),
             // so added runs copy the power range of this week's own easy run (default 61-65 % of CP)
             var easyPctCache: String? = null

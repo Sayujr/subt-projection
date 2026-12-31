@@ -218,7 +218,7 @@ class FitnessActivity : Activity() {
             button(c, "Undo", enabled = !busy) { doUndo() }
         }
         status?.let { text(c, it, 13f, DIM, top = 6) }
-        val list = FitnessPlan.suggestions(s)
+        val list = FitnessPlan.suggestions(s) { TravelStore.isTravelling(this, it) }
         if (list.isEmpty()) {
             text(c, when (call.status) {
                 FitnessPlan.Status.ON_TRACK -> "You are on track: nothing to change."
@@ -242,7 +242,7 @@ class FitnessActivity : Activity() {
     }
 
     private fun talk(s: Snapshot) {
-        val r = FitnessPlan.readout(s) ?: return
+        val r = FitnessPlan.readout(s) { TravelStore.isTravelling(this, it) } ?: return
         val c = card()
         text(c, "Talk it through ›", 15f, LINK, top = 2).setOnClickListener { CoachSheet.talk(this, Coach.prompt(this, r, r.questions.first())) }
         text(c, "Opens the Claude app with these numbers. Nothing is sent until you do.", 12f, FAINT, top = 2)

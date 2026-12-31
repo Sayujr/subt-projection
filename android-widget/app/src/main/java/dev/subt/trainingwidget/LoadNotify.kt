@@ -108,16 +108,17 @@ object LoadNotify {
                 val perMin = easy.takeIf { it.isNotEmpty() }?.let { e -> e.sumOf { it.load }.toDouble() / (e.sumOf { it.seconds } / 60.0) } ?: 0.75
                 val minutes = LoadRules.easyMinutes(gap, perMin)
                 val sun = todayD.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
-                // the day for it: tomorrow, else Sunday; never on a long-run day
+                // the day for it: tomorrow, else Sunday; never on a long-run day, and never a second run on a trip or in a week that has its double
                 val day = listOf(todayD.plusDays(1), sun).firstOrNull { d ->
-                    !d.isAfter(sun) && s.week.none { it.date == d.toString() && it.status != WorkoutStatus.DONE && it.type.contains("Run", true) && it.seconds >= 75 * 60 }
-                } ?: sun
-                val label = day.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)
-                val action = if (Prefs.credentials(ctx) != null) addAction(ctx, day, minutes, label) else null
+                    !d.isAfter(sun) && s.week.none { it.date == d.toString() && it.status != WorkoutStatus.DONE && it.type.contains("Run", true) && it.seconds >= 75 * 60 } &&
+                        (s.week.none { it.date == d.toString() && it.type.contains("Run", true) } || Doubles.blocked(ctx, d) == null)
+                }
+                val label = day?.dayOfWeek?.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH).orEmpty()
+                val action = if (day != null && Prefs.credentials(ctx) != null) addAction(ctx, day, minutes, label) else null
                 // Agree with the Week card: say when the streak is still safe despite the gap
                 val safe = WeekOutlook.streakSafe(runCatching { Streaks.compute(ctx)?.let { WeekOutlook.compute(ctx, it) } }.getOrNull())
                 Notifier.once(ctx, "load_gap", Gym.weekStart(todayD).toString()) {
-                    Notifier.post(ctx, Notifier.DAILY, 71, "Week is $gap load short of plan" + if (safe) " · streak still safe" else "", "An easy $minutes min on $label would close it. Tap Add to put it in intervals.icu (you can undo it).", "WEEK", action)
+                    Notifier.post(ctx, Notifier.DAILY, 71, "Week is $gap load short of plan" + if (safe) " · streak still safe" else "", if (day == null) "No day left for an extra run without a second double. It is fine to leave it." else "An easy $minutes min on $label would close it. Tap Add to put it in intervals.icu (you can undo it).", "WEEK", action)
                 }
             }
         }
@@ -178,6 +179,7 @@ class LoadAddReceiver : BroadcastReceiver() {
                 // the day as it is in intervals.icu now
                 val day = IcuApi(Prefs.credentials(app) ?: throw IllegalStateException("Connect intervals.icu first")).fetchEventsRaw(date, date)
                 refuse(day)?.let { throw IllegalStateException(it) }
+                if (day.any { it.optString("category") == "WORKOUT" && it.optString("type").contains("Run", true) }) Doubles.check(app, IcuApi(Prefs.credentials(app)!!), date)
                 val opt = Swaps.Option("load-gap", "Easy $min min", emptyList(), listOf(Swaps.Change.AddEasy(date, min)), emptyList(), 0, 0.0)
                 SwapFlow.apply(app, opt, "this week's load gap", null)
                 undo = SwapFlow.undoRec(app)?.set?.let { "swap:$it" }

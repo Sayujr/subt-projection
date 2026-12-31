@@ -24,6 +24,16 @@ class TrendsTest {
         assertTrue(Trends.verdict(w)!!.second)
     }
 
+    @Test fun todayIsCountedOnce() {
+        val mon = fri.minusDays(4)
+        // intervals.icu's 80 for today is 30 done and 50 still planned
+        val loads = (0L..3L).associate { mon.plusDays(it) to 60.0 } + (fri to 80.0)
+        fun w(day: LocalDate, load: Int, st: WorkoutStatus) = Workout("Easy", "Run", 3600, load, 0.0, st, day.toString())
+        val (l, left) = Trends.split(loads, listOf(w(fri, 30, WorkoutStatus.DONE), w(fri, 50, WorkoutStatus.PLANNED), w(fri.plusDays(1), 70, WorkoutStatus.PLANNED), w(mon, 40, WorkoutStatus.PLANNED)), fri)
+        val week = Trends.week(l, fri, left)
+        assertEquals(270.0, week.done, 0.01); assertEquals(390.0, week.plan!!, 0.01)
+    }
+
     @Test fun shortOfPlan() {
         val mon = fri.minusDays(4)
         val loads = (0L..4L).associate { mon.plusDays(it) to 20.0 }

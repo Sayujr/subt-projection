@@ -15,7 +15,8 @@ import java.util.concurrent.TimeUnit
  * Staggering. Time-dependent notifications (run windows, gym hours, today's workout, the morning call, tap results) go
  * out at once. Everything else waits its turn: at most two notifications in any 10 minutes, queued ones at least
  * 20 minutes apart and never within 10 minutes of a time-dependent one. A newer notice with the same id replaces the
- * queued one; a queued notice from an earlier day is dropped.
+ * queued one. A queued notice that is still waiting the next day is sent if it still makes sense then ([LATE_OK], or it has an Undo);
+ * the others are kept in the list behind the bell on Today, so none is lost without a word.
  */
 object NotifyQueue {
     const val SLOT_MS = 10 * 60_000L
@@ -47,8 +48,17 @@ object NotifyQueue {
         return if (i >= 0) queue.toMutableList().also { it[i] = item } else queue + item
     }
 
-    /** Queued notices still worth sending [today]: earlier days' notices are stale. */
-    fun fresh(queue: List<Item>, today: String) = queue.filter { it.day == today }
+    /** Not about one day, so still right the next morning: eFTP high, taper, streak, numbers differ, a new version, the Fitness trend, the month's recap, "Home again?", gym without load, backup. */
+    val LATE_OK = setOf(3, 4, 5, 6, 40, 72, 88, TravelNotify.HOME_ID, GymLink.NO_LOAD_ID, BackupAuto.NOTIFY_ID)
+
+    /** Queued notices still worth sending [today]: today's, and yesterday's that still make sense. */
+    fun fresh(queue: List<Item>, today: String): List<Item> {
+        val yesterday = runCatching { LocalDate.parse(today).minusDays(1).toString() }.getOrNull()
+        return queue.filter { it.day == today || (it.day == yesterday && (it.undo != null || it.id in LATE_OK)) }
+    }
+
+    /** What the list says about a notice that came too late to send. Pure. */
+    fun lateText(i: Item): String = "Not sent in time (${runCatching { Gym.dayLabel(LocalDate.parse(i.day)) }.getOrDefault(i.day)}). ${i.text}"
 
     /** Queued notices wait out quiet hours (23:00–06:00): null when they may go now, else when they may (06:00). */
     fun heldUntil(now: java.time.LocalDateTime): java.time.LocalDateTime? = if (QuietHours.isQuiet(now)) QuietHours.nextAllowed(now) else null
@@ -91,7 +101,13 @@ object NotifyQueue {
 
     /** Sends queued notices that are due now, then schedules the next check. */
     @Synchronized fun drain(ctx: Context) {
-        var q = fresh(queue(ctx), LocalDate.now().toString())
+        val all = queue(ctx)
+        var q = fresh(all, LocalDate.now().toString())
+        val late = all.filter { it !in q }
+        if (late.isNotEmpty()) {
+            save(ctx, q)
+            for (i in late) NotifyLog.add(ctx, i.id, i.title, lateText(i), Notifier.target(ctx, i.tab))
+        }
         // quiet hours: nothing queued goes out; look again at 06:00
         val now0 = java.time.LocalDateTime.now()
         heldUntil(now0)?.let { until ->

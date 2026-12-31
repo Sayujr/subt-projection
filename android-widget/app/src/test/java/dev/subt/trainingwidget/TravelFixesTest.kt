@@ -179,9 +179,9 @@ class TravelFixesTest {
         assertEquals(250.0, c.floor, 0.0); assertEquals(150.0, c.floorOf(nextMon), 0.0)
         val days = listOf(sat, sun, mon, tue).map { TravelPlan.Day(it, emptyMap()) }
         val out = TravelPlan.suggest(days, c)
-        // this week: 100 done + 120 planned = 220 < 250 → a double on Saturday; next week 50 < 150 → a double on Monday
-        assertTrue(out[0].picks.any { it.kind == TravelPlan.Kind.DOUBLE })
-        assertTrue(out[2].picks.any { it.kind == TravelPlan.Kind.DOUBLE })
+        // both weeks are under their floor, but a trip gets no doubles: Saturday and Monday keep their one run
+        assertTrue(out.flatMap { it.picks }.none { it.kind == TravelPlan.Kind.DOUBLE })
+        for (i in listOf(0, 2)) for (sec in TravelPlan.Sec.entries) assertTrue("no second run offered", TravelPlan.options(sec, out[i], out, c).all { it.kind == TravelPlan.Kind.GYM })
         val l = TravelPlan.landings(c, out)
         assertEquals(listOf(thisMon, nextMon), l.map { it.monday })
         assertEquals(100.0 + 120.0 + out.take(2).sumOf { it.addedLoad }, l[0].lands, 1e-9)

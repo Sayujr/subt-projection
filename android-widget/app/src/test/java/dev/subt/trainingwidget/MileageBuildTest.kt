@@ -468,9 +468,10 @@ class MileageBuildTest {
     private fun days(vararg d: MileageBuild.Session?): List<MileageBuild.Session?> = d.toList()
 
     @Test fun runsOptionsOfferOnlyMoreDaysThanTheWeekHas() {
-        assertEquals(listOf(RunsMode.ONE, RunsMode.DOUBLE1, RunsMode.DOUBLE2, RunsMode.SEVEN), MileageBuild.runsOptions(week()))   // six run days: only seven is more
+        assertEquals(listOf(RunsMode.ONE, RunsMode.DOUBLE1, RunsMode.SEVEN), MileageBuild.runsOptions(week()))   // six run days: only seven is more
         val five = BaseWeek(mon, days(s(0, "Easy", 60), s(1, "3'x10 repeats", 75, reps = 10, repMin = 3), null, s(3, "Easy", 60), s(4, "Easy", 60), null, s(6, "Long run", 140)))
-        assertEquals(listOf(RunsMode.ONE, RunsMode.DOUBLE1, RunsMode.DOUBLE2, RunsMode.SIX, RunsMode.SEVEN), MileageBuild.runsOptions(five))
+        assertEquals("an older 'twice a week' is once a week", RunsMode.DOUBLE1, MileageBuild.effectiveRuns(week(), RunsMode.DOUBLE2))
+        assertEquals(listOf(RunsMode.ONE, RunsMode.DOUBLE1, RunsMode.SIX, RunsMode.SEVEN), MileageBuild.runsOptions(five))
         assertEquals(RunsMode.ONE, MileageBuild.effectiveRuns(week(), RunsMode.SIX))
         assertEquals(RunsMode.SIX, MileageBuild.effectiveRuns(five, RunsMode.SIX))
     }

@@ -157,11 +157,13 @@ object BuildKit {
     /**
      * The toolkit's picks for the days in [from]..[to] after [today]. [easyRate]: the week's easy load per minute; [easyPct] the easy power
      * range ("61-65%") the app's easy runs use. [tag] names the phase in each pick's key. [races]: A / B / C races; days in a race's taper
-     * or on race day are left alone. [changed]: events the change log tags ([PhaseStore.tags]); they are never changed again.
+     * or on race day are left alone. At most one double a week ([doubled]: days that have one already), none where [noDouble]. [changed]: events the change log tags ([PhaseStore.tags]); they are never changed again.
      */
     fun buildPicks(items: List<Item>, today: LocalDate, from: LocalDate, to: LocalDate, easyRate: Double, easyPct: String, tag: Tag,
-                   races: List<Streaks.RaceRef> = emptyList(), changed: Set<Long> = emptySet()): Plan {
+                   races: List<Streaks.RaceRef> = emptyList(), changed: Set<Long> = emptySet(), doubled: Set<LocalDate> = emptySet(), noDouble: (LocalDate) -> Boolean = { false }): Plan {
         val picks = ArrayList<Pick>(); val skips = ArrayList<Skip>()
+        // one double a week: the days that have one now, then the ones picked here
+        val weekDoubles = (doubled + Doubles.days(items.filter { it.isRun && !it.race && !it.date.isBefore(today) }.map { Doubles.Run(it.date, it.name, it.minutes * 60, true) })).toHashSet()
         fun inWindow(i: Item) = i.date.isAfter(today) && !i.date.isBefore(from) && !i.date.isAfter(to)
         // race events by category, whatever their type: the race day is skipped
         val raceDays = items.filter { it.race && inWindow(it) }.groupBy { it.date }
@@ -180,8 +182,13 @@ object BuildKit {
                 val r = runs[0]
                 if (!r.isDouble && (kind(r) == Kind.EASY || kind(r) == Kind.SUBT)) {
                     if (overlapsDouble(r)) skips += Skip(d, "${dayLabel(d)} · no double: the run at ${Swaps.hhmm(r.startMin ?: 0)} takes the ${Swaps.hhmm(DOUBLE_START_MIN)} slot")
-                    else picks += Pick("${tag.name}-dbl-$d", Act.DOUBLE, d, null, "${dayLabel(d)} · ${Swaps.hhmm(DOUBLE_START_MIN)} · easy ${DOUBLE_MIN}m double",
-                        easyLoad(DOUBLE_MIN, easyRate), DOUBLE_MIN)
+                    else if (noDouble(d)) skips += Skip(d, "${dayLabel(d)} · no double: you travel")
+                    else if (Doubles.weekTaken(d, weekDoubles)) skips += Skip(d, "${dayLabel(d)} · no double: one a week")
+                    else {
+                        picks += Pick("${tag.name}-dbl-$d", Act.DOUBLE, d, null, "${dayLabel(d)} · ${Swaps.hhmm(DOUBLE_START_MIN)} · easy ${DOUBLE_MIN}m double",
+                            easyLoad(DOUBLE_MIN, easyRate), DOUBLE_MIN)
+                        weekDoubles += d
+                    }
                 }
             } else skips += Skip(d, "${dayLabel(d)} · already a double")
             for (r in runs) {

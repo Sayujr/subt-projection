@@ -67,6 +67,7 @@ object PhaseWrites {
         if (day.any { it.optString("category").startsWith("RACE") }) throw IllegalStateException("That day has a race")
         val runs = day.filter { it.optString("type").contains("Run", ignoreCase = true) }
         if (runs.size != 1) throw IllegalStateException(if (runs.isEmpty()) "That day has no run to double" else "That day already has two runs")
+        Doubles.check(ctx, api, date)
         val run = BuildKit.Item.fromJson(runs[0]) ?: throw IllegalStateException("That day's run can't be read")
         if (run.isDouble || BuildKit.kind(run) !in setOf(BuildKit.Kind.EASY, BuildKit.Kind.SUBT)) throw IllegalStateException("That day's run is not one to double")
         if (BuildKit.overlapsDouble(run)) throw IllegalStateException("The run at ${Swaps.hhmm(run.startMin ?: 0)} takes the ${Swaps.hhmm(BuildKit.DOUBLE_START_MIN)} slot")

@@ -416,7 +416,7 @@ class TravelActivity : Activity() {
         ui.label(intro, if (taper) "Taper · you tap to shorten" else "${pc.tag.label} · ${dayLabel(pc.from)} – ${dayLabel(pc.to)}",
             if (taper) "Shortening only on your tap: drop the app's doubles, the long run about 9 days out to 1h30, SubT reps −1/3 in race week. " +
                 "Each shows the race-morning Fatigue and Form (intervals.icu's model): the value, the change in brackets. Undo is on the Changes page."
-            else "40m easy doubles at 17:30, easy runs 15 min longer, +10' easy warm-up / cool-down on SubT days. The TT, races and the long run are never touched. " +
+            else "One 40m easy double a week at 17:30, easy runs 15 min longer, +10' easy warm-up / cool-down on SubT days. The TT, races and the long run are never touched. " +
                 "Loads are never overestimated (the week's easy load per minute, rounded down). Each line: Form and Fitness at the end of the window with that pick, the change in brackets.")
         ui.text(intro, "Pick what to change. Nothing changes until Apply.", 13f, GymColors.DIM, top = 4)
 
@@ -466,7 +466,8 @@ class TravelActivity : Activity() {
         val rate = FitnessPlan.weekEasyRate(s?.week.orEmpty())
         val changed = PhaseStore.tags(this).keys
         val plan = if (taper && ri != null) BuildKit.taperPicks(items, today, ri.race, rate, changed)
-            else BuildKit.buildPicks(items, today, pc.from, pc.to, rate, pickPct, pc.tag, PhaseStore.races(this, s), changed)
+            else BuildKit.buildPicks(items, today, pc.from, pc.to, rate, pickPct, pc.tag, PhaseStore.races(this, s), changed,
+                s?.let { Doubles.of(it, today) }.orEmpty()) { TravelStore.isTravelling(this, it) }
         val byKey = plan.picks.associateBy { it.key }
         selected.retainAll(byKey.keys.filter { byKey[it]?.applicable == true }.toSet())
         val from = maxOf(today, pc.from)

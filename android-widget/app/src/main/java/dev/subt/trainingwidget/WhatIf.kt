@@ -351,10 +351,10 @@ object WhatIf {
      * Two gentle options instead of cramming the whole gap in: (A) one easy double on the earliest eligible day this week, and
      * (B) one double a week (earliest eligible day of each week from this one, up to 6 weeks and within the planned horizon) until
      * the Fitness gap vs plan is under [FADE] on a Sunday. A day is eligible per [SessionRules.canDouble], is not the day of a
-     * skipped session or earlier, has no planned double or race; length [Swaps.doubleMinutes], load [FitnessPlan.doubleLoad] weighted
+     * skipped session or earlier, has no race, and its week has no double yet (none on a trip: [noDouble]); length [Swaps.doubleMinutes], load [FitnessPlan.doubleLoad] weighted
      * per sport. Null when the what-if costs nothing or nothing can be offered. [nowMin]: minutes after midnight now.
      */
-    fun makeUpOptions(s: Snapshot, today: LocalDate, nowMin: Int, sc: Scenario): MakeUpOptions? {
+    fun makeUpOptions(s: Snapshot, today: LocalDate, nowMin: Int, sc: Scenario, noDouble: (LocalDate) -> Boolean = { false }): MakeUpOptions? {
         val base = baseLoads(s, today)
         if (base.isEmpty()) return null
         val thisSun = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
@@ -376,8 +376,9 @@ object WhatIf {
         val taken = s.doubles.mapNotNull { ld(it.date) }.toSet() + s.races.mapNotNull { ld(it.date) }
         val slots = all.filter { it.status != WorkoutStatus.DONE }
             .mapNotNull { w -> ld(w.date)?.let { Swaps.Slot(it, listOf(SwapFlow.sessionOf(w))) } }
+        val doubled = Doubles.of(s, today)
         val eligible = generateSequence(today) { it.plusDays(1) }.takeWhile { !it.isAfter(sundays.last()) }.filter { d ->
-            d !in skipped && d !in taken && (firstSkip == null || d.isAfter(firstSkip)) &&
+            d !in skipped && d !in taken && !noDouble(d) && !Doubles.weekTaken(d, doubled) && (firstSkip == null || d.isAfter(firstSkip)) &&
                 SessionRules.canDouble(d, today, nowMin, byDate[d.toString()].orEmpty().map { SwapFlow.kindOf(it) })
         }.toList()
         fun minutesOf(d: LocalDate) = Swaps.doubleMinutes(slots, d)

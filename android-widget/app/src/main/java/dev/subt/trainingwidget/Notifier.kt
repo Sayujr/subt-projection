@@ -88,25 +88,28 @@ object Notifier {
         }
     }
 
+    /** The page a notice opens. */
+    internal fun target(ctx: Context, tab: String): Intent = when {
+        tab == "GYM" -> Intent(ctx, GymActivity::class.java)
+        tab == "FOOD" -> Intent(ctx, FoodActivity::class.java)
+        tab == "SETTINGS" -> Intent(ctx, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_OPEN, "update")
+        tab.startsWith("SWAP:") -> tab.removePrefix("SWAP:").split(":").let { parts ->
+            SwapActivity.intent(ctx, runCatching { LocalDate.parse(parts[0]) }.getOrNull(), parts.getOrNull(1)?.toLongOrNull(),
+                runCatching { Swaps.Trigger.valueOf(parts.getOrNull(2).orEmpty()) }.getOrDefault(Swaps.Trigger.MANUAL), parts.getOrNull(3)?.replace("_", " "))
+        }
+        tab.startsWith("RW:") -> Intent(ctx, RunWindowActivity::class.java).putExtra(RunWindowActivity.EXTRA_DATE, tab.removePrefix("RW:"))
+        tab.startsWith("TRAVEL:") -> TravelActivity.intent(ctx, tab.removePrefix("TRAVEL:"))
+        tab == BackupAuto.TAB -> BackupActivity.saveIntent(ctx)
+        tab.startsWith("WIDGETS") -> WidgetsActivity.intent(ctx, tab.substringAfter(":", "").ifBlank { null })
+        tab == "STEPS" -> Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "STREAKS").putExtra(MainActivity.EXTRA_SCROLL, MainActivity.SCROLL_STEPS)
+        else -> Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, tab)
+    }
+
     internal fun show(ctx: Context, channel: String, id: Int, title: String, text: String, tab: String, action: android.app.Notification.Action?,
                       more: List<android.app.Notification.Action> = emptyList()) {
         if (!allowed(ctx)) return
         channels(ctx)
-        val target = when {
-            tab == "GYM" -> Intent(ctx, GymActivity::class.java)
-            tab == "FOOD" -> Intent(ctx, FoodActivity::class.java)
-            tab == "SETTINGS" -> Intent(ctx, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_OPEN, "update")
-            tab.startsWith("SWAP:") -> tab.removePrefix("SWAP:").split(":").let { parts ->
-                SwapActivity.intent(ctx, runCatching { LocalDate.parse(parts[0]) }.getOrNull(), parts.getOrNull(1)?.toLongOrNull(),
-                    runCatching { Swaps.Trigger.valueOf(parts.getOrNull(2).orEmpty()) }.getOrDefault(Swaps.Trigger.MANUAL), parts.getOrNull(3)?.replace("_", " "))
-            }
-            tab.startsWith("RW:") -> Intent(ctx, RunWindowActivity::class.java).putExtra(RunWindowActivity.EXTRA_DATE, tab.removePrefix("RW:"))
-            tab.startsWith("TRAVEL:") -> TravelActivity.intent(ctx, tab.removePrefix("TRAVEL:"))
-            tab == BackupAuto.TAB -> BackupActivity.saveIntent(ctx)
-            tab.startsWith("WIDGETS") -> WidgetsActivity.intent(ctx, tab.substringAfter(":", "").ifBlank { null })
-            tab == "STEPS" -> Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "STREAKS").putExtra(MainActivity.EXTRA_SCROLL, MainActivity.SCROLL_STEPS)
-            else -> Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, tab)
-        }
+        val target = target(ctx, tab)
         val pi = PendingIntent.getActivity(
             ctx, id, target
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),

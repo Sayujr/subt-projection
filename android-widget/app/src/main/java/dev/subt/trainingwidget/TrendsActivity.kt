@@ -49,10 +49,10 @@ class TrendsActivity : Activity() {
         ui.text(col, "Running mechanics ›", 14f, GymColors.LINK).apply { setPadding(0, 0, 0, ui.dp(8)); setOnClickListener { MechanicsActivity.open(this@TrendsActivity) } }
         val d = data
         if (d == null) { ui.text(col, error?.let { "Couldn't read intervals.icu: $it" } ?: "Reading intervals.icu…", 14f, if (error != null) GymColors.BAD else GymColors.DIM, top = 8); stepsCard(); return }
-        val (loads, runs) = d
+        val (raw, runs) = d
         val today = LocalDate.now()
         val s = Prefs.snapshot(this)
-        val plannedLeft = s?.week?.filter { it.status != WorkoutStatus.DONE && it.date >= today.toString() }?.sumOf { (it.plannedLoad.takeIf { p -> p > 0 } ?: it.load).toDouble() }
+        val (loads, plannedLeft) = if (s != null && s.today == today.toString()) Trends.split(raw, s.week, today) else raw to null
         val week = Trends.week(loads, today, plannedLeft)
         weekCard(week)
         stepsCard()

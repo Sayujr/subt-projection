@@ -32,7 +32,7 @@ object SleepNudge {
     const val SLEEP_HOURS = 8
 
     /** Why tomorrow needs an early night, and the planned start (minutes after midnight) if a morning window is known. */
-    data class Why(val lines: List<String>, val runName: String, val startMin: Int?, val kind: String)
+    data class Why(val lines: List<String>, val runName: String, val startMin: Int?, val kind: String, /** A race ahead and no run tomorrow: "Example Half is in 3 days". */ val race: String? = null)
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences("sleep_nudge", Context.MODE_PRIVATE)
 
@@ -54,7 +54,8 @@ object SleepNudge {
         val zone = ZoneId.systemDefault()
         val win = runCatching { RunWindows.plan(ctx, tomorrow) }.getOrNull()
         val start = (win?.best ?: win?.window)?.start
-        val startMin = start?.let { Instant.ofEpochSecond(it).atZone(zone).toLocalTime() }?.let { it.hour * 60 + it.minute }?.takeIf { it < 10 * 60 }
+        val startMin = start?.let { Instant.ofEpochSecond(it).atZone(zone).toLocalTime() }?.let { it.hour * 60 + it.minute }?.takeIf { it < 10 * 60 && runs.isNotEmpty() }
+        val raceIn = raceSoon?.let { java.time.temporal.ChronoUnit.DAYS.between(tomorrow.minusDays(1), it.date).toInt() }   // from tonight, also after midnight
         val tt = main != null && (main.status == WorkoutStatus.RACE || Streaks.isTtName(main.name) || Regex("""\bcpt?\b|cp ?test|time trial""", RegexOption.IGNORE_CASE).containsMatchIn(main.name))
         val double = runs.size >= 2
         val lines = ArrayList<String>()
@@ -62,10 +63,11 @@ object SleepNudge {
         if (tt) lines += "it's a time trial"
         if (double) lines += "it's a double day"
         if (sleepLow && runs.isNotEmpty()) lines += "your sleep has been short this week"
-        if (raceSoon != null) lines += "race in ${java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(), raceSoon.date)} days"
+        if (raceSoon != null) lines += if (raceIn == 1) "race tomorrow" else "race in $raceIn days"
         if (lines.isEmpty()) return null
         val kind = when { raceSoon != null && raceSoon.date == tomorrow -> "race"; tt -> "tt"; double -> "double"; raceSoon != null -> "taper"; startMin == null && sleepLow -> "sleep"; else -> "early" }
-        return Why(lines, main?.name ?: raceSoon?.name ?: "your run", startMin, kind)
+        return Why(lines, main?.name ?: raceSoon?.name ?: "your run", startMin, kind,
+            raceSoon?.takeIf { runs.isEmpty() }?.let { "${it.name} is " + if (raceIn == 1) "tomorrow" else "in $raceIn days" })
     }
 
     private fun hm(min: Int): String { val m = ((min % 1440) + 1440) % 1440; return "%02d:%02d".format(m / 60, m % 60) }
@@ -82,6 +84,14 @@ object SleepNudge {
             "sleep" -> "Sleep has been short this week"
             else -> "Early run tomorrow"
         }
+        // no run tomorrow: only the race and its real day, never "tomorrow" for a race later in the week
+        w.race?.let { r -> return when (slot) {
+            0 -> lead to "$r. Start winding down now."
+            1 -> "Bed soon" to "$r. An early night helps now."
+            2 -> "Still up?" to "$r. Bed now."
+            3 -> "Midnight" to "$r. Sleep now, it still counts."
+            else -> "Last call" to "Phone down. $r."
+        } }
         val st = w.startMin ?: return when (slot) {
             0 -> lead to "$run. Get the run in early: start winding down now." + if (w.kind == "double") " The first run has to be in the morning." else ""
             1 -> "Bed soon" to "An early night gets $run done in the morning."

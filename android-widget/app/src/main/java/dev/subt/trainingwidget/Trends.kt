@@ -27,6 +27,17 @@ object Trends {
     private fun mondayOf(d: LocalDate) = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
 
     /** Week so far plus pace lines: last 3 finished days, this week's finished days, the 4 weeks before this one. */
+    /**
+     * intervals.icu's figure for today already has today's planned sessions in it, so adding what is still planned counted them twice.
+     * Today is what is done so far; the rest of today is in the second value, with the days after it. Both are weighted per sport as intervals.icu does.
+     */
+    fun split(loads: Map<LocalDate, Double>, week: List<Workout>, today: LocalDate): Pair<Map<LocalDate, Double>, Double> {
+        val t = today.toString()
+        val done = week.filter { it.date == t && it.status == WorkoutStatus.DONE }.sumOf { LoadFactors.fit(it) }
+        val left = week.filter { it.status != WorkoutStatus.DONE && it.date >= t }.sumOf { LoadFactors.fit(it) }
+        return (loads + (today to done)) to left
+    }
+
     fun week(loads: Map<LocalDate, Double>, today: LocalDate, plannedLeft: Double?): Week {
         val mon = mondayOf(today)
         var c = 0.0

@@ -120,6 +120,8 @@ object Swaps {
         val win: (LocalDate) -> DayWin,
         val horizon: LocalDate,
         val dbl: Int,
+        /** A second run may go on this day: not on a trip, and its week has no double yet. */
+        val doubleOk: (LocalDate) -> Boolean = { true },
     )
 
     private class Cas(
@@ -245,7 +247,8 @@ object Swaps {
             else -> primary(c.slots, t)?.kind
         }
         val first = maxOf(d1, c.today)
-        fun eligible(t: LocalDate) = !t.isBefore(first) && !t.isAfter(c.horizon) && (kindAfter(t) == Kind.EASY || kindAfter(t) == Kind.WORKOUT)
+        val usedWeeks = HashSet<LocalDate>()
+        fun eligible(t: LocalDate) = c.doubleOk(t) && Doubles.monday(t) !in usedWeeks && !t.isBefore(first) && !t.isAfter(c.horizon) && (kindAfter(t) == Kind.EASY || kindAfter(t) == Kind.WORKOUT)
         val used = HashSet<LocalDate>()
         for (e in r.pushedEasy) {
             val start = maxOf(first, if (strategy == Strategy.OWN) e.orig else r.pushedEasy.first().orig)
@@ -263,7 +266,7 @@ object Swaps {
                 }
             }
             if (day != null) {
-                used += day
+                used += day; usedWeeks += Doubles.monday(day)
                 out += Change.AddDouble(day, c.dbl, startFor(c, day), c.missed.name)
             }
         }
@@ -339,18 +342,18 @@ object Swaps {
     /**
      * 1-3 distinct options for the [missed] session planned on [d0] (a past day, today, or a future day for a planned miss),
      * best first. [slots] are the planned sessions around it; [win] gives each day's good windows (a missing forecast = 1).
-     * Races never move: no options.
+     * Races never move: no options. A double is only put on a day [doubleOk] allows, and an option never has two in one week.
      */
-    fun options(missed: Session, d0: LocalDate, slots: List<Slot>, win: (LocalDate) -> DayWin, today: LocalDate): List<Option> {
+    fun options(missed: Session, d0: LocalDate, slots: List<Slot>, win: (LocalDate) -> DayWin, today: LocalDate, doubleOk: (LocalDate) -> Boolean = { true }): List<Option> {
         if (missed.kind == Kind.RACE || missed.kind == Kind.OTHER) return emptyList()
         val map = group(slots)
-        val c = Ctx(map, d0, missed, today, win, horizon(d0), doubleMinutes(slots, d0))
+        val c = Ctx(map, d0, missed, today, win, horizon(d0), doubleMinutes(slots, d0), doubleOk)
         val out = ArrayList<Option>()
         when (missed.kind) {
             Kind.EASY -> easyOptions(c, out)
             Kind.TT -> ttOptions(c, out)
             Kind.WORKOUT, Kind.LONG -> {
-                if (missed.kind == Kind.WORKOUT && d0.dayOfWeek == DayOfWeek.THURSDAY) thursdayOption(c, out)
+                if (missed.kind == Kind.WORKOUT && d0.dayOfWeek == DayOfWeek.THURSDAY && doubleOk(d0.plusDays(1))) thursdayOption(c, out)
                 else shiftOptions(c, out)
             }
             else -> Unit
@@ -406,7 +409,7 @@ object Swaps {
         var t = first
         while (!t.isAfter(c.horizon)) {
             val p = primary(c.slots, t)
-            if (p != null && (p.kind == Kind.EASY || p.kind == Kind.WORKOUT)) days += t
+            if (p != null && (p.kind == Kind.EASY || p.kind == Kind.WORKOUT) && c.doubleOk(t)) days += t
             t = t.plusDays(1)
         }
         val good = days.filter { c.win(it).count >= 2 }

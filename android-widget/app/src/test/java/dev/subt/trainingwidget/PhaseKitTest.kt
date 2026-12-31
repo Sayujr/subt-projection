@@ -50,7 +50,9 @@ class PhaseKitTest {
         assertTrue("no second double on a doubled day", p.picks.none { it.act == BuildKit.Act.DOUBLE && it.date == d("2026-12-21") })
         assertTrue("the planned double itself isn't extended", p.picks.none { it.act == BuildKit.Act.EXTEND && it.title.contains("double") })
         val dbl = p.picks.filter { it.act == BuildKit.Act.DOUBLE }.map { it.date }
-        assertEquals(listOf(d("2026-12-17"), d("2026-12-18")), dbl)
+        assertEquals("one a week", listOf(d("2026-12-17")), dbl)
+        assertTrue(p.skips.any { it.text.contains("one a week") })
+        assertTrue("none on a trip", BuildKit.buildPicks(items, today, d("2026-12-07"), d("2026-12-21"), 0.55, "61-65%", BuildKit.Tag.BUILD_IN) { true }.picks.none { it.act == BuildKit.Act.DOUBLE })
         assertEquals("40 × 0.55 rounded down", 22.0, p.picks.first { it.act == BuildKit.Act.DOUBLE }.load, 1e-9)
         val ext = p.picks.filter { it.act == BuildKit.Act.EXTEND }
         assertEquals(listOf(d("2026-12-17"), d("2026-12-21")), ext.map { it.date })
@@ -339,7 +341,7 @@ class PhaseKitTest {
         fun run(date: String, start: Int?) = BuildKit.Item(nextId++, d(date), "45m Easy", "Run", 45, 25.0, "- 45m 61-65%", false, start)
         val items = listOf(run("2026-12-17", 7 * 60), run("2026-12-18", 17 * 60 + 45), run("2026-12-19", 17 * 60), run("2026-12-20", 18 * 60 + 10))
         val p = BuildKit.buildPicks(items, today, today, d("2026-12-21"), 0.55, "61-65%", BuildKit.Tag.BUILD_OUT)
-        assertEquals(listOf(d("2026-12-17"), d("2026-12-20")), p.picks.filter { it.act == BuildKit.Act.DOUBLE }.map { it.date })
+        assertEquals("one a week, on a day with room", listOf(d("2026-12-17")), p.picks.filter { it.act == BuildKit.Act.DOUBLE }.map { it.date })
         assertEquals(2, p.skips.count { it.text.contains("slot") })
     }
 

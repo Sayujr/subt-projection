@@ -490,14 +490,14 @@ object MileageBuild {
     /** The Runs choices this week offers: six / seven days only when the week has fewer run days than that. */
     fun runsOptions(week: BaseWeek): List<RunsMode> {
         val n = week.days.count { it != null }
-        val out = arrayListOf(RunsMode.ONE, RunsMode.DOUBLE1, RunsMode.DOUBLE2)
+        val out = arrayListOf(RunsMode.ONE, RunsMode.DOUBLE1)
         if (n < 6) out += RunsMode.SIX
         if (n < 7) out += RunsMode.SEVEN
         return out
     }
 
-    /** [runs] when this week offers it, else One a day. */
-    fun effectiveRuns(week: BaseWeek, runs: RunsMode): RunsMode = if (runs in runsOptions(week)) runs else RunsMode.ONE
+    /** [runs] when this week offers it, else One a day; "twice a week" from an older version is one a week now. */
+    fun effectiveRuns(week: BaseWeek, runs: RunsMode): RunsMode = if (runs == RunsMode.DOUBLE2) RunsMode.DOUBLE1 else if (runs in runsOptions(week)) runs else RunsMode.ONE
 
     /**
      * The weekdays that get a second / added easy run, best first. Doubles: easy days only (never the long run, SubT or E-Steady day),
@@ -862,8 +862,9 @@ object MileageBuild {
      * session as the day was in the week now), a copy of its workout with the added minutes in the easy / cool-down step (or the tuned rep
      * count / length on a SubT day), the moving time up by the same amount. Days with nothing changed get nothing; weeks with no original
      * get nothing; one run a day (the longest, when a day has two). Never modifies or deletes anything: it only describes what to add.
+     * No second run where [noDouble] (a trip).
      */
-    fun buildPush(plan: List<DayPlan>, originals: List<Session>, mondays: List<LocalDate>): List<NewEvent> {
+    fun buildPush(plan: List<DayPlan>, originals: List<Session>, mondays: List<LocalDate>, noDouble: (LocalDate) -> Boolean = { false }): List<NewEvent> {
         val out = ArrayList<NewEvent>()
         for (m in mondays) {
             val days = weekDays(m, originals)
@@ -894,7 +895,7 @@ object MileageBuild {
                     "${dateDow(o.date)} · ${label(o.seg, o.minutes)}", label(o.seg, newMin),
                 )
             }
-            out += extraEvents(plan, originals, m, days)
+            out += extraEvents(plan, originals, m, days, noDouble)
         }
         return out
     }
@@ -930,8 +931,9 @@ object MileageBuild {
      * week's own easy run cut to the extra minutes (same power band, nothing new). A day that already has two runs or, for an added run, one
      * run gets nothing; weeks with no original get nothing.
      */
-    private fun extraEvents(plan: List<DayPlan>, originals: List<Session>, m: LocalDate, days: List<Session?>): List<NewEvent> {
+    private fun extraEvents(plan: List<DayPlan>, originals: List<Session>, m: LocalDate, days: List<Session?>, noDouble: (LocalDate) -> Boolean): List<NewEvent> {
         if (days.all { it == null }) return emptyList()
+        val doubled = originals.filter { it.date in m..m.plusDays(6) }.groupBy { it.date }.any { it.value.size >= 2 }
         val template = (0..6).mapNotNull { days[it] }.filter { it.seg == Seg.EASY && it.eventId != null }
             .let { l -> l.firstOrNull { it.description.isNotBlank() } ?: l.firstOrNull { it.workoutDoc != null } ?: l.firstOrNull() }
         val out = ArrayList<NewEvent>()
@@ -943,6 +945,8 @@ object MileageBuild {
             val own = days[dow]
             val b = p.base
             if (originals.count { it.date == date } >= (if (b == null) 1 else 2)) continue
+            // one double a week: a week that has one gets no other, and a trip gets none
+            if (b != null && (doubled || noDouble(date))) continue
             if (b != null && (own == null || own.seg != b.seg)) continue
             if (b == null && own != null) continue
             val hour = own?.startLocal?.let { runCatching { it.substring(11, 13).toInt() }.getOrNull() }

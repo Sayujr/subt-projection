@@ -816,7 +816,7 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
         c.addView(r2, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         // Push
         val mondays = (0 until step.weeks).map { step.start.plusWeeks(it.toLong()) }
-        val events = MileageBuild.buildPush(plan, dt.originals, mondays)
+        val events = MileageBuild.buildPush(plan, dt.originals, mondays) { TravelStore.isTravelling(a, it) }
         val withPlan = mondays.count { m -> dt.originals.any { it.date >= m && it.date <= m.plusDays(6) } }
         val canPush = events.isNotEmpty() && !pushing
         button(c, if (pushing) "Adding to intervals…" else if (events.isEmpty()) "Nothing to add for this step" else MileageBuild.pushLabel(step.label, events.size), true, canPush) { confirmPush(step, events) }

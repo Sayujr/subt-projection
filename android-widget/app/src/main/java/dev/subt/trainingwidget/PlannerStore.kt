@@ -43,6 +43,16 @@ object PlannerStore {
         sp(ctx).edit().putString("scenarios", JSONArray(list.map { toJson(it) }).toString()).apply()
     }
 
+    /** Scenarios with edits you haven't saved, newest last. They wait here when you go back, turn the phone or leave the app. */
+    fun drafts(ctx: Context): List<Planner.Scenario> = runCatching {
+        val a = JSONArray(sp(ctx).getString("drafts", null) ?: return emptyList())
+        (0 until a.length()).map { scenario(a.getJSONObject(it)) }
+    }.getOrDefault(emptyList())
+
+    fun saveDraft(ctx: Context, s: Planner.Scenario) = putDrafts(ctx, drafts(ctx).filter { it.id != s.id } + s)
+    fun dropDraft(ctx: Context, id: String) = putDrafts(ctx, drafts(ctx).filter { it.id != id })
+    private fun putDrafts(ctx: Context, l: List<Planner.Scenario>) { sp(ctx).edit().putString("drafts", JSONArray(l.map { toJson(it) }).toString()).apply() }
+
     fun picked(ctx: Context): List<String> = strs(runCatching { JSONArray(sp(ctx).getString("picked", "[]")) }.getOrNull())
     fun setPicked(ctx: Context, ids: List<String>) { sp(ctx).edit().putString("picked", JSONArray(ids).toString()).apply() }
 

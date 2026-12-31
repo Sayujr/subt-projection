@@ -183,9 +183,17 @@ object Planner {
     fun rideRate(d: Data): Pair<Double, String?> = rate(d, "Ride", "easy", LoadImpact.rideLoad(60) / 60.0)
     fun walkRate(d: Data): Pair<Double, String?> = rate(d, "Walk", null, 0.1)
 
+    private val TEST = Regex("""\bTT\b|time trial|\bCPT\b|\bCP ?test""", RegexOption.IGNORE_CASE)
+
+    /** The days of a race or a test. */
+    private fun tests(d: Data): Set<LocalDate> = d.events.filter { it.race || TEST.containsMatchIn(it.name) }.map { it.date }.toSet()
+
     /** The day of and the day before a race or a test: left alone. */
-    private fun guarded(d: Data): Set<LocalDate> =
-        d.events.filter { it.race || Regex("""\bTT\b|time trial""", RegexOption.IGNORE_CASE).containsMatchIn(it.name) }.flatMap { listOf(it.date, it.date.minusDays(1)) }.toSet()
+    private fun guarded(d: Data): Set<LocalDate> = tests(d).flatMap { listOf(it, it.minusDays(1)) }.toSet()
+
+    /** Days that have a double in [events]. */
+    fun doubled(events: List<Ev>, today: LocalDate): Set<LocalDate> =
+        Doubles.days(events.filter { it.isRun && !it.race }.map { Doubles.Run(it.date, it.name, it.seconds, it.paired || !it.date.isBefore(today)) })
 
     /** The window a scenario works in: from tomorrow (or the day after a trip) to the Sunday that ends its [Scenario.weeks]th week, never past the plan. */
     fun window(d: Data, sc: Scenario): Pair<LocalDate, LocalDate> {
@@ -206,21 +214,21 @@ object Planner {
         val out = ArrayList<Change>()
         fun libBy(name: String) = d.lib.firstOrNull { it.name == name && it.type.contains("Run", true) } ?: d.lib.firstOrNull { it.name == name }
 
-        fun rotate(tool: Tool, day: DayOfWeek, names: List<String>, skipGuarded: Boolean) {
+        fun rotate(tool: Tool, day: DayOfWeek, names: List<String>, skip: Set<LocalDate>) {
             val libs = names.mapNotNull { libBy(it) }
             if (libs.isEmpty()) return
             var n = 0
             for (date in generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(end) }.filter { it.dayOfWeek == day }) {
                 val ev = open.filter { it.date == date && it.isRun }.maxByOrNull { it.seconds } ?: continue
-                if (skipGuarded && date in guard) continue
+                if (date in skip) continue   // the rotation goes on with the same workout the week after
                 val to = libs[n % libs.size]; n++
                 if (to.name == ev.name && to.description == ev.description) continue
                 val load = to.load ?: (if (ev.seconds > 0) ev.load * to.seconds / ev.seconds else ev.load)
                 out += Change.Swap(tool, ev, to, load - ev.load, to.load == null)
             }
         }
-        if (Tool.SUNDAY in sc.on) rotate(Tool.SUNDAY, LONG_DAY, sc.sunday, skipGuarded = false)
-        if (Tool.MIDWEEK in sc.on) rotate(Tool.MIDWEEK, MIDWEEK_DAY, sc.midweek, skipGuarded = true)
+        if (Tool.SUNDAY in sc.on) rotate(Tool.SUNDAY, LONG_DAY, sc.sunday, tests(d))
+        if (Tool.MIDWEEK in sc.on) rotate(Tool.MIDWEEK, MIDWEEK_DAY, sc.midweek, guard)
 
         val easy = open.filter { isEasy(it) && it.date.dayOfWeek in EASY_DAYS && it.date !in guard }
         if (Tool.EASY_LONG in sc.on) for (ev in easy) {
@@ -231,8 +239,11 @@ object Planner {
         if (Tool.DOUBLE in sc.on && sc.doublesPerWeek > 0) {
             val rate = easyRate(d)
             val target = stepTarget(easy.firstOrNull()?.description ?: open.firstOrNull { isEasy(it) }?.description)
-            for ((_, wk) in easy.groupBy { weekIndex(from, it.date) }) for (ev in wk.take(sc.doublesPerWeek)) if (d.events.none { it.date == ev.date && it.name == DOUBLE_NAME })
+            // one a week, whatever an older scenario says, and none in a week that has one
+            val has = doubled(d.events, d.today)
+            for ((_, wk) in easy.groupBy { weekIndex(from, it.date) }) wk.firstOrNull()?.takeIf { !Doubles.weekTaken(it.date, has) }?.let { ev ->
                 out += Change.Add(Tool.DOUBLE, ev.date, "Run", DOUBLE_NAME, sc.doubleMin, target?.let { "- ${sc.doubleMin}m $it" }, Math.floor(sc.doubleMin * rate), DOUBLE_START_MIN)
+            }
         }
         fun blocks(min: Int, target: String?): String? = target?.let { if (min >= 20 && min % 10 == 0) "${min / 10}x\n- 10m $it" else "- ${min}m $it" }
         fun addDaily(tool: Tool, type: String, min: Int, rate: Pair<Double, String?>, name: String, days: (DayOfWeek) -> Boolean, block: Boolean) {

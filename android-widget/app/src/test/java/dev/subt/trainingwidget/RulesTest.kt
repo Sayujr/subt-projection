@@ -2764,7 +2764,7 @@ class RulesTest {
         val leave = o.changes.filterIsInstance<Swaps.Change.LeaveInPlace>()
         assertEquals("C is left in place", listOf(5L), leave.map { it.eventId })
         assertEquals(swMon.plusDays(5), leave[0].date)
-        assertEquals("doubles on Wed and Thu", setOf(swMon.plusDays(2), swMon.plusDays(3)), swDoubles(o).toSet())
+        assertEquals("one double a week: Wed", listOf(swMon.plusDays(2)), swDoubles(o))
         assertTrue(o.changes.filterIsInstance<Swaps.Change.AddDouble>().all { it.minutes == 30 })
         assertTrue("nothing past this Sunday", o.changes.all { !it.date.isAfter(swMon.plusDays(6)) })
         val sat = o.rows.first { it.date == swMon.plusDays(5) }
@@ -2855,6 +2855,16 @@ class RulesTest {
         val one = Swaps.options(slots[0].sessions[0], swMon, slots, swOne, swMon)
         assertEquals(listOf(swMon.plusDays(2)), swDoubles(one.single()))
         assertEquals(1, Swaps.options(slots[0].sessions[0], swMon, slots, swOne, swMon).size)
+    }
+
+    @Test fun swapsNeverBreakTheDoubleRules() {
+        val slots = swSlots()
+        for (i in 0..6) {
+            val none = Swaps.options(slots[i].sessions[0], slots[i].date, slots, swTwo, slots[i].date) { false }
+            assertTrue("day $i: no double when none is allowed", none.all { swDoubles(it).isEmpty() })
+            for (o in Swaps.options(slots[i].sessions[0], slots[i].date, slots, swTwo, slots[i].date)) assertTrue("day $i ${o.id}", swDoubles(o).groupBy { Doubles.monday(it) }.all { it.value.size == 1 })
+        }
+        assertTrue("a missed Thursday workout still has a way back", Swaps.options(slots[3].sessions[0], slots[3].date, slots, swTwo, slots[3].date) { false }.isNotEmpty())
     }
 
     @Test fun swapsHorizonByWeekday() {
@@ -4587,7 +4597,12 @@ class RulesTest {
         val q = Q.enqueue(Q.enqueue(listOf(a), b), a.copy(text = "new"))
         assertEquals("a newer notice replaces the queued one in its place", listOf(73, 72), q.map { it.id })
         assertEquals("new", q.first().text)
-        assertEquals("yesterday's queued notices are dropped", listOf(72), Q.fresh(q.map { if (it.id == 73) it.copy(day = "2026-12-07") else it }, "2026-12-08").map { it.id })
+        assertEquals("yesterday's Week at risk is not sent today", listOf(72), Q.fresh(q.map { if (it.id == 73) it.copy(day = "2026-12-07") else it }, "2026-12-08").map { it.id })
+        val old = q.map { it.copy(day = "2026-12-07") }
+        assertEquals("the Fitness trend is still right the next morning", listOf(72), Q.fresh(old, "2026-12-08").map { it.id })
+        assertTrue("two days late: only in the list", Q.fresh(old, "2026-12-09").isEmpty())
+        assertEquals("one with an Undo always comes", 1, Q.fresh(listOf(old.first().copy(undo = "fix:a")), "2026-12-08").size)
+        assertTrue(Q.lateText(old.first()).let { it.startsWith("Not sent in time") && it.endsWith("new") })
     }
 
     @Test fun undoneBikeIsRemovedAtSevenOnly() {

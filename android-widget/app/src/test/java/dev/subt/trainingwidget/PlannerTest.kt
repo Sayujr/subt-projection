@@ -56,6 +56,23 @@ class PlannerTest {
         return Planner.Data(today, rows, events.map(change) + extra, lib, factors)
     }
 
+    @Test fun theSundayRotationSkipsATestAndGoesOn() {
+        val second = today.plusDays(13)
+        val d = data { if (it.date == second) it.copy(name = "5K TT") else it }
+        val sun = Planner.changes(d, Planner.Scenario("a", "A", setOf(Planner.Tool.SUNDAY), weeks = 4, sunday = listOf("Long A", "Long B"))).map { it as Planner.Change.Swap }
+        assertEquals(listOf(today.plusDays(6), today.plusDays(20), today.plusDays(27)).take(sun.size), sun.map { it.date })
+        assertEquals(listOf("Long A", "Long B", "Long A").take(sun.size), sun.map { it.to.name })
+        assertTrue(sun.size >= 2)
+    }
+
+    @Test fun oneDoubleAWeekEvenInAnOlderScenario() {
+        val sc = Planner.Scenario("a", "A", setOf(Planner.Tool.DOUBLE), weeks = 4, doublesPerWeek = 2)
+        val all = Planner.changes(data(), sc).map { it.date }
+        assertTrue(all.isNotEmpty() && all.groupBy { Doubles.monday(it) }.all { it.value.size == 1 })
+        val has = Planner.Ev(900, today.plusDays(8), "Run", "Evening jog", 1800, 15.0, null)
+        assertTrue("a week with a double gets no other", Planner.changes(data(listOf(has)), sc).none { Doubles.monday(it.date) == Doubles.monday(has.date) })
+    }
+
     @Test fun theProjectionIsIntervalsOwnWhenNothingChanges() {
         val d = data()
         val s = Planner.project(d)!!

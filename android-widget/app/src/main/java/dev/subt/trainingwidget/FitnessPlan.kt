@@ -253,7 +253,7 @@ object FitnessPlan {
         val mon = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val sun = mon.plusDays(6)
         val inWeek = s.week.filter { w -> dateOf(w)?.let { it >= mon && it <= sun } ?: true }
-        val dayLoads = s.days.filter { d -> dayOf(d)?.let { it >= mon && it <= today } ?: false }.mapNotNull { it.load }
+        val dayLoads = s.days.filter { d -> dayOf(d)?.let { it >= mon && it < today } ?: false }.mapNotNull { it.load }   // today's figure has today's plan in it, which is counted below
         // Done load = intervals.icu's own: the week's done sessions are brought up to its daily totals ([LoadTotals]); wellness ctlLoad only as a fallback
         val itemsDone = LoadFactors.sum(inWeek.filter { it.status == WorkoutStatus.DONE })
         val done = if (itemsDone > 0 || dayLoads.isEmpty()) itemsDone else dayLoads.sum().roundToInt()
@@ -418,9 +418,9 @@ object FitnessPlan {
      * Up to [MAX_SUGGESTIONS] per week (this week's remaining days, then next week), smallest change first.
      * Behind: lengthen the long run, add a 60 % double on an easy or workout day, lengthen easy runs.
      * Building too fast or Fatigue over 140 % of Fitness: shorten easy runs and the long run, skip a double, keep SubT controlled.
-     * On track or tapering as planned: nothing to change.
+     * On track or tapering as planned: nothing to change. One double a week at most, and none on a day [noDouble] says (a trip).
      */
-    fun suggestions(s: Snapshot): List<Suggestion> {
+    fun suggestions(s: Snapshot, noDouble: (LocalDate) -> Boolean = { false }): List<Suggestion> {
         val c = call(s) ?: return emptyList()
         val mode = when {
             // too tired for the grey zone: trim whatever the Fitness trend says
@@ -433,6 +433,7 @@ object FitnessPlan {
         val today = todayOf(s)
         val all = allWorkouts(s)
         val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val doubled = Doubles.of(s, today)
         val out = ArrayList<Suggestion>()
         for (wk in 0..1) {
             val mon = monday.plusDays(7L * wk); val sun = mon.plusDays(6)
@@ -464,7 +465,7 @@ object FitnessPlan {
                 }
                 // a double (60 % of the week's median easy run) on a day with one easy or workout run, never the long-run day
                 val dblFrom = maxOf(first, today.plusDays(1))
-                val dblDays = runs.filter { r -> r.date >= dblFrom && (r.kind == Swaps.Kind.EASY || r.kind == Swaps.Kind.WORKOUT) }
+                val dblDays = runs.filter { r -> r.date >= dblFrom && !noDouble(r.date) && !Doubles.weekTaken(r.date, doubled) && (r.kind == Swaps.Kind.EASY || r.kind == Swaps.Kind.WORKOUT) }
                     .filter { r -> slotsByDate[r.date].orEmpty().count { it.kind != Swaps.Kind.OTHER } == 1 }
                     .sortedWith(compareBy({ it.kind != Swaps.Kind.EASY }, { it.date }))
                 dblDays.firstOrNull()?.let { r ->
@@ -567,7 +568,7 @@ object FitnessPlan {
 
     // ---------------------------------------------------------------- 5. hand-off to the Claude app
 
-    fun readout(s: Snapshot): Coach.Readout? {
+    fun readout(s: Snapshot, noDouble: (LocalDate) -> Boolean = { false }): Coach.Readout? {
         val c = call(s) ?: return null
         val st = shortTerm(s)
         val d = s.days.last()
@@ -592,7 +593,7 @@ object FitnessPlan {
             }
             race?.let { appendLine("Target race: ${it.name} (${it.category}) on ${it.date}" + (it.projCtl?.let { p -> ", projected Fitness ${p.roundToInt()}" } ?: "")) }
             val rd = reading(s); if (rd.isNotEmpty()) appendLine("Reading: $rd")
-            val sg = suggestions(s)
+            val sg = suggestions(s, noDouble)
             if (sg.isNotEmpty()) appendLine("App suggestions: " + sg.joinToString("; ") { it.title })
         }.trim()
         return Coach.Readout("Fitness & fatigue", lines, data, listOf(
@@ -647,6 +648,7 @@ object FitnessFlow {
                     ?: throw IllegalStateException("The steps of ${ch.name} can't be changed safely here. Nothing was changed; edit it in intervals.icu")
                 cur to JSONObject().put("moving_time", ch.toMin * 60).put("description", text)
             }
+            for (ch in sug.changes.filterIsInstance<FitnessPlan.Change.AddDouble>()) Doubles.check(ctx, IcuApi(creds), ch.date)
             val set = IcuSets.newId(IcuSets.Owner.FITNESS)
             var added = 0
             try {

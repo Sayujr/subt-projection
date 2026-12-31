@@ -74,6 +74,7 @@ object PlannerFlow {
         if (ev == null) return when {
             events.any { it.race && it.date == ch.date } -> "there is a race that day"
             ch is Planner.Change.Add && events.any { it.date == ch.date && it.name == ch.name && it.type == ch.type } -> "it is already there"
+            ch.tool == Planner.Tool.DOUBLE && Doubles.weekTaken(ch.date, Planner.doubled(events, today)) -> "that week has a double"
             else -> null
         }
         val cur = events.firstOrNull { it.id == ev.id } ?: return "it is gone or on a day outside the plan"
@@ -105,8 +106,8 @@ object PlannerFlow {
         if (pending(ctx) != null) throw IllegalStateException("Undo the last plan first, or it could not be put back")
         val all = changes.filter { it.writes }
         if (all.isEmpty()) throw IllegalStateException("Nothing to change")
-        val now = IcuApi(c).fetchEventsRaw(all.minOf { it.date }, all.maxOf { it.date })
-        val left = all.mapNotNull { ch -> skip(ch, now, LocalDate.now())?.let { ch to it } }
+        val now = IcuApi(c).fetchEventsRaw(Doubles.monday(all.minOf { it.date }), Doubles.monday(all.maxOf { it.date }).plusDays(6))   // whole weeks: one double in each
+        val left = all.mapNotNull { ch -> (skip(ch, now, LocalDate.now()) ?: "you travel then".takeIf { ch.tool == Planner.Tool.DOUBLE && TravelStore.isTravelling(ctx, ch.date) })?.let { ch to it } }
         val todo = all - left.map { it.first }.toSet()
         fun leftText() = if (left.isEmpty()) "" else ". Left alone: " + left.take(3).joinToString(", ") { (ch, why) ->
             val n = when (ch) { is Planner.Change.Swap -> ch.ev.name; is Planner.Change.Resize -> ch.ev.name; is Planner.Change.Add -> ch.name; is Planner.Change.Slip -> "" }

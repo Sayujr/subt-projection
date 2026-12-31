@@ -1,3 +1,9 @@
+- No doubles while you travel, and at most one a week at home. Every page that can suggest or add a second run now counts the whole week, and checks your calendar again before it writes one.
+- Widgets: until the first update of the day, the title gives the day the numbers are from ("Last update · Wed 4 Mar") and says it is waiting for today's.
+- Notifications that couldn't be sent in time are no longer lost: the ones that still make sense come the next morning, the others are in the list behind the bell on Today.
+- Bedtime reminder: a race later in the week is no longer called "tomorrow". It says how many days away it is.
+- Trends and Fitness: today's planned load is no longer counted twice, so this week's total can be lower than before.
+- Plan ahead: the Sunday rotation leaves a Sunday with a time trial or a race alone. Edits you haven't saved wait for you when you go back or turn the phone. Delete asks first. Doubles are one a week.
 - Calendar changes, safer: before Plan ahead changes a workout, the app reads it again and leaves it alone if you changed, moved or did it since. It tells you which ones. Undo works the same way: it never overwrites an edit you made after.
 - Undo for every swap and every removal: each one keeps its own Undo for a while, not only the last. Find them under Changes to intervals.icu on the Plan tab.
 - Fitness page: if a workout can't be read or its steps can't be changed exactly, nothing is changed and you're told why. Steps written as 1h30m are now read correctly.
