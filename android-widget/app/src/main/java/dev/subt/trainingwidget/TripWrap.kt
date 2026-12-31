@@ -94,6 +94,7 @@ object TripWrap {
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f))
             c.addView(row)
         }
+        ui.text(c, "Plan the way back ›", 14f, GymColors.LINK, top = 12).setOnClickListener { PlannerActivity.open(a) }
         ui.text(c, "Got it", 14f, GymColors.LINK, top = 12).setOnClickListener { TravelStore.setWrap(a, null); onChange() }
     }
 }

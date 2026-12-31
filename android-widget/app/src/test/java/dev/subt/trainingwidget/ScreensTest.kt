@@ -222,6 +222,16 @@ class ScreensTest {
             capture("fitness", ctl.get().window.decorView)
             ctl.pause().stop().destroy()
         }
+        // Plan ahead: compare, the toolkit, and the apply page (made-up data; nothing is read or written)
+        for ((name, mode) in listOf("planner_compare" to null, "planner_build" to "build", "planner_review" to "review")) safely(name) {
+            PlannerStore.saveData(ctx, PlannerFixture.data(Fixture.today))
+            PlannerStore.saveScenarios(ctx, if (mode == null) PlannerFixture.scenarios else PlannerFixture.scenarios.reversed())
+            PlannerStore.setPicked(ctx, PlannerFixture.scenarios.map { it.id })
+            val ctl = Robolectric.buildActivity(PlannerActivity::class.java, Intent(ctx, PlannerActivity::class.java).apply { if (mode != null) putExtra(PlannerActivity.EXTRA_MODE, mode) }).setup()
+            settle()
+            capture(name, ctl.get().window.decorView)
+            ctl.pause().stop().destroy()
+        }
         // Fitness page with a long plan and no race: dashed projection to the plan end, rolling band
         safely("fitness_long_plan") {
             val base = Fixture.snapshot()

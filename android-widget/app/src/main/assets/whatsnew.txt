@@ -1,3 +1,5 @@
+- Plan ahead (new, from Fitness and from the trip wrap-up card): put up to three scenarios on one graph against your plan and against where Fitness would be without the dip. Build a scenario from your tools: a long-run rotation and a midweek long run from your library, longer easy runs, an evening double, rides and walks. Each tool shows what it adds by itself, and "Allow for missed days" shows a realistic version.
+- Plan ahead, Apply: writes a scenario to intervals.icu only after you confirm. Old names, steps and lengths are kept, Undo puts them back for 7 days and removes only what it added.
 - Travel, a day you fly: run windows now end early enough to get ready (1h30), drive to the airport and be there 2 hours before. A line gives each time and the latest start for your run. Add "from XXX" (the airport code) to the flight's line in your trip note for the real drive time.
 - Missed runs: when a run looks missed but your step count hasn't changed since before it could have been run, Today asks "Watch not synced?" first.
 - Travel: a trip wrap-up card when you answer "Home again?": load, SubT minutes and runs against the plan, and when your plan has Fitness back.

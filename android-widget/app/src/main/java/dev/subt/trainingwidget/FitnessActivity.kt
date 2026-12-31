@@ -203,6 +203,8 @@ class FitnessActivity : Activity() {
         FitnessBack.of(this, s)?.let { text(c, FitnessBack.line(it) + ".", 14f, TEXT, top = 6) }
         val reading = FitnessPlan.reading(s)
         if (reading.isNotEmpty()) text(c, reading + ".", 14f, TEXT, top = 6)
+        text(c, "Plan ahead ›", 15f, LINK, top = 10).setOnClickListener { PlannerActivity.open(this) }
+        text(c, "Try longer runs, doubles, rides or a new weekly pattern on one graph before changing the calendar.", 12f, FAINT, top = 2)
     }
 
     private fun notes(s: Snapshot, call: FitnessPlan.Call) {
