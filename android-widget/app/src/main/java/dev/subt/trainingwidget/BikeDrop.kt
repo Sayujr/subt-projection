@@ -51,6 +51,7 @@ object BikeDrop {
         }
 
         override fun restore(saved: JSONObject): Long {
+            PreviewAsk.check(ctx, undo = true)
             val nid = api.restoreEvent(saved)
             markLogged(saved.optLong("id"))
             return nid

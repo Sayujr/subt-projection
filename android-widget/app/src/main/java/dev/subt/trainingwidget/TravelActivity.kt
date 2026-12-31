@@ -113,7 +113,7 @@ class TravelActivity : Activity() {
         ui.header(col, "Travel mode", sub)
         // "Try travel mode (preview)": read-only, until midnight, never changes the saved trip
         val pv = ui.card(col)
-        ui.label(pv, "Try it today", "Shows the travel view, Routes and the travel widgets as if you were at a stop today, with your real plan, load and steps. Read only: nothing is saved or written, and it switches itself off at midnight.")
+        ui.label(pv, "Try it today", "Shows the travel view, Routes and the travel widgets as if you were at a stop today, with your real plan, load and steps. It is only a view: if you tap something that changes your data, it asks first. It switches itself off at midnight.")
         PreviewUi.button(this, ui, pv) { render() }
         // a trip saved or travel mode on: offer the travel widgets (until one is on the home screen, or "Not now" for today)
         if (trip != null && !LocalDate.now().isAfter(trip.end)) runCatching { WidgetsUi.travelCarousel(this, col) { render() } }
@@ -309,6 +309,7 @@ class TravelActivity : Activity() {
     /** Removes build-in / build-out events, saving each one's full JSON first so Restore can put it back. */
     private fun removeExternal(events: List<JSONObject>) {
         val creds = Prefs.credentials(this) ?: throw IllegalStateException("Connect intervals.icu first")
+        PreviewAsk.check(this)
         val api = IcuApi(creds)
         for (e in events) {
             val id = e.optLong("id")
@@ -321,6 +322,7 @@ class TravelActivity : Activity() {
 
     private fun restoreExternal(e: JSONObject) {
         val creds = Prefs.credentials(this) ?: throw IllegalStateException("Connect intervals.icu first")
+        PreviewAsk.check(this, undo = true)
         IcuApi(creds).restoreEvent(e)
         saveRemoved(removed().filter { it.optLong("id") != e.optLong("id") })
     }
@@ -505,10 +507,9 @@ class TravelActivity : Activity() {
         val overAll = sel.isNotEmpty() && over(sel)
         if (!taper) ui.text(sc, if (guard == 0) "Form guard off" else "Guard: stop at Form ${FormCalc.fmt(guard.toDouble())} · " + if (overAll) "over the guard" else "OK",
             12.5f, if (overAll) GymColors.BAD else GymColors.GOOD, top = 2)
-        val pv = PreviewStore.active(this)
-        if (pv) ui.text(col, PreviewStore.NOTHING_SAVED, 12.5f, GymColors.WARN, top = 4)
-        ui.button(col, if (pv) "Apply (preview)" else if (applying) "Applying…" else if (sel.isEmpty()) "Apply" else "Apply ${sel.size} change${if (sel.size == 1) "" else "s"}", primary = true,
-            enabled = sel.isNotEmpty() && !applying && !pv) {
+        if (PreviewStore.active(this)) ui.text(col, PreviewStore.ASKS_FIRST, 12.5f, GymColors.WARN, top = 4)
+        ui.button(col, if (applying) "Applying…" else if (sel.isEmpty()) "Apply" else "Apply ${sel.size} change${if (sel.size == 1) "" else "s"}", primary = true,
+            enabled = sel.isNotEmpty() && !applying) {
             if (applying) return@button
             val msg = "Writes ${sel.size} change${if (sel.size == 1) "" else "s"} to intervals.icu, each logged with Undo (Changes page):\n\n" +
                 sel.joinToString("\n") { "• ${it.title} (load ${WhatIf.signedInt(it.load)})" } +
@@ -522,6 +523,7 @@ class TravelActivity : Activity() {
                     selected.clear()
                     render()
                     bg({
+                        PreviewAsk.check(this)
                         val r = PhaseWrites.apply(this, toApply, pc.tag)
                         if (r.failed.isEmpty()) "Applied: ${r.recs.size} change${if (r.recs.size == 1) "" else "s"} (Undo on the Changes page)"
                         else "Applied ${r.recs.size}; not applied: ${r.failed.joinToString("; ").take(300)}"
@@ -744,13 +746,11 @@ class TravelActivity : Activity() {
         val n = writes + walks
         ui.text(col, if (n > 0) "Save keeps the plan on this phone (reminders at the times) and adds $n session${if (n == 1) "" else "s"} to intervals.icu. Nothing existing is changed. Undo takes them all off."
             else "Save keeps the plan on this phone for reminders. Nothing is written to intervals.icu.", 12.5f, GymColors.DIM).apply { setPadding(ui.dp(4), ui.dp(4), 0, 0) }
-        val pv = PreviewStore.active(this)
-        if (pv) ui.text(col, PreviewStore.NOTHING_SAVED, 12.5f, GymColors.WARN, top = 4)
-        ui.button(col, if (pv) "Save (preview)" else "Save", primary = true, enabled = !pv) {
-            if (pv) return@button
+        if (PreviewStore.active(this)) ui.text(col, PreviewStore.ASKS_FIRST, 12.5f, GymColors.WARN, top = 4)
+        ui.button(col, "Save", primary = true) {
             val toSave = days
             Thread {
-                runCatching { TravelWrites.savePlan(this, toSave).also { runCatching { TravelAlarm.arm(this) } } }
+                runCatching { PreviewAsk.check(this); TravelWrites.savePlan(this, toSave).also { runCatching { TravelAlarm.arm(this) } } }
                     .onSuccess { recs ->
                         if (recs.isEmpty()) runOnUiThread { ui.toast("Plan saved on this phone"); finish() }
                         else SessionFlow.done(this, "Plan saved: ${recs.size} session${if (recs.size == 1) "" else "s"} added to intervals.icu", {

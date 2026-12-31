@@ -37,6 +37,7 @@ object RwBike {
                 val app = a.applicationContext
                 Thread {
                     val msg = try {
+                        PreviewAsk.check(app)
                         IcuApi(creds).createRideEvent(date.toString(), START_MIN, rideName(), b.minutes, RwText.bikeDescription(b))
                         RwStore.putStr(app, key(date), "added")
                         Refresh.now(app, replace = true)

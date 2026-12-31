@@ -1,3 +1,9 @@
+- Calendar changes, safer: before Plan ahead changes a workout, the app reads it again and leaves it alone if you changed, moved or did it since. It tells you which ones. Undo works the same way: it never overwrites an edit you made after.
+- Undo for every swap and every removal: each one keeps its own Undo for a while, not only the last. Find them under Changes to intervals.icu on the Plan tab.
+- Fitness page: if a workout can't be read or its steps can't be changed exactly, nothing is changed and you're told why. Steps written as 1h30m are now read correctly.
+- "Add easy run" on the load notice adds it once: the notice closes on the first tap, and the day is checked first.
+- Travel preview: changes now work, but ask first. If you say yes, the change is real.
+- Start in Hevy: in a lighter week the routine keeps all its sets and only the weights change. You can undo it.
 - Plan ahead (new, from Fitness and from the trip wrap-up card): put up to three scenarios on one graph against your plan and against where Fitness would be without the dip. Build a scenario from your tools: a long-run rotation and a midweek long run from your library, longer easy runs, an evening double, rides and walks. Each tool shows what it adds by itself, and "Allow for missed days" shows a realistic version.
 - Plan ahead, Apply: writes a scenario to intervals.icu only after you confirm. Old names, steps and lengths are kept, Undo puts them back for 7 days and removes only what it added.
 - Travel, a day you fly: run windows now end early enough to get ready (1h30), drive to the airport and be there 2 hours before. A line gives each time and the latest start for your run. Add "from XXX" (the airport code) to the flight's line in your trip note for the real drive time.

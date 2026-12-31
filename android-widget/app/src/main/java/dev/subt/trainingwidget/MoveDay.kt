@@ -60,7 +60,6 @@ object MoveDay {
     fun open(a: Activity, w: Workout, start: LocalDate?, onMoved: () -> Unit, onChange: () -> Unit) {
         val id = w.eventId
         if (id == null) { Toast.makeText(a, "Only a planned session can be moved", Toast.LENGTH_SHORT).show(); return }
-        if (PreviewStore.active(a)) { Toast.makeText(a, PreviewStore.NOTHING_SAVED, Toast.LENGTH_SHORT).show(); return }
         val creds = Prefs.credentials(a) ?: return
         val from = start ?: runCatching { LocalDate.parse(w.date) }.getOrNull() ?: LocalDate.now()
         Toast.makeText(a, "Reading the next 7 days…", Toast.LENGTH_SHORT).show()
@@ -122,7 +121,7 @@ object MoveDay {
         val ctx = a.applicationContext
         Thread {
             val r = runCatching {
-                if (PreviewStore.active(ctx)) throw IllegalStateException(PreviewStore.NOTHING_SAVED)
+                PreviewAsk.check(ctx)
                 IcuWriteLock.hold {
                     val time = w.startLocal?.takeIf { it.length > 11 && it[10] == 'T' }?.substring(11) ?: "00:00:00"
                     FixWrite.event(ctx, GymIcu(creds), id, w.date, FixLog.Why.MOVED, "${w.name} → ${Gym.dayLabel(to)}", JSONObject().put("start_date_local", "${to}T$time"))

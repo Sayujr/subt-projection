@@ -38,7 +38,7 @@ object StepFix {
     /** Blocking (run off the main thread): makes the writes the ticked boxes ask for. The phone mark is set by the caller either way. */
     fun apply(ctx: Context, activityId: String, raw: JSONObject, st: WorkoutDetail.Step, kind: WorkoutDetail.Kind, fixIcu: Boolean, saveCopy: Boolean): Outcome {
         if (!fixIcu && !saveCopy) return Outcome("Marked on this phone only", emptyList(), null)
-        if (PreviewStore.active(ctx)) return Outcome(PreviewStore.NOTHING_SAVED, emptyList(), null)
+        PreviewAsk.refusal(ctx)?.let { return Outcome(it, emptyList(), null) }
         val creds = Prefs.credentials(ctx) ?: return Outcome("Marked on this phone. Connect intervals.icu to fix it there.", emptyList(), null)
         val cached = raw.optJSONObject("e") ?: return Outcome("Marked on this phone. No planned workout is paired with this run.", emptyList(), null)
         val eventId = cached.optLong("id", 0L).takeIf { it > 0 } ?: return Outcome("Marked on this phone. The planned workout's id isn't known.", emptyList(), null)

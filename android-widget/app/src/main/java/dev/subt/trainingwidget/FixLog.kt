@@ -23,7 +23,7 @@ object FixLog {
         AFTER_RUN("After-run log"),
         GYM_FIX("Gym fix"), PAIRING("Paired with plan"), LOAD_FILL("Load fill"), RUN_RATING("Run rating"), DUPLICATE("Duplicate removed"),
         PLANNED_LOAD("Planned load copied"), TM_UPDATE("Training max"), PLAN_CHANGE("Plan change"), HEVY("Hevy"), MANUAL_GYM("Gym from Strava"), GYM_ROLL("Gym moved"), RUN_TARGETS("Run targets"),
-        TRAVEL_PLAN("Travel plan"), PROXY_WALK("Walk from steps"), STEPS_FIX("Steps fix"), FOOD("Food from Cadence"), BUILD_IN("Build-in"), BUILD_OUT("Build-out"), TAPER("Taper"), MOVED("Moved by you"), CALENDAR("Calendar"), LIBRARY("Library"), GYM_LOG("Gym logger"), BIKE_DROP("Bike removed at 7pm"), LAPS("Laps joined"), OTHER("Change")
+        TRAVEL_PLAN("Travel plan"), PROXY_WALK("Walk from steps"), STEPS_FIX("Steps fix"), FOOD("Food from Cadence"), BUILD_IN("Build-in"), BUILD_OUT("Build-out"), TAPER("Taper"), MOVED("Moved by you"), REMOVED("Removed by you"), CALENDAR("Calendar"), LIBRARY("Library"), GYM_LOG("Gym logger"), BIKE_DROP("Bike removed at 7pm"), LAPS("Laps joined"), OTHER("Change")
     }
 
     /**
@@ -211,6 +211,7 @@ object FixLog {
     fun undo(ctx: Context, r: Rec) {
         if (r.cannotUndo) throw IllegalStateException("This removed activity was logged before the app saved it, so it can't be put back")
         if (!r.undoable) throw IllegalStateException("Nothing to undo")
+        PreviewAsk.check(ctx, undo = true)
         // a Hevy routine the gym logger changed: the old routine goes back into Hevy (no intervals.icu involved)
         if (r.kind == Kind.HEVY_ROUTINE) {
             val key = SecureKey.loadHevy(ctx) ?: throw IllegalStateException("Add your Hevy key first")
@@ -220,6 +221,8 @@ object FixLog {
         }
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
         val api = GymIcu(creds)
+        // part of a plan, a suggestion or a swap: an event you edited or did since is left alone
+        if (IcuSets.owns(r) && IcuSets.settled(creds, r)) { markUndone(ctx, setOf(r.id)); return }
         when (r.kind) {
             Kind.ACTIVITY -> try { api.putActivity(r.target, undoBody(r)) } catch (e: IOException) {
                 if (r.after?.has("paired_event_id") == true) api.putActivity(r.target, undoBody(r, zeroPair = true)) else throw e
@@ -238,7 +241,7 @@ object FixLog {
             Kind.ACTIVITY_DELETED -> api.recreateActivity(r.before ?: throw IllegalStateException("Nothing saved to put back"))
             // joined laps: the interval list as it was goes back
             Kind.ACTIVITY_INTERVALS -> LapMerge.restore(creds, r)
-            Kind.EVENT_DELETED -> {
+            Kind.EVENT_DELETED -> if (r.target.toLongOrNull()?.let { IcuApi(creds).eventExists(it) } != true) {   // still there: the delete never went through
                 val nid = IcuApi(creds).restoreEvent(r.before ?: throw IllegalStateException("Nothing saved to put back"))
                 // the event is back under a new id: earlier records of it (an app-added double's EVENT_CREATED) follow it, so Undo all
                 // still removes it and its tag still shows
@@ -268,7 +271,7 @@ object FixLog {
  * timeout in between never leaves an unlogged change.
  */
 object FixWrite {
-    private fun previous(current: JSONObject, keys: Iterable<String>): JSONObject {
+    internal fun previous(current: JSONObject, keys: Iterable<String>): JSONObject {
         val b = JSONObject()
         for (k in keys) b.put(k, if (current.has(k) && !current.isNull(k)) current.get(k) else JSONObject.NULL)
         return b

@@ -8,7 +8,7 @@ import android.content.Intent
 
 /**
  * The Undo button on every notice that reports a change the app made to intervals.icu.
- * Kinds: "fix:<id,id,…>" (records in [FixLog]), "swap" (the last swap / one-tap add, [SwapFlow.undo]), "bike" ([BikeDrop.restore]).
+ * Kinds: "fix:<id,id,…>" (records in [FixLog]), "swap" or "swap:<set>" (the last or that swap / one-tap add, [SwapFlow.undo]), "bike" ([BikeDrop.restore]).
  */
 object IcuUndo {
     const val RESULT_ID = 68
@@ -51,6 +51,7 @@ object IcuUndo {
     fun run(ctx: Context, undo: String): String = when {
         undo == "bike" -> BikeDrop.restore(ctx)
         undo == "swap" -> SwapFlow.undo(ctx)
+        undo.startsWith("swap:") -> SwapFlow.undo(ctx, undo.removePrefix("swap:"))
         undo == "remove" -> DayRemove.restore(ctx)
         undo.startsWith("fix:") -> {
             val ids = undo.removePrefix("fix:").split(",").filter { it.isNotBlank() }.toSet()
@@ -76,6 +77,7 @@ class IcuUndoReceiver : BroadcastReceiver() {
         val undo = intent.getStringExtra("undo") ?: return
         val pending = goAsync()
         Thread {
+            PreviewAsk.agree()   // an Undo from a notification has no screen to ask on
             val msg = runCatching { IcuUndo.run(ctx.applicationContext, undo) }.getOrElse { "Couldn't undo: ${ErrText.shown("IcuUndo", it)}" }
             Notifier.post(ctx.applicationContext, Notifier.DAILY, IcuUndo.RESULT_ID, "Undo", msg, "HOME")
             pending.finish()

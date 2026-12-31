@@ -718,7 +718,11 @@ class GymLogActivity : Activity() {
 
     /** Runs what's still to do after Finish, each part on its own; [ch]: the routine changes (ticked ones are saved). */
     private fun send(s: LState, ch: List<GymLogCalc.Change>?, onlyRoutine: Boolean = false) {
-        if (PreviewStore.active(this)) { Toast.makeText(this, PreviewStore.NOTHING_SAVED, Toast.LENGTH_SHORT).show(); showDone(); return }
+        if (PreviewStore.active(this)) showDone()   // what is still to send stays on the page if you say no
+        PreviewAsk.gate(this) { sendNow(s, ch, onlyRoutine) }
+    }
+
+    private fun sendNow(s: LState, ch: List<GymLogCalc.Change>?, onlyRoutine: Boolean) {
         if (busy) return
         busy = true
         val app = applicationContext
@@ -732,6 +736,7 @@ class GymLogActivity : Activity() {
         GymLogStore.save(this, s)
         showDone()
         Thread {
+            PreviewAsk.agree()   // asked on the page before this
             fun outcome(e: Throwable) = if (FixWrite.refused(e) || e is IllegalStateException) "failed" else "unknown"
             if (s.routineState == "pending" && newPlan != null) {
                 runCatching { GymLogSend.saveRoutine(app, s, newPlan, texts) }

@@ -117,7 +117,7 @@ object Library {
     internal fun undoCreated(ctx: Context, c: Credentials, id: Long) { put(c, id, JSONObject().put("folder_id", trashFolderId(ctx, c))) }
 
     private fun guard(ctx: Context): Credentials {
-        if (PreviewStore.active(ctx)) throw IllegalStateException(PreviewStore.NOTHING_SAVED)
+        PreviewAsk.check(ctx)
         return Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
     }
 

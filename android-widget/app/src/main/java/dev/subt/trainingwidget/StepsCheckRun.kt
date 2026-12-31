@@ -224,7 +224,7 @@ object StepsCheckRun {
 
     /** Writes [steps] as [date]'s steps in intervals.icu (only the steps field), the old count kept for Undo. Blocking; on a tap only. */
     fun fix(ctx: Context, date: LocalDate, steps: Int): FixLog.Rec {
-        if (PreviewStore.active(ctx)) throw IllegalStateException(PreviewStore.NOTHING_SAVED)
+        PreviewAsk.check(ctx)
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
         return IcuWriteLock.hold {
             val api = IcuApi(creds)
@@ -244,7 +244,7 @@ object StepsCheckRun {
 
     /** Puts the old count back (Undo). Blocking. */
     fun undo(ctx: Context, rec: FixLog.Rec) {
-        if (PreviewStore.active(ctx)) throw IllegalStateException(PreviewStore.NOTHING_SAVED)
+        PreviewAsk.check(ctx, undo = true)
         IcuWriteLock.hold { FixLog.undo(ctx, rec) }
         runCatching { StepsHcWrite.undo(ctx, LocalDate.parse(rec.date), rec.id) }.onFailure { DebugLog.error("steps check: Health Connect undo ${rec.date}", it) }
     }

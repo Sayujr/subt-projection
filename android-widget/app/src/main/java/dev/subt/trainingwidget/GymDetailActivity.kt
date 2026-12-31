@@ -35,7 +35,8 @@ class GymDetailActivity : Activity() {
             if (key == null || id == null) { a.startActivity(GymHevy.startIntent(a, id)); return }
             AlertDialog.Builder(a)
                 .setTitle("Start in Hevy")
-                .setMessage("Fill your Hevy routine \"$title\" with today's target weights first?\n\nThis updates only a routine this app created. Your logged workouts and your own routines are never changed.")
+                .setMessage("Fill your Hevy routine \"$title\" with today's target weights first?\n\nThis updates only a routine this app created. Your logged workouts and your own routines are never changed. Undo is under Changes." +
+                    (if (s.light && s.kind != Gym.Kind.COMPOUND) "\n\nLighter week: do one work set of each exercise. The routine keeps all its sets." else ""))
                 .setPositiveButton("Fill and open") { _, _ ->
                     Thread {
                         val msg = try { GymHevy.updateRoutine(a.applicationContext, key, b, s); null } catch (e: Exception) { "Couldn't update the routine: ${ErrText.shown("GymDetailActivity", e)}" }

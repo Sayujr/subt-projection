@@ -254,7 +254,7 @@ class FitnessActivity : Activity() {
         val body = sg.changes.joinToString("\n") { "• " + FitnessPlan.describe(it) }
         AlertDialog.Builder(this)
             .setTitle("Apply in intervals.icu?")
-            .setMessage(LoadImpactUi.message(this, "These changes will be made in your intervals.icu calendar:\n\n$body\n\nNo events are deleted. You can undo today.", LoadImpact.fromSuggestion(sg.changes)))
+            .setMessage(LoadImpactUi.message(this, "These changes will be made in your intervals.icu calendar:\n\n$body\n\nNo events are deleted. You can undo it for 7 days.", LoadImpact.fromSuggestion(sg.changes)))
             .setPositiveButton("Apply") { _, _ -> doApply(sg) }
             .setNegativeButton("Cancel", null)
             .show()
@@ -265,7 +265,7 @@ class FitnessActivity : Activity() {
         render()
         Thread {
             val msg = try { FitnessFlow.apply(applicationContext, sg) }
-            catch (e: Exception) { "Couldn't apply: ${ErrText.shown("FitnessActivity", e)}. Anything already done was put back." }
+            catch (e: Exception) { "Couldn't apply: ${ErrText.shown("FitnessActivity", e)}" }
             runOnUiThread {
                 busy = false; status = msg
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()

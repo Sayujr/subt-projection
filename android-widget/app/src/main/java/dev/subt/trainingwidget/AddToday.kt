@@ -102,6 +102,7 @@ object AddToday {
         val app = a.applicationContext
         Thread {
             try {
+                PreviewAsk.check(app)
                 val res = IcuWriteLock.hold { GymFlow.apply(app, label, listOf(ch)) }
                 runCatching { GymSync.refreshAsync(app) { a.runOnUiThread { if (!gone(a)) onChange() } } }
                 DebugLog.decision(app, "add gym today: '${ch.name}' on ${ch.date}")
@@ -145,6 +146,7 @@ object AddToday {
         Thread {
             try {
                 val api = IcuApi(Prefs.credentials(app) ?: throw IllegalStateException("Connect intervals.icu first"))
+                PreviewAsk.check(app)
                 val name = "Easy run"
                 val rec = IcuWriteLock.hold {
                     // the calendar is read again: a run may have been added since the card was drawn
@@ -185,6 +187,7 @@ object AddToday {
         Thread {
             try {
                 val api = IcuApi(Prefs.credentials(app) ?: throw IllegalStateException("Connect intervals.icu first"))
+                PreviewAsk.check(app)
                 val name = SessionRules.bikeName(minutes)
                 val text = SessionRules.bikeDoc(minutes, "Added by Training Today (indoor ride for today, added by you)")
                 val rec = IcuWriteLock.hold {

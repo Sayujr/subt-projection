@@ -286,8 +286,9 @@ class WarmupCards(private val ui: GymUi, private val date: LocalDate, val eventI
         showSave()
     }
 
-    private fun save(x: Ex) {
-        if (PreviewStore.active(a)) { ui.toast(PreviewStore.NOTHING_SAVED); return }
+    private fun save(x: Ex) = PreviewAsk.gate(a) { saveNow(x) }
+
+    private fun saveNow(x: Ex) {
         val r = routine ?: return
         x.rows.removeAll { WarmSet(it.kg, it.reps).blank }
         val old = entry

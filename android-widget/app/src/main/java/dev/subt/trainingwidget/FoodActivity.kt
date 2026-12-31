@@ -221,7 +221,7 @@ class FoodActivity : Activity() {
             .setPositiveButton("Write") { _, _ ->
                 busy = true; render()
                 val app = applicationContext
-                Thread { val r = FoodIcu.syncAll(app); runOnUiThread { allRun = r; busy = false; if (!isFinishing) render() } }.start()
+                Thread { PreviewAsk.refusal(app); val r = FoodIcu.syncAll(app); runOnUiThread { allRun = r; busy = false; if (!isFinishing) render() } }.start()
             }.setNegativeButton("Cancel", null).show()
     }
 
@@ -300,7 +300,7 @@ class FoodActivity : Activity() {
             .setMessage("Health Connect goes back to the version before this one (or this day's food is removed if there was none). intervals.icu gets back the values it had before the last food write.")
             .setPositiveButton("Undo") { _, _ ->
                 val app = applicationContext
-                Thread { val ok = FoodImport.undo(app, date); runOnUiThread { ui.toast(if (ok) "Undone" else "Couldn't undo"); results = results.filter { it.day?.date != date }; render() } }.start()
+                Thread { val ok = PreviewAsk.refusal(app, undo = true) == null && FoodImport.undo(app, date); runOnUiThread { ui.toast(if (ok) "Undone" else "Couldn't undo"); results = results.filter { it.day?.date != date }; render() } }.start()
             }.setNegativeButton("Cancel", null).show()
     }
 
@@ -320,6 +320,7 @@ class FoodActivity : Activity() {
         b.setNegativeButton("Write to intervals.icu") { _, _ ->
             val app = applicationContext
             Thread {
+                PreviewAsk.refusal(app)   // asks; a no shows as "Not written"
                 val o = FoodIcu.sync(app, date)
                 runOnUiThread {
                     ui.toast(when {

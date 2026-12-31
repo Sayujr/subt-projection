@@ -24,7 +24,7 @@ object TtNotes {
 
     /** Writes [t] into the event's notes (blocking). Undo puts the old notes back. */
     fun save(ctx: Context, eventId: Long, t: TtTargets.Targets): Saved {
-        if (PreviewStore.active(ctx)) return Saved(PreviewStore.NOTHING_SAVED, null, null)
+        PreviewAsk.refusal(ctx)?.let { return Saved(it, null, null) }
         val creds = Prefs.credentials(ctx) ?: return Saved("Connect intervals.icu first", null, null)
         val api = GymIcu(creds)
         return IcuWriteLock.hold {

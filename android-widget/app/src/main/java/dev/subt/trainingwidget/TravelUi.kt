@@ -296,9 +296,9 @@ object TravelUi {
             if (rows.isNotEmpty()) runCatching {
                 c.addView(graphView(a, ui, graphOf?.invoke(d) ?: dayGraph(a, d, past), walks.filter { it.date == d }))
             }.onFailure { DebugLog.error("walks day graph", it) }
-            for ((w, sk) in rows) walkRow(a, ui, c, dayText(), w, sk, previewing, today,
+            for ((w, sk) in rows) walkRow(a, ui, c, dayText(), w, sk, today,
                 onSkip = { live.remove(w); counts() }, onUnskip = { if (w !in live) live.add(w); counts() }) {
-                if (previewing) ui.toast(PreviewStore.NOTHING_SAVED) else confirmWalks(a, listOf(w), onChange)
+                confirmWalks(a, listOf(w), onChange)
             }
             for (r in addedBy[d.toString()].orEmpty()) addedRow(a, ui, c, dayText(), r, onChange)
         }
@@ -310,7 +310,7 @@ object TravelUi {
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
                 background = GradientDrawable().apply { cornerRadius = ui.dp(18).toFloat(); setColor(GymColors.GOOD) }
                 setPadding(ui.dp(16), ui.dp(9), ui.dp(16), ui.dp(9))
-                setOnClickListener { if (previewing) ui.toast(PreviewStore.NOTHING_SAVED) else if (live.isNotEmpty()) confirmWalks(a, live.toList(), onChange) }
+                setOnClickListener { if (live.isNotEmpty()) confirmWalks(a, live.toList(), onChange) }
             }
             addAll = b
             val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(12), 0, ui.dp(4)) }
@@ -319,7 +319,7 @@ object TravelUi {
         }
 
         // footnotes
-        if (previewing) ui.text(c, PreviewStore.NOTHING_SAVED, 12.5f, GymColors.WARN, top = 8)
+        if (previewing) ui.text(c, PreviewStore.ASKS_FIRST, 12.5f, GymColors.WARN, top = 8)
         // one short line in travel (walks add on their own there); the graphs say the rest
         if (travel && walks.any { it.date == today }) ui.text(c, "Today's walks add on their own at 21:00 or tomorrow 08:00", 12.5f, GymColors.DIM, top = 10)
     }
@@ -345,7 +345,7 @@ object TravelUi {
     }
 
     /** One walk: day · "Walk ~07:40" over "walk 35m · load 5 · Garmin, 07:35–08:15" · Skip · Add (skipped: "Walk ~12:15 · skipped" · Undo). */
-    private fun walkRow(a: Activity, ui: GymUi, parent: LinearLayout, day: String, w: WalkSplit.Walk, skipped: Boolean, previewing: Boolean, today: LocalDate,
+    private fun walkRow(a: Activity, ui: GymUi, parent: LinearLayout, day: String, w: WalkSplit.Walk, skipped: Boolean, today: LocalDate,
                         onSkip: () -> Unit, onUnskip: () -> Unit, onAdd: () -> Unit) {
         divider(a, ui, parent)
         val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, ui.dp(8), 0, 0) }
@@ -365,12 +365,10 @@ object TravelUi {
             sub.visibility = if (sk) View.GONE else View.VISIBLE
             actions.removeAllViews()
             if (sk) actions.addView(smallButton(a, ui, "Undo", GymColors.DIM, what) {
-                if (previewing) { ui.toast(PreviewStore.NOTHING_SAVED); return@smallButton }
-                PastWalksRun.unskip(a, w); onUnskip(); fill(false)
+                PreviewAsk.gate(a) { PastWalksRun.unskip(a, w); onUnskip(); fill(false) }
             }) else {
                 actions.addView(smallButton(a, ui, "Skip", GymColors.DIM, what) {
-                    if (previewing) { ui.toast(PreviewStore.NOTHING_SAVED); return@smallButton }
-                    PastWalksRun.skip(a, w); onSkip(); fill(true)
+                    PreviewAsk.gate(a) { PastWalksRun.skip(a, w); onSkip(); fill(true) }
                 })
                 actions.addView(smallButton(a, ui, "Add", BLUE, what) { onAdd() })
             }
@@ -394,7 +392,6 @@ object TravelUi {
     }
 
     private fun undoWalk(a: Activity, ui: GymUi, rec: FixLog.Rec, onChange: () -> Unit) {
-        if (PreviewStore.active(a)) { ui.toast(PreviewStore.NOTHING_SAVED); return }
         Thread {
             val r = runCatching { TravelWrites.undoProxy(a, rec); "Walk removed from intervals.icu" }.getOrElse { "Couldn't undo: ${ErrText.shown("TravelUi", it)}" }
             a.runOnUiThread { ui.toast(r); Refresh.now(a.applicationContext, replace = true); onChange() }

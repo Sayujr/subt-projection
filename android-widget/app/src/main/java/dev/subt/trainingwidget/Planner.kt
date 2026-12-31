@@ -113,8 +113,8 @@ object Planner {
 
     // ------------------------------------------------------------------ small helpers
 
-    private val STEP = Regex("""^(\s*-\s*)(\d+)m(\b.*)$""")
-    private val REPEAT = Regex("""^\s*(\d+)x\s*$""")
+    private val STEP = Regex("""^(\s*-\s*)((?:\d+h\s*)?\d+m(?:\s*\d+s)?|\d+h|\d+s)(\b.*)$""")
+    private val REPEAT = Regex("""^.*?\b(\d+)x\s*$""")
 
     /** The target text of a workout's first timed step ("59-64% HR press lap"), to write a new step the same way. */
     fun stepTarget(desc: String?): String? = desc?.lines()?.firstNotNullOfOrNull { STEP.matchEntire(it)?.groupValues?.get(3)?.trim()?.takeIf { t -> t.isNotEmpty() } }
@@ -122,10 +122,17 @@ object Planner {
     /**
      * A run's steps after taking it from [fromMin] to [toMin] minutes. One timed step (also inside "2x") is resized when the
      * minutes divide evenly: "2x / - 30m" at 90 becomes "2x / - 45m". Otherwise the extra goes in as one last step with the
-     * same target as the first. Null when it can't be done (no timed step, or shorter than the steps allow).
+     * same target as the first. Null when it can't be done (no timed step, a step it can't read, or shorter than the steps allow), and
+     * when the new steps don't add up to exactly [toMin] or to the change asked for.
      */
     fun resizeSteps(desc: String?, fromMin: Int, toMin: Int): String? {
+        fun total(t: String?) = PowerBars.parseDescription(t).sumOf { it.seconds }
+        return resized(desc, fromMin, toMin)?.takeIf { val now = total(it); now == toMin * 60 && now - total(desc) == (toMin - fromMin) * 60 }
+    }
+
+    private fun resized(desc: String?, fromMin: Int, toMin: Int): String? {
         val lines = (desc ?: return null).lines()
+        if (lines.any { !STEP.matches(it) && it.trim().startsWith("-") && it.trim().drop(1).trim().firstOrNull()?.isDigit() == true }) return null   // a distance step
         val idx = lines.indices.filter { STEP.matches(lines[it]) }
         if (idx.isEmpty() || toMin <= 0) return null
         if (idx.size == 1) {
@@ -133,7 +140,7 @@ object Planner {
             val reps = (i - 1 downTo 0).firstOrNull { lines[it].isNotBlank() }?.takeIf { it == i - 1 }?.let { REPEAT.matchEntire(lines[it])?.groupValues?.get(1)?.toIntOrNull() } ?: 1
             if (toMin % reps == 0) {
                 val m = STEP.matchEntire(lines[i])!!
-                return lines.mapIndexed { k, l -> if (k == i) m.groupValues[1] + (toMin / reps) + "m" + m.groupValues[3] else l }.joinToString("\n")
+                return lines.mapIndexed { k, l -> if (k == i) m.groupValues[1] + stepTime(toMin / reps, 'h' in m.groupValues[2]) + m.groupValues[3] else l }.joinToString("\n")
             }
         }
         val delta = toMin - fromMin
@@ -144,6 +151,8 @@ object Planner {
         while (at < lines.size && lines[at].isNotBlank()) at++
         return (lines.subList(0, at) + listOf("", "- ${delta}m $target") + lines.subList(at, lines.size)).joinToString("\n")
     }
+
+    private fun stepTime(min: Int, hours: Boolean) = if (hours && min >= 60) "${min / 60}h" + (if (min % 60 > 0) "${min % 60}m" else "") else "${min}m"
 
     /** "60m Easy" at 90 minutes becomes "90m Easy"; a name without the minutes is kept. */
     fun resizedName(name: String, fromMin: Int, toMin: Int): String =

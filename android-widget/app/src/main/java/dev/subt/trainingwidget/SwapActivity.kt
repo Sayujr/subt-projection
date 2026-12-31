@@ -283,10 +283,11 @@ class SwapActivity : Activity() {
     }
 
     private fun undoCard() {
-        val rec = SwapFlow.undoRec(this) ?: return
+        for (rec in SwapFlow.undoRecs(this).take(4)) {
         val c = card()
         text(c, "Applied ${if (rec.day == java.time.LocalDate.now().toString()) "today" else rec.day} for ${rec.label}: ${rec.moves.size} moved, ${rec.created.size} added.", 13f, DIM)
-        button(c, "Undo", enabled = !busy) { doUndo() }
+        button(c, "Undo", enabled = !busy) { doUndo(rec.set, rec.set == null) }
+        }
     }
 
     /** Load today and the Sunday exit for this option's changes (moves use the event's own load, added runs the app's easy estimate). */
@@ -297,7 +298,7 @@ class SwapActivity : Activity() {
         val body = o.changes.joinToString("\n") { "• " + Swaps.describe(it) }
         AlertDialog.Builder(this)
             .setTitle("Apply in intervals.icu?")
-            .setMessage(LoadImpactUi.message("These changes will be made in your intervals.icu calendar:\n\n$body\n\nMoved sessions keep their time and power targets. You can undo today.", impactLine(o)))
+            .setMessage(LoadImpactUi.message("These changes will be made in your intervals.icu calendar:\n\n$body\n\nMoved sessions keep their time and power targets. You can undo it for 7 days.", impactLine(o)))
             .setPositiveButton("Apply") { _, _ -> doApply(o) }
             .setNegativeButton("Cancel", null)
             .show()
@@ -321,11 +322,11 @@ class SwapActivity : Activity() {
         }.start()
     }
 
-    private fun doUndo() {
+    private fun doUndo(set: String?, old: Boolean) {
         busy = true; status = "Undoing…"
         render()
         Thread {
-            val msg = try { SwapFlow.undo(applicationContext) } catch (e: Exception) { "Couldn't undo: ${ErrText.shown("SwapActivity", e)}" }
+            val msg = try { if (old) SwapFlow.undoOld(applicationContext) else SwapFlow.undo(applicationContext, set) } catch (e: Exception) { "Couldn't undo: ${ErrText.shown("SwapActivity", e)}" }
             runOnUiThread {
                 busy = false
                 status = msg

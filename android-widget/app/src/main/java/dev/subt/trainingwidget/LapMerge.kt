@@ -39,7 +39,7 @@ object LapMerge {
      * the old list for Undo, then reads the workout again. [date]: the run's day, for the change log.
      */
     fun apply(ctx: Context, activityId: String, date: String, name: String, start: Int, stepNo: Int): Outcome {
-        if (PreviewStore.active(ctx)) return Outcome(PreviewStore.NOTHING_SAVED, null, null)
+        PreviewAsk.refusal(ctx)?.let { return Outcome(it, null, null) }
         val creds = Prefs.credentials(ctx) ?: return Outcome("Connect intervals.icu in Settings first", null, null)
         var recId: String? = null
         val msg = IcuWriteLock.hold {

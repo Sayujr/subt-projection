@@ -69,6 +69,7 @@ object GymFlow {
      * carries on where it stopped.
      */
     fun apply(ctx: Context, label: String, changes: List<Change>): String {
+        PreviewAsk.check(ctx)
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
         if (changes.isEmpty()) return "Nothing to change"
         val api = GymIcu(creds)
@@ -117,6 +118,7 @@ object GymFlow {
 
     /** Puts renamed events back as they were and deletes only the events the last apply created. */
     fun undo(ctx: Context): String {
+        PreviewAsk.check(ctx, undo = true)
         val stack = GymStore.undoStack(ctx)
         val u = stack.lastOrNull() ?: throw IllegalStateException("Nothing to undo")
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
@@ -232,6 +234,7 @@ object GymHevy {
 
     /** Creates the folder "Current" (once) and the missing routines; remembers their ids. Never touches your own routines. */
     fun runSetup(ctx: Context, api: HevyApi, setup: Setup): String {
+        PreviewAsk.check(ctx)
         var folder = GymStore.folderId(ctx)
         if (folder == null) { folder = api.createFolder("Current"); GymStore.setFolderId(ctx, folder) }
         val ids = GymStore.routineIds(ctx).toMutableMap()
@@ -271,18 +274,41 @@ object GymHevy {
         return RoutineSpec(title, out, base.notes)
     }
 
+    /**
+     * An isometric routine with the target weights in its rep sets. Sets are never added or removed, also in a lighter week (you skip sets
+     * then, the routine keeps them); warm-ups, holds and exercises without a target stay as they are. Pure.
+     */
+    fun isoWeights(plan: List<PEx>, isoLb: List<Double>): List<PEx> = plan.map { e ->
+        val idx = Gym.ISO_SLOTS.indexOfFirst { sl -> sl.keys.any { e.title.lowercase().contains(it) } }
+        if (idx < 0) e else {
+            val kg = Gym.lbToKg(isoLb.getOrElse(idx) { Gym.ISO_SLOTS[idx].defaultLb })
+            e.withSets(e.sets.map { if (it.warmup || it.kg == null || (it.reps ?: 0) <= 1) it else it.with(kg = kg) })
+        }
+    }
+
     /** Fills today's routine with the target weights (PUT on a routine this app created). Returns the routine id. */
     fun updateRoutine(ctx: Context, key: String, b: GymPlan.Built, s: Gym.Session): String {
+        PreviewAsk.check(ctx)
         val api = HevyApi(key)
-        val spec = specFor(ctx, api, b, s)
-        val id = GymStore.routineIds(ctx)[spec.title] ?: throw IllegalStateException("Set up the Hevy routines first (Settings → Gym)")
-        api.updateRoutine(id, spec)
-        GymStore.addHistory(ctx, "Hevy: filled \"${spec.title}\" with targets for ${s.date}")
+        val title = GymPlan.routineTitle(ctx, s)
+        val id = GymStore.routineIds(ctx)[title] ?: throw IllegalStateException("Set up the Hevy routines first (Settings → Gym)")
+        // read as it is in Hevy now: the old routine goes into the change log, and an isometric one keeps everything but its weights
+        val cur = api.routine(id)
+        val plan = HevyLib.planOf(cur)
+        val name = cur.optString("title").ifBlank { title }
+        val notes = if (cur.isNull("notes")) "" else cur.optString("notes")
+        val before = GymLogSend.routineBody(name, notes, plan)
+        val after = if (s.kind == Gym.Kind.COMPOUND) api.routineJson(specFor(ctx, api, b, s)) else GymLogSend.routineBody(name, notes, isoWeights(plan, b.targets.isoLb))
+        val rec = FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), s.date.toString(), FixLog.Why.HEVY, FixLog.Kind.HEVY_ROUTINE, id, "Hevy routine $title",
+            JSONObject().put("routine", before), JSONObject().put("routine", after), note = "filled Hevy routine $title with the target weights")
+        FixWrite.recorded(ctx, rec) { api.putRoutineJson(id, after) }
+        GymStore.addHistory(ctx, "Hevy: filled \"$title\" with targets for ${s.date}")
         return id
     }
 
     /** Logs the planned session in Hevy as a workout (start = now − 25 min) with the planned sets and weights. */
     fun markDone(ctx: Context, key: String, b: GymPlan.Built, s: Gym.Session): String {
+        PreviewAsk.check(ctx)
         val api = HevyApi(key)
         val spec = specFor(ctx, api, b, s)
         val end = Instant.now()

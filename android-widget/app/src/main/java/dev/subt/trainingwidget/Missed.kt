@@ -99,7 +99,7 @@ object Missed {
         // moved a moment ago: the plan on the phone still has the old day until it has refreshed
         if (p.getString("swap_moved_$id", null) == w.date) return true
         // fitted in on the options page: only when it was missed again on its new day
-        return SwapFlow.state(ctx, id) == "applied" && SwapFlow.undoRec(ctx)?.moves?.none { it.id == id && it.to == w.date } != false
+        return SwapFlow.state(ctx, id) == "applied" && SwapFlow.undoRecs(ctx).flatMap { it.moves }.none { it.id == id && it.to == w.date }
     }
 
     /** The question left after a move: what to do with the run already planned that day. Kept until answered, or until that day is over. */
@@ -277,6 +277,7 @@ object Missed {
         val app = a.applicationContext
         Thread {
             try {
+                PreviewAsk.check(app)
                 val time = timeOf(w)
                 val rec = IcuWriteLock.hold {
                     FixWrite.event(app, GymIcu(creds), id, w.date, FixLog.Why.MOVED, "${w.name} → ${Gym.dayLabel(to)}", JSONObject().put("start_date_local", "${to}T$time"))
@@ -300,6 +301,7 @@ object Missed {
         val app = a.applicationContext
         Thread {
             try {
+                PreviewAsk.check(app)
                 val rec = IcuWriteLock.hold {
                     FixWrite.event(app, GymIcu(creds), q.id, q.day.toString(), FixLog.Why.MOVED, "${q.name} → ${Gym.dayLabel(to)}", JSONObject().put("start_date_local", "${to}T${q.time}"))
                 }
@@ -341,6 +343,7 @@ object Missed {
         val app = a.applicationContext
         Thread {
             try {
+                PreviewAsk.check(app)
                 val rec = IcuWriteLock.hold {
                     val pct = SwapFlow.weekEasyPct(app, IcuApi(creds))
                     val m = MissedRules.EVENING_MIN

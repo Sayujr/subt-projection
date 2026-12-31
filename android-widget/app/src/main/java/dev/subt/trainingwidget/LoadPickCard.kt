@@ -205,7 +205,7 @@ class LoadPickCard private constructor(
         val id = actId
         busy = true; status = null; draw()
         Thread {
-            val r = runCatching { LoadPickStore.write(app, creds, id, v, onlyIfUntouched = false) }
+            val r = runCatching { PreviewAsk.check(app); LoadPickStore.write(app, creds, id, v, onlyIfUntouched = false) }
             a.runOnUiThread {
                 busy = false
                 if (a.isFinishing) return@runOnUiThread

@@ -521,35 +521,48 @@ object FitnessPlan {
 
     // ---------------------------------------------------------------- editing a planned session's steps
 
-    private val STEP = Regex("""^(\s*-\s*)(\d+)m(\b.*)$""")
+    /** A step's dash, its time ("35m", "1h30m", "1h 30m"), and the rest of the line. */
+    private val STEP = Regex("""^(\s*-\s*)((?:\d+(?:\.\d+)?(?:h|m|s)(?![A-Za-z])\s*)+)(.*)$""")
+
+    private fun stepTime(sec: Int, hours: Boolean): String {
+        val h = if (hours) sec / 3600 else 0; val m = (sec - h * 3600) / 60; val s = sec % 60
+        return (if (h > 0) "${h}h" else "") + (if (m > 0 || (h == 0 && s == 0)) "${m}m" else "") + (if (s > 0) "${s}s" else "")
+    }
+
+    private fun total(desc: String) = PowerBars.parseDescription(desc).sumOf { it.seconds }
 
     /**
      * The workout text after moving a session from [fromMin] to [toMin] minutes. intervals.icu counts load from steps written
-     * as "- 35m 61-65%": one step is resized, several get the extra minutes as a last easy step (or lose them from the last
-     * step that can), and text without steps becomes a single easy step. Null when the minutes can't be taken off.
+     * as "- 35m 61-65%" or "- 1h30m 61-65%": one step is resized (shared out over its repeats), several get the extra minutes as a last
+     * easy step (or lose them from the last step that can), and text without steps becomes a single easy step. The new text is only
+     * used when its steps add up to exactly the change asked for; null when they can't (a distance step, too short, an odd repeat).
      */
     fun editSteps(desc: String?, fromMin: Int, toMin: Int, easyPct: String): String? {
-        val delta = toMin - fromMin
+        val delta = (toMin - fromMin) * 60
         val lines = (desc ?: "").lines()
-        val idx = lines.indices.filter { STEP.matches(lines[it]) }
-        fun withMinutes(line: String, m: Int): String {
-            val mt = STEP.matchEntire(line)!!
-            return mt.groupValues[1] + m + "m" + mt.groupValues[3]
+        val dashes = lines.indices.filter { lines[it].trim().startsWith("-") }
+        val idx = dashes.filter { STEP.matches(lines[it]) && PowerBars.secondsIn(lines[it]) > 0 }
+        // a step this can't read (a distance, say): changing the others would give a wrong length
+        if (dashes.any { it !in idx && lines[it].trim().removePrefix("-").trim().firstOrNull()?.isDigit() == true }) return null
+        if (idx.isEmpty()) return "- ${toMin}m $easyPct" + (if (desc.isNullOrBlank()) "" else "\n\n" + desc.trim())
+        val before = total(desc!!)
+        fun fits(t: String) = t.takeIf { total(it) - before == delta }
+        fun resized(i: Int, sec: Int): String {
+            val m = STEP.matchEntire(lines[i])!!
+            val rest = m.groupValues[3]
+            return lines.mapIndexed { k, l -> if (k == i) m.groupValues[1] + stepTime(sec, 'h' in m.groupValues[2]) + (if (rest.isEmpty()) "" else " $rest") else l }.joinToString("\n")
         }
-        return when {
-            idx.isEmpty() -> "- ${toMin}m $easyPct" + (if (desc.isNullOrBlank()) "" else "\n\n" + desc.trim())
-            idx.size == 1 -> {
-                val old = STEP.matchEntire(lines[idx[0]])!!.groupValues[2].toInt()
-                lines.mapIndexed { i, l -> if (i == idx[0]) withMinutes(l, (old + delta).coerceAtLeast(5)) else l }.joinToString("\n")
-            }
-            delta > 0 -> lines.toMutableList().apply { add(idx.last() + 1, "- ${delta}m $easyPct") }.joinToString("\n")
-            else -> {
-                val cut = -delta
-                val pick = idx.lastOrNull { STEP.matchEntire(lines[it])!!.groupValues[2].toInt() > cut + 4 } ?: return null
-                val old = STEP.matchEntire(lines[pick])!!.groupValues[2].toInt()
-                lines.mapIndexed { i, l -> if (i == pick) withMinutes(l, old - cut) else l }.joinToString("\n")
-            }
+        if (idx.size == 1) {
+            val old = PowerBars.secondsIn(lines[idx[0]])
+            val reps = (before / old).coerceAtLeast(1)
+            if (delta % reps == 0 && old + delta / reps >= 300) fits(resized(idx[0], old + delta / reps))?.let { return it }
         }
+        if (delta > 0) {
+            val extra = "- ${delta / 60}m $easyPct"
+            return fits(lines.toMutableList().apply { add(idx.last() + 1, extra) }.joinToString("\n"))
+                ?: fits(lines.toMutableList().apply { addAll(idx.last() + 1, listOf("", extra)) }.joinToString("\n"))   // outside a repeat
+        }
+        return idx.reversed().firstNotNullOfOrNull { i -> PowerBars.secondsIn(lines[i]).takeIf { it > -delta + 4 * 60 }?.let { fits(resized(i, it + delta)) } }
     }
 
     // ---------------------------------------------------------------- 5. hand-off to the Claude app
@@ -609,49 +622,69 @@ object FitnessFlow {
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences("training_widget", Context.MODE_PRIVATE)
 
-    /** What Undo can still reverse: for 7 days after it was applied (not only until midnight). */
+    /** The newest suggestion Undo can still reverse, for 7 days; undoing it brings the one before it forward. */
     fun undoRec(ctx: Context): UndoRec? =
-        UndoRec.fromJson(sp(ctx).getString("fitness_undo", null))?.takeIf { UndoWindow.valid(it.day) }
+        IcuSets.groups(ctx, IcuSets.Owner.FITNESS).firstOrNull()?.let { UndoRec(it.day, it.label, emptyList(), emptyList()) } ?: old(ctx)
 
+    private fun old(ctx: Context): UndoRec? = UndoRec.fromJson(sp(ctx).getString("fitness_undo", null))?.takeIf { UndoWindow.valid(it.day) }
+
+    /**
+     * Every workout is read and its new steps worked out before anything is written: one that can't be read, or was edited in
+     * intervals.icu since the page was drawn, stops the whole suggestion with nothing changed.
+     */
     fun apply(ctx: Context, sug: FitnessPlan.Suggestion): String {
+        PreviewAsk.check(ctx)
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
         if (!sug.applicable) throw IllegalStateException("This one is advice only")
-        val api = IcuApi(creds)
         // Same easy power range as this week's own easy run (default 61-65 % of CP), so intervals.icu counts the load
-        val easyPct = run {
-            val ref = RunWindows.weekRuns(ctx).firstOrNull { it.eventId != null && it.status != WorkoutStatus.DONE && Weather.typeOf(it) == Weather.RunType.EASY }
-            val desc = ref?.eventId?.let { api.eventDescription(it) }
-            desc?.let { Regex("""(\d{2,3})\s*-\s*(\d{2,3})\s*%""").find(it) }?.let { "${it.groupValues[1]}-${it.groupValues[2]}%" } ?: "61-65%"
-        }
-        val resized = ArrayList<Ext>(); val created = ArrayList<Long>()
-        try {
-            for (ch in sug.changes) when (ch) {
-                is FitnessPlan.Change.Resize -> {
-                    val old = api.eventDescription(ch.eventId)
-                    val text = FitnessPlan.editSteps(old, ch.fromMin, ch.toMin, easyPct) ?: throw IllegalStateException("Couldn't change the steps of ${ch.name}")
-                    api.updateEventDuration(ch.eventId, ch.toMin * 60, text)
-                    resized += Ext(ch.eventId, ch.fromSec, old, ch.toMin * 60)
-                }
-                is FitnessPlan.Change.AddDouble -> created += api.createRunEvent(ch.date.toString(), ch.startMin, "Easy run (double)", ch.minutes,
-                    SwapFlow.easyDocText(ctx, ch.minutes, easyPct, "Added by Training Today (double to build Fitness, after ${ch.forName})"))
+        val easyPct = SwapFlow.weekEasyPct(ctx, IcuApi(creds))
+        return IcuWriteLock.hold {
+            val ready = sug.changes.filterIsInstance<FitnessPlan.Change.Resize>().map { ch ->
+                val cur = IcuSets.event(creds, ch.eventId) ?: throw IllegalStateException("${ch.name} is no longer on your calendar. Nothing was changed")
+                if (cur.optInt("moving_time") != ch.fromSec || cur.optString("start_date_local").take(10) != ch.date.toString())
+                    throw IllegalStateException("${ch.name} changed in intervals.icu since this was worked out. Nothing was changed; refresh and look again")
+                val text = FitnessPlan.editSteps(IcuSets.text(cur), ch.fromMin, ch.toMin, easyPct)
+                    ?: throw IllegalStateException("The steps of ${ch.name} can't be changed safely here. Nothing was changed; edit it in intervals.icu")
+                cur to JSONObject().put("moving_time", ch.toMin * 60).put("description", text)
             }
-        } catch (e: Exception) {
-            for (r in resized.reversed()) runCatching { api.updateEventDuration(r.id, r.fromSec, r.fromDesc ?: "") }
-            for (id in created) runCatching { api.deleteEvent(id) }
-            throw e
+            val set = IcuSets.newId(IcuSets.Owner.FITNESS)
+            var added = 0
+            try {
+                for ((cur, body) in ready) IcuSets.change(ctx, creds, set, sug.title, cur, body)
+                for (ch in sug.changes.filterIsInstance<FitnessPlan.Change.AddDouble>()) {
+                    IcuSets.create(ctx, creds, set, sug.title, JSONObject().put("category", "WORKOUT").put("type", "Run")
+                        .put("start_date_local", String.format(java.util.Locale.US, "%sT%02d:%02d:00", ch.date, ch.startMin / 60, ch.startMin % 60))
+                        .put("name", "Easy run (double)").put("moving_time", ch.minutes * 60)
+                        .put("description", SwapFlow.easyDocText(ctx, ch.minutes, easyPct, "Added by Training Today (double to build Fitness, after ${ch.forName})")))
+                    added++
+                }
+            } catch (e: Exception) {
+                DebugLog.error("fitness apply stopped", e)
+                val left = IcuSets.rollback(ctx, set)
+                throw IllegalStateException("It stopped part-way (${Pacing.reason(e)}). " + if (left == 0) "What was done was put back" else "$left change${if (left == 1) "" else "s"} couldn't be put back yet: tap Undo to try again")
+            }
+            Refresh.now(ctx.applicationContext, replace = true)
+            "Applied in intervals.icu: ${ready.size} changed, $added added"
         }
-        sp(ctx).edit().putString("fitness_undo", UndoRec(LocalDate.now().toString(), sug.title, resized, created).toJson()).apply()
-        Refresh.now(ctx.applicationContext, replace = true)
-        return "Applied in intervals.icu: ${resized.size} changed, ${created.size} added"
     }
 
-    /** Puts durations and steps back and deletes only the events the apply created. */
+    /** Puts durations and steps back and deletes only the events the apply created; one you edited since is left alone. */
     fun undo(ctx: Context): String {
-        val rec = undoRec(ctx) ?: throw IllegalStateException("Nothing to undo")
+        val g = IcuSets.groups(ctx, IcuSets.Owner.FITNESS).firstOrNull() ?: return undoOld(ctx)
+        val u = IcuSets.undo(ctx, g)
+        Refresh.now(ctx.applicationContext, replace = true)
+        if (u.failed > 0) throw java.io.IOException("${u.failed} change(s) couldn't be undone; try again")
+        return u.text()
+    }
+
+    /** A suggestion applied by an older version of the app. An empty saved text may be a failed read, so it is never written back. */
+    private fun undoOld(ctx: Context): String {
+        PreviewAsk.check(ctx, undo = true)
+        val rec = old(ctx) ?: throw IllegalStateException("Nothing to undo")
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
         val api = IcuApi(creds)
         var failed = 0
-        for (r in rec.resized.reversed()) try { api.updateEventDuration(r.id, r.fromSec, r.fromDesc ?: "") } catch (e: Exception) { failed++ }
+        for (r in rec.resized.reversed()) try { api.updateEventDuration(r.id, r.fromSec, r.fromDesc) } catch (e: Exception) { failed++ }
         for (id in rec.created) try { api.deleteEvent(id) } catch (e: Exception) { failed++ }
         if (failed == 0) sp(ctx).edit().remove("fitness_undo").apply()
         Refresh.now(ctx.applicationContext, replace = true)

@@ -94,7 +94,7 @@ object LongBoostRun {
      * intervals.icu's projected Fitness again, shows our figure next to the real one and tunes later figures. Network: off the main thread.
      */
     fun apply(ctx: Context, o: Offer, add: Int): Done {
-        if (PreviewStore.active(ctx)) throw IllegalStateException(PreviewStore.NOTHING_SAVED)
+        PreviewAsk.check(ctx)
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
         val gym = GymIcu(creds)
         val icu = IcuApi(creds)
@@ -274,6 +274,7 @@ class BoostReceiver : BroadcastReceiver() {
             try {
                 val r = runCatching {
                     val o = BoostStore.offer(app, day) ?: LongBoostRun.prepare(app)?.takeIf { it.date == day } ?: throw IllegalStateException("the run isn't in intervals.icu any more")
+                    PreviewAsk.cannotAsk()
                     LongBoostRun.apply(app, o, add)
                 }
                 r.onSuccess { d -> Notifier.show(app, Notifier.DAILY, LongBoostNotify.RESULT_ID, d.title, d.line, "HOME", d.recId?.let { IcuUndo.action(app, IcuUndo.fix(listOf(it))) }) }

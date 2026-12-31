@@ -222,7 +222,7 @@ class HevyApi(private val key: String) {
     /** Logs a workout exactly as given (POST /workouts, body {"workout": {...}}); returns its id. Hevy's API has no way to delete one. */
     fun postWorkoutJson(workout: JSONObject): String = firstId(open("/workouts", method = "POST", body = JSONObject().put("workout", workout)), "workout")
 
-    private fun routineJson(spec: RoutineSpec) = JSONObject().put("title", spec.title).put("notes", spec.notes).put("exercises", exercisesJson(spec.exercises, withRest = true))
+    internal fun routineJson(spec: RoutineSpec) = JSONObject().put("title", spec.title).put("notes", spec.notes).put("exercises", exercisesJson(spec.exercises, withRest = true))
 
     private fun exercisesJson(list: List<RoutineEx>, withRest: Boolean) = JSONArray().apply {
         for (e in list) put(JSONObject().put("exercise_template_id", e.templateId).put("superset_id", JSONObject.NULL).put("notes", e.notes)

@@ -79,7 +79,7 @@ object FoodIcu {
     fun sync(ctx: Context, date: LocalDate, batch: String? = null): Outcome = runCatching {
         if (!foodOn(ctx) && !weightOn(ctx)) return Outcome(date, null, emptyMap(), off = true)
         val k = FoodStore.get(ctx, date) ?: return Outcome(date, null, emptyMap())
-        if (PreviewStore.active(ctx)) throw IllegalStateException(PreviewStore.NOTHING_SAVED)
+        if (PreviewAsk.blocked(ctx)) throw IllegalStateException(PreviewAsk.NO)   // also runs by itself: never asks here
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
         IcuWriteLock.hold {
             val api = IcuApi(creds)
@@ -105,14 +105,14 @@ object FoodIcu {
     /** Puts back the last food write of [date] (nothing to do if there is none). */
     fun undo(ctx: Context, date: LocalDate): Boolean {
         val r = last(ctx, date) ?: return false
-        if (PreviewStore.active(ctx)) throw IllegalStateException(PreviewStore.NOTHING_SAVED)
+        PreviewAsk.check(ctx, undo = true)
         IcuWriteLock.hold { FixLog.undo(ctx, r) }
         return true
     }
 
     /** Takes back a whole "Write all" run, newest first; returns how many days were put back. */
     fun undoBatch(ctx: Context, batch: String): Int {
-        if (PreviewStore.active(ctx)) throw IllegalStateException(PreviewStore.NOTHING_SAVED)
+        PreviewAsk.check(ctx, undo = true)
         var n = 0
         IcuWriteLock.hold {
             for (r in FixLog.all(ctx).filter { it.batch == batch && it.undoable }.reversed()) { FixLog.undo(ctx, r); n++ }

@@ -27,11 +27,15 @@ object IcuHttp {
     fun request(creds: Credentials, method: String, pathOrUrl: String, body: JSONObject? = null, notFoundText: String? = null, okOn404: Boolean = false,
                 bodyText: String? = null): String {
         val url = if (pathOrUrl.startsWith("http")) pathOrUrl else BASE + pathOrUrl
+        testServer?.let { return it(method, shortPath(url), body?.toString() ?: bodyText) }
         return Pacing.withRetry(onWait = { n, ms ->
             DebugLog.log(null, DebugLog.ERR, "intervals.icu $method ${shortPath(url)}: HTTP 429, try $n, waiting ${ms / 1000} s")
             onWait?.invoke(n, ms)
         }) { once(creds, method, url, body?.toString() ?: bodyText, notFoundText, okOn404) }
     }
+
+    /** Tests only: a pretend calendar that answers in place of intervals.icu (method, path, body). Null in the app. */
+    @Volatile internal var testServer: ((String, String, String?) -> String)? = null
 
     private fun shortPath(url: String) = url.removePrefix(BASE).substringBefore('?')
 

@@ -47,9 +47,8 @@ internal object CalSheet {
 
     /** Runs an intervals.icu write off the main thread, then a toast; [done] runs after a successful write. */
     fun write(a: Activity, ok: String, done: () -> Unit, work: () -> Any) {
-        if (PreviewStore.active(a)) { Toast.makeText(a, PreviewStore.NOTHING_SAVED, Toast.LENGTH_SHORT).show(); return }
         Thread {
-            val r = runCatching { work() }
+            val r = runCatching { PreviewAsk.check(a); work() }
             a.runOnUiThread {
                 Toast.makeText(a, r.exceptionOrNull()?.let { e -> "Not written: ${ErrText.shown("WorkoutEditor", e)}" } ?: ok, Toast.LENGTH_LONG).show()
                 if (r.isSuccess) { Refresh.now(a.applicationContext, replace = false); done() }

@@ -135,6 +135,7 @@ object TravelWrites {
      * and the minutes are cut to what the day's steps still allow after its other activities and the app's walks already there. Blocking.
      */
     fun addWalk(ctx: Context, w: WalkSplit.Walk, auto: Boolean): FixLog.Rec {
+        if (!auto) PreviewAsk.check(ctx)
         val date = w.date
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
         val steps = StepsCheckRun.walkSteps(ctx, date) ?: throw IllegalStateException("No step count for that day yet")

@@ -207,14 +207,22 @@ class PlanUi(
     private fun changes(): List<Change> {
         val out = ArrayList<Change>()
         val app = a.applicationContext
-        FixLog.newestFirst(a).filter { it.undoable && !it.pending }.take(3).forEach { r ->
+        FixLog.newestFirst(a).filter { it.undoable && !it.pending && !IcuSets.owns(it) }.take(4).forEach { r ->
             out += Change(r.at, r.why.label + " · " + r.title.ifBlank { FixLog.describe(r) } + " · " + r.date, "Undo") {
                 FixLog.undo(app, r); GymSync.refreshAsync(app); Refresh.now(app, replace = true); "Undone: ${r.title.ifBlank { r.why.label }}"
             }
         }
-        SwapFlow.undoRec(a)?.let { u -> out += Change(dayMillis(u.day, 12), "Swap · ${u.label.ifBlank { "plan change" }} · ${u.day}", "Undo") { SwapFlow.undo(app) } }
+        // everything one tap wrote is one row with one Undo
+        for (o in IcuSets.Owner.entries) IcuSets.groups(a, o).take(4).forEach { g ->
+            val what = when (o) { IcuSets.Owner.SWAP -> "Swap"; IcuSets.Owner.PLAN -> "Plan ahead"; IcuSets.Owner.FITNESS -> "Fitness" }
+            out += Change(g.at, "$what · ${g.label.ifBlank { "plan change" }} · ${g.day}", "Undo") {
+                val u = IcuSets.undo(app, g); Refresh.now(app, replace = true)
+                if (u.failed > 0) "${u.failed} couldn't be put back yet: try again" else u.text()
+            }
+        }
+        SwapFlow.undoRecs(a).firstOrNull { it.set == null }?.let { u -> out += Change(dayMillis(u.day, 12), "Swap · ${u.label.ifBlank { "plan change" }} · ${u.day}", "Undo") { SwapFlow.undoOld(app) } }
         // a ride the 7pm bike check removed: Restore is only on its notice; the change log (FixLog, above) can still undo it
-        DayRemove.last(a)?.let { l -> out += Change(l.at.takeIf { it > 0 } ?: dayMillis(l.date, 12), "Removed · ${l.name} · ${l.date}", "Undo") { DayRemove.restore(app).also { Refresh.now(app, replace = true) } } }
+        DayRemove.last(a)?.let { l -> out += Change(l.at.takeIf { it > 0 } ?: dayMillis(l.date, 12), "Removed · ${l.name} · ${l.date}", "Undo") { DayRemove.restoreOld(app).also { Refresh.now(app, replace = true) } } }
         Prefs.buildPush(a)?.let { rec ->
             out += Change(rec.at, "Build push · ${rec.stepLabel} · ${rec.items.size} session${if (rec.items.size == 1) "" else "s"}", "Open") { openBuild(); "" }
         }

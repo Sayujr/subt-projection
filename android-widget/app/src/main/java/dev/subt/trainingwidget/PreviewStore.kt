@@ -76,7 +76,7 @@ object PreviewStore {
     /** Display only: the travel widgets redraw (no reminders, no travel logic). */
     private fun refresh(ctx: Context) { runCatching { PlanWidgets.renderAll(ctx) } }
 
-    const val NOTHING_SAVED = "Preview — nothing is saved"
+    const val ASKS_FIRST = "Preview is on: changes ask first"
 
     fun sub(ctx: Context) = if (active(ctx)) "On · ${label(ctx)} · until midnight" else "Off"
 }
@@ -88,7 +88,7 @@ object PreviewUi {
         val stops = TravelStore.trip(a)?.stops.orEmpty().filter { it.located }
         val names = stops.map { "${it.kind.icon} ${it.city}" } + "◎ Live / current location"
         AlertDialog.Builder(a).setTitle("Try travel mode at…").setItems(names.toTypedArray()) { _, i ->
-            if (i < stops.size) { PreviewStore.start(a, stops[i]); GymUi(a).toast("Preview on until midnight. Nothing is saved."); done() }
+            if (i < stops.size) { PreviewStore.start(a, stops[i]); GymUi(a).toast("Preview on until midnight. Changes ask first."); done() }
             else live(a, done)
         }.setNegativeButton("Cancel", null).show()
     }
@@ -97,7 +97,7 @@ object PreviewUi {
     fun live(a: Activity, done: () -> Unit, failed: () -> Unit = {}) {
         fun go(lat: Double?, lon: Double?) {
             if (lat == null || lon == null) { GymUi(a).toast("No location yet. Allow location or set your home place first."); failed(); return }
-            PreviewStore.start(a, null, lat, lon); GymUi(a).toast("Preview on until midnight (approximate place). Nothing is saved."); done()
+            PreviewStore.start(a, null, lat, lon); GymUi(a).toast("Preview on until midnight (approximate place). Changes ask first."); done()
         }
         val home = runCatching { RwStore.loadHome(a) }.getOrNull()
         if (LocPrompt.granted(a)) LocPrompt.coarseFix(a) { l -> if (l != null) go(l.latitude, l.longitude) else go(home?.lat, home?.lon) }

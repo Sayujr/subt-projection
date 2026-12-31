@@ -180,7 +180,7 @@ object FoodCheckRun {
 
     /** Writes [vals] for [date] to intervals.icu (only those fields, old values kept), then Health Connect when allowed. Blocking; on a tap only. */
     fun use(ctx: Context, day: FoodCheck.Day, vals: Map<FoodCheck.F, Double>, source: String): Boolean {
-        if (PreviewStore.active(ctx)) throw IllegalStateException(PreviewStore.NOTHING_SAVED)
+        PreviewAsk.check(ctx)
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
         val date = day.date
         IcuWriteLock.hold {
@@ -197,7 +197,7 @@ object FoodCheckRun {
     }
 
     fun undo(ctx: Context, rec: FixLog.Rec) {
-        if (PreviewStore.active(ctx)) throw IllegalStateException(PreviewStore.NOTHING_SAVED)
+        PreviewAsk.check(ctx, undo = true)
         IcuWriteLock.hold { FixLog.undo(ctx, rec) }
         runCatching { FoodCheckHc.undo(ctx, LocalDate.parse(rec.date)) }.onFailure { DebugLog.error("food check: Health Connect undo ${rec.date}", it) }
     }
@@ -305,7 +305,6 @@ object FoodCheckUi {
     }
 
     private fun confirm(a: Activity, ui: GymUi, d: FoodCheck.Day, vals: Map<FoodCheck.F, Double>, source: String, onChange: () -> Unit) {
-        if (PreviewStore.active(a)) { ui.toast(PreviewStore.NOTHING_SAVED); return }
         AlertDialog.Builder(a).setTitle("Use $source for ${FoodUi.dayName(d.date.toString())}?")
             .setMessage(vals.entries.joinToString("\n") { (f, v) -> "${f.label}: ${FoodCheck.fmt(f, d.icu[f])} → ${FoodCheck.fmt(f, v)}" } +
                 "\n\nWrites only these fields in intervals.icu" + (if (FoodHc.granted(a)) " and the day's total in Health Connect" else "") + ". Undo puts the old numbers back.")
@@ -315,7 +314,6 @@ object FoodCheckUi {
 
     /** Type your own day: the four fields, prefilled with Cadence's (else intervals.icu's). Any numbers. */
     private fun type(a: Activity, ui: GymUi, d: FoodCheck.Day, onChange: () -> Unit) {
-        if (PreviewStore.active(a)) { ui.toast(PreviewStore.NOTHING_SAVED); return }
         val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(20), ui.dp(8), ui.dp(20), 0) }
         val ets = FoodCheck.F.entries.associateWith { f ->
             val et = EditText(a).apply {
@@ -338,7 +336,6 @@ object FoodCheckUi {
     }
 
     private fun undo(a: Activity, ui: GymUi, rec: FixLog.Rec, onChange: () -> Unit) {
-        if (PreviewStore.active(a)) { ui.toast(PreviewStore.NOTHING_SAVED); return }
         Thread {
             val r = runCatching { FoodCheckRun.undo(a, rec) }
             a.runOnUiThread {

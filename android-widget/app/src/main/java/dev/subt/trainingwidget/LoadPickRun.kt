@@ -220,7 +220,7 @@ class LoadPickWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
             LoadPickNotify.showResult(app, nid, actId, "Load not changed", "Connect intervals.icu first.", null)
             return@withContext Result.success()
         }
-        val r = runCatching { LoadPickStore.write(app, creds, actId, value, onlyIfUntouched = true) }
+        val r = runCatching { PreviewAsk.cannotAsk(); PreviewAsk.check(app); LoadPickStore.write(app, creds, actId, value, onlyIfUntouched = true) }
         r.onSuccess { res ->
             when {
                 res.saved == null ->

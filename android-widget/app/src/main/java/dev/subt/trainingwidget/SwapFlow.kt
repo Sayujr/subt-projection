@@ -162,7 +162,7 @@ object SwapFlow {
     // ---------------------------------------------------------------- applying (only from the confirm dialog) and undo
 
     class Mv(val id: Long, val from: String, val fromStart: String?, val to: String)
-    class UndoRec(val day: String, val label: String, val moves: List<Mv>, val created: List<Long>) {
+    class UndoRec(val day: String, val label: String, val moves: List<Mv>, val created: List<Long>, /** Its set in the change log. */ val set: String? = null) {
         fun toJson(): String = JSONObject().put("day", day).put("label", label)
             .put("moves", JSONArray().apply { moves.forEach { put(JSONObject().put("id", it.id).put("from", it.from).put("fromStart", it.fromStart ?: "").put("to", it.to)) } })
             .put("created", JSONArray().apply { created.forEach { put(it) } }).toString()
@@ -178,9 +178,16 @@ object SwapFlow {
         }
     }
 
-    /** What Undo can still reverse: for 7 days after it was applied (not only until midnight). */
-    fun undoRec(ctx: Context): UndoRec? =
-        UndoRec.fromJson(sp(ctx).getString("swap_undo", null))?.takeIf { UndoWindow.valid(it.day) }
+    /** Every swap or one-tap add that can still be undone (7 days), newest first; a copy saved by an older version of the app comes last. */
+    fun undoRecs(ctx: Context): List<UndoRec> = IcuSets.groups(ctx, IcuSets.Owner.SWAP).map { g ->
+        UndoRec(g.day, g.label, g.recs.filter { it.kind == FixLog.Kind.EVENT }.map { r ->
+            Mv(r.target.toLongOrNull() ?: 0L, r.before?.optString("start_date_local").orEmpty().take(10), r.before?.optString("start_date_local"), r.after?.optString("start_date_local").orEmpty().take(10))
+        }, g.recs.filter { it.kind == FixLog.Kind.EVENT_CREATED }.map { it.target.toLongOrNull() ?: 0L }, g.id)
+    } + listOfNotNull(old(ctx))
+
+    fun undoRec(ctx: Context): UndoRec? = undoRecs(ctx).firstOrNull()
+
+    private fun old(ctx: Context): UndoRec? = UndoRec.fromJson(sp(ctx).getString("swap_undo", null))?.takeIf { UndoWindow.valid(it.day) }
 
     /** The easy power range of this week's own easy run ("61-65%"; that default when it has none), so an added run counts load like it. */
     fun weekEasyPct(ctx: Context, api: IcuApi): String {
@@ -203,63 +210,94 @@ object SwapFlow {
     private fun progressKey(opt: Swaps.Option, missedEventId: Long?): String =
         LocalDate.now().toString() + "|" + (missedEventId ?: 0L) + "|" + opt.changes.joinToString("|") { it.toString() }.hashCode()
 
-    private fun savedProgress(ctx: Context, key: String): Int =
-        sp(ctx).getString("swap_progress", null)?.split("#")?.takeIf { it.size == 2 && it[0] == key }?.get(1)?.toIntOrNull() ?: 0
+    /** Changes done and the set they are in, when the same option stopped part-way today and was not undone since. */
+    private fun savedProgress(ctx: Context, key: String): Pair<Int, String>? {
+        val p = sp(ctx).getString("swap_progress", null)?.split("#")?.takeIf { it.size == 3 && it[0] == key } ?: return null
+        val n = p[1].toIntOrNull()?.takeIf { it > 0 } ?: return null
+        return if (IcuSets.groups(ctx, IcuSets.Owner.SWAP).any { it.id == p[2] }) n to p[2] else null
+    }
 
     /**
-     * Writes the option to intervals.icu, one change at a time (paced, 429 retried; see [IcuHttp]). If a change fails, what was
-     * already done stays (nothing is rolled back: that would need more requests), Undo covers it, and a [PartialApply] says how far
-     * it got; applying the same option again carries on with the rest.
+     * Writes the option to intervals.icu, one change at a time (paced, 429 retried; see [IcuHttp]), each recorded with its old values
+     * ([IcuSets]). If a change fails, what was already done stays, Undo covers it, and a [PartialApply] says how far it got; applying the
+     * same option again carries on with the rest.
      */
     fun apply(ctx: Context, opt: Swaps.Option, missedName: String, missedEventId: Long?): String {
+        PreviewAsk.check(ctx)
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
         val api = IcuApi(creds)
         val key = progressKey(opt, missedEventId)
-        val start = savedProgress(ctx, key).coerceAtMost(opt.changes.size)
-        val prev = if (start > 0) undoRec(ctx) else null
-        val moved = ArrayList<Mv>(prev?.moves.orEmpty())
-        val created = ArrayList<Long>(prev?.created.orEmpty())
-        // intervals.icu only counts load for planned runs written as workout steps ("- 35m 61-65%"),
-        // so added runs copy the power range of this week's own easy run (default 61-65 % of CP)
-        var easyPctCache: String? = null
-        fun easyPct(): String = easyPctCache ?: weekEasyPct(ctx, api).also { easyPctCache = it }
-        fun easyDoc(minutes: Int, note: String) = easyDocText(ctx, minutes, easyPct(), note)
-        var done = start
-        try {
-            for ((i, ch) in opt.changes.withIndex()) {
-                if (i < start) continue
-                when (ch) {
-                    is Swaps.Change.Move -> {
-                        api.moveEvent(ch.eventId, ch.to.toString(), ch.startLocal)
-                        moved += Mv(ch.eventId, ch.from.toString(), ch.startLocal, ch.to.toString())
-                    }
-                    is Swaps.Change.AddEasy -> created += api.createRunEvent(ch.date.toString(), ch.startMin, ch.name, ch.minutes,
-                        easyDoc(ch.minutes, "Added by Training Today (easy run to keep the week balanced, for $missedName)"))
-                    is Swaps.Change.AddDouble -> created += api.createRunEvent(ch.date.toString(), ch.startMin, "Easy run (double)", ch.minutes,
-                        easyDoc(ch.minutes, "Added by Training Today (double for ${ch.forName})"))
-                    is Swaps.Change.AddCopy -> created += api.createRunEvent(ch.date.toString(), ch.startMin, ch.name, ch.minutes,
-                        (missedEventId?.let { api.eventDescription(it) }?.let { "$it\n\n" } ?: "") + "Added by Training Today (copy of missed ${ch.name})")
-                    is Swaps.Change.AddWalk -> created += api.createWalkEvent(ch.date.toString(), ch.startMin, "${ch.label} (save the week)", ch.minutes,
-                        walkDoc(ch.minutes, ch.hike, "Added by Training Today (${ch.label.lowercase()} so this week's load balance passes)"), if (ch.hike) "Hike" else "Walk")
-                    is Swaps.Change.LeaveInPlace -> Unit
-                }
-                done = i + 1
+        return IcuWriteLock.hold {
+            val saved = savedProgress(ctx, key)
+            val start = (saved?.first ?: 0).coerceAtMost(opt.changes.size)
+            val set = saved?.second ?: IcuSets.newId(IcuSets.Owner.SWAP)
+            // intervals.icu only counts load for planned runs written as workout steps ("- 35m 61-65%"),
+            // so added runs copy the power range of this week's own easy run (default 61-65 % of CP)
+            var easyPctCache: String? = null
+            fun easyPct(): String = easyPctCache ?: weekEasyPct(ctx, api).also { easyPctCache = it }
+            fun easyDoc(minutes: Int, note: String) = easyDocText(ctx, minutes, easyPct(), note)
+            fun add(type: String, date: LocalDate, startMin: Int, name: String, minutes: Int, text: String) {
+                IcuSets.create(ctx, creds, set, missedName, JSONObject().put("category", "WORKOUT").put("type", type)
+                    .put("start_date_local", String.format(java.util.Locale.US, "%sT%02d:%02d:00", date, startMin / 60, startMin % 60))
+                    .put("name", name).put("moving_time", minutes * 60).put("description", text))
             }
-        } catch (e: Exception) {
-            if (moved.isNotEmpty() || created.isNotEmpty()) sp(ctx).edit().putString("swap_undo", UndoRec(LocalDate.now().toString(), missedName, moved, created).toJson()).apply()
-            sp(ctx).edit().putString("swap_progress", "$key#$done").apply()
-            DebugLog.error("swap apply stopped after $done of ${opt.changes.size}", e)
-            throw PartialApply(Pacing.Progress(done, opt.changes.size, Pacing.reason(e)))
+            var done = start
+            var moved = 0; var added = 0
+            try {
+                for ((i, ch) in opt.changes.withIndex()) {
+                    if (i < start) continue
+                    when (ch) {
+                        is Swaps.Change.Move -> {
+                            val cur = IcuSets.event(creds, ch.eventId) ?: throw IllegalStateException("A session in this swap is no longer on your calendar")
+                            if (cur.optString("start_date_local").take(10) != ch.from.toString()) throw IllegalStateException("${cur.optString("name")} was moved in intervals.icu since")
+                            val time = ch.startLocal?.takeIf { it.length > 11 && it[10] == 'T' }?.substring(11) ?: "00:00:00"
+                            IcuSets.change(ctx, creds, set, missedName, cur, JSONObject().put("start_date_local", "${ch.to}T$time"))
+                            moved++
+                        }
+                        is Swaps.Change.AddEasy -> { add("Run", ch.date, ch.startMin, ch.name, ch.minutes, easyDoc(ch.minutes, "Added by Training Today (easy run to keep the week balanced, for $missedName)")); added++ }
+                        is Swaps.Change.AddDouble -> { add("Run", ch.date, ch.startMin, "Easy run (double)", ch.minutes, easyDoc(ch.minutes, "Added by Training Today (double for ${ch.forName})")); added++ }
+                        is Swaps.Change.AddCopy -> {
+                            val steps = missedEventId?.let { IcuSets.event(creds, it) }?.let { IcuSets.text(it) }
+                            add("Run", ch.date, ch.startMin, ch.name, ch.minutes, (steps?.let { "$it\n\n" } ?: "") + "Added by Training Today (copy of missed ${ch.name})"); added++
+                        }
+                        is Swaps.Change.AddWalk -> {
+                            add(if (ch.hike) "Hike" else "Walk", ch.date, ch.startMin, "${ch.label} (save the week)", ch.minutes,
+                                walkDoc(ch.minutes, ch.hike, "Added by Training Today (${ch.label.lowercase()} so this week's load balance passes)")); added++
+                        }
+                        is Swaps.Change.LeaveInPlace -> Unit
+                    }
+                    done = i + 1
+                }
+            } catch (e: Exception) {
+                sp(ctx).edit().putString("swap_progress", "$key#$done#$set").apply()
+                DebugLog.error("swap apply stopped after $done of ${opt.changes.size}", e)
+                if (done == 0 && e is IllegalStateException) throw e
+                throw PartialApply(Pacing.Progress(done, opt.changes.size, Pacing.reason(e)))
+            }
+            sp(ctx).edit().remove("swap_progress").apply()
+            missedEventId?.let { mark(ctx, it, "applied") }
+            Refresh.now(ctx.applicationContext, replace = true)
+            "Applied in intervals.icu: $moved moved, $added added"
         }
-        sp(ctx).edit().remove("swap_progress").putString("swap_undo", UndoRec(LocalDate.now().toString(), missedName, moved, created).toJson()).apply()
-        missedEventId?.let { mark(ctx, it, "applied") }
-        Refresh.now(ctx.applicationContext, replace = true)
-        return "Applied in intervals.icu: ${moved.size} moved, ${created.size} added"
     }
 
-    /** Moves moved events back and deletes only the events the apply created. */
-    fun undo(ctx: Context): String {
-        val rec = undoRec(ctx) ?: throw IllegalStateException("Nothing to undo")
+    /** Undoes the swap [set] (null: the newest): moved events go back, and only events it created are removed. One you edited since is left. */
+    fun undo(ctx: Context, set: String? = null): String {
+        val g = IcuSets.groups(ctx, IcuSets.Owner.SWAP).firstOrNull { set == null || it.id == set }
+        if (g == null) { if (set == null) return undoOld(ctx); throw IllegalStateException("Nothing to undo") }
+        val u = IcuSets.undo(ctx, g)
+        // the same option starts from the beginning next time, and the missed session's card may ask again
+        sp(ctx).edit().remove("swap_progress").apply()
+        if (u.failed == 0) for (r in g.recs) r.target.toLongOrNull()?.let { if (state(ctx, it) == "applied") { memo = null; sp(ctx).edit().remove("swap_state_$it").apply() } }
+        Refresh.now(ctx.applicationContext, replace = true)
+        if (u.failed > 0) throw PartialApply(Pacing.Progress(u.back, u.back + u.failed, u.why), "Put back")
+        return u.text()
+    }
+
+    /** A swap applied by an older version of the app: its one saved copy. */
+    internal fun undoOld(ctx: Context): String {
+        PreviewAsk.check(ctx, undo = true)
+        val rec = old(ctx) ?: throw IllegalStateException("Nothing to undo")
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
         val api = IcuApi(creds)
         val movesLeft = ArrayList<Mv>(); val createdLeft = ArrayList<Long>()
@@ -272,6 +310,7 @@ object SwapFlow {
         else sp(ctx).edit().putString("swap_undo", UndoRec(rec.day, rec.label, movesLeft.reversed(), createdLeft).toJson()).apply()
         Refresh.now(ctx.applicationContext, replace = true)
         if (failed > 0) throw PartialApply(Pacing.Progress(rec.moves.size + rec.created.size - failed, rec.moves.size + rec.created.size, why), "Put back")
+        sp(ctx).edit().remove("swap_progress").apply()
         return "Undone: everything is back as it was"
     }
 }

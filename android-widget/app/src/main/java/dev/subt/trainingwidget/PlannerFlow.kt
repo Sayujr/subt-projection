@@ -56,44 +56,80 @@ object PlannerFlow {
         IcuHttp.request(c, "PUT", "/athlete/${ath(c)}/events/$id", body, okOn404 = gone)
     }
 
-    private fun create(c: Credentials, a: Planner.Change.Add): Long {
-        val start = String.format(Locale.US, "%sT%02d:%02d:00", a.date, a.startMin / 60, a.startMin % 60)
-        val body = JSONObject().put("category", "WORKOUT").put("type", a.type).put("start_date_local", start).put("name", a.name).put("moving_time", a.minutes * 60)
-        if (!a.description.isNullOrBlank()) body.put("description", a.description)
-        return JSONObject(IcuHttp.request(c, "POST", "/athlete/${ath(c)}/events", body)).getLong("id")
+    private fun body(name: String, description: String?, seconds: Int?): JSONObject =
+        JSONObject().put("name", name).put("description", description ?: "").apply { if (seconds != null && seconds > 0) put("moving_time", seconds) }
+
+    private fun body(a: Planner.Change.Add): JSONObject = JSONObject().put("category", "WORKOUT").put("type", a.type)
+        .put("start_date_local", String.format(Locale.US, "%sT%02d:%02d:00", a.date, a.startMin / 60, a.startMin % 60)).put("name", a.name).put("moving_time", a.minutes * 60)
+        .apply { if (!a.description.isNullOrBlank()) put("description", a.description) }
+
+    /**
+     * Why [ch] must not be written any more, comparing what the plan was built on with the calendar [now] (read just before writing);
+     * null when it still fits. Pure.
+     */
+    fun skip(ch: Planner.Change, now: List<JSONObject>, today: LocalDate): String? {
+        if (ch.date.isBefore(today)) return "the day has passed"
+        val events = now.mapNotNull { event(it) }
+        val ev = when (ch) { is Planner.Change.Swap -> ch.ev; is Planner.Change.Resize -> ch.ev; else -> null }
+        if (ev == null) return when {
+            events.any { it.race && it.date == ch.date } -> "there is a race that day"
+            ch is Planner.Change.Add && events.any { it.date == ch.date && it.name == ch.name && it.type == ch.type } -> "it is already there"
+            else -> null
+        }
+        val cur = events.firstOrNull { it.id == ev.id } ?: return "it is gone or on a day outside the plan"
+        fun text(s: String?) = s.orEmpty().replace("\r", "").lines().joinToString("\n") { it.trim() }.trim()
+        return when {
+            cur.paired -> "it is done"
+            cur.date != ev.date -> "you moved it"
+            cur.name != ev.name || cur.seconds != ev.seconds || text(cur.description) != text(ev.description) -> "you changed it"
+            else -> null
+        }
     }
 
-    /** Writes a scenario's changes. Stops at the first failure and puts back what it had done. */
-    fun apply(ctx: Context, label: String, changes: List<Planner.Change>): String = IcuWriteLock.hold {
-        if (PreviewStore.active(ctx)) throw IllegalStateException(PreviewStore.NOTHING_SAVED)
+    /** The plan that can still be undone: [changed] and [added] events. */
+    class Pending(val day: String, val label: String, val changed: Int, val added: Int)
+    fun pending(ctx: Context): Pending? = IcuSets.groups(ctx, IcuSets.Owner.PLAN).firstOrNull()?.let { Pending(it.day, it.label, it.changed, it.created) }
+        ?: PlannerStore.undo(ctx)?.let { Pending(it.day, it.label, it.changed.size, it.created.size) }
+
+    /**
+     * Writes a scenario's changes. The calendar is read again first, and a workout you changed, moved or did since the plan was worked
+     * out is left as it is. Stops at the first failure and puts back what it had done.
+     */
+    fun apply(ctx: Context, label: String, changes: List<Planner.Change>): String {
+        PreviewAsk.check(ctx)
+        return IcuWriteLock.hold { applyLocked(ctx, label, changes) }
+    }
+
+    private fun applyLocked(ctx: Context, label: String, changes: List<Planner.Change>): String {
         val c = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
-        if (PlannerStore.undo(ctx) != null) throw IllegalStateException("Undo the last plan first, or it could not be put back")
-        val todo = changes.filter { it.writes }
-        if (todo.isEmpty()) throw IllegalStateException("Nothing to change")
-        val changed = ArrayList<PlannerStore.Old>(); val created = ArrayList<Long>()
-        // kept after every write, so a stop half-way can still be undone
-        fun keep() = PlannerStore.saveUndo(ctx, PlannerStore.UndoRec(LocalDate.now().toString(), label, changed.toList(), created.toList()))
+        if (pending(ctx) != null) throw IllegalStateException("Undo the last plan first, or it could not be put back")
+        val all = changes.filter { it.writes }
+        if (all.isEmpty()) throw IllegalStateException("Nothing to change")
+        val now = IcuApi(c).fetchEventsRaw(all.minOf { it.date }, all.maxOf { it.date })
+        val left = all.mapNotNull { ch -> skip(ch, now, LocalDate.now())?.let { ch to it } }
+        val todo = all - left.map { it.first }.toSet()
+        fun leftText() = if (left.isEmpty()) "" else ". Left alone: " + left.take(3).joinToString(", ") { (ch, why) ->
+            val n = when (ch) { is Planner.Change.Swap -> ch.ev.name; is Planner.Change.Resize -> ch.ev.name; is Planner.Change.Add -> ch.name; is Planner.Change.Slip -> "" }
+            "$n on ${Gym.dayLabel(ch.date)} ($why)" } + (if (left.size > 3) " and ${left.size - 3} more" else "")
+        if (todo.isEmpty()) throw IllegalStateException("Nothing was changed" + leftText())
+        val set = IcuSets.newId(IcuSets.Owner.PLAN)
+        fun raw(id: Long) = now.first { it.optLong("id") == id }
+        var changed = 0; var added = 0
         try {
             for (ch in todo) when (ch) {
-                is Planner.Change.Swap -> {
-                    changed += PlannerStore.Old(ch.ev.id, ch.ev.name, ch.ev.description, ch.ev.seconds); keep()
-                    put(c, ch.ev.id, ch.to.name, ch.to.description, ch.to.seconds)
-                }
-                is Planner.Change.Resize -> {
-                    changed += PlannerStore.Old(ch.ev.id, ch.ev.name, ch.ev.description, ch.ev.seconds); keep()
-                    put(c, ch.ev.id, ch.newName, ch.newDescription, ch.toMin * 60)
-                }
-                is Planner.Change.Add -> { created += create(c, ch); keep() }
+                is Planner.Change.Swap -> { IcuSets.change(ctx, c, set, label, raw(ch.ev.id), body(ch.to.name, ch.to.description, ch.to.seconds)); changed++ }
+                is Planner.Change.Resize -> { IcuSets.change(ctx, c, set, label, raw(ch.ev.id), body(ch.newName, ch.newDescription, ch.toMin * 60)); changed++ }
+                is Planner.Change.Add -> { IcuSets.create(ctx, c, set, label, body(ch)); added++ }
                 is Planner.Change.Slip -> Unit
             }
         } catch (e: Exception) {
-            val left = revert(c, changed, created)
-            PlannerStore.saveUndo(ctx, if (left == 0) null else PlannerStore.UndoRec(LocalDate.now().toString(), label, changed, created))
-            throw e
+            DebugLog.error("planner apply stopped", e)
+            val stuck = IcuSets.rollback(ctx, set)
+            throw IllegalStateException("It stopped part-way (${Pacing.reason(e)}). " + if (stuck == 0) "What was done was put back" else "$stuck change${if (stuck == 1) "" else "s"} couldn't be put back yet: tap Undo to try again")
         }
-        DebugLog.decision(ctx, "planner: '$label' applied, ${changed.size} changed, ${created.size} added (tap)")
+        DebugLog.decision(ctx, "planner: '$label' applied, $changed changed, $added added, ${left.size} left alone (tap)")
         Refresh.now(ctx.applicationContext, replace = true)
-        "Applied in intervals.icu: ${changed.size} changed, ${created.size} added"
+        return "Applied in intervals.icu: $changed changed, $added added" + leftText()
     }
 
     private fun revert(c: Credentials, changed: List<PlannerStore.Old>, created: List<Long>): Int {
@@ -103,8 +139,18 @@ object PlannerFlow {
         return failed
     }
 
-    /** Puts names, steps and times back and removes only the events the apply created. */
-    fun undo(ctx: Context): String = IcuWriteLock.hold {
+    /** Puts names, steps and times back and removes only the events the apply created. A workout you edited or did since is left alone. */
+    fun undo(ctx: Context): String {
+        val g = IcuSets.groups(ctx, IcuSets.Owner.PLAN).firstOrNull() ?: return undoOld(ctx)
+        val u = IcuSets.undo(ctx, g)
+        Refresh.now(ctx.applicationContext, replace = true)
+        if (u.failed > 0) throw java.io.IOException("${u.failed} change(s) couldn't be undone; try again")
+        return u.text()
+    }
+
+    /** A plan applied by an older version of the app. */
+    private fun undoOld(ctx: Context): String = IcuWriteLock.hold {
+        PreviewAsk.check(ctx, undo = true)
         val rec = PlannerStore.undo(ctx) ?: throw IllegalStateException("Nothing to undo")
         val c = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
         val failed = revert(c, rec.changed, rec.created)

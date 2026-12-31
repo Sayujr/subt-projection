@@ -92,6 +92,7 @@ object HikeDone {
             val app = a.applicationContext
             Thread {
                 runCatching {
+                    PreviewAsk.check(app)
                     IcuWriteLock.hold {
                         val api = GymIcu(creds)
                         if (d.act != null) {

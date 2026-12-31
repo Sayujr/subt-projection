@@ -151,6 +151,7 @@ object SessionFlow {
         val app = a.applicationContext
         Thread {
             try {
+                PreviewAsk.check(app)
                 val res = IcuWriteLock.hold { GymFlow.apply(app, label, listOf(ch)) }
                 runCatching { GymSync.refreshAsync(app) }
                 DebugLog.decision(app, "session sheet: gym event ${ch.eventId} '${ch.oldName}' -> '${ch.newName}' on ${ch.date}")
@@ -191,6 +192,7 @@ object SessionFlow {
         val app = a.applicationContext
         Thread {
             try {
+                PreviewAsk.check(app)
                 val c = creds(app)
                 val api = IcuApi(c)
                 val name = "Easy run (double)"
@@ -289,6 +291,7 @@ object SessionFlow {
         val app = a.applicationContext
         Thread {
             try {
+                PreviewAsk.check(app)
                 val c = creds(app)
                 val api = IcuApi(c)
                 val rec = IcuWriteLock.hold {

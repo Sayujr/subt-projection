@@ -163,7 +163,7 @@ object GymLogSend {
      * didn't). Recorded as an app-created activity: Undo deletes it. [retry]: the last try's outcome was unknown, so look for it first.
      */
     fun uploadIcu(ctx: Context, st: LState, retry: Boolean): FixLog.Rec = IcuWriteLock.hold {
-        if (PreviewStore.active(ctx)) throw IllegalStateException(PreviewStore.NOTHING_SAVED)
+        PreviewAsk.check(ctx)
         val c = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
         val end = st.endMs ?: System.currentTimeMillis()
         val secs = ((end - st.startMs) / 1000).toInt().coerceAtLeast(60)

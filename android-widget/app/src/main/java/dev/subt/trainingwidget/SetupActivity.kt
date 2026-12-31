@@ -316,18 +316,18 @@ class SetupActivity : Activity() {
     /** Settings → Travel: the "Travel view" switch at the top of Today, also on days without a trip. */
     private fun travelSwitchViews(): List<View> {
         val box = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
-        row2(box, "Show the travel view switch any time", "It's always at the top of Today on a trip. With this on it's there every day: at home it shows the travel view for where you are, nothing is saved, and it goes off at midnight.",
+        row2(box, "Show the travel view switch any time", "It's always at the top of Today on a trip. With this on it's there every day: at home it shows the travel view for where you are, changes ask first, and it goes off at midnight.",
             TravelSwitch.any(this)) { TravelSwitch.setAny(this, it) }
         return listOf(box)
     }
 
-    /** Settings → Travel mode preview: try the travel screens and widgets today, read only, off at midnight. */
+    /** Settings → Travel mode preview: try the travel screens and widgets today; changes ask first; off at midnight. */
     private fun previewViews(): List<View> {
         val on = PreviewStore.active(this)
         val b = smallButton(if (on) "Exit preview" else "Try travel mode (preview)") {
             if (on) { PreviewStore.exit(this); recreate() } else PreviewUi.pick(this) { recreate() }
         }
-        return listOf(note("Shows the travel view, Routes and the travel widgets as if you were at a stop today (or at your current place), with your real plan, load and steps. Nothing is saved or written, and it switches itself off at midnight. Pick a stop of your saved trip, or Live."), b)
+        return listOf(note("Shows the travel view, Routes and the travel widgets as if you were at a stop today (or at your current place), with your real plan, load and steps. It is only a view: if you tap something that changes your data, it asks first. It switches itself off at midnight. Pick a stop of your saved trip, or Live."), b)
     }
 
     /** Settings → Widgets: "All widgets ›", the in-app gallery to preview and add every widget. */
@@ -1355,7 +1355,7 @@ class SetupActivity : Activity() {
                     .setMessage("intervals.icu now: ${it.theirs}\nNew value: ${it.mine}" + if (it.label == "FTP") "\n\nThis changes your Run FTP setting and the power zones based on it." else "\n\nThis is written to today's wellness entry.")
                     .setPositiveButton("Send") { _, _ ->
                         Thread {
-                            val r = runCatching { it.send(IcuApi(creds)) }
+                            val r = runCatching { PreviewAsk.check(this); it.send(IcuApi(creds)) }
                             runOnUiThread {
                                 findViewById<TextView>(R.id.status).text = r.fold({ _ -> "✓ ${it.label} updated in intervals.icu" }, { e -> "Couldn't update ${it.label}: ${ErrText.shown("SetupActivity", e)}" })
                                 if (r.isSuccess) {

@@ -848,7 +848,9 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
         return LoadImpactUi.line(a, plan)
     }
 
-    private fun doPush(creds: Credentials, step: Step, events: List<MileageBuild.NewEvent>) {
+    private fun doPush(creds: Credentials, step: Step, events: List<MileageBuild.NewEvent>) = PreviewAsk.gate(a) { pushNow(creds, step, events) }
+
+    private fun pushNow(creds: Credentials, step: Step, events: List<MileageBuild.NewEvent>) {
         pushing = true; redraw()
         Thread {
             val api = IcuApi(creds)
@@ -921,7 +923,7 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
         AlertDialog.Builder(a).setTitle("Remove ${ids.size} planned session${if (ids.size == 1) "" else "s"} from intervals.icu?")
             .setMessage("Only the ticked old sessions come off your intervals.icu calendar. The new ones stay, and so does everything else. " +
                 "A full copy of each is saved first, and Undo push puts them back.")
-            .setPositiveButton("Remove ${ids.size}") { _, _ ->
+            .setPositiveButton("Remove ${ids.size}") { _, _ -> PreviewAsk.gate(a) {
                 busy = "Removing…"; redraw()
                 Thread {
                     val api = IcuApi(creds)
@@ -950,7 +952,7 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
                         changed(); redraw()
                     }
                 }.start()
-            }.setNegativeButton("Cancel", null).show()
+            } }.setNegativeButton("Cancel", null).show()
     }
 
     private fun confirmUndo(rec: MileageBuild.PushRecord) {
@@ -959,7 +961,7 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
         AlertDialog.Builder(a).setTitle("Undo the push?")
             .setMessage("Deletes the ${ids.size} session${if (ids.size == 1) "" else "s"} this app added, and only those." +
                 (if (rec.removed.isNotEmpty()) " The ${rec.removed.size} old session${if (rec.removed.size == 1) "" else "s"} you removed in the review ${if (rec.removed.size == 1) "is" else "are"} put back first." else " Your original sessions stay as they are."))
-            .setPositiveButton("Undo") { _, _ ->
+            .setPositiveButton("Undo") { _, _ -> PreviewAsk.gate(a) {
                 busy = "Undoing…"; redraw()
                 Thread {
                     val api = IcuApi(creds)
@@ -981,6 +983,6 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
                         changed(); redraw()
                     }
                 }.start()
-            }.setNegativeButton("Cancel", null).show()
+            } }.setNegativeButton("Cancel", null).show()
     }
 }

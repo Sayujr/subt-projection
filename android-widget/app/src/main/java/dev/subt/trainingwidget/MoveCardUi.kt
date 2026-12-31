@@ -103,6 +103,7 @@ class MoveCardUi(
         val app = a.applicationContext
         Thread {
             try {
+                PreviewAsk.check(app)
                 val rec = IcuWriteLock.hold {
                     val e = edit()
                     FixWrite.event(app, GymIcu(creds), id, card.date.toString(), FixLog.Why.TRAVEL_PLAN, "Trip note: leave at $t on ${Gym.dayLabel(card.date)}",

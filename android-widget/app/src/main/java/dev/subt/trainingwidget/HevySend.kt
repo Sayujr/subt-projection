@@ -143,6 +143,7 @@ object HevySend {
 
     /** Sends every plan (on your tap): makes the folder when missing, updates routines already there, creates the rest. Never deletes. */
     fun send(ctx: Context, key: String, prep: Prep): Result {
+        PreviewAsk.check(ctx)
         val api = HevyApi(key)
         // look again just before making the folder, so two sends never make two folders
         val folderId = prep.folderId

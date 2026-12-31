@@ -523,7 +523,6 @@ class CalendarActivity : Activity() {
     }
 
     private fun copyTo(it: CalData.Item) {
-        if (PreviewStore.active(this)) { Toast.makeText(this, PreviewStore.NOTHING_SAVED, Toast.LENGTH_SHORT).show(); return }
         val start = it.date.plusDays(1)
         DatePickerDialog(this, { _, y, m, dd ->
             val date = LocalDate.of(y, m + 1, dd)
@@ -532,7 +531,6 @@ class CalendarActivity : Activity() {
     }
 
     private fun toLibrary(it: CalData.Item) {
-        if (PreviewStore.active(this)) { Toast.makeText(this, PreviewStore.NOTHING_SAVED, Toast.LENGTH_SHORT).show(); return }
         val creds = Prefs.credentials(this) ?: return
         Thread {
             val folders = runCatching { Library.cached(this)?.first?.takeIf { f -> f.isNotEmpty() } ?: Library.fetch(this, creds).first }.getOrDefault(emptyList())
@@ -547,7 +545,7 @@ class CalendarActivity : Activity() {
 
     private fun write(ok: String, work: () -> Any) {
         Thread {
-            val r = runCatching { work() }
+            val r = runCatching { PreviewAsk.check(this); work() }
             runOnUiThread {
                 Toast.makeText(this, r.exceptionOrNull()?.let { e -> "Not written: ${ErrText.shown("CalendarActivity", e)}" } ?: ok, Toast.LENGTH_LONG).show()
                 if (r.isSuccess) { Refresh.now(applicationContext, replace = false); reload() }
@@ -606,7 +604,6 @@ class CalendarActivity : Activity() {
 
     /** Long-press drag of a tile or a library workout; the library opens first so its folders can take the drop. */
     private fun startDrag(v: View, drag: CalDrag) {
-        if (PreviewStore.active(this)) { Toast.makeText(this, PreviewStore.NOTHING_SAVED, Toast.LENGTH_SHORT).show(); return }
         if (!panelOpen) {
             panelPx = defaultPanel(); (panel.view.layoutParams as LinearLayout.LayoutParams).width = panelPx; panel.view.requestLayout()
         }
@@ -688,22 +685,23 @@ class CalendarActivity : Activity() {
     /** Remove: a copy goes into the library's Trash first (nothing is lost), then it comes off the calendar. Undo puts it back. */
     private fun removeToTrash(it: CalData.Item) {
         val id = it.eventId ?: return
-        if (PreviewStore.active(this)) { Toast.makeText(this, PreviewStore.NOTHING_SAVED, Toast.LENGTH_SHORT).show(); return }
         AlertDialog.Builder(this).setTitle("Remove “${it.name}”?")
             .setMessage("It comes off ${dayName(it.date)} ${it.date.dayOfMonth} in intervals.icu. A copy goes into your library's Trash folder first. You can undo it.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Remove") { _, _ ->
                 val ctx = applicationContext
                 Thread {
+                    var rid: String? = null
                     val r = runCatching {
+                        PreviewAsk.check(ctx)
                         runCatching { Library.trashCopy(ctx, it.name, it.type.ifBlank { "Run" }, it.description ?: "") }
-                        DayRemove.remove(ctx, id)
+                        rid = DayRemove.remove(ctx, id).id
                     }
                     runOnUiThread {
                         r.onFailure { e -> Toast.makeText(this, "Not removed: ${ErrText.shown("CalendarActivity", e)}", Toast.LENGTH_LONG).show() }
                         r.onSuccess { _ ->
                             Refresh.now(ctx, replace = false); reload(); panel.reload()
-                            undoBar("Removed ${it.name} · copy in Trash") { DayRemove.restore(ctx) }
+                            undoBar("Removed ${it.name} · copy in Trash") { DayRemove.restore(ctx, rid) }
                         }
                     }
                 }.start()
@@ -712,10 +710,9 @@ class CalendarActivity : Activity() {
 
     /** Runs an intervals.icu write off the main thread, then the Undo bar (or why it failed). */
     private fun act(ok: String, work: () -> FixLog.Rec?, after: (FixLog.Rec?) -> Unit) {
-        if (PreviewStore.active(this)) { Toast.makeText(this, PreviewStore.NOTHING_SAVED, Toast.LENGTH_SHORT).show(); return }
         val ctx = applicationContext
         Thread {
-            val r = runCatching { work() }
+            val r = runCatching { PreviewAsk.check(ctx); work() }
             runOnUiThread {
                 r.onFailure { e -> Toast.makeText(this, "Not written: ${ErrText.shown("CalendarActivity", e)}", Toast.LENGTH_LONG).show() }
                 r.onSuccess { rec ->

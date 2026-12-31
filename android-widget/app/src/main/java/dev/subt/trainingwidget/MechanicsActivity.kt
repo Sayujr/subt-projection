@@ -539,7 +539,7 @@ class MechanicsActivity : Activity() {
         tueBusy = true; tueMsg = null; render()
         Thread {
             val r = runCatching {
-                if (PreviewStore.active(ctx)) throw IllegalStateException(PreviewStore.NOTHING_SAVED)
+                PreviewAsk.check(ctx)
                 val ev = IcuApi(creds).fetchEventsRaw(tue, tue).firstOrNull {
                     MechNext.isGymEvent(it.optString("category"), it.optString("type"), it.optString("name"))
                 } ?: return@runCatching "No gym workout on ${day(tue, "EEE d MMM")}"

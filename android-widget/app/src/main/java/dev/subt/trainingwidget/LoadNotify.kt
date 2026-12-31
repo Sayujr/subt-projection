@@ -117,7 +117,7 @@ object LoadNotify {
                 // Agree with the Week card: say when the streak is still safe despite the gap
                 val safe = WeekOutlook.streakSafe(runCatching { Streaks.compute(ctx)?.let { WeekOutlook.compute(ctx, it) } }.getOrNull())
                 Notifier.once(ctx, "load_gap", Gym.weekStart(todayD).toString()) {
-                    Notifier.post(ctx, Notifier.DAILY, 71, "Week is $gap load short of plan" + if (safe) " · streak still safe" else "", "An easy $minutes min on $label would close it. Tap Add to put it in intervals.icu (Undo is on the swap page).", "WEEK", action)
+                    Notifier.post(ctx, Notifier.DAILY, 71, "Week is $gap load short of plan" + if (safe) " · streak still safe" else "", "An easy $minutes min on $label would close it. Tap Add to put it in intervals.icu (you can undo it).", "WEEK", action)
                 }
             }
         }
@@ -167,17 +167,35 @@ class LoadAddReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val date = runCatching { LocalDate.parse(intent.getStringExtra("date")) }.getOrNull() ?: return
         val min = intent.getIntExtra("min", 30)
+        // the notice goes away on the first tap, so a second tap can't add a second run
+        ctx.getSystemService(android.app.NotificationManager::class.java).cancel(71)
         val pending = goAsync()
         Thread {
-            var added = false
-            val msg = runCatching {
+            var undo: String? = null
+            val app = ctx.applicationContext
+            val msg = runCatching { IcuWriteLock.hold {
+                PreviewAsk.cannotAsk()
+                // the day as it is in intervals.icu now
+                val day = IcuApi(Prefs.credentials(app) ?: throw IllegalStateException("Connect intervals.icu first")).fetchEventsRaw(date, date)
+                refuse(day)?.let { throw IllegalStateException(it) }
                 val opt = Swaps.Option("load-gap", "Easy $min min", emptyList(), listOf(Swaps.Change.AddEasy(date, min)), emptyList(), 0, 0.0)
-                SwapFlow.apply(ctx.applicationContext, opt, "this week's load gap", null)
-                added = true
+                SwapFlow.apply(app, opt, "this week's load gap", null)
+                undo = SwapFlow.undoRec(app)?.set?.let { "swap:$it" }
                 "Added an easy $min min on ${date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)}"
-            }.getOrElse { "Couldn't add it: ${ErrText.shown("LoadNotify", it)}" }
-            Notifier.post(ctx.applicationContext, Notifier.DAILY, PhaseNotify.LOAD_ADD_RESULT_ID, "Easy run", msg, "WEEK", undo = if (added) "swap" else null)
+            } }.getOrElse { "Couldn't add it: ${ErrText.shown("LoadNotify", it)}" }
+            Notifier.post(ctx.applicationContext, Notifier.DAILY, PhaseNotify.LOAD_ADD_RESULT_ID, "Easy run", msg, "WEEK", undo = undo)
             pending.finish()
         }.start()
+    }
+
+    companion object {
+        private val NAME = Swaps.Change.AddEasy(LocalDate.MIN, 0).name
+
+        /** Why the easy run can't go on this day any more, from its events now; null when it can. Pure. */
+        fun refuse(day: List<org.json.JSONObject>): String? = when {
+            day.any { it.optString("category").startsWith("RACE") } -> "there is a race on that day"
+            day.any { it.optString("name") == NAME && it.optString("description").contains("Added by Training Today") } -> "that day already has the easy run"
+            else -> null
+        }
     }
 }

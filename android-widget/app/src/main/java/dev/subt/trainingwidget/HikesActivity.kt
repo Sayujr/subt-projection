@@ -702,6 +702,7 @@ class HikesActivity : Activity() {
                 val app = applicationContext
                 Thread {
                     runCatching {
+                        PreviewAsk.check(app)
                         IcuWriteLock.hold {
                             val id = IcuApi(creds).createWalkEvent(p.date.toString(), p.start, p.name, p.hikeMin, SwapFlow.walkDoc(p.hikeMin, true, "Added by Training Today from Hikes"), "Hike")
                             FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), p.date.toString(), FixLog.Why.PLAN_CHANGE, FixLog.Kind.EVENT_CREATED, id.toString(), "Hike added: ${p.name}", null, JSONObject().put("name", p.name)).also { FixLog.add(app, it) }

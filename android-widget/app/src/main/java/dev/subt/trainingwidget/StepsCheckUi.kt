@@ -227,7 +227,6 @@ object StepsCheckUi {
 
     /** Type your own count for a day: only a count below intervals.icu's is accepted. Prefilled with Garmin's when it's lower. */
     private fun typeDialog(a: Activity, ui: GymUi, r: StepsCheck.Row, onChange: () -> Unit) {
-        if (blockedByPreview(a, ui)) return
         val et = EditText(a).apply {
             inputType = InputType.TYPE_CLASS_NUMBER; setTextColor(GymColors.TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             if (r.hc.garmin) setText(r.hc.count.toString())
@@ -247,14 +246,8 @@ object StepsCheckUi {
 
     // ---------------------------------------------------------------- taps
 
-    private fun blockedByPreview(a: Activity, ui: GymUi): Boolean {
-        if (!PreviewStore.active(a)) return false
-        ui.toast(PreviewStore.NOTHING_SAVED); return true
-    }
-
     /** One tap on a number: use it (or keep intervals.icu's), or type another. */
     private fun confirmOne(a: Activity, ui: GymUi, r: StepsCheck.Row, n: Int, src: String, onChange: () -> Unit) {
-        if (blockedByPreview(a, ui)) return
         val keep = n == r.icu
         val hc = StepsHcWrite.granted(a)
         AlertDialog.Builder(a).setTitle(if (keep) "Keep ${Steps.fmt(n)} for ${dayText(r.date)}?" else "Use ${src}'s ${Steps.fmt(n)} for ${dayText(r.date)}?")
@@ -269,7 +262,6 @@ object StepsCheckUi {
     }
 
     private fun confirmAll(a: Activity, ui: GymUi, rows: List<StepsCheck.Row>, src: String, onChange: () -> Unit) {
-        if (blockedByPreview(a, ui)) return
         AlertDialog.Builder(a).setTitle("Fix ${rows.size} day${if (rows.size == 1) "" else "s"} with $src's numbers?")
             .setMessage(rows.joinToString("\n") { "${dayText(it.date)}: ${Steps.fmt(it.icu)} → ${Steps.fmt(it.hc.count)}" } +
                 "\n\nWrites only those days' steps (" + dest(a) + "). Undo each day or all, any time.")
@@ -278,12 +270,10 @@ object StepsCheckUi {
     }
 
     private fun confirmUndo(a: Activity, ui: GymUi, rec: FixLog.Rec, onChange: () -> Unit) {
-        if (blockedByPreview(a, ui)) return
         runWrites(a, ui, onChange, undo = true) { listOf(runCatching { StepsCheckRun.undo(a, rec); rec }) }
     }
 
     private fun undoAll(a: Activity, ui: GymUi, recs: List<FixLog.Rec>, onChange: () -> Unit) {
-        if (blockedByPreview(a, ui)) return
         AlertDialog.Builder(a).setTitle("Undo ${recs.size} steps fix${if (recs.size == 1) "" else "es"}?")
             .setMessage("Puts intervals.icu's old step counts back.")
             .setPositiveButton("Undo all") { _, _ -> runWrites(a, ui, onChange, undo = true) { recs.map { r -> runCatching { StepsCheckRun.undo(a, r); r } } } }

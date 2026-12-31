@@ -217,10 +217,10 @@ class PlannerActivity : Activity() {
     }
 
     private fun undoCard() {
-        val rec = PlannerStore.undo(this) ?: return
+        val rec = PlannerFlow.pending(this) ?: return
         val c = ui.card(col)
         ui.text(c, "Applied ${if (rec.day == LocalDate.now().toString()) "today" else rec.day}: ${rec.label}", 14f, GymColors.GOOD)
-        ui.text(c, "${rec.changed.size} changed, ${rec.created.size} added in intervals.icu.", 12.5f, GymColors.DIM, top = 2)
+        ui.text(c, "${rec.changed} changed, ${rec.added} added in intervals.icu.", 12.5f, GymColors.DIM, top = 2)
         status?.let { ui.text(c, it, 12.5f, GymColors.DIM, top = 4) }
         ui.button(c, "Undo", enabled = !busy) { runWrite("Undoing…", "Couldn't undo") { PlannerFlow.undo(applicationContext) } }
     }
@@ -382,7 +382,7 @@ class PlannerActivity : Activity() {
         if (s.realistic) ui.text(lc, "\"Allow for missed days\" is not written: the calendar gets the full plan.", 12.5f, GymColors.DIM, top = 6)
 
         val ac = ui.card(col)
-        val pending = PlannerStore.undo(this)
+        val pending = PlannerFlow.pending(this)
         status?.let { ui.text(ac, it, 13f, GymColors.DIM) }
         if (pending != null) ui.text(ac, "A plan applied ${if (pending.day == LocalDate.now().toString()) "today" else pending.day} can still be undone. Undo it before applying another.", 13f, GymColors.WARN, top = 2)
         ui.button(ac, "Apply", primary = true, enabled = !busy && w.isNotEmpty() && pending == null && Prefs.credentials(this) != null) {

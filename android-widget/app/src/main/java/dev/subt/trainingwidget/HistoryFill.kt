@@ -126,6 +126,7 @@ object HistoryFill {
 
     private fun runLocked(ctx: Context, plan: Plan, onProgress: (Int, Int) -> Unit): Result {
         val creds = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
+        PreviewAsk.agree()   // part of the fill you started or that runs by itself: no question per record
         for (r in plan.retract) runCatching { FixLog.undo(ctx, r) }
         val api = GymIcu(creds)
         val batch = FixLog.newId()

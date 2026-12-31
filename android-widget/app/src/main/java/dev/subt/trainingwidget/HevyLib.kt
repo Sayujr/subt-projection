@@ -139,7 +139,7 @@ object HevyLib {
      * last line `hevy-routine:<id>` (which tells the logger which routine to open). Undo removes the event again.
      */
     fun planOnDay(ctx: Context, r: Routine, date: LocalDate, est: Est): FixLog.Rec = IcuWriteLock.hold {
-        if (PreviewStore.active(ctx)) throw IllegalStateException(PreviewStore.NOTHING_SAVED)
+        PreviewAsk.check(ctx)
         val c = Prefs.credentials(ctx) ?: throw IllegalStateException("Connect intervals.icu first")
         val name = "Gym · ${r.title}"
         val body = JSONObject().put("category", "WORKOUT").put("type", "WeightTraining").put("start_date_local", "${date}T00:00:00").put("name", name)

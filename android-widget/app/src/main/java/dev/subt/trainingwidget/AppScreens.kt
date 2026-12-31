@@ -239,7 +239,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
                 .setMessage("This changes the race in your intervals.icu calendar. The taper targets here switch to ${"ABC"[i]}-race numbers.")
                 .setPositiveButton("Change") { _, _ ->
                     Thread {
-                        val r = runCatching { IcuApi(creds).updateEventCategory(race.eventId, cat) }
+                        val r = runCatching { PreviewAsk.check(a); IcuApi(creds).updateEventCategory(race.eventId, cat) }
                         a.runOnUiThread {
                             android.widget.Toast.makeText(a, r.fold({ "✓ Now an ${"ABC"[i]} race. Refreshing…" }, { "Couldn't change it: ${ErrText.shown("AppScreens", it)}" }), android.widget.Toast.LENGTH_LONG).show()
                             if (r.isSuccess) Refresh.now(a, replace = true)
@@ -732,7 +732,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             .setMessage("intervals.icu has ${hm(hrs * 60)} of sleep for this night. Set it to 8h 00m in your intervals.icu wellness data?")
             .setPositiveButton("Set to 8 h") { _, _ ->
                 Thread {
-                    val r = runCatching { IcuApi(creds).updateWellness(dateStr, org.json.JSONObject().put("sleepSecs", 8 * 3600)) }
+                    val r = runCatching { PreviewAsk.check(a); IcuApi(creds).updateWellness(dateStr, org.json.JSONObject().put("sleepSecs", 8 * 3600)) }
                     a.runOnUiThread {
                         android.widget.Toast.makeText(a, r.fold({ "Updated. Refreshing…" }, { "Couldn't update: ${ErrText.shown("AppScreens", it)}" }), android.widget.Toast.LENGTH_LONG).show()
                         if (r.isSuccess) Refresh.now(a, replace = true)
