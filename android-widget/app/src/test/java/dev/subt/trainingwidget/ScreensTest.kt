@@ -268,7 +268,7 @@ class ScreensTest {
             RaceInfoUi.mem["f1"] = info
             shot("race_found", RaceInfoActivity::class.java) { putExtra(RaceInfoActivity.EXTRA, list[0].toJson()) }
             val r0 = Race(race.toString(), "Riverside Half", "Run", "RACE_A", 61.0, 52.0, 21097.5, 9001, RaceAdd.description(RaceInfoActivity.draft(list[0], "A")), "${race}T08:00:00")
-            Prefs.saveSnapshot(ctx, Prefs.snapshot(ctx)!!.copy(races = listOf(r0)))
+            Prefs.saveSnapshot(ctx, Prefs.snapshot(ctx)!!.copy(races = listOf(r0)), 400)
             val gpx = "<gpx><trk><name>Riverside</name><trkseg>" + (0..210).joinToString("") { i -> val km = i / 10.0
                 "<trkpt lat=\"${41.0 + km / 111.2}\" lon=\"-87.0\"><ele>${100 + 18 * Math.sin(km / 1.6) + (if (km in 13.0..18.0) (km - 13) * 11 else if (km > 18) 55.0 - (km - 18) * 15 else 0.0)}</ele></trkpt>" } + "</trkseg></trk></gpx>"
             RaceWeekStore.save(ctx, r0, RaceWeekStore.load(ctx, r0).copy(course = RaceWeekStore.keepCourse(ctx, r0, "Riverside", gpx)))
