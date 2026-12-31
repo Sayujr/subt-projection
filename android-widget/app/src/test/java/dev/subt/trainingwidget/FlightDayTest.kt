@@ -5,11 +5,16 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
 /** A day you fly: the times before the flight, the airport in the trip note, and the windows that end in time. Places are made up. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class FlightDayTest {
     private val day = LocalDate.of(2025, 3, 10)
     private val utc = ZoneId.of("UTC")
