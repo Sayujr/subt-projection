@@ -142,11 +142,12 @@ object IcuSets {
         }
     }
 
-    /** A later set changed one of the same events, so [g] can't go back before it does. Pure. */
+    /** A later change wrote the same field of one of the same events, so [g] can't go back before it does. Pure. */
     fun blockedBy(all: List<FixLog.Rec>, g: Group): Boolean {
-        val ids = g.recs.map { it.target }.filter { it.isNotBlank() }.toSet()
+        fun fields(r: FixLog.Rec) = r.after?.keys()?.asSequence()?.map { r.target + " " + it }?.toSet().orEmpty()
+        val mine = g.recs.filter { it.kind == FixLog.Kind.EVENT }.flatMap { fields(it) }.toSet()
         val last = all.indexOfLast { it.batch == g.id }
-        return all.drop(last + 1).any { it.undoable && it.kind == FixLog.Kind.EVENT && it.target in ids && it.batch?.startsWith(KEPT) != true }
+        return all.drop(last + 1).any { r -> r.undoable && r.kind == FixLog.Kind.EVENT && r.batch?.startsWith(KEPT) != true && fields(r).any { it in mine } }
     }
 
     /** Undoes one set, newest change first. What went back stays back, what failed can be tried again, what you edited since is left. */

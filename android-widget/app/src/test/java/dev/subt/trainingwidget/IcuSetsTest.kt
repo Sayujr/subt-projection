@@ -98,6 +98,14 @@ class IcuSetsTest {
         IcuSets.undo(ctx, g(c)); IcuSets.undo(ctx, g(a)); assertEquals("Easy A", cal.getValue(1).getString("name"))
     }
 
+    @Test fun aLaterMoveDoesNotHoldUpUndoOfTheText() {
+        val a = IcuSets.newId(IcuSets.Owner.PLAN); longer(a, 1, 90)
+        val b = IcuSets.newId(IcuSets.Owner.SWAP)
+        IcuSets.change(ctx, creds, b, "A swap", IcuSets.event(creds, 1)!!, JSONObject().put("start_date_local", "${day.plusDays(1)}T00:00:00"))
+        assertEquals(1, IcuSets.undo(ctx, plans().single()).back)
+        assertEquals("Easy A", cal.getValue(1).getString("name")); assertEquals("${day.plusDays(1)}T00:00:00", cal.getValue(1).getString("start_date_local"))
+    }
+
     @Test fun aFailedUndoCanBeTriedAgain() {
         val set = IcuSets.newId(IcuSets.Owner.PLAN); longer(set, 1, 90); longer(set, 2, 80)
         failOn = { m, p -> m == "PUT" && p.endsWith("/1") }
