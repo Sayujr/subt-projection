@@ -186,6 +186,7 @@ class IcuApi(private val creds: Credentials) {
                 decoupling = it.optNum("decoupling"),
                 ef = it.optNum("icu_efficiency_factor")?.takeIf { v -> v > 0 },
                 powerHr = it.optNum("icu_power_hr")?.takeIf { v -> v > 0 },
+                rpe = it.optNum("icu_rpe")?.toInt()?.takeIf { v -> v > 0 },
             )
         }
 
@@ -249,6 +250,8 @@ class IcuApi(private val creds: Credentials) {
                 projAtl = p?.second,
                 distanceM = e.optNum("distance")?.takeIf { it > 0 },
                 eventId = e.optLong("id", 0L).takeIf { it > 0 },
+                notes = if (e.isNull("description")) null else e.optString("description").trim().take(400).ifBlank { null },
+                startLocal = e.optString("start_date_local").ifBlank { null },
             )
         }
 

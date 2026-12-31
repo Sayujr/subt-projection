@@ -233,6 +233,30 @@ class ScreensTest {
             capture(name, ctl.get().window.decorView)
             ctl.pause().stop().destroy()
         }
+        // the faster-session tool and the Races page, with a made-up race and runs that make all three signs say yes
+        safely("xfactor") {
+            val base = Fixture.snapshot(); val t = Fixture.today; val race = t.plusDays(52)
+            val f = PlannerFixture.data(t)
+            PlannerStore.saveData(ctx, Planner.Data(f.today, f.rows, f.events.map { if (it.date.dayOfWeek == java.time.DayOfWeek.THURSDAY) it.copy(name = "6'x6") else it } +
+                Planner.Ev(9001, race, "Run", "Spring 10K", 3600, 80.0, null, race = true, priority = "A"), f.lib + Planner.Lib("Hill reps", "Run", 2700, 40.0, "8x\n- 1m 90% HR\n- 2m 50% HR"), f.factors))
+            val last = base.days.last()
+            Prefs.saveSnapshot(ctx, base.copy(
+                races = listOf(Race(race.toString(), "Spring 10K", "Run", "RACE_A", 61.0, 52.0, 10000.0, 9001, "Entry: \$45\nSign-up: https://example.org/spring", "${race}T08:00:00"),
+                    Race(t.plusDays(300).toString(), "Autumn Half", "Run", "RACE_B", null, null, 21097.5, 9002, null, "${t.plusDays(300)}T07:00:00")),
+                days = base.days.map { it.copy(ctl = 58.0, atl = 63.0, icuFit = null, icuFat = null, icuForm = null) },
+                proj = (1..60).map { i -> Day(t.plusDays(i.toLong()).toString(), 58.0, 63.0) },
+                runs = (1..80).filter { t.minusDays(it.toLong()).dayOfWeek.value in setOf(2, 4) }.map { RunMetric(t.minusDays(it.toLong()).toString(), "3'x10", 4000, 145.0, null, null, 1.7, rpe = 5) }), 400)
+            fun shot(name: String, cls: Class<out android.app.Activity>, i: Intent.() -> Unit = {}) {
+                val ctl = Robolectric.buildActivity(cls, Intent(ctx, cls).apply(i)).setup(); settle(); capture(name, ctl.get().window.decorView); ctl.pause().stop().destroy()
+            }
+            shot("xfactor_fitness", FitnessActivity::class.java)
+            shot("xfactor_planner", PlannerActivity::class.java) { putExtra(PlannerActivity.EXTRA_MODE, XFactorCard.MODE_BUILD) }
+            shot("xfactor_review", PlannerActivity::class.java) { putExtra(PlannerActivity.EXTRA_MODE, XFactorCard.MODE_REVIEW) }
+            shot("races", RacesActivity::class.java)
+            shot("races_add", RacesActivity::class.java) { putExtra(RacesActivity.EXTRA_ADD, true) }
+            assertTrue("the card says yes", XFactorCard.state(Prefs.snapshot(ctx)!!, t).good)
+            Prefs.saveSnapshot(ctx, base, 400)
+        }
         // Fitness page with a long plan and no race: dashed projection to the plan end, rolling band
         safely("fitness_long_plan") {
             val base = Fixture.snapshot()

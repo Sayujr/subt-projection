@@ -1,3 +1,6 @@
+- Races (new): your races from intervals.icu with the countdown, taper and Fitness on the day, and "Add a race I know". It asks before it saves, with Undo for 7 days. Open it from the Fitness page or Goals.
+- Fitness page, Faster session (X-factor): says when a hill or short fast session is worth adding, with the three signs it waits for: SubT feels controlled, Form has stopped falling, and a race to aim at. It suggests the swap; nothing changes until you confirm. One notification the first time all three say yes.
+- Plan ahead, Faster session tool: puts one in place of Thursday's SubT every second week or less, and shows what it costs in Fitness. The graph now shows your race, the weeks for faster sessions (yellow) and the taper (green).
 - Routes near you on Today: the route now shows its climb under the little map, from your stay to the turn, coloured by how steep it is. Slide along it for the grade and height at any point.
 - Shade on routes: the dark before sunrise no longer counts as shade, so "shaded until" means shade from trees and buildings once the sun is up. "Best start" now says it is about the weather, and why.
 - Plan ahead, weekly limits: a bar for the Fitness each week adds, with your limit as a line. Weeks over it are marked. Set your own limits for Fitness a week and lowest Form. It warns and never blocks.

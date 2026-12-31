@@ -22,7 +22,8 @@ object PlannerChart {
     /** One colour per ticked scenario, by its place in the list. */
     val SLOTS = intArrayOf(0xFF338CED.toInt(), 0xFFE76624.toInt(), 0xFF00A888.toInt())
 
-    class Line(val name: String, val color: Int, val series: Planner.Series)
+    /** [marks]: days with a faster session, a small tick at the foot of the graph. */
+    class Line(val name: String, val color: Int, val series: Planner.Series, val marks: List<LocalDate> = emptyList())
 
     private fun fade(c: Int, a: Int) = (c and 0x00FFFFFF) or (a shl 24)
     private fun f1(v: Double) = String.format(Locale.US, "%.1f", v)
@@ -64,6 +65,19 @@ object PlannerChart {
             if (!b.isBefore(a)) c.drawRect(x(a), top, x(b), bottom, Paint().apply { color = 0x0DFFFFFF })
             c.drawLine(x(maxOf(dip.start.minusDays(1), start)), y(dip.before), right, y(dip.before), Paint().apply { color = 0x889AA3B2.toInt(); strokeWidth = 1f * dn; pathEffect = DashPathEffect(floatArrayOf(4f * dn, 4f * dn), 0f) })
         }
+        // races: the weeks for a faster session, the taper, and a flag on the day
+        for (r in XFactor.aims(d)) {
+            fun band(a: LocalDate, b: LocalDate, col: Int) { val p = maxOf(a, start); val q = minOf(b, end); if (p.isBefore(q)) c.drawRect(x(p), top, x(q), bottom, Paint().apply { color = col }) }
+            r.from?.let { band(it, r.taperFrom, 0x1FD28E05) }
+            band(r.taperFrom, r.date, 0x2600A888)
+            if (!r.date.isBefore(start) && !r.date.isAfter(end)) {
+                c.drawLine(x(r.date), top, x(r.date), bottom, Paint().apply { color = INK; strokeWidth = 1.4f * dn })
+                val t = "⚑ ${r.name.take(18)}"; val tw = text.measureText(t)
+                c.drawText(t, (x(r.date) - tw - 4f * dn).coerceAtLeast(left), top + 9f * dn, text)
+            }
+        }
+        lines.forEachIndexed { i, ln -> for (m in ln.marks) if (!m.isBefore(start) && !m.isAfter(end))
+            c.drawLine(x(m), bottom - 6f * dn - i * 5f * dn, x(m), bottom - i * 5f * dn, Paint().apply { color = ln.color; strokeWidth = 2.4f * dn }) }
         if (!d.today.isBefore(start) && !d.today.isAfter(end)) c.drawLine(x(d.today), top, x(d.today), bottom, Paint().apply { color = 0x55FFFFFF; strokeWidth = 1.2f * dn })
 
         fun stroke(col: Int, wd: Float, dash: Boolean = false) = Paint(Paint.ANTI_ALIAS_FLAG).apply {

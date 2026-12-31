@@ -31,7 +31,7 @@ object PlannerFlow {
         if (cat != "WORKOUT" && !cat.startsWith("RACE")) return null
         val d = runCatching { LocalDate.parse(o.optString("start_date_local").take(10)) }.getOrNull() ?: return null
         return Planner.Ev(o.optLong("id"), d, o.optString("type"), o.optString("name"), o.optInt("moving_time", 0), num(o, "icu_training_load") ?: 0.0,
-            str(o, "description"), paired = str(o, "paired_activity_id") != null, race = cat.startsWith("RACE"))
+            str(o, "description"), paired = str(o, "paired_activity_id") != null, race = cat.startsWith("RACE"), priority = if (cat.startsWith("RACE_")) cat.removePrefix("RACE_") else "")
     }
 
     /** Reads everything the planner needs (blocking) and keeps a copy. */

@@ -29,7 +29,9 @@ object Planner {
 
     /** A planned calendar event. [load] is intervals.icu's own. */
     data class Ev(val id: Long, val date: LocalDate, val type: String, val name: String, val seconds: Int, val load: Double,
-                  val description: String?, val paired: Boolean = false, val race: Boolean = false) {
+                  val description: String?, val paired: Boolean = false, val race: Boolean = false,
+                  /** A race's priority in intervals.icu: "A", "B" or "C"; empty for a workout. */
+                  val priority: String = "") {
         val minutes: Int get() = (seconds / 60.0).roundToInt()
         val isRun: Boolean get() = type.contains("Run", ignoreCase = true)
     }
@@ -57,7 +59,8 @@ object Planner {
         DOUBLE("double", "Evening double"),
         BIKE("bike", "Bike, weekdays"),
         BIKE_WEEKEND("bike_weekend", "Bike, weekends"),
-        WALKS("walks", "Walks");
+        WALKS("walks", "Walks"),
+        XFACTOR("xfactor", "Faster session (X-factor)");
         companion object { fun of(key: String) = values().firstOrNull { it.key == key } }
     }
 
@@ -70,6 +73,8 @@ object Planner {
         val bikeMin: Int = 30, val bikeWeekendMin: Int = 10, val walkMin: Int = 20,
         /** Take off what usually gets missed: two easy runs a month (the next one made longer) and a ride a fortnight. */
         val realistic: Boolean = false,
+        /** The faster session: library workouts in turn, one every [xEvery] weeks, from [xStart] ([XFactor.START_SIGNS], [XFactor.START_RACE] or a date). */
+        val xWork: List<String> = emptyList(), val xEvery: Int = 2, val xStart: String = XFactor.START_SIGNS,
     )
 
     val EASY_DAYS = setOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY)
@@ -235,6 +240,15 @@ object Planner {
         }
         if (Tool.SUNDAY in sc.on) rotate(Tool.SUNDAY, LONG_DAY, sc.sunday, tests(d))
         if (Tool.MIDWEEK in sc.on) rotate(Tool.MIDWEEK, MIDWEEK_DAY, sc.midweek, guard)
+
+        if (Tool.XFACTOR in sc.on) {
+            val libs = sc.xWork.mapNotNull { libBy(it) }
+            val start = XFactor.startOf(d, sc.xStart, from)
+            if (libs.isNotEmpty() && start != null) XFactor.days(d, start, XFactor.endOf(d, sc.xStart, end), sc.xEvery.coerceAtLeast(2)).forEachIndexed { i, ev ->
+                val to = libs[i % libs.size]
+                out += Change.Swap(Tool.XFACTOR, ev, to, (to.load ?: (if (ev.seconds > 0) ev.load * to.seconds / ev.seconds else ev.load)) - ev.load, to.load == null)
+            }
+        }
 
         val easy = open.filter { isEasy(it) && it.date.dayOfWeek in EASY_DAYS && it.date !in guard }
         if (Tool.EASY_LONG in sc.on) for (ev in easy) {

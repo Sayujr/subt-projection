@@ -138,7 +138,7 @@ class PlannerTest {
         val d = data()
         val sc = Planner.Scenario("a", "A", Planner.Tool.values().toSet(), weeks = 6, sunday = listOf("Long A", "Long B"), midweek = listOf("Mid A"))
         val base = Planner.result(d, null, null)!!; val r = Planner.result(d, sc, null)!!
-        assertEquals(Planner.Tool.values().toSet(), r.shares.keys)
+        assertEquals("no faster session without a workout picked", Planner.Tool.values().toSet() - Planner.Tool.XFACTOR, r.shares.keys)
         assertEquals(r.series.ctlOn(r.horizon)!! - base.series.ctlOn(r.horizon)!!, r.shares.values.sum(), 1e-9)
         assertTrue(r.shares.values.all { it > 0 })
         // a walk counts 80% toward Fitness and 10% toward Fatigue, as intervals.icu is set

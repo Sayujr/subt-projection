@@ -39,6 +39,7 @@ object PlannerSolve {
         Planner.Tool.BIKE -> listOf(20, 30, 40, 60).map { m -> { s: Planner.Scenario -> s.copy(on = s.on + t, bikeMin = m) } }
         Planner.Tool.BIKE_WEEKEND -> listOf(10, 20, 30).map { m -> { s: Planner.Scenario -> s.copy(on = s.on + t, bikeWeekendMin = m) } }
         Planner.Tool.WALKS -> listOf(20, 30).map { m -> { s: Planner.Scenario -> s.copy(on = s.on + t, walkMin = m) } }
+        Planner.Tool.XFACTOR -> emptyList()   // it trades Fitness for speed: never a way back
     }
 
     fun target(d: Planner.Data, dip: Planner.Dip?, a: Ask, by: LocalDate): Double? = when (a.goal) {
@@ -140,5 +141,6 @@ object PlannerSolve {
         Planner.Tool.BIKE -> "bike ${s.bikeMin} min on weekdays"
         Planner.Tool.BIKE_WEEKEND -> "bike ${s.bikeWeekendMin} min at weekends"
         Planner.Tool.WALKS -> "three ${s.walkMin} min walks a week"
+        Planner.Tool.XFACTOR -> "a faster session every ${s.xEvery} weeks"
     } }.replaceFirstChar { it.uppercase() }
 }

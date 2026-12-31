@@ -151,6 +151,7 @@ class GoalsActivity : Activity() {
         val s = sub
         if (s != null) { subCard(c, s) } else { bigCard(c); if (view == Goals.View.WEEK) weekCard(c); if (view == Goals.View.MONTH) monthCard(c); moreCard(c) }
         keyCard()
+        if (s == null) ui.text(ui.card(col), "Races ›", 14.5f, GymColors.TEXT).setOnClickListener { RacesActivity.open(this) }
     }
 
     private fun segments() {

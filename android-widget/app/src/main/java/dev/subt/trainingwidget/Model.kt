@@ -113,6 +113,10 @@ data class Race(
     val distanceM: Double? = null,
     /** intervals.icu calendar event id (to change its priority). */
     val eventId: Long? = null,
+    /** The event's description in intervals.icu (its first lines). */
+    val notes: String? = null,
+    /** start_date_local as intervals.icu has it. */
+    val startLocal: String? = null,
 ) {
     val projForm: Double? get() = if (projCtl != null && projAtl != null) FormCalc.of(projCtl, projAtl) else null
 }
@@ -135,6 +139,8 @@ data class RunMetric(
     val cp: Double? = null,
     /** Seconds in each power zone (Z1…), when intervals.icu provides them. */
     val zoneSecs: List<Int> = emptyList(),
+    /** Your rating (RPE 1 to 10) in intervals.icu. */
+    val rpe: Int? = null,
 ) {
     /** Running effectiveness: speed (m/s) ÷ power per kg. */
     fun re(kg: Double?): Double? {
@@ -216,7 +222,7 @@ data class Snapshot(
                 put(
                     JSONObject().put("d", it.date).put("n", it.name).put("s", it.seconds)
                         .putOpt("hr", it.avgHr).putOpt("dc", it.decoupling).putOpt("ef", it.ef).putOpt("ph", it.powerHr)
-                        .putOpt("w", it.watts).putOpt("dm", it.distanceM).putOpt("cp", it.cp)
+                        .putOpt("w", it.watts).putOpt("dm", it.distanceM).putOpt("cp", it.cp).putOpt("rp", it.rpe)
                         .put("z", JSONArray(it.zoneSecs))
                 )
             }
@@ -225,7 +231,7 @@ data class Snapshot(
             races.forEach {
                 put(
                     JSONObject().put("d", it.date).put("n", it.name).put("t", it.type).put("c", it.category)
-                        .putOpt("pc", it.projCtl).putOpt("pa", it.projAtl).putOpt("dm", it.distanceM).putOpt("id", it.eventId)
+                        .putOpt("pc", it.projCtl).putOpt("pa", it.projAtl).putOpt("dm", it.distanceM).putOpt("id", it.eventId).putOpt("ds", it.notes).putOpt("st", it.startLocal)
                 )
             }
         })
@@ -302,6 +308,7 @@ data class Snapshot(
                         x.optNullableDouble("dc"), x.optNullableDouble("ef"), x.optNullableDouble("ph"),
                         x.optNullableDouble("w"), x.optNullableDouble("dm"), x.optNullableDouble("cp"),
                         x.optJSONArray("z")?.let { z -> (0 until z.length()).map { i -> z.optInt(i) } } ?: emptyList(),
+                        rpe = x.optInt("rp").takeIf { v -> v > 0 },
                     )
                 },
                 weight = o.optNullableDouble("weight"),
@@ -312,7 +319,7 @@ data class Snapshot(
                     Race(
                         x.getString("d"), x.getString("n"), x.optString("t"), x.optString("c"),
                         x.optNullableDouble("pc"), x.optNullableDouble("pa"), x.optNullableDouble("dm"),
-                        x.optLong("id", 0L).takeIf { it > 0 },
+                        x.optLong("id", 0L).takeIf { it > 0 }, x.optString("ds").ifBlank { null }, x.optString("st").ifBlank { null },
                     )
                 },
             )

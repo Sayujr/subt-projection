@@ -135,8 +135,12 @@ class FitnessActivity : Activity() {
         verdict(s, call)
         shortTerm(s, call)
         longTerm(s)
+        XFactorCard.add(this, col, s)
         notes(s, call)
         talk(s)
+        val rc = card()
+        row(rc, "Races ›", "")
+        rc.setOnClickListener { RacesActivity.open(this) }
         val yc = card()
         row(yc, "All years ›", "") 
         yc.setOnClickListener { YearsActivity.open(this) }

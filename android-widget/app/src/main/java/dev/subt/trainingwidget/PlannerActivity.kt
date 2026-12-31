@@ -29,14 +29,14 @@ import kotlin.math.roundToInt
 class PlannerActivity : Activity() {
     companion object {
         const val EXTRA_MODE = "mode"
-        fun open(ctx: Context) {
-            ctx.startActivity(Intent(ctx, PlannerActivity::class.java).apply { if (ctx !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+        fun open(ctx: Context, how: String? = null) {
+            ctx.startActivity(Intent(ctx, PlannerActivity::class.java).apply { if (how != null) putExtra(EXTRA_MODE, how); if (ctx !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
         }
 
         private val TOOL_COLOR = mapOf(
             Planner.Tool.SUNDAY to 0xFFE24D8B.toInt(), Planner.Tool.MIDWEEK to 0xFFD28E05.toInt(), Planner.Tool.EASY_LONG to 0xFF338CED.toInt(),
             Planner.Tool.DOUBLE to 0xFF338CED.toInt(), Planner.Tool.BIKE to 0xFFE76624.toInt(), Planner.Tool.BIKE_WEEKEND to 0xFFE76624.toInt(),
-            Planner.Tool.WALKS to 0xFF00A888.toInt())
+            Planner.Tool.WALKS to 0xFF00A888.toInt(), Planner.Tool.XFACTOR to 0xFF9085E9.toInt())
         private val DAY = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
     }
 
@@ -82,6 +82,7 @@ class PlannerActivity : Activity() {
         when (intent?.getStringExtra(EXTRA_MODE)) {
             "build" -> { editing = scenarios.firstOrNull(); if (editing != null) mode = Mode.BUILD }
             "solve" -> mode = Mode.SOLVE
+            XFactorCard.MODE_BUILD, XFactorCard.MODE_REVIEW -> xWanted = intent.getStringExtra(EXTRA_MODE)
             "review" -> { editing = scenarios.firstOrNull(); if (editing != null) mode = Mode.REVIEW }
         }
         // the phone was turned (or the page was rebuilt): the same screen, with your edits
@@ -92,6 +93,8 @@ class PlannerActivity : Activity() {
         savedInstanceState?.getStringArrayList("solve")?.let { l -> runCatching {
             goal = PlannerSolve.Goal.valueOf(l[0]); by = LocalDate.parse(l[1]); number = l[2].toDoubleOrNull(); solveTools = l.drop(3).mapNotNull { Planner.Tool.of(it) }.toSet(); mode = Mode.SOLVE
         } }
+        if (savedInstanceState != null) xWanted = null
+        openX(!XFactorCard.stale(data))
         render()
         reload()
     }
@@ -121,6 +124,21 @@ class PlannerActivity : Activity() {
         }
     }
 
+    /** Opened from the Fitness page's faster-session card: its scenario, on the tools or on the review page with only the first swap ticked. */
+    private var xWanted: String? = null
+    private fun openX(ready: Boolean) {
+        val how = xWanted ?: return
+        val d = data ?: return
+        if (!ready) return
+        xWanted = null
+        val s = (PlannerStore.drafts(this) + scenarios).firstOrNull { it.id == XFactorCard.SCENARIO } ?: XFactorCard.scenario(d)
+        editing = s; mode = Mode.BUILD
+        if (how == XFactorCard.MODE_REVIEW) {
+            val w = Planner.changes(d, s).filter { it.writes }.sortedBy { it.date }
+            if (w.isNotEmpty()) { mode = Mode.REVIEW; w.forEachIndexed { i, c -> ticks[Planner.key(c)] = i == 0 } }
+        }
+    }
+
     private fun trip(): Pair<LocalDate?, LocalDate?> = runCatching { TravelStore.trip(this)?.let { it.start to it.end } }.getOrNull() ?: (null to null)
 
     /** Scenarios, ticks and the dip for the data in hand. */
@@ -140,7 +158,7 @@ class PlannerActivity : Activity() {
             val r = runCatching { PlannerFlow.fetch(applicationContext) }
             runOnUiThread {
                 loading = false
-                r.onSuccess { data = it; setUp() }.onFailure { e -> if (data == null) status = "Couldn't read intervals.icu: ${ErrText.shown("PlannerActivity", e)}" }
+                r.onSuccess { data = it; setUp(); openX(true) }.onFailure { e -> if (data == null) status = "Couldn't read intervals.icu: ${ErrText.shown("PlannerActivity", e)}" }
                 if (!isFinishing) render()
             }
         }.start()
@@ -148,6 +166,7 @@ class PlannerActivity : Activity() {
 
     // ---------------------------------------------------------------- pieces
 
+    private fun xDays(r: Planner.Result) = r.writes.filter { it.tool == Planner.Tool.XFACTOR }.map { it.date }
     private fun f1(v: Double) = String.format(Locale.US, "%.1f", v)
     private fun day(d: LocalDate?) = d?.format(DAY)
 
@@ -207,7 +226,7 @@ class PlannerActivity : Activity() {
         if (base == null) { ui.text(ui.card(col), "Not enough Fitness history from intervals.icu yet.", 14f, GymColors.DIM); return }
         val results = scenarios.associate { it.id to Planner.result(d, it, dip) }
         val shown = picked.mapNotNull { id -> scenarios.firstOrNull { it.id == id } }.take(Planner.MAX_PICKED)
-        val lines = shown.mapIndexedNotNull { i, s -> results[s.id]?.let { PlannerChart.Line(s.name, PlannerChart.SLOTS[i], it.series) } }
+        val lines = shown.mapIndexedNotNull { i, s -> results[s.id]?.let { PlannerChart.Line(s.name, PlannerChart.SLOTS[i], it.series, xDays(it)) } }
         val until = (shown.mapNotNull { results[it.id]?.horizon } + d.today.plusWeeks(8)).max()
         val c = ui.card(col)
         ui.label(c, "Fitness", "White is Fitness had the dip not happened: every day from the dip on gets your usual load for that weekday before it (the higher of your last two or four weeks, and never less than what holds Fitness level). " +
@@ -301,7 +320,7 @@ class PlannerActivity : Activity() {
         val total = r.shares.values.sum()
         ui.label(cc, "Switched on", "Each tool's number is what it adds to Fitness by ${day(r.horizon)} by itself; they add up to the whole change. \"est.\" marks a load the app scaled from your own workouts; a library workout uses intervals.icu's load as it is.",
             right = "${Planner.signed1(total)} by ${day(r.horizon)}", rightColor = GymColors.TEXT)
-        chart(cc, d, base.series, listOf(PlannerChart.Line(s.name, PlannerChart.SLOTS[0], r.series)), null, r.horizon)
+        chart(cc, d, base.series, listOf(PlannerChart.Line(s.name, PlannerChart.SLOTS[0], r.series, xDays(r))), null, r.horizon)
         val parts = Planner.Tool.values().filter { (r.shares[it] ?: 0.0) > 0.0 }
         if (parts.isNotEmpty()) cc.addView(BandViews.stripView(this, parts.map { r.shares[it]!! }, parts.map { TOOL_COLOR[it]!! }, resources.displayMetrics.widthPixels - ui.dp(52)))
 
@@ -316,7 +335,7 @@ class PlannerActivity : Activity() {
             val est = r.changes.any { it.tool == t && it.estimate }
             val value = if (!on) "" else if (r.changes.none { it.tool == t }) "nothing to change" else
                 Planner.signed1(share ?: 0.0) + (if (est) " est." else "") + (mins?.takeIf { it != 0 }?.let { " · ${if (it > 0) "+" else "−"}${Planner.dur(Math.abs(it))} a week" } ?: "")
-            toolRow(tc, t, on, sub(t, s), value) { v -> set(s.copy(on = if (v) s.on + t else s.on - t)) }
+            toolRow(tc, t, on, sub(t, s), value) { v -> if (v && t == Planner.Tool.XFACTOR && s.xWork.isEmpty()) set(s.copy(on = s.on + t, xWork = listOfNotNull(XFactor.usual(d.lib)))) else set(s.copy(on = if (v) s.on + t else s.on - t)) }
             if (on) when (t) {
                 Planner.Tool.SUNDAY -> pick(tc, "Sunday workouts, in turn", s.sunday, runs.filter { it.seconds >= 75 * 60 }) { set(s.copy(sunday = it)) }
                 Planner.Tool.MIDWEEK -> pick(tc, "Wednesday workouts, in turn", s.midweek, runs.filter { it.seconds >= 45 * 60 }) { set(s.copy(midweek = it)) }
@@ -330,6 +349,22 @@ class PlannerActivity : Activity() {
                 Planner.Tool.BIKE -> stepper(tc, "A day", "${s.bikeMin} min", { set(s.copy(bikeMin = (s.bikeMin - 10).coerceAtLeast(10))) }, { set(s.copy(bikeMin = (s.bikeMin + 10).coerceAtMost(120))) })
                 Planner.Tool.BIKE_WEEKEND -> stepper(tc, "A day", "${s.bikeWeekendMin} min", { set(s.copy(bikeWeekendMin = (s.bikeWeekendMin - 10).coerceAtLeast(10))) }, { set(s.copy(bikeWeekendMin = (s.bikeWeekendMin + 10).coerceAtMost(120))) })
                 Planner.Tool.WALKS -> stepper(tc, "Length", "${s.walkMin} min", { set(s.copy(walkMin = (s.walkMin - 10).coerceAtLeast(10))) }, { set(s.copy(walkMin = (s.walkMin + 10).coerceAtMost(90))) })
+                Planner.Tool.XFACTOR -> {
+                    pick(tc, "Faster session, in turn", s.xWork, XFactor.choices(d.lib)) { set(s.copy(xWork = it)) }
+                    stepper(tc, "How often", "every ${s.xEvery} weeks", { set(s.copy(xEvery = (s.xEvery - 1).coerceAtLeast(2))) }, { set(s.copy(xEvery = (s.xEvery + 1).coerceAtMost(4))) })
+                    val starts = xStarts(d)
+                    val at = starts.indexOf(s.xStart).coerceAtLeast(0)
+                    stepper(tc, "Starts", when (s.xStart) { XFactor.START_SIGNS -> "when Form levels off"; XFactor.START_RACE -> "${XFactor.WEEKS_BEFORE} weeks before my race"; else -> runCatching { Swaps.dayLabel(LocalDate.parse(s.xStart)) }.getOrDefault("") },
+                        { set(s.copy(xStart = starts[(at - 1).coerceAtLeast(0)])) }, { set(s.copy(xStart = starts[(at + 1).coerceAtMost(starts.lastIndex)])) })
+                    val first = XFactor.startOf(d, s.xStart, Planner.window(d, s).first)
+                    ui.text(tc, when {
+                        s.xWork.isEmpty() -> "Pick a workout first."
+                        first == null && s.xStart == XFactor.START_RACE -> "No A or B race inside your plan yet. Add one on the Races page."
+                        first == null -> "Planned Form keeps falling, so there is no good week yet."
+                        else -> "From ${day(first)}. It trades a little Fitness for speed, so the line goes down. Weeks with a test or race, and the taper, are left alone." +
+                            if (s.xStart == XFactor.START_SIGNS) " A plan can't tell how SubT will feel: check the Fitness page before the week comes." else ""
+                    }, 12.5f, GymColors.DIM, top = 6)
+                }
             }
         }
 
@@ -364,7 +399,11 @@ class PlannerActivity : Activity() {
         Planner.Tool.BIKE -> "Mon to Fri · easy"
         Planner.Tool.BIKE_WEEKEND -> "Sat, Sun · easy"
         Planner.Tool.WALKS -> "Mon, Wed, Fri"
+        Planner.Tool.XFACTOR -> "Replaces Thursday's SubT" + (s.xWork.takeIf { it.isNotEmpty() }?.joinToString(", ")?.let { " · $it" } ?: "")
     }
+
+    private fun xStarts(d: Planner.Data): List<String> = listOf(XFactor.START_SIGNS, XFactor.START_RACE) +
+        generateSequence(Doubles.monday(d.today).plusWeeks(1)) { it.plusWeeks(1) }.take(12).map { it.toString() }
 
     private fun toolRow(parent: LinearLayout, t: Planner.Tool, on: Boolean, sub: String, value: String, set: (Boolean) -> Unit) {
         val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, ui.dp(12), 0, 0) }
@@ -563,7 +602,7 @@ class PlannerActivity : Activity() {
         val num = number ?: Math.ceil(base.series.ctlOn(on) ?: 50.0).let { it + 1 }.also { number = it }
         // the two rotations use the workouts you picked in a scenario
         val sun = scenarios.firstOrNull { it.sunday.isNotEmpty() }?.sunday.orEmpty(); val mid = scenarios.firstOrNull { it.midweek.isNotEmpty() }?.midweek.orEmpty()
-        val usable = Planner.Tool.values().filter { !(it == Planner.Tool.SUNDAY && sun.isEmpty()) && !(it == Planner.Tool.MIDWEEK && mid.isEmpty()) }
+        val usable = Planner.Tool.values().filter { it != Planner.Tool.XFACTOR && !(it == Planner.Tool.SUNDAY && sun.isEmpty()) && !(it == Planner.Tool.MIDWEEK && mid.isEmpty()) }
         val tools = (solveTools ?: usable.toSet()).intersect(usable.toSet())
 
         val c = ui.card(col)
@@ -573,7 +612,7 @@ class PlannerActivity : Activity() {
         stepper(c, "By", Swaps.dayLabel(on), { by = on.minusWeeks(1); render() }, { by = on.plusWeeks(1); render() })
         ui.text(c, "Tools it may use (tap to rule one out)", 12.5f, GymColors.DIM, top = 12)
         for (l in usable.chunked(2)) ui.chipRow(c, l.map { t -> ui.chip(t.label, t in tools) { solveTools = if (t in tools) tools - t else tools + t; render() } })
-        if (usable.size < Planner.Tool.values().size) ui.text(c, "Long run rotation and Midweek long run join in once you have picked their workouts in a scenario.", 12f, GymColors.FAINT, top = 6)
+        if (usable.size < Planner.Tool.values().size - 1) ui.text(c, "Long run rotation and Midweek long run join in once you have picked their workouts in a scenario.", 12f, GymColors.FAINT, top = 6)
 
         val ask = PlannerSolve.Ask(g, on, tools, num, sun, mid, PlannerStore.limits(this))
         val ac = ui.card(col)
@@ -601,7 +640,7 @@ class PlannerActivity : Activity() {
                 val way = a.ways[shownWay.coerceIn(a.ways.indices)]
                 fun named(x: PlannerSolve.Way) = x.scenario.copy(id = "s" + System.currentTimeMillis(), name = "By ${day(on)}: ${x.title.lowercase(Locale.ENGLISH)}")
                 Planner.result(d, way.scenario, dip) { !(it is Planner.Change.Add && it.date in Planner.guardDays(d)) }?.let { r ->
-                    chart(ac, d, base.series, listOf(PlannerChart.Line(way.title, PlannerChart.SLOTS[0], r.series)), null, r.horizon)
+                    chart(ac, d, base.series, listOf(PlannerChart.Line(way.title, PlannerChart.SLOTS[0], r.series, xDays(r))), null, r.horizon)
                 }
                 a.ways.forEachIndexed { i, x ->
                     val here = x === way

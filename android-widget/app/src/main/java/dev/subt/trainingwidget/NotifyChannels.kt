@@ -72,6 +72,7 @@ object NotifyChannels {
     fun channelOrNull(id: Int): String? = when (id) {
         // Running load
         4, 70, 71, 72, 73 -> LOAD                 // taper off target, Wed load pace, load gap (one-tap add), fitness trend, week at risk
+        196 -> LOAD                               // good time for a faster session ([XFactorNotify.ID])
         // Run windows (today, alert)
         8, 7 -> RW_TODAY                          // today's workout (+ today's windows), workout not done
         24, 25 -> RW_TODAY                        // window missed (+ night run / treadmill fallback), 1h30 left / too tight / possible again

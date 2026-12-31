@@ -213,6 +213,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             val c = card(col)
             text(c, if (s == null) "Loading…" else "No race planned", 18f, bold = true)
             text(c, "Add a race (A, B or C priority) to your intervals.icu calendar and it shows up here with a taper plan.", 14f, DIM, top = 6)
+            if (s != null) text(c, "Add a race ›", 15f, 0xFF4EA1FF.toInt(), top = 10).setOnClickListener { RacesActivity.open(a, add = true) }
             return sv
         }
         val race = races[raceIndex.coerceIn(0, races.lastIndex)]

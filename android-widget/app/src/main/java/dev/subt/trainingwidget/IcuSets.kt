@@ -17,7 +17,7 @@ class KeptException(message: String) : IllegalStateException(message)
  * Undo reads each event again first and never overwrites an event you edited, or did, since.
  */
 object IcuSets {
-    enum class Owner(val prefix: String) { PLAN("plan-"), FITNESS("fit-"), SWAP("swap-") }
+    enum class Owner(val prefix: String) { PLAN("plan-"), FITNESS("fit-"), SWAP("swap-"), RACE("race-") }
 
     /** Records Undo left alone: out of their set, still in the change log. */
     private const val KEPT = "kept-"
