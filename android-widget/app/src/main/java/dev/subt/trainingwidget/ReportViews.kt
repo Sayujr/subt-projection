@@ -263,7 +263,7 @@ internal class KcalView(ctx: Context, private val v: List<Triple<Double?, Boolea
         val w = w(); val g = min(1.5f * d, w * 0.14f); var k = 1000; while (k < hi) { c.drawLine(left, y(k.toDouble()), width.toFloat(), y(k.toDouble()), line(Rep.LINE, 1f)); c.drawText("${k / 1000}k", 0f, y(k.toDouble()) + 4 * d, txt()); k += 1000 }
         v.forEachIndexed { i, x -> x.first?.let { bar(c, left + i * w + g, y(it), left + (i + 1) * w - g, y(0.0), if (x.second) Rep.mix(0xFF232836.toInt(), Report.FOOD, 0.45f) else Report.FOOD, 2f) } }
         val q = Path(); var on = false; v.forEachIndexed { i, x -> x.third?.let { if (!on) q.moveTo(left + i * w, y(it)); on = true; q.lineTo(left + (i + 1) * w, y(it)) } }; if (on) c.drawPath(q, line(0xFFFFFFFF.toInt(), 1.6f, true))
-        for ((i, s) in labels) c.drawText(s, xAt(i), height - 4 * d, txt(a = Paint.Align.CENTER))
+        for ((i, s) in labels) { val p = txt(a = Paint.Align.CENTER); c.drawText(s, xAt(i).coerceAtMost(width - p.measureText(s) / 2), height - 4 * d, p) }
     }
 }
 
