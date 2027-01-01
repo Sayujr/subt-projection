@@ -99,6 +99,8 @@ data class Workout(
     val manual: Boolean = false,
     /** The recorded activity's own name when it differs from the plan's ("6'x6" run on a "6'x3" plan); null when it is the same. */
     val doneName: String? = null,
+    /** A planned run's steps with their resolved targets ([ExpDist.encode]), to estimate its distance. */
+    val stepTargets: String? = null,
 )
 
 /** An upcoming race from the intervals.icu calendar, with projected race-day Fitness / Fatigue when known. */
@@ -244,7 +246,7 @@ data class Snapshot(
                     JSONObject()
                         .put("n", it.name).put("t", it.type).put("s", it.seconds)
                         .put("l", it.load).put("m", it.distanceM).put("st", it.status.name).put("d", it.date).put("pl", it.plannedLoad).putOpt("sp", it.steps).putOpt("id", it.activityId).putOpt("ei", it.eventId).putOpt("sl", it.startLocal)
-                        .put("ps", it.plannedSeconds).putOpt("pd", it.plannedDistanceM).apply { if (it.manual) put("mn", true) }.putOpt("dn", it.doneName)
+                        .put("ps", it.plannedSeconds).putOpt("pd", it.plannedDistanceM).apply { if (it.manual) put("mn", true) }.putOpt("dn", it.doneName).putOpt("tg", it.stepTargets)
                 )
             }
         }
@@ -262,6 +264,7 @@ data class Snapshot(
                     plannedDistanceM = x.optNullableDouble("pd"),
                     manual = x.optBoolean("mn", false),
                     doneName = x.optString("dn").ifBlank { null },
+                    stepTargets = x.optString("tg").ifBlank { null },
                 )
             }
 

@@ -204,25 +204,23 @@ object Goals {
     const val SUBT_CP = 0.84
 
     /**
-     * Minutes per zone of one run. SubT: the reps of a SubT workout that have the length its name gives, at 84 % of CP or more; the rest of the
-     * run by heart rate. [intervals]: intervals.icu's list, only needed for SubT workouts.
+     * Minutes per zone of one run. SubT: the reps that belong to the workout's own target on that day ([SubtTarget]: [doc] is the planned
+     * workout's, its percentages of that run's [cp] / [maxHr] / [lthr]); with no saved target, the reps of the length its name gives at 84 %
+     * of that day's CP or more. The rest of the run by heart rate. [intervals]: intervals.icu's list, only needed for SubT workouts.
      */
-    fun zone(date: String, name: String, streams: JSONArray?, intervals: JSONObject?, movingSec: Int, lt1: Double, cp: Double?): Zone {
+    fun zone(date: String, name: String, streams: JSONArray?, intervals: JSONObject?, movingSec: Int, lt1: Double, cp: Double?,
+             planned: String? = null, doc: JSONObject? = null, maxHr: Double? = null, lthr: Double? = null): Zone {
         val time = WorkoutDetail.stream(streams, "time"); val hr = WorkoutDetail.stream(streams, "heartrate")
         val n = max(time.size, hr.size)
         val rep = BooleanArray(n)
-        if (SubtWorkouts.isSubtWorkout(name)) {
-            val lens = SubtWorkouts.repLengths(name)
+        if (SubtTarget.isSubt(name, planned)) {
             val ivs = intervals?.optJSONArray("icu_intervals")
-            if (ivs != null) for (k in 0 until ivs.length()) {
-                val o = ivs.optJSONObject(k) ?: continue
-                val s = o.optInt("start_index", -1); val e = o.optInt("end_index", -1)
-                val sec = o.optDouble("moving_time", 0.0).let { if (it.isNaN()) 0.0 else it }
-                val w = o.optDouble("average_watts", 0.0).let { if (it.isNaN()) 0.0 else it }
-                if (s < 0 || e <= s || !SubtWorkouts.matchesRep(sec, lens)) continue
-                if (cp != null && cp > 0 && w > 0 && w < SUBT_CP * cp) continue
-                if ((cp == null || w <= 0) && o.optString("type") != "WORK") continue
-                for (i in s until min(e, n)) rep[i] = true
+            fun num(o: JSONObject, k: String) = o.optDouble(k, 0.0).let { if (it.isNaN()) 0.0 else it }
+            val rows = (0 until (ivs?.length() ?: 0)).mapNotNull { ivs!!.optJSONObject(it) }
+            val laps = rows.map { o -> SubtTarget.Lap(num(o, "moving_time").toInt(), num(o, "average_speed"), num(o, "average_watts").takeIf { it > 0 }, num(o, "average_heartrate").takeIf { it > 0 }, o.optString("type")) }
+            for (k in SubtTarget.pick(name, planned, doc, laps, cp?.takeIf { it > 0 }, maxHr, lthr)?.first.orEmpty()) {
+                val s = rows[k].optInt("start_index", -1); val e = rows[k].optInt("end_index", -1)
+                if (s >= 0 && e > s) for (i in s until min(e, n)) rep[i] = true
             }
         }
         var subt = 0.0; var easy = 0.0; var mid = 0.0
@@ -258,7 +256,7 @@ object Goals {
 
     /** SubT minutes of a run: measured when its reps were read, else what its own name says. */
     fun subtMin(r: RunInfo, zones: Map<String, Zone>): Double =
-        if (!SubtWorkouts.isSubtWorkout(r.name)) 0.0 else zones[r.id]?.subt?.takeIf { it >= 1 } ?: TravelPlan.subtMinutes(r.name).toDouble()
+        zones[r.id]?.subt?.takeIf { it >= 1 } ?: if (!SubtWorkouts.isSubtWorkout(r.name)) 0.0 else TravelPlan.subtMinutes(r.name).toDouble()
 
     /** The same for a workout as the week has it: what was run counts, not the plan's name. */
     fun subtRun(w: Workout, zones: Map<String, Zone>): Double {

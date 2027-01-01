@@ -70,6 +70,7 @@ object SessionSheet {
                 text = steps; setTextColor(TEXT); setTextSize(TypedValue.COMPLEX_UNIT_SP, Ui.BODY_S); setLineSpacing(dp(2).toFloat(), 1f)
             })
         }
+        RunStore.expected(a, w)?.let { runCatching { ExpDistUi.block(a, col, it) }.onFailure { e -> DebugLog.error("expected distance block", e) } }
         lateinit var dialog: AlertDialog
         fun button(t: String, color: Int, onClick: () -> Unit) = TextView(a).apply {
             text = t; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, Ui.HEAD)

@@ -142,10 +142,10 @@ class IcuApi(private val creds: Credentials) {
         val planned = { o: JSONObject -> val cat = o.optString("category"); cat == "WORKOUT" || cat.startsWith("RACE") }
         val eventList: List<JSONObject> = if (fast && kept != null && !fullCalendar && RefreshSplit.covers(kept.evFrom, kept.evTo, evFrom, evTo)) {
             val ahead = today.plusDays(RefreshSplit.FAST_AHEAD)
-            val fresh = getArray("/athlete/$ath/events", mapOf("oldest" to recentFrom.minusDays(1).toString(), "newest" to ahead.plusDays(1).toString()))
+            val fresh = getArray("/athlete/$ath/events", mapOf("oldest" to recentFrom.minusDays(1).toString(), "newest" to ahead.plusDays(1).toString(), "resolve" to "true"))
                 .objects().filter(planned)
             RefreshSplit.splice(kept.events, fresh, recentStr, ahead.toString(), evFrom, evTo, dateOf, idOf)
-        } else getArray("/athlete/$ath/events", mapOf("oldest" to evFrom, "newest" to evTo)).objects().filter(planned)
+        } else getArray("/athlete/$ath/events", mapOf("oldest" to evFrom, "newest" to evTo, "resolve" to "true")).objects().filter(planned)
         val events = eventList.filter {
             date(it) >= monday.toString() && it.optLong("id") !in BuildPending.hidden
         }.sortedBy { it.optString("start_date_local") }
@@ -344,7 +344,7 @@ class IcuApi(private val creds: Credentials) {
         val s = start.toString()
         val e = end.toString()
         val events = getArray(
-            "/athlete/$ath/events", mapOf("oldest" to s, "newest" to end.plusDays(1).toString()),
+            "/athlete/$ath/events", mapOf("oldest" to s, "newest" to end.plusDays(1).toString(), "resolve" to "true"),
         ).objects().filter {
             val cat = it.optString("category")
             (cat == "WORKOUT" || cat.startsWith("RACE")) && date(it) in s..e && it.optLong("id") !in BuildPending.hidden
@@ -586,8 +586,13 @@ class IcuApi(private val creds: Credentials) {
                     runCatching {
                         val id = a.optString("id"); val enc = URLEncoder.encode(id, "UTF-8"); val name = a.optString("name")
                         val st = getArray("/activity/$enc/streams", mapOf("types" to "time,heartrate"))
-                        val iv = if (SubtWorkouts.isSubtWorkout(name)) getObject("/activity/$enc/intervals") else null
-                        id to Goals.zone(date(a), name, st, iv, (a.optNum("moving_time") ?: 0.0).toInt(), lt1, a.optNum("icu_ftp")?.takeIf { it > 0 } ?: cp)
+                        // the planned workout gives the target of that day; its name counts too when the run was given another
+                        val eid = a.optNum("paired_event_id")?.toLong()?.takeIf { it > 0 }
+                        val ev = eid?.let { IcuHttp.request(creds, "GET", "/athlete/$ath/events/$it", okOn404 = true).takeIf { b -> b.isNotBlank() }?.let { b -> JSONObject(b) } }
+                        val plan = ev?.optString("name")
+                        val iv = if (SubtTarget.isSubt(name, plan)) getObject("/activity/$enc/intervals") else null
+                        id to Goals.zone(date(a), name, st, iv, (a.optNum("moving_time") ?: 0.0).toInt(), lt1, a.optNum("icu_ftp")?.takeIf { it > 0 } ?: cp,
+                            plan, ev?.optJSONObject("workout_doc"), a.optNum("athlete_max_hr")?.takeIf { it > 0 }, a.optNum("lthr")?.takeIf { it > 0 })
                     }.getOrNull()
                 }
             }
@@ -595,6 +600,22 @@ class IcuApi(private val creds: Credentials) {
         } finally {
             pool.shutdown()
         }
+    }
+
+    /** The laps of [runs] and, for SubT workouts, their score against the planned workout's own target (reads only). A run that can't be read is left out. */
+    fun fetchRunLaps(runs: List<RunStore.Act>, now: Long): Map<String, RunStore.Laps> {
+        val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+        try {
+            return runs.map { r -> pool.submit<Pair<String, RunStore.Laps>?> {
+                runCatching {
+                    val laps = RunStore.lapsOf(getObject("/activity/${URLEncoder.encode(r.id, "UTF-8")}/intervals"))
+                    // the plan is only needed for its target; a deleted plan means no saved target, any other failure tries this run again later
+                    val ev = if (r.eventId == null) null else IcuHttp.request(creds, "GET", "/athlete/$ath/events/${r.eventId}", okOn404 = true).takeIf { it.isNotBlank() }?.let { JSONObject(it) }
+                    r.id to RunStore.Laps(laps, SubtTarget.score(r.name, ev?.optString("name"), ev?.optJSONObject("workout_doc"), laps, r.ftp, r.maxHr, r.lthr), now)
+                }.getOrNull()
+            } }.mapNotNull { it.get() }.toMap()
+        } finally { pool.shutdown() }
     }
 
     data class SubtScan(val reps: List<SubtRep>, val scanned: Set<String>)
@@ -1097,9 +1118,9 @@ class IcuApi(private val creds: Credentials) {
     }
 
     /** Every calendar event (workouts, notes, races) for [start]..[end], raw (read only; the calendar). */
-    fun fetchEventsRaw(start: LocalDate, end: LocalDate): List<JSONObject> {
+    fun fetchEventsRaw(start: LocalDate, end: LocalDate, /** Adds the targets in watts / bpm (only for showing: never written back). */ resolve: Boolean = false): List<JSONObject> {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
-        return getArray("/athlete/$ath/events", mapOf("oldest" to start.toString(), "newest" to end.plusDays(1).toString())).objects()
+        return getArray("/athlete/$ath/events", mapOf("oldest" to start.toString(), "newest" to end.plusDays(1).toString()) + (if (resolve) mapOf("resolve" to "true") else emptyMap())).objects()
             .filter { it.optString("start_date_local").take(10) in start.toString()..end.toString() && it.optLong("id") !in BuildPending.hidden }
     }
 
@@ -1275,6 +1296,7 @@ class IcuApi(private val creds: Credentials) {
                 plannedSeconds = (e.optNum("moving_time") ?: 0.0).toInt(),
                 plannedDistanceM = (e.optNum("distance") ?: e.optNum("distance_target"))?.takeIf { it > 0 },
                 manual = done?.optString("source") == "MANUAL",
+                stepTargets = if (done == null && e.optString("type").contains("Run", true)) ExpDist.encode(ExpDist.targets(e.optJSONObject("workout_doc"))) else null,
                 doneName = done?.optString("name")?.trim()?.takeIf { it.isNotBlank() && !done.isNull("name") && it != e.optString("name").trim() },
             )
         }

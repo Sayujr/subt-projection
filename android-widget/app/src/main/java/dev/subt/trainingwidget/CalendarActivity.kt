@@ -138,7 +138,10 @@ class CalendarActivity : Activity() {
                 val well = if (from.isAfter(today)) emptyList() else runCatching { api.fetchWellnessRange(from, minOf(to, today)) }.getOrDefault(emptyList())
                 val sum = if (from.isAfter(today)) emptyList() else runCatching { api.fetchSummaryWeeks(from, minOf(to, today)) }.getOrDefault(emptyList())
                 val filled = if (acts.isEmpty()) acts else runCatching { api.fillHidden(ev, acts, from, minOf(to, today), GymStore.hevyCached(applicationContext)) }.getOrDefault(acts)
-                CalData.build(mondays, ev, filled, well, sum)
+                // the planned runs' targets in watts / bpm, read apart so the events themselves stay as they are
+                val targets = if (to.isBefore(today)) emptyMap() else runCatching { api.fetchEventsRaw(maxOf(from, today), to, resolve = true) }.getOrDefault(emptyList())
+                    .filter { it.optString("type").contains("Run", true) }.mapNotNull { o -> ExpDist.encode(ExpDist.targets(o.optJSONObject("workout_doc")))?.let { o.optLong("id") to it } }.toMap()
+                CalData.withTargets(CalData.build(mondays, ev, filled, well, sum), targets)
             }
             runOnUiThread {
                 loading = false
@@ -255,6 +258,17 @@ class CalendarActivity : Activity() {
 
     private val zoneColors = intArrayOf(0xFF8A94A6.toInt(), 0xFF4EA1FF.toInt(), 0xFF3DD68C.toInt(), 0xFFFFC53D.toInt(), 0xFFF5A04A.toInt(), 0xFFFF7A7A.toInt(), 0xFFB07CFF.toInt(), 0xFF2FB5A5.toInt())
 
+    /** "~6.4 mi" on a planned run's tile; null without an estimate. */
+    private fun estimate(it: CalData.Item): ExpDist.Result? = if (it.done || !it.isRun) null else RunStore.expected(this, it.toWorkout())
+
+    /** What is still to run this week, when at least one run's distance is an estimate. */
+    private fun toRun(w: CalData.Week): String? {
+        val runs = w.days.flatMap { d -> d.items.filter { it.isRun && !it.done && !it.date.isBefore(LocalDate.now()) } }
+        val est = runs.map { it.distanceM?.takeIf { m -> m > 0 } to estimate(it) }
+        if (est.none { it.first == null && it.second != null }) return null
+        return ExpDist.total(est.sumOf { it.first ?: it.second?.metres ?: 0.0 })
+    }
+
     private fun weekCard(w: CalData.Week) {
         val c = ui.card(col)
         val s = w.sum
@@ -271,6 +285,7 @@ class CalendarActivity : Activity() {
         if (s?.fitness != null && s.fatigue != null && s.formPts != null)
             l2 += "Fitness ${s.fitness.roundToInt()} · Fatigue ${s.fatigue.roundToInt()} · Form ${FormCalc.fmt(FormCalc.shown(s.fitness, s.fatigue, s.formPts))}"
         if (l2.isNotEmpty()) ui.text(c, l2.joinToString(" · "), 13f, GymColors.DIM, top = 2)
+        toRun(w)?.let { ui.text(c, it, 13f, GymColors.DIM, top = 2) }
         val z = s?.zones.orEmpty()
         if (z.sum() > 0) {
             val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -383,7 +398,7 @@ class CalendarActivity : Activity() {
         }
         t.addView(tv((if (it.done) "✓ " else "") + it.name, 13f, GymColors.TEXT, bold = true, lines = 2))
         val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
-        val sub = listOfNotNull(Fmt.durSec(it.seconds).takeIf { _ -> it.seconds > 0 }, it.distanceM?.takeIf { m -> m > 0 && it.done }?.let { m -> "${miles(m)} mi" }, it.load?.let { l -> "$l" })
+        val sub = listOfNotNull(Fmt.durSec(it.seconds).takeIf { _ -> it.seconds > 0 }, it.distanceM?.takeIf { m -> m > 0 && it.done }?.let { m -> "${miles(m)} mi" } ?: estimate(it)?.let { e -> ExpDist.mi(e.metres) }, it.load?.let { l -> "$l" })
         r.addView(tv(sub.joinToString(" · "), 11.5f, GymColors.DIM), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         if (!it.done) {
             val plan = runCatching { WorkoutDetail.flattenPlan(it.doc, ftp) }.getOrDefault(emptyList())
@@ -402,7 +417,7 @@ class CalendarActivity : Activity() {
 
     private fun tile(it: CalData.Item, ids: MutableList<String>): View {
         val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = box(!it.done) }
-        val head = tv(listOfNotNull(Fmt.durSec(it.seconds).takeIf { _ -> it.seconds > 0 }, it.distanceM?.takeIf { m -> m > 0 && it.done }?.let { m -> "${miles(m)} mi" })
+        val head = tv(listOfNotNull(Fmt.durSec(it.seconds).takeIf { _ -> it.seconds > 0 }, it.distanceM?.takeIf { m -> m > 0 && it.done }?.let { m -> "${miles(m)} mi" } ?: estimate(it)?.let { e -> ExpDist.mi(e.metres) })
             .joinToString(" · ").ifEmpty { it.type }, 14f, if (it.done) GymColors.GOOD else GymColors.TEXT, bold = true).apply {
             gravity = Gravity.CENTER; setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4))
             if (it.done) background = GradientDrawable().apply { cornerRadii = FloatArray(8) { i -> if (i < 4) ui.dp(10).toFloat() else 0f }; setColor(0xFF11422A.toInt()) }
@@ -502,6 +517,7 @@ class CalendarActivity : Activity() {
                     if (p.kind == WorkoutDetail.Kind.WORK) GymColors.TEXT else GymColors.DIM).apply { setPadding(0, ui.dp(3), 0, 0) })
             }
         }
+        estimate(it)?.let { e -> runCatching { ExpDistUi.block(this, box, e) } }
         it.description?.takeIf { d -> d.isNotBlank() }?.let { d -> box.addView(tv(d, 12.5f, GymColors.FAINT, lines = 12).apply { setPadding(0, ui.dp(8), 0, 0) }) }
         val sc = ScrollView(this).apply { addView(box) }
         val dlg = AlertDialog.Builder(this).setTitle(it.name).setView(sc).setNegativeButton("Close", null).create()

@@ -142,7 +142,7 @@ object RouteNearStay {
         val kind = when (pk.kind) { RouteFinder.Kind.LOOP -> "Loop"; else -> "Out & back" }
         val acc = if (pk.access.mode == RouteFinder.Mode.WALK || pk.access.mode == RouteFinder.Mode.DRIVE) " · " + RouteEngine.accessText(pk.access).lowercase() + " to the start" else ""
         ui.text(c, "$kind · ${RouteProfile.miKm(if (o.speed != null) pk.totalM else x.totalM)} in all$acc", Ui.BODY_S, GymColors.DIM, top = 2)
-        RouteSplitUi.small(ui, c, pk, o.speed != null)
+        RouteSplitUi.small(ui, c, pk, o.speed != null, o.input)
         RouteSafetyUi.small(ui, c, pk, o)
         // photos along the way, once they're here (no row and no empty boxes without them)
         val ph = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }

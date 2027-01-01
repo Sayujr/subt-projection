@@ -105,7 +105,9 @@ object RouteInputs {
         val endMs = w?.end?.let { it * 1000 } ?: (startMs + runMin * 60_000L)
         val cloud = plan?.hours.orEmpty().mapNotNull { h -> h.cloud?.let { h.t to it } }.toMap()
         val name = if (planned) pr.name else "Easy run"
-        return RouteEngine.Input(place.key, place.label, from, stay, exact, place.date, runMin, planned, name, startMs, endMs, w != null, cloud, nightOverride, allTimes)
+        val expected = if (!planned || runMin != pr.minutes) null else week.filter { it.date == place.date.toString() && it.type.contains("Run", true) && it.status != WorkoutStatus.DONE }.maxByOrNull { it.seconds }
+            ?.let { RunStore.expected(ctx, it) }?.takeIf { ExpDist.turnText(it) != null }
+        return RouteEngine.Input(place.key, place.label, from, stay, exact, place.date, runMin, planned, name, startMs, endMs, w != null, cloud, nightOverride, allTimes, expected)
     }
 }
 

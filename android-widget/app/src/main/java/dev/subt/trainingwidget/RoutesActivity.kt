@@ -455,7 +455,7 @@ class RoutesActivity : Activity() {
         ui.text(c, acc, 14f, RouteColors.WATER, bold = true, top = 4)
         val f = flow(c)
         for ((t, color) in RouteEngine.tags(pk, o)) f.addView(FlowRow.tag(this, t, color))
-        RouteSplitUi.small(ui, c, pk, o.speed != null)
+        RouteSplitUi.small(ui, c, pk, o.speed != null, o.input)
         RouteSafetyUi.small(ui, c, pk, o, inc)
         val b = flow(c, 10)
         b.addView(FlowRow.tag(this, "Map & shade ›", GymColors.LINK) { detail = pk.id; render(); scroll.scrollTo(0, 0) })
@@ -486,7 +486,7 @@ class RoutesActivity : Activity() {
         ui.addView(col, mf, top = 0)
         ui.text(col, "Two fingers zoom · double tap: whole route · " + (if (pk.access.mode == RouteFinder.Mode.DOOR) "" else "dashed: getting there · ") +
             "green: the path · dark green: trees" + (if (pk.crossings.isNotEmpty()) " · red □: road crossing" else "") + (if (SafeAreas.near(o.avoid.areas, pk.bbox).isNotEmpty()) " · red area: avoid" else ""), 12f, GymColors.DIM, top = 6)
-        if (o.speed != null) RouteSplitUi.card(ui, col, pk, o.input.runMin)
+        if (o.speed != null) RouteSplitUi.card(ui, col, pk, o.input.runMin, o.input)
         RouteSafetyUi.card(ui, col, pk, o, inc)
 
         // for the planned run
@@ -556,7 +556,7 @@ class RoutesActivity : Activity() {
         val f = flow(m)
         val mins = (listOf(o.input.runMin) + listOf(30, 40, 45, 60, 75, 90)).distinct().sorted().filter { it in 20..150 }
         for (mm in mins) {
-            val t = RouteEngine.fitText(pk, mm, o.speed) ?: continue
+            val t = RouteEngine.fitText(pk, mm, if (mm == o.input.runMin) o.speed else RoutePace.speed(this)?.first ?: o.speed) ?: continue
             f.addView(FlowRow.tag(this, t, if (mm == o.input.runMin) GymColors.GOOD else GymColors.LINK) { if (mm != o.input.runMin) { runMin = mm; compute() } })
         }
         if (o.speed == null) ui.text(m, "Turn distances need your easy pace (from recent easy runs in intervals.icu).", 12.5f, GymColors.WARN, top = 4)

@@ -633,7 +633,7 @@ object TravelHome {
         val plan = runCatching { RunWindows.plans(a, today, 1, travelHours = true).getOrNull(0) }.getOrNull()
         val win = plan?.window?.let { Weather.range(it, zone) }
         val second = plan?.takeIf { it.second != null }?.secondWindow?.let { Weather.range(it, zone) }
-        val rows = FocusToday.rows(shown, win, second, { WidgetRenderer.meta(it) }) { it.activityId != null || DayRemove.removable(it) }
+        val rows = FocusToday.rows(shown, win, second, { WidgetRenderer.meta(it) + ExpDistUi.suffix(a, it) }) { it.activityId != null || DayRemove.removable(it) }
         if (rows.isEmpty()) panelText(a, panel, FocusToday.nothing(win), 15.5f, GymColors.DIM, bold = true).setOnClickListener { RunWindowActivity.open(a, today) }
         rows.forEachIndexed { i, r ->
             val w = shown[i]

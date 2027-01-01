@@ -866,7 +866,7 @@ class MainActivity : Activity() {
         zr: List<Zones.Run>, start: LocalDate, end: LocalDate, wDp: Int,
     ) {
         val today0 = LocalDate.now()
-        val agg = WeekMetrics.aggregate(metric, items, zr, start, end, today0)
+        val agg = WeekMetrics.aggregate(metric, items, zr, start, end, today0) { RunStore.expected(this, it)?.metres }
         val dim = 0xFF9AA3B2.toInt(); val txt = 0xFFF2F4F8.toInt(); val up = 0xFF3DD68C.toInt()
         val sb = android.text.SpannableStringBuilder()
         fun add(t: String, color: Int) { val s0 = sb.length; sb.append(t); sb.setSpan(android.text.style.ForegroundColorSpan(color), s0, sb.length, 0) }
@@ -884,6 +884,12 @@ class MainActivity : Activity() {
         list.addView(TextView(this).apply {
             text = sb; setTextColor(dim); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); setPadding(dp(4), dp(2), dp(4), 0)
         })
+        // planned runs whose event has no distance: the bars show the estimate, and say so
+        if (metric == WeekMetrics.Metric.DIST && items.any { it.date >= today0.toString() && RunStore.expected(this, it) != null }) agg.todo.sum().takeIf { it > 0 }?.let { m ->
+            list.addView(TextView(this).apply {
+                text = ExpDist.total(m); setTextColor(dim); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); setPadding(dp(4), dp(1), dp(4), 0)
+            })
+        }
         val widthPx = dp(wDp - 8).coerceAtLeast(dp(200))
         val bmp = Charts.metricBars(agg, metric, agg.anyZoned, today0, widthPx, dp(170), resources.displayMetrics.density, Prefs.planTolerance(this))
         val nDays = (ChronoUnit.DAYS.between(start, end) + 1).toInt()
@@ -1081,6 +1087,9 @@ class MainActivity : Activity() {
             })
             if (total > 0) for (k in 4 downTo 0) details.addView(
                 BandViews.statRow(this, MIX_NAMES[k], t.mixSec[k], t.mixSec[k] / total * 100, t.mixM[k], decimals = 1, pctColor = MIX_COLORS[k]))
+            if (monday == Goals.monday(LocalDate.now())) WeekMetrics.subtBySunday(Prefs.snapshot(this)?.week.orEmpty(), t.mixSec[Zones.MIX_SUBT], total, LocalDate.now())?.let { (sub, pct) ->
+                details.addView(BandViews.statRow(this, "SubT by Sunday, as planned", sub, pct, 0.0, decimals = 1, pctColor = MIX_COLORS[Zones.MIX_SUBT]).also { r -> (r.getChildAt(3) as? TextView)?.text = "" })
+            }
         }
         // a quick tap picks the week (as before); hold and slide reads each week
         Scrubber.attach(iv, hold = true, onTap = { x, _ ->

@@ -82,6 +82,8 @@ object GoalsStore {
 object GoalsData {
     private const val DAYS = "goals_days.json"
     private const val ZONES = "goals_zones.json"
+    /** Counted by other rules than this: read again. 2: SubT by each workout's own target. */
+    private const val ZONES_V = 2
     private const val BEDS = "goals_beds.json"
 
     // ---- caches
@@ -92,7 +94,7 @@ object GoalsData {
         if (!f.exists()) return emptyMap()
         val m = runCatching {
             val o = JSONObject(f.readText())
-            if (o.optInt("lt1") != Prefs.lt1(ctx)) return@runCatching emptyMap<String, Goals.Zone>()   // another LT1: worked out again
+            if (o.optInt("v") != ZONES_V || o.optInt("lt1") != Prefs.lt1(ctx)) return@runCatching emptyMap<String, Goals.Zone>()   // another LT1: worked out again
             val r = o.getJSONObject("r")
             r.keys().asSequence().associateWith { id -> r.getJSONArray(id).let { a -> Goals.Zone(a.getString(0), a.getDouble(1), a.getDouble(2), a.getDouble(3), a.getDouble(4)) } }
         }.getOrDefault(emptyMap())
@@ -101,7 +103,7 @@ object GoalsData {
     }
     fun saveZones(ctx: Context, m: Map<String, Goals.Zone>) {
         val r = JSONObject(); m.forEach { (id, z) -> r.put(id, JSONArray().put(z.date).put(z.subt).put(z.easy).put(z.lt1).put(z.run)) }
-        runCatching { File(ctx.filesDir, ZONES).writeText(JSONObject().put("lt1", Prefs.lt1(ctx)).put("r", r).toString()) }
+        runCatching { File(ctx.filesDir, ZONES).writeText(JSONObject().put("v", ZONES_V).put("lt1", Prefs.lt1(ctx)).put("r", r).toString()) }
         zoneMem = null
     }
 

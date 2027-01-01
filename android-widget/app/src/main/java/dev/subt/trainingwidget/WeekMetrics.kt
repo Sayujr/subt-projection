@@ -66,17 +66,29 @@ object WeekMetrics {
         return out
     }
 
+    /**
+     * SubT seconds and share of running time the week ends with when the rest of the plan is run: what is done ([subt] of [total]) and the
+     * runs still planned from [today] on. null when no SubT is left in the plan.
+     */
+    fun subtBySunday(week: List<Workout>, subt: Double, total: Double, today: LocalDate): Pair<Double, Double>? {
+        val left = week.filter { isRun(it) && it.status != WorkoutStatus.DONE && it.date >= today.toString() }
+        val add = left.filter { SubtWorkouts.isSubtWorkout(it.name) }.sumOf { TravelPlan.subtMinutes(it.name) } * 60.0
+        val all = total + left.sumOf { it.seconds }
+        return if (add <= 0 || all <= 0) null else (subt + add) to (subt + add) / all * 100
+    }
+
     /** Planned amount of [w], or null when unknown (distance of a run whose event has no distance). */
-    internal fun plannedOf(metric: Metric, w: Workout): Double? = when (metric) {
+    internal fun plannedOf(metric: Metric, w: Workout, est: (Workout) -> Double? = { null }): Double? = when (metric) {
         Metric.TIME -> if (!isRun(w)) 0.0 else (if (w.status == WorkoutStatus.DONE) w.plannedSeconds else w.seconds).toDouble()
         Metric.DIST -> when {
             !isRun(w) -> 0.0
             w.status == WorkoutStatus.DONE -> if (w.eventId == null) 0.0 else w.plannedDistanceM?.takeIf { it > 0 }
-            else -> (w.plannedDistanceM ?: w.distanceM).takeIf { it > 0 }
+            // intervals.icu's own distance, else the estimate from the steps' targets
+            else -> (w.plannedDistanceM ?: w.distanceM).takeIf { it > 0 } ?: est(w)
         }
     }
 
-    fun aggregate(metric: Metric, items: List<Workout>, runs: List<Zones.Run>, start: LocalDate, end: LocalDate, today: LocalDate): Agg {
+    fun aggregate(metric: Metric, items: List<Workout>, runs: List<Zones.Run>, start: LocalDate, end: LocalDate, today: LocalDate, est: (Workout) -> Double? = { null }): Agg {
         val nDays = (ChronoUnit.DAYS.between(start, end) + 1).toInt().coerceAtLeast(1)
         val daily = nDays <= 35
         val starts: List<LocalDate> = if (daily) {
@@ -106,7 +118,7 @@ object WeekMetrics {
         for (w in items) {
             val i = idx(w.date)
             if (i < 0) continue
-            val plan = plannedOf(metric, w)
+            val plan = plannedOf(metric, w, est)
             if (plan == null) known[i] = false
             if (w.status == WorkoutStatus.DONE) {
                 val run = w.activityId?.let { byId[it] }

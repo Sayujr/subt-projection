@@ -1,6 +1,6 @@
 # Queued feedback (not built yet)
 
-## Next build (approved, not started)
+## Next build (approved 1 Jan, in progress)
 Mockups always show the real screen as it is now next to the same screen with the change.
 1. Expected distance on Today's run line ("· ~6.4 mi (10.2 km)"). Each step's intervals.icu target → the runner's own median speed at that power (or heart rate, for HR steps) over the last 6 weeks → added up. No number when there's too little running near a target. Tap: a sheet with each step's speed and distance.
 2. Routes: on days with work steps, size the route and the "turn at" line from that sum, plus where in the session the turn falls ("Just after rep 3").
@@ -20,10 +20,10 @@ Mockups always show the real screen as it is now next to the same screen with th
     - Finished months are saved on the phone; the first load reads old laps once.
     - Share as a picture.
 12. Report notice at 20:00 on the last day of the month, then 09:30 each day from the 1st to the 5th about the month just ended, in place of the recap on the 1st. It stops for that month once the notice is tapped or that report is opened. Each day leads with a different finding. One notice also covers a quarter, half or year end. Respects quiet hours and the existing switch. In-app bar "<Month> report is ready · Open", same stop rule. Until the 5th, Reports opens on the month just ended; from the 6th, on the current month. The report refreshes overnight so the last evening counts.
-13. (Mocked, waiting for a yes) Calendar: expected distance on planned run tiles and "To run ~N mi (N km), estimated" on the week card; the steps and speeds in the planned sheet. A standing rest with no target counts as zero distance (also for 1).
-14. (Mocked, waiting for a yes) Report area pages: Food and weight (logged and guessed days drawn differently, goals by day, average against target, weight with its range), Goals and streaks (days reached, four-part day rings, streak timeline, month grid, load-balance weeks from Streaks), Hikes and travel (town-level map, trip by day, home against trip, walked by month; trip cards only when there was a trip).
+13. Calendar: expected distance on planned run tiles and "To run ~N mi (N km), estimated" on the week card; the steps and speeds in the planned sheet. A standing rest with no target counts as zero distance (also for 1).
+14. Report area pages: Food and weight (logged and guessed days drawn differently, goals by day, average against target, weight with its range), Goals and streaks (days reached, four-part day rings, streak timeline, month grid, load-balance weeks from Streaks), Hikes and travel (town-level map, trip by day, home against trip, walked by month; trip cards only when there was a trip).
 
-Order: 1-7, then 10, 8, 9, then 11-12. All of it ships in one build (decided 1 Jan).
+Order: 1-7 and 13, then 10, 8, 9, then 11, 12, 14. All of it ships in one build (decided 1 Jan).
 
 ## Load-balance streak card: week at risk + how to salvage
 - Under "5 weeks · 0 months", add a status line for the current week: **On track** (green) · **At risk** (amber) · **Lost** (red).

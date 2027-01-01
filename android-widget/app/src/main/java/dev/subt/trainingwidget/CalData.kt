@@ -14,10 +14,12 @@ object CalData {
         val date: LocalDate, val name: String, val type: String, val done: Boolean, val seconds: Int, val load: Int?, val distanceM: Double?,
         val eventId: Long?, val activityId: String?, val compliance: Double?, val doc: JSONObject?, val description: String?,
         val startLocal: String?, val avgHr: Double?, val avgW: Double?, val speed: Double?, val rpe: Int?,
+        /** A planned run's steps with their targets in watts / bpm ([ExpDist.encode]); [doc] stays as the event has it, as it is what gets copied. */
+        val targets: String? = null,
     ) {
         val isRun get() = type.contains("Run", ignoreCase = true)
         fun toWorkout() = Workout(name, type, seconds, load ?: 0, distanceM ?: 0.0, if (done) WorkoutStatus.DONE else WorkoutStatus.PLANNED, date.toString(),
-            plannedLoad = if (done) 0 else load ?: 0, activityId = activityId, eventId = eventId, startLocal = startLocal, plannedSeconds = if (done) 0 else seconds)
+            plannedLoad = if (done) 0 else load ?: 0, activityId = activityId, eventId = eventId, startLocal = startLocal, plannedSeconds = if (done) 0 else seconds, stepTargets = targets)
     }
 
     data class Note(val date: LocalDate, val name: String, val text: String, val eventId: Long?)
@@ -100,6 +102,10 @@ object CalData {
         return WeekSum(monday, (o.num("time") ?: o.num("moving_time"))?.toInt(), o.num("training_load")?.toInt(), o.num("rampRate"), o.num("distance"),
             o.num("fitness"), o.num("fatigue"), o.num("form"), z, o.num("total_elevation_gain"), o.num("calories"))
     }
+
+    /** Puts the [targets] (event id → [ExpDist.encode]) on the planned runs. */
+    fun withTargets(weeks: List<Week>, targets: Map<Long, String>): List<Week> = if (targets.isEmpty()) weeks else weeks.map { w -> w.copy(days = w.days.map { d ->
+        d.copy(items = d.items.map { i -> if (i.done || !i.isRun) i else targets[i.eventId]?.let { t -> i.copy(targets = t) } ?: i }) }) }
 
     /** Builds the weeks [mondays] from raw intervals.icu data. A planned event paired to a done activity shows once, as done. */
     fun build(mondays: List<LocalDate>, events: List<JSONObject>, acts: List<JSONObject>, wellness: List<JSONObject>, summary: List<JSONObject>): List<Week> {

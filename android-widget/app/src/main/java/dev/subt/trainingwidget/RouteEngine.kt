@@ -24,6 +24,8 @@ object RouteEngine {
         val nightOverride: Boolean?,
         /** "All times" (the travel default): ranked on day and night together, each pick tagged with when it is best. */
         val allTimes: Boolean = false,
+        /** On a day with reps: the session's expected distance from its steps, which sizes the route in place of the easy pace. */
+        val expected: ExpDist.Result? = null,
     )
 
     class Output(
@@ -124,7 +126,7 @@ object RouteEngine {
      */
     fun run(ctx: Context, input: Input, allowNet: Boolean = true, onPicks: ((Output) -> Unit)? = null): Output {
         val pace = RoutePace.speed(ctx)
-        val speed = pace?.first
+        val speed = input.expected?.takeIf { input.runMin > 0 }?.let { it.metres / (input.runMin * 60.0) } ?: pace?.first
         val limits = RouteStore.limits(ctx, input.date)
         val (data, radius) = area(ctx, input.stay, limits, speed, allowNet) ?: throw IllegalStateException("No map data cached for this place yet")
         val dayStart = input.date.atStartOfDay(zone).toInstant().toEpochMilli()
@@ -164,7 +166,7 @@ object RouteEngine {
         }
         fun output(r: Triple<RouteFinder.Ranked<RouteFinder.Pick>, RouteFinder.Ranked<RouteFinder.Pick>, Map<String, List<String>>>, popKnown: Boolean, orsUsed: Boolean, partial: Boolean) =
             Output(input, r.first.picks, r.first.excluded, r.second.picks, r.second.excluded, night, autoNight, cloud?.roundToInt(), note,
-                speed, pace?.second, popKnown, orsUsed, radius, partial, r.third, data, model, dayStart, rise, set,
+                speed, if (input.expected != null) "your speed at each step's target, last 6 weeks" else pace?.second, popKnown, orsUsed, radius, partial, r.third, data, model, dayStart, rise, set,
                 short.filter { !dark || RouteFinder.nightWhy(it.metrics(), false) == null }.sortedByDescending { it.availM }, dark, avoid)
 
         // first pass: trees and woods only, at the planned start
@@ -305,6 +307,9 @@ object RouteEngine {
         p.reps == 1 -> "Once out and back · turn at ${RGeo.miKm(p.outM)}"
         else -> "${p.reps} times out and back · turn at ${RGeo.miKm(p.outM)}"
     }
+
+    /** "Just after rep 3 of 6": where the turn falls in a session with reps, for a route that goes once out and back. */
+    fun turnWhere(p: RouteFinder.Pick, input: Input): String? = if (p.kind == RouteFinder.Kind.LOOP || p.reps != 1 || p.tooShort) null else input.expected?.let { ExpDist.turnText(it) }
 
     fun nicePct(p: RouteFinder.Pick): Int = (p.niceFrac * 100).roundToInt()
 
