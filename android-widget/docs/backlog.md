@@ -8,8 +8,7 @@ Shown as part of the same question, confirm before building:
 2. Today: "Updating…" is drawn over the steps bar; move it so they don't overlap.
 
 Mocked up, waiting for a yes:
-3. Report month wheel: switch "Best day" / "Goal or plan". Best day keeps today's brightness. Goal or plan: full brightness only once the goal is reached; planned run load not done is a yellow dashed outline. A small key with the scale for each ring.
-4. Report balance: real numbers in place of a bare %, with both the plan (or goal) and the best month of the last 12 shown; switch Spider / Bars; the period before stays as a choice.
+3. and 4. Report wheel and balance: one rule for both, in place of separate rules per chart. One switch at the top of the report, "Compare everything with": Plan or goal / Best / the period before. Waiting for a choice: option 1, colour fills to a white line (reaches it = done; recommended), or option 2, brightness (full colour = done) with tiles for the balance.
 5. Report SubT charts: swipe sideways to older months and years, with year labels.
 6. Report "How far from target": months whose workouts had heart rate targets get their own bpm strip under the watts one (left out today).
 7. Reports: explanation lines under the charts move under the i; colour keys stay visible.
