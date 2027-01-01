@@ -51,7 +51,7 @@ class MoreMenuTest {
 
     @Test fun nothingIsLostAndNothingIsShownTwice() {
         val all = MoreMenu.Item.entries.toSet()
-        assertEquals(19, all.size)
+        assertEquals(20, all.size)
         assertEquals(all.toList(), MoreMenu.groups(emptyList()).flatMap { it.second })
         val four = MoreMenu.DEFAULT
         val shown = four + MoreMenu.groups(four).flatMap { it.second }
