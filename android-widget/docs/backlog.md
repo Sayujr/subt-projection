@@ -8,6 +8,20 @@ Mockups always show the real screen as it is now next to the same screen with th
 4. Week › Training mix: one row, "SubT by Sunday, as planned" (time and share). No warnings or notices.
 5. Week › Distance chart: fill the planned bars from 1 when the event has no distance, and add "To run ~N mi (N km), estimated". A distance from intervals.icu always wins.
 6. Race course: read the organiser's map (RunSignup's RaceJoy KML, else a Google My Maps link on the race page), heights from terrain tiles. Course map, climb graph, climb and steepest part on Race details; a Climb line and filter (Any / under 200 ft / under 500 ft) in Find a race. Warn when the plotted length doesn't match the race. Nothing found: say so and link to the page. A course the runner added always wins.
+7. Races page: fix the missing gap between "Find a race" and "Start point for drives".
+8. SubT page, Pace tab: pace and power card. Automatic, from the best race, time trial or CP test of the last 8 weeks. Switch "Pace (VDOT)" / "Power (CP)": training paces, race predictions, and the list of results used. Power side uses intervals.icu's own eFTP and run power zones. Reference only; the plan stays on watts and heart rate.
+9. Test page, opened from a card at the top of Races when a CP test or time trial is planned (`\bTT\b|time trial|CPT|CP test`). Cards in order: power to hold to raise Stryd CP; every watt (3 min to 5K); does the gain last (test day and two weeks on, as old bests leave the 90-day window); cheapest way to gain; all tests grid; two efforts in one test; folded: what a higher CP gives, past tests, how sure. CP model is an estimate fitted to the runner's own Stryd CP readings: say so, and show its error. Real races still get no power target.
+10. SubT counted from each workout's own target on that day, everywhere it is shown (Goals ring included; it is a flat 84% of CP today). Power or heart rate target, % resolved with that activity's FTP / max HR, never today's. No saved target: rep length from the name and that day's CP. Time in target uses the existing second-by-second scoring (WorkoutDetail). Past ring totals may change: say so in What's new.
+11. Reports (More > Training > Reports tile). Switch Month / Quarter / Half / Year with arrows; levels year > month > area > week > day (the day opens the existing workout page).
+    - Colours are the Goals ring colours on every chart; text stays in the normal ink.
+    - Month: In short (went well, slipped, why Fitness moved); month wheel (a slice per day: run load, steps, sleep, gym); totals with a 12-month trend; balance spider against the period before; day-by-day strips on one axis; side by side (last month / same month last year / usual); planned and done; next month's plan; calendar; bests; areas.
+    - Quarter and half: the same, plus weekly miles by run type, 12-week grid, up-or-down chart, year grid, tests and races.
+    - Areas: Running, Gym (muscle spider, sets, lifts), Body, SubT against target, Food and weight, Goals and streaks, Hikes and travel.
+    - Finished months are saved on the phone; the first load reads old laps once.
+    - Share as a picture.
+12. Report notice at 20:00 on the last day of the month, in place of the recap on the 1st; one notice also at a quarter, half or year end. Respects quiet hours and the existing switch. In-app bar "<Month> report is ready · Open" at the next open. The report refreshes overnight so the last evening counts.
+
+Order: 1-7, then 10, 8, 9, then 11-12. Items 1-10 ship first; 11-12 in the build after, so each can be checked.
 
 ## Load-balance streak card: week at risk + how to salvage
 - Under "5 weeks · 0 months", add a status line for the current week: **On track** (green) · **At risk** (amber) · **Lost** (red).
