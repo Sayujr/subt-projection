@@ -1,5 +1,14 @@
 # Queued feedback (not built yet)
 
+## Next build (approved, not started)
+Mockups always show the real screen as it is now next to the same screen with the change.
+1. Expected distance on Today's run line ("· ~6.4 mi (10.2 km)"). Each step's intervals.icu target → the runner's own median speed at that power (or heart rate, for HR steps) over the last 6 weeks → added up. No number when there's too little running near a target. Tap: a sheet with each step's speed and distance.
+2. Routes: on days with work steps, size the route and the "turn at" line from that sum, plus where in the session the turn falls ("Just after rep 3").
+3. Treadmill: no page of its own; the sheet in 1 shows the speeds, with "go by watts".
+4. Week › Training mix: one row, "SubT by Sunday, as planned" (time and share). No warnings or notices.
+5. Week › Distance chart: fill the planned bars from 1 when the event has no distance, and add "To run ~N mi (N km), estimated". A distance from intervals.icu always wins.
+6. Race course: read the organiser's map (RunSignup's RaceJoy KML, else a Google My Maps link on the race page), heights from terrain tiles. Course map, climb graph, climb and steepest part on Race details; a Climb line and filter (Any / under 200 ft / under 500 ft) in Find a race. Warn when the plotted length doesn't match the race. Nothing found: say so and link to the page. A course the runner added always wins.
+
 ## Load-balance streak card: week at risk + how to salvage
 - Under "5 weeks · 0 months", add a status line for the current week: **On track** (green) · **At risk** (amber) · **Lost** (red).
 - Judge it by projecting the rest of the week with the remaining planned workouts (same projection as the Fitness page) and running the week's streak rules on the result: average Form in the grey zone (−10..+5), average Fatigue ≥ fatigueMin × Fitness, Fitness at exit ≥ (1 − band) × peak, and exit Form in the grey zone.
