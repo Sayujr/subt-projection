@@ -103,6 +103,7 @@ object Notifier {
         tab.startsWith("TRAVEL:") -> TravelActivity.intent(ctx, tab.removePrefix("TRAVEL:"))
         tab == BackupAuto.TAB -> BackupActivity.saveIntent(ctx)
         tab.startsWith("WIDGETS") -> WidgetsActivity.intent(ctx, tab.substringAfter(":", "").ifBlank { null })
+        tab.startsWith(ReportData.TAB + ":") -> ReportActivity.intent(ctx, runCatching { Report.Span(Report.Kind.MONTH, LocalDate.parse(tab.substringAfter(":"))) }.getOrNull())
         tab == "STEPS" -> Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "STREAKS").putExtra(MainActivity.EXTRA_SCROLL, MainActivity.SCROLL_STEPS)
         else -> Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, tab)
     }

@@ -226,6 +226,9 @@
         <activity
             android:name=".YearsActivity"
             android:exported="false" />
+        <activity
+            android:name=".ReportActivity"
+            android:exported="false" />
 
         <activity
             android:name=".WidgetsActivity"

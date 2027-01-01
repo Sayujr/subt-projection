@@ -129,6 +129,7 @@ object BackupStores {
         "notify_queue" to "notifications waiting or sent",
         "notify_log" to "the last 30 notifications this phone showed",
         "widget_nudge" to "add-a-widget reminders already sent on this phone",
+        "reports" to "which month's report you last opened on this phone",
         "run_store" to "when the copies of your runs were last read on this phone",
         "refresh_state" to "refresh times and job versions on this phone",
         "steps" to "daily steps, read again from intervals.icu, and a choice for today only",

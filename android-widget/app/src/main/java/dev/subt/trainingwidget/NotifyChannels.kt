@@ -57,7 +57,7 @@ object NotifyChannels {
         Channel(NAV_ALERT, "Navigation alerts", IMP_DEFAULT, "Turn, off route or turnaround when the voice can't speak over your book"),
         Channel(RECOVERY, "Recovery & daily checks", IMP_LOW, "Morning check · steps week at risk · food check"),
         Channel(CHANGES, "Changes & data fixes", IMP_LOW, "Numbers differ · notices of the app's own changes (Undo)"),
-        Channel(REPORTS, "Reports & insights", IMP_LOW, "Long-run report · eFTP high · Stryd CP · weekly streak · wins · monthly recap · mechanics report · last week's food · backup reminders"),
+        Channel(REPORTS, "Reports & insights", IMP_LOW, "Long-run report · eFTP high · Stryd CP · weekly streak · wins · your report · mechanics report · last week's food · backup reminders"),
         Channel(MOTIVATION, "Motivation", IMP_LOW, "Why it matters · lift progress · missed-day recovery · usual gym time"),
         Channel(TRAVEL, "Travel", IMP_LOW, "Plan for tomorrow · long run due · steps to 20k · home again · up next · Friday hikes"),
         Channel(APP, "App", IMP_LOW, "Update ready · add-a-widget reminders"),

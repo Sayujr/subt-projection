@@ -48,6 +48,8 @@ object TestData {
     const val LATER = 14L
     private val mem = java.util.concurrent.ConcurrentHashMap<String, Set>()
     private fun key(p: Plan, cp: Double) = "${p.date}|${p.name}|$cp|${LocalDate.now()}"
+    /** For tests: a set that was worked out elsewhere. */
+    internal fun keep(s: Set) { mem[key(s.plan, s.cpNow)] = s }
     fun cached(ctx: Context, p: Plan): Set? = cpNow(RunStore.acts(ctx).values)?.let { mem[key(p, it)] }
 
     internal fun spec(end: LocalDate) = "r.${end.minusDays(89)}.$end"

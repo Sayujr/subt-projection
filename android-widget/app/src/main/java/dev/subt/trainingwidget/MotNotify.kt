@@ -150,19 +150,6 @@ object MotNotify {
             }
         }
 
-        // Monthly recap on the 1st
-        if (todayD.dayOfMonth == 1 && due("mot_recap", 12)) {
-            val prev = todayD.minusMonths(1)
-            val inPrev = { d: String -> d.startsWith(prev.toString().substring(0, 7)) }
-            val s0 = Prefs.snapshot(ctx)
-            val runs = (s0?.runs.orEmpty()).count { inPrev(it.date) }
-            val gym = GymPlan.doneDates(b).count { inPrev(it.toString()) }
-            val load = (s0?.days.orEmpty()).filter { inPrev(it.date) }.sumOf { it.load ?: 0.0 }.toInt()
-            val month = prev.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
-            val held = Streaks.compute(ctx)?.months?.firstOrNull { it.month.year == prev.year && it.month.month == prev.month }?.passed
-            Notifier.once(ctx, "mot_recap", today) { Notifier.post(ctx, Notifier.DAILY, 88, "$month recap", Motivation.recap(month, runs, gym, load, held), "STREAKS") }
-        }
-
         // The morning after a missed gym day
         if (due("mot_missed", 8)) {
             val y = todayD.minusDays(1)
@@ -190,6 +177,7 @@ object NotifyExtras {
         runCatching { LoadPickNotify.check(ctx) }.onFailure { DebugLog.error("load chooser reminder failed", it) }
         runCatching { GymNotify.check(ctx) }.onFailure { DebugLog.error("gym notifications failed", it) }
         runCatching { MotNotify.check(ctx) }.onFailure { DebugLog.error("motivation notifications failed", it) }
+        runCatching { ReportData.notice(ctx) }.onFailure { DebugLog.error("report notice failed", it) }
         runCatching { BikeDrop.check(ctx) }.onFailure { ErrText.log("bike check failed", it) }
     }
 }

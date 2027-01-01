@@ -1,6 +1,6 @@
 # Queued feedback (not built yet)
 
-## Next build (approved 1 Jan, in progress)
+## Next build (approved 1 Jan, built, in 1.388)
 Mockups always show the real screen as it is now next to the same screen with the change.
 1. Expected distance on Today's run line ("· ~6.4 mi (10.2 km)"). Each step's intervals.icu target → the runner's own median speed at that power (or heart rate, for HR steps) over the last 6 weeks → added up. No number when there's too little running near a target. Tap: a sheet with each step's speed and distance.
 2. Routes: on days with work steps, size the route and the "turn at" line from that sum, plus where in the session the turn falls ("Just after rep 3").

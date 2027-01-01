@@ -25,7 +25,7 @@ object MoreMenu {
     /** In the order shown. The names are saved: don't rename them. */
     enum class Item(val group: Group, val icon: String, val label: String) {
         GOALS(Group.TRAINING, "◎", "Goals"), SUBT(Group.TRAINING, "⏱", "SubT"), POWER(Group.TRAINING, "ϟ", "Power"), RACE(Group.TRAINING, "⚑", "Race"),
-        TRENDS(Group.TRAINING, "📈", "Trends"), MECHANICS(Group.TRAINING, "◔", "Mechanics"), STREAKS(Group.TRAINING, "✦", "Streaks"), YEARS(Group.TRAINING, "▤", "Years"),
+        TRENDS(Group.TRAINING, "📈", "Trends"), MECHANICS(Group.TRAINING, "◔", "Mechanics"), STREAKS(Group.TRAINING, "✦", "Streaks"), YEARS(Group.TRAINING, "▤", "Years"), REPORTS(Group.TRAINING, "✺", "Reports"),
         RECOVERY(Group.BODY, "♥", "Recovery"), FOOD(Group.BODY, "🍽", "Food"), GYM(Group.BODY, "🏋", "Gym"),
         ROUTES(Group.PLACES, "📍", "Routes"), HIKES(Group.PLACES, "⛰", "Hikes"), TRAVEL(Group.PLACES, "✈", "Travel"),
         NEEDS_LOOK(Group.APP, "⚠", "Needs a look"), REORDER(Group.APP, "↕", "Reorder Today"), WIDGETS(Group.APP, "▦", "Widgets"), SETTINGS(Group.APP, "⚙", "Settings"),

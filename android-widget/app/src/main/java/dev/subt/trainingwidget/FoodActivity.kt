@@ -402,7 +402,7 @@ object FoodUi {
     }
 
     /** Weigh-ins by day: from the days, and from the goal's own list. */
-    private fun weighIns(d: Data): Map<LocalDate, Double> = d.figures.mapNotNull { (t, o) -> FoodData.num(FoodData.obj(o, "body"), "weight_kg")?.let { t to it } }.toMap() +
+    internal fun weighIns(d: Data): Map<LocalDate, Double> = d.figures.mapNotNull { (t, o) -> FoodData.num(FoodData.obj(o, "body"), "weight_kg")?.let { t to it } }.toMap() +
         (currentGoal(d)?.optJSONArray("weigh_ins")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
             .mapNotNull { o -> FoodData.num(o, "kg")?.let { v -> runCatching { LocalDate.parse(o.optString("date")) }.getOrNull()?.to(v) } }.toMap())
 

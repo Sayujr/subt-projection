@@ -1,3 +1,14 @@
+- Reports (new, ☰ More): your month, quarter, half-year or year in pictures. What went well, what slipped and why Fitness moved, a month wheel, totals with your last 12 months, a balance web, and planned against done. Tap any day, week or month to go deeper. Share it as a picture.
+- Reports, areas: Running, SubT, Gym, Body, Food and weight, Goals and streaks, Hikes and travel each have their own page. The SubT one holds every session against the target that workout had on its own day.
+- Report reminder: at 20:00 on the last day of the month, then each morning to the 5th until you open it, each day with another finding. Today shows "report is ready" as well. This replaces the recap on the 1st. Settings, Notifications turns it off or moves the morning time.
+- SubT time is now counted from each workout's own target on that day, by power or heart rate, and never from today's CP. Totals for past weeks in the SubT ring can change a little.
+- Today, planned run: shows the distance to expect, like "~6.4 mi (10.2 km)". It adds up each step at the speed you ran that power over the last 6 weeks. Tap it for the speed of every step, which also helps on a treadmill.
+- Routes near you: on days with reps the route is sized from that distance, and "turn at" says where in the workout the turn falls, like "Just after rep 3".
+- Calendar and Week: planned runs without a distance now show the expected one, with "To run ~N mi" for the week. A distance from intervals.icu always wins.
+- Week, Training mix: a line with the SubT time and share you'd have by Sunday if you do what's planned.
+- Races: the course map with its climb and steepest part, read from the organiser's own map when there is one. Find a race can show and filter by climb. Fixed the missing gap above "Start point for drives".
+- CP tests and time trials (new page, opens from the card on top of Races): the power to hold to raise your Stryd CP, what every watt adds for 3 minutes up to 5K, and whether the gain lasts two weeks. It is an estimate fitted to your own Stryd CP readings. Races get no power target.
+- SubT page, Pace: training paces and race times from your best race or test of the last 8 weeks, by pace (VDOT) or by power (CP). It fills in by itself.
 - Find a race (new, on the Races page): search US races by distance, area and month, with today's price including fees. Filter by price and day, see how each fits your plan, and add one as A, B or C. It asks first, with Undo for 7 days.
 - Race page: now has the course profile with its climb and hardest part (add a GPX or Strava route), usual weather over the last 10 years, your finish time if you raced today, cost with the next price, drive time, and links for maps, trains, flights and hotels.
 - Races page, Start point for drives: set a school or shop near you once and every race shows its drive. It stays on this phone.

@@ -351,6 +351,7 @@ class MainActivity : Activity() {
             MoreMenu.Item.TRENDS -> TrendsActivity.open(this)
             MoreMenu.Item.MECHANICS -> MechanicsActivity.open(this)
             MoreMenu.Item.YEARS -> YearsActivity.open(this)
+            MoreMenu.Item.REPORTS -> ReportActivity.open(this)
             MoreMenu.Item.FOOD -> FoodActivity.open(this)
             MoreMenu.Item.GYM -> startActivity(Intent(this, GymActivity::class.java))
             MoreMenu.Item.ROUTES -> startActivity(RoutesActivity.intent(this).putExtra(RoutesActivity.EXTRA_LIVE, true))   // near you (Live) without a trip; your trip's stops when travelling
@@ -1357,6 +1358,7 @@ class MainActivity : Activity() {
                     if (focus) runCatching { TravelUi.focus(this, col, wDp) { content.post { drawContent() } } }.onFailure { DebugLog.error("travel focus view", it) }
                     else {
                         runCatching { TravelUi.homeTop(this, col) { content.post { drawContent() } } }
+                        runCatching { ReportData.bar(this, col) }.onFailure { DebugLog.error("report bar", it) }
                         runCatching { Missed.card(this, col) { content.post { drawContent() } } }.onFailure { DebugLog.error("missed card", it) }
                     }
                     // Cards in the order set in Settings → Home screen
