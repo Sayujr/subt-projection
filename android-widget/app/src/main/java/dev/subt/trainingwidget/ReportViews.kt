@@ -145,7 +145,7 @@ internal class DivergeView(ctx: Context, private val rows: List<Row>) : RepChart
             c.drawText(r.name, 0f, y + 13 * d, txt(GymColors.TEXT, 13f)); val a = txt(sp = 12f, a = Paint.Align.RIGHT); val s = " from ${r.from}"; c.drawText(s, width.toFloat(), y + 13 * d, a); c.drawText(r.now, width - a.measureText(s), y + 13 * d, txt(GymColors.TEXT, 13f, Paint.Align.RIGHT, true))
             bar(c, 0f, y + 20 * d, width.toFloat(), y + 32 * d, 0xFF1C2130.toInt(), 3f)
             val e = m + (r.pct.coerceIn(-1.0, 1.0) / most * half).toFloat(); if (abs(e - m) > 0.5f) bar(c, min(m, e), y + 20 * d, max(m, e), y + 32 * d, r.color, 3f)
-            val t = (if (r.pct > 0.004) "+" else if (r.pct < -0.004) "−" else "") + "${(abs(r.pct) * 100).roundToInt()}%"; c.drawText(t, if (r.pct < 0) min(m, e) - 5 * d else max(m, e) + 5 * d, y + 30 * d, txt(GymColors.TEXT, 11f, if (r.pct < 0) Paint.Align.RIGHT else Paint.Align.LEFT))
+            val t = if (r.pct.isInfinite()) "from none" else (if (r.pct > 0.004) "+" else if (r.pct < -0.004) "−" else "") + "${(abs(r.pct) * 100).roundToInt()}%"; c.drawText(t, if (r.pct < 0) min(m, e) - 5 * d else max(m, e) + 5 * d, y + 30 * d, txt(GymColors.TEXT, 11f, if (r.pct < 0) Paint.Align.RIGHT else Paint.Align.LEFT))
             c.drawRect(m - 0.8f * d, y + 17 * d, m + 0.8f * d, y + 35 * d, fill(0xFFE8EAF0.toInt())) }
     }
 }
@@ -174,7 +174,7 @@ internal class SlopeView(ctx: Context, private val rows: List<Triple<String, Int
         // labels pushed apart so none sit on another
         val o = rows.indices.sortedByDescending { v[it] }; val ys = FloatArray(rows.size); var last = -1e9f; for (i in o) { ys[i] = max(y(v[i]), last + 17 * d); last = ys[i] }; val over = last - (height - 6 * d); if (over > 0) { var nx = height - 6 * d; for (i in o.reversed()) { ys[i] = min(ys[i], nx); nx = ys[i] - 17 * d } }
         for (i in rows.indices) { c.drawLine(x0, y(0.0), x1, y(v[i]), line(rows[i].second, 2.4f)); c.drawCircle(x1, y(v[i]), 4 * d, fill(rows[i].second)); c.drawLine(x1 + 6 * d, y(v[i]), x1 + 14 * d, ys[i], line(Rep.LINE, 1f))
-            val s = (if (rows[i].third >= 0) "+" else "−") + "${(abs(rows[i].third) * 100).roundToInt()}%"; val q = txt(GymColors.TEXT, 12f); c.drawText(rows[i].first, x1 + 18 * d, ys[i] + 4 * d, q); c.drawText(s, width.toFloat(), ys[i] + 4 * d, txt(GymColors.TEXT, 12f, Paint.Align.RIGHT, true)) }
+            val s = if (abs(rows[i].third) < 0.005) "same" else (if (rows[i].third >= 0) "+" else "−") + "${(abs(rows[i].third) * 100).roundToInt()}%"; val q = txt(GymColors.TEXT, 12f); c.drawText(rows[i].first, x1 + 18 * d, ys[i] + 4 * d, q); c.drawText(s, width.toFloat(), ys[i] + 4 * d, txt(GymColors.TEXT, 12f, Paint.Align.RIGHT, true)) }
     }
 }
 

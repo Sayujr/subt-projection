@@ -208,7 +208,7 @@ internal object ReportPages {
                 if (month && !b.open(s)) Other("Your usual", "the 3 months before, averaged") { m -> (1..3).mapNotNull { b.value(m, s.move(-it)) }.takeIf { it.size == 3 }?.average() } else null).filter { o -> o.v(M.DIST) != null }
             if (l.isEmpty()) return; val k = (a.pick["side"] ?: 0).coerceIn(0, l.size - 1); val o = l[k]; val c = a.card("Side by side")
             Rep.chips(ui, c, l.mapIndexed { i, x -> Triple(x.chip, i == k) { a.pick["side"] = i; a.redraw() } }, 3)
-            val rows = listOf(M.DIST, M.SUBT, M.LOAD, M.RUNS, M.CTL, M.GYM, M.SLEEP, M.STEPS, M.RHR).mapNotNull { m -> val v = b.value(m, s) ?: return@mapNotNull null; val w = o.v(m) ?: return@mapNotNull null; DivergeView.Row(m.label, m.color, Report.text(m, v), Report.text(m, w), if (w <= 0) (if (v > 0) 1.0 else 0.0) else (v - w) / w) }
+            val rows = listOf(M.DIST, M.SUBT, M.LOAD, M.RUNS, M.CTL, M.GYM, M.SLEEP, M.STEPS, M.RHR).mapNotNull { m -> val v = b.value(m, s) ?: return@mapNotNull null; val w = o.v(m) ?: return@mapNotNull null; DivergeView.Row(m.label, m.color, Report.text(m, v), Report.text(m, w), if (w <= 0) (if (v > 0) Double.POSITIVE_INFINITY else 0.0) else (v - w) / w) }
             a.quiet(c, "Middle line = ${o.say}. Left is less, right is more."); ui.addView(c, DivergeView(a, rows), top = 10)
         }
 
@@ -268,7 +268,7 @@ internal object ReportPages {
         fun yearGrid() {
             if (s.kind == Kind.QUARTER) return; val y = if (s.kind == Kind.YEAR) s.months() else b.year(s); val c = a.card("The year in one grid")
             fun r(n: String, m: M, t: (Double) -> String) = Triple(n, m.color, y.map { k -> b.value(m, k).let { v -> (v?.let(t) ?: "–") to v } })
-            grid(c, y.map { it.letter }, listOf(r("Miles", M.DIST) { Report.n(it) }, r("SubT h", M.SUBT) { Report.n(it / 60) }, r("Long", M.LONG) { Report.n(it) }, r("Load, 100s", M.LOAD) { Report.n(it / 100) }, r("Fitness", M.CTL) { Report.n(it) }, r("Gym", M.GYM) { Report.n(it) }, r("Steps k", M.STEPS) { Report.n(it / 1000) }, r("Sleep h", M.SLEEP) { Report.bare(M.SLEEP, it) }), 66) { i -> if (y[i].from <= a.today) a.openSpan(y[i]) }
+            grid(c, y.map { it.letter }, listOf(r("Miles", M.DIST) { Report.n(it) }, r("SubT h", M.SUBT) { String.format(java.util.Locale.US, "%.1f", it / 60) }, r("Long", M.LONG) { Report.n(it) }, r("Load, 100s", M.LOAD) { Report.n(it / 100) }, r("Fitness", M.CTL) { Report.n(it) }, r("Gym", M.GYM) { Report.n(it) }, r("Steps k", M.STEPS) { Report.n(it / 1000) }, r("Sleep h", M.SLEEP) { Report.bare(M.SLEEP, it) }), 66) { i -> if (y[i].from <= a.today) a.openSpan(y[i]) }
             a.quiet(c, "Tap a month to open it.", 2)
         }
         fun monthBars() {

@@ -75,7 +75,7 @@ internal class ColsView(ctx: Context, private val v: List<Double?>, private val 
     fun indexAt(x: Float) = (x / (width.toFloat() / v.size)).toInt().coerceIn(0, v.size - 1)
     fun xAt(i: Int) = (i + 0.5f) * width / v.size
     private val top get() = 16 * d; private val foot get() = height - (if (under != null) 30 else 17) * d
-    private fun y(x: Double) = (foot - (x - lo) / (hi - lo) * (foot - top - (if (lo < 0) 14 * d else 0f))).toFloat()
+    private fun y(x: Double) = (foot - (if (lo < 0) 14 * d else 0f) - (x - lo) / (hi - lo) * (foot - top - (if (lo < 0) 14 * d else 0f))).toFloat()
     fun yAt(i: Int) = y(v[i] ?: 0.0)
     override fun onDraw(c: Canvas) {
         val w = width.toFloat() / v.size; val gap = min(3 * d, w * 0.18f)

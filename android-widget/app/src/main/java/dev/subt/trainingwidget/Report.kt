@@ -30,7 +30,7 @@ object Report {
         M.RHR -> "${n(v)} bpm"; else -> n(v)
     }
     /** For bars and grids: no unit. */
-    fun bare(m: M, v: Double): String = when (m) { M.DIST -> n(v); M.SUBT, M.TIME -> if (v >= 60) "${(v / 60).roundToInt()}h" else "${v.roundToInt()}m"; M.SLEEP -> String.format(Locale.US, "%.1f", v / 60); M.STEPS -> (v / 1000).roundToInt().toString(); else -> n(v) }
+    fun bare(m: M, v: Double): String = when (m) { M.DIST -> n(v); M.SUBT -> if (v >= 60) String.format(Locale.US, "%.1fh", v / 60) else "${v.roundToInt()}m"; M.TIME -> if (v >= 60) "${(v / 60).roundToInt()}h" else "${v.roundToInt()}m"; M.SLEEP -> String.format(Locale.US, "%.1f", v / 60); M.STEPS -> (v / 1000).roundToInt().toString(); else -> n(v) }
 
     // ---------------------------------------------------------------- periods
     enum class Kind(val label: String, val months: Int) { MONTH("Month", 1), QUARTER("Quarter", 3), HALF("Half", 6), YEAR("Year", 12) }
