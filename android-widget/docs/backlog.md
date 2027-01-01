@@ -1,6 +1,18 @@
 # Queued feedback (not built yet)
 
-## Next build (approved 1 Jan, built, in 1.388)
+## Queue for the next build
+Approved 1 Jan, not built:
+1. Trip wrap-up card (`TripWrap`): row "Back to your pre-trip N"; new row "Without the trip, that day: about N" (estimate: average daily load of the 4 weeks before, then the same plan); planned runs of past days with no activity don't count in load, Fitness or the back date, with an amber line naming the day; a run done on the day but not linked to its plan counts as done, with its SubT minutes; the card works its numbers out again after each sync instead of keeping them from "Home again?".
+
+Shown as part of the same question, confirm before building:
+2. Today: "Updating…" is drawn over the steps bar; move it so they don't overlap.
+
+Mocked up, waiting for a yes:
+3. Report month wheel: steps and sleep rings fill towards the goal (bright and full = reached) instead of fading against the month's best day; counts of days reached; link to the day-by-day page.
+4. Report balance: each corner shows its number and the best month's number instead of a bare %.
+5. Report SubT charts: swipe sideways to older months and years, with year labels.
+
+## Released (approved 1 Jan, built, in 1.390)
 Mockups always show the real screen as it is now next to the same screen with the change.
 1. Expected distance on Today's run line ("· ~6.4 mi (10.2 km)"). Each step's intervals.icu target → the runner's own median speed at that power (or heart rate, for HR steps) over the last 6 weeks → added up. No number when there's too little running near a target. Tap: a sheet with each step's speed and distance.
 2. Routes: on days with work steps, size the route and the "turn at" line from that sum, plus where in the session the turn falls ("Just after rep 3").
