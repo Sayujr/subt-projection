@@ -36,6 +36,7 @@ class RaceFindActivity : Activity() {
     private lateinit var col: LinearLayout
     private var dist = 2; private var zip = ""; private var radius = 50
     private val months = sortedSetOf<YearMonth>()
+    private var climbUnder = 0
     private var under = 0; private var day: DayOfWeek? = null; private var sort = RaceFind.Sort.FIT
     private var busy = false
     private var status: String? = null
@@ -47,7 +48,7 @@ class RaceFindActivity : Activity() {
         months += YearMonth.now().plusMonths(3); months += YearMonth.now().plusMonths(4)
         savedInstanceState?.getStringArrayList("f")?.let { f -> runCatching {
             dist = f[0].toInt(); zip = f[1]; radius = f[2].toInt(); under = f[3].toInt(); day = f[4].takeIf { it.isNotEmpty() }?.let { DayOfWeek.valueOf(it) }; sort = RaceFind.Sort.valueOf(f[5])
-            months.clear(); f.drop(6).forEach { months += YearMonth.parse(it) }
+            climbUnder = savedInstanceState.getInt("climb"); months.clear(); f.drop(6).forEach { months += YearMonth.parse(it) }
         } }
         val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false; fitsSystemWindows = true }
         col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(24)) }
@@ -56,7 +57,7 @@ class RaceFindActivity : Activity() {
     }
 
     override fun onSaveInstanceState(out: Bundle) {
-        super.onSaveInstanceState(out)
+        super.onSaveInstanceState(out); out.putInt("climb", climbUnder)
         out.putStringArrayList("f", arrayListOf("$dist", zip, "$radius", "$under", day?.name.orEmpty(), sort.name).apply { addAll(months.map { it.toString() }) })
     }
 
@@ -92,12 +93,17 @@ class RaceFindActivity : Activity() {
         val now = LocalDateTime.now()
         val r = ui.card(col)
         val rows = l.filter { YearMonth.from(it.date) in months }.map { RaceFind.Row(it, fit(this, it, today), it.now(now)?.total) }
-        val shown = RaceFind.shown(rows, under, day, sort)
+        val shown = RaceFind.shown(rows, under, day, sort).filter { climbUnder == 0 || RaceMap.under(RaceMapStore.cached(it.f.eventId)?.up, climbUnder) }
+        climbs(rows.map { it.f })
         ui.label(r, if (shown.size == rows.size) "${rows.size} race${if (rows.size == 1) "" else "s"}" else "${shown.size} of ${rows.size} races", "Price is what the race charges today with the sign-up fee. The fit is a rule of thumb: weeks to build and taper, and other races or tests close by.")
         small(r, "Price today, with fees")
         ui.chipRow(r, RaceFind.PRICES.map { p -> ui.chip(if (p == 0) "Any" else "Under \$$p", p == under) { under = p; render() } })
         small(r, "Day")
         ui.chipRow(r, listOf(null to "Any", DayOfWeek.SATURDAY to "Sat", DayOfWeek.SUNDAY to "Sun").map { (d, t) -> ui.chip(t, d == day) { day = d; render() } })
+        small(r, "Climb")
+        ui.chipRow(r, RaceMap.CLIMBS.map { n -> ui.chip(if (n == 0) "Any" else "Under $n ft", n == climbUnder) { climbUnder = n; render() } })
+        val left = rows.count { RaceMapStore.cached(it.f.eventId) == null }
+        if (climbUnder > 0) ui.text(r, "Only races whose organiser posted a course map." + if (reading && left > 0) " Still reading $left." else "", 12.5f, GymColors.DIM, top = 4)
         small(r, "Sort by")
         ui.chipRow(r, RaceFind.Sort.values().map { s -> ui.chip(s.label, s == sort) { sort = s; render() } })
         if (shown.isEmpty()) ui.text(r, if (rows.isEmpty()) "Nothing found. Try a wider area or more months." else "None match those filters.", 14f, GymColors.DIM, top = 12)
@@ -114,10 +120,27 @@ class RaceFindActivity : Activity() {
         val next = f.next(now)
         ui.row(c, "Entry today", x.price?.let { RaceFind.usd(it) } ?: if (next != null) "opens ${next.from.format(RaceInfo.DAY)}" else if (f.periods.isEmpty()) "not listed" else "closed",
             sub = if (x.price != null && next != null && next.total > x.price) "${RaceFind.usd(next.total)} from ${next.from.format(RaceInfo.DAY)}" else null)
+        RaceMapStore.cached(f.eventId)?.up?.let { ui.row(c, "Climb", RaceMap.climbText(it)) }
         if (f.charity) ui.text(c, "Charity entry", 13f, GymColors.WARN, top = 4)
         ui.text(c, x.fit.title, 14f, if (x.fit.score >= 3) GymColors.GOOD else GymColors.WARN, bold = true, top = 6)
         ui.text(c, x.fit.text, 13f, GymColors.DIM, top = 1)
         ui.text(c, if (onCalendar(this, f)) "On your calendar · details ›" else "Details, or add it ›", 14f, GymColors.LINK, top = 8)
+    }
+
+    @Volatile private var reading = false
+    private val asked = HashSet<Long>()
+    /** Reads the organisers' maps of the races found, two at a time; the list fills in as they come. */
+    private fun climbs(l: List<RaceFind.Found>) {
+        val want = l.filter { RaceMapStore.cached(it.eventId) == null && asked.add(it.eventId) }
+        if (want.isEmpty()) return
+        reading = true
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2); val left = java.util.concurrent.atomic.AtomicInteger(want.size); val app = applicationContext
+        for (f in want) pool.execute {
+            if (!isDestroyed) runCatching { RaceMapStore.load(app, f.raceId, f.eventId, f.metres, f.url) }
+            val n = left.decrementAndGet(); if (n == 0) reading = false
+            if (n % 4 == 0 || RaceMapStore.cached(f.eventId)?.up != null) runOnUiThread { if (!isFinishing && !busy) render() }
+        }
+        pool.shutdown()
     }
 
     private fun search(today: LocalDate) {

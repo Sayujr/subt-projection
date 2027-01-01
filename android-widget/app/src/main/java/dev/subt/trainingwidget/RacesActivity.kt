@@ -87,6 +87,7 @@ class RacesActivity : Activity() {
             ui.text(c, if (s == null) "Loading…" else "No race on your calendar", 16f, bold = true)
             ui.text(c, "Add one and the app counts down to it, plans the taper, and shows which weeks suit a faster session.", 13.5f, GymColors.DIM, top = 4)
         }
+        if (!adding) TestData.next(this, today)?.let { p -> runCatching { TestActivity.card(ui, col, p, today) { if (!isFinishing && !adding) render() } }.onFailure { DebugLog.error("races test card", it) } }
         for (r in races) race(r, s!!, today)
         val u = RaceAdd.undoable(this)
         if (status != null || u != null) {
@@ -97,7 +98,7 @@ class RacesActivity : Activity() {
         if (adding) form(today) else ui.button(col, "+ Add a race I know", primary = false) { adding = true; status = null; render() }
         if (!adding) ui.button(col, "Find a race ›", primary = races.isEmpty()) { RaceFindActivity.open(this) }
         val st = RaceInfo.start(this)
-        val sc = ui.card(col)
+        val sc = ui.card(col).also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(12) }
         ui.label(sc, "Start point for drives", "Used for the distance and drive time to each race. A school or shop near you is enough. It stays on this phone, out of backups, and goes only to the map services that work out the drive.")
         ui.text(sc, st?.label ?: "Not set", 15f, if (st == null) GymColors.DIM else GymColors.TEXT, top = 2)
         ui.smallButtons(sc, listOfNotNull(Triple(if (st == null) "Set it ›" else "Change ›", false) { RaceInfoUi.askStart(this) { render() } },

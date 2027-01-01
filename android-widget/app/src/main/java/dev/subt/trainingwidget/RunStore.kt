@@ -20,6 +20,8 @@ object RunStore {
     data class Act(
         val id: String, val date: String, val type: String, val name: String, val metres: Double, val sec: Int, val load: Int, val climb: Double,
         val ftp: Double?, val strydCp: Double?, val eventId: Long?, val rpe: Int?, val race: Boolean, val maxHr: Double?, val lthr: Double?, val start: String = "",
+        /** intervals.icu's own eFTP from this run, and the effort it took it from. */
+        val eftp: Double? = null, val eftpSec: Int? = null, val eftpWatts: Double? = null,
     ) {
         val isRun get() = type.contains("Run", true)
         val isWalk get() = type.equals("Walk", true) || type.equals("Hike", true)
@@ -53,15 +55,15 @@ object RunStore {
         val id = o.optString("id").takeIf { it.isNotBlank() } ?: return null; val type = o.optString("type").takeIf { it.isNotBlank() && !o.isNull("type") } ?: return null
         return Act(id, o.optString("start_date_local").take(10), type, if (o.isNull("name")) "" else o.optString("name"), o.num("distance") ?: 0.0, (o.num("moving_time") ?: 0.0).toInt(),
             (o.num("icu_training_load") ?: 0.0).toInt(), o.num("total_elevation_gain") ?: 0.0, o.num("icu_ftp")?.takeIf { it > 0 }, o.num("StrydCP")?.takeIf { it > 0 },
-            o.num("paired_event_id")?.toLong()?.takeIf { it > 0 }, o.num("icu_rpe")?.toInt(), o.optBoolean("race"), o.num("athlete_max_hr")?.takeIf { it > 0 }, o.num("lthr")?.takeIf { it > 0 },
-            o.optString("start_date_local"))
+            o.num("paired_event_id")?.toLong()?.takeIf { it > 0 }, o.num("icu_rpe")?.toInt(), o.optBoolean("race") || o.optString("sub_type") == "RACE", o.num("athlete_max_hr")?.takeIf { it > 0 }, o.num("lthr")?.takeIf { it > 0 },
+            o.optString("start_date_local"), o.num("icu_pm_ftp")?.takeIf { it > 50 }, o.num("icu_pm_ftp_secs")?.toInt()?.takeIf { it > 0 }, o.num("icu_pm_ftp_watts")?.takeIf { it > 0 })
     }
     fun acts(ctx: Context): Map<String, Act> = read(File(ctx.filesDir, ACTS), mActs) { o -> o.optJSONArray("a").let { a -> (0 until (a?.length() ?: 0)).mapNotNull { i -> a!!.optJSONArray(i) } }.map { x ->
         Act(x.getString(0), x.getString(1), x.getString(2), x.getString(3), x.getDouble(4), x.getInt(5), x.getInt(6), x.getDouble(7), x.num(8), x.num(9), x.num(10)?.toLong(), x.num(11)?.toInt(),
-            x.optBoolean(12), x.num(13), x.num(14), x.optString(15)) }.associateBy { it.id } }
+            x.optBoolean(12), x.num(13), x.num(14), x.optString(15), x.num(16), x.num(17)?.toInt(), x.num(18)) }.associateBy { it.id } }
     fun saveActs(ctx: Context, m: Collection<Act>) = write(File(ctx.filesDir, ACTS), mActs, JSONObject().put("a", JSONArray().apply { m.sortedBy { it.date }.forEach { a ->
         fun n(v: Any?) = v ?: JSONObject.NULL
-        put(JSONArray().put(a.id).put(a.date).put(a.type).put(a.name).put(a.metres).put(a.sec).put(a.load).put(a.climb).put(n(a.ftp)).put(n(a.strydCp)).put(n(a.eventId)).put(n(a.rpe)).put(a.race).put(n(a.maxHr)).put(n(a.lthr)).put(a.start)) } }))
+        put(JSONArray().put(a.id).put(a.date).put(a.type).put(a.name).put(a.metres).put(a.sec).put(a.load).put(a.climb).put(n(a.ftp)).put(n(a.strydCp)).put(n(a.eventId)).put(n(a.rpe)).put(a.race).put(n(a.maxHr)).put(n(a.lthr)).put(a.start).put(n(a.eftp)).put(n(a.eftpSec)).put(n(a.eftpWatts))) } }))
 
     // ---- laps
     fun lapsOf(o: JSONObject?): List<SubtTarget.Lap> = o?.optJSONArray("icu_intervals").let { a -> (0 until (a?.length() ?: 0)).mapNotNull { a!!.optJSONObject(it) } }.mapNotNull { l ->

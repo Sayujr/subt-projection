@@ -568,6 +568,7 @@
         <activity android:name=".RaceFindActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".RaceInfoActivity" android:exported="false" />
         <activity android:name=".RacesActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".TestActivity" android:exported="false" />
         <activity android:name=".PlannerActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".RouteMapActivity" android:exported="false" />
         <activity android:name=".RoutePhotoActivity" android:exported="false" />

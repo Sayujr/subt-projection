@@ -53,7 +53,7 @@ object RaceCourseStore {
     }
 
     /** Map heights as the route map takes them: tiles at zoom 14, or the zoom that fits a course too long for that. */
-    private fun mapHeights(ctx: Context, pts: List<LL>): List<Double?> {
+    internal fun mapHeights(ctx: Context, pts: List<LL>): List<Double?> {
         val hs = runCatching { TerrainTiles.heights(ctx, pts, 14, true) }.getOrDefault(pts.map { null })
         if (hs.any { it != null }) return hs
         val b = RGeo.BBox.of(pts.map { it.lat to it.lon })?.pad(400.0)?.outward(3) ?: return hs

@@ -839,6 +839,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
     private fun monthShort(m: String) = runCatching { LocalDate.parse("$m-01").format(DateTimeFormatter.ofPattern("MMM", loc)) }.getOrDefault(m)
 
     fun subtExtras(col: LinearLayout) {
+        PaceCard.add(a, col)
         subtKindsCard(col)
         val sub = Prefs.subt(a) ?: return
         val months = sub.months.filter { !it.outlier }

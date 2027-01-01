@@ -113,12 +113,11 @@ internal class RaceInfoSection(private val a: Activity, private val box: LinearL
         }
         val c = ui.card(box)
         ui.label(c, "Course", RaceCourse.note(RaceCourse.Heights.FILE).substringBefore(" Heights are the course"))
-        if (r == null) { dim(c, "Sign-up sites don't give the climb. Once the race is on your calendar you can add its course file (GPX) or a Strava route here.", 2); return }
+        if (r == null) { organiser(c, null); return }
         val st = RaceWeekStore.load(a, r)
         val f = RaceWeekStore.courseFile(a, st)
         if (f == null) {
-            dim(c, "Add the course file (GPX) or a Strava route to see the climb and the hardest part. Sign-up sites don't give the climb.", 2)
-            link(c, "Add the course ›") { RaceWeekUi.pickCourse(a, r) }
+            organiser(c, r)
             return
         }
         val loaded = RaceCourseStore.cached(f)
@@ -139,6 +138,43 @@ internal class RaceInfoSection(private val a: Activity, private val box: LinearL
         dim(c, "Amber is 2% uphill or steeper, red 4%. Slide for details.")
         link(c, "Change the course ›", 4) { RaceWeekUi.pickCourse(a, r) }
     }
+
+    private var climb: Double? = null
+
+    /** The organiser's own map of this race, when there is one: the course on a map, its heights, climb and steepest part. */
+    private fun organiser(c: LinearLayout, r: Race?) {
+        fun own(t: String) { if (r != null) link(c, t) { RaceWeekUi.pickCourse(a, r) } else dim(c, "Once the race is on your calendar you can add its course file (GPX) or a Strava route.") }
+        fun nothing(t: String) { dim(c, t, 2); s.link?.let { u -> link(c, "Look on the race's page ↗") { RaceInfoUi.web(a, u) } }; own("Add the course ›") }
+        val l = s.listing; val m = s.metres
+        if (l == null || m == null) { nothing(if (l == null) "No organiser map to read for this race." else "The race has no distance, so its map can't be checked."); return }
+        val got = RaceMapStore.cached(l.second)
+        if (got == null) {
+            if (tried) { nothing("Couldn't read the organiser's map now."); return }
+            dim(c, "Looking for the organiser's map…", 2)
+            if (!RaceMapStore.isBusy(l.second)) Thread { RaceMapStore.load(a.applicationContext, l.first, l.second, m, s.link); tried = true; a.runOnUiThread { if (!a.isFinishing) draw() } }.start()
+            return
+        }
+        val p = got.profile
+        if (p == null) { nothing("The organiser hasn't posted a course map the app can read."); return }
+        val map = CourseMapView(a, p); ui.addView(c, map, ui.dp(190), top = 6); map.loadGround(a)
+        climb = p.upM
+        if (p.heights == RaceCourse.Heights.NONE) dim(c, "Couldn't get the heights now.")
+        else {
+            val v = RaceCourseView(a, p, emptyList())
+            ui.addView(c, v, ui.dp(120), top = 8)
+            Scrubber.attach(v) { x, _ ->
+                val k = v.indexAt(x)
+                Scrubber.Info(v.xAt(k), listOf(Scrubber.Dot(v.yAt(k), GymColors.LINK)), RaceCourse.scrub(p, emptyList(), k).mapIndexed { n, (t, _) -> Scrubber.Line(t, if (n == 0) Scrubber.WHITE else GymColors.LINK) })
+            }
+        }
+        ui.row(c, "Length", Fmt.dist(p.totalM))
+        p.upM?.let { ui.row(c, "Climb", RaceMap.climbText(it)) }
+        if (p.heights != RaceCourse.Heights.NONE) RaceInfo.steepest(p)?.let { (g, mi) -> ui.row(c, "Steepest", String.format(Locale.US, "%.0f%% at mile %.1f", g * 100, mi)) }
+        RaceCourse.mismatch(p.totalM, m)?.let { ui.text(c, "$it. The map may be wrong or for another year.", 13f, GymColors.WARN, top = 6) }
+        dim(c, "From the organiser's map. It may be last year's course. Amber is 2% uphill or steeper, red 4%.")
+        own("Use your own course file ›")
+    }
+    private var tried = false
 
     // ------------------------------------------------------------------ weather
 
@@ -184,7 +220,7 @@ internal class RaceInfoSection(private val a: Activity, private val box: LinearL
             f.best?.let { ui.row(c, "Your best, last 12 months", SubtModel.time(it)) }
             if (f.any == null) dim(c, "Needs a few runs with power, your weight, or your SubT pace.", 2)
             else {
-                val slow = listOfNotNull(profile()?.upM?.takeIf { it >= 60 }?.let { "${RouteProfile.ftM(it)} of climb" }, i.weather?.takeIf { it.endC >= 18 }?.let { "the heat" })
+                val slow = listOfNotNull((profile()?.upM ?: climb)?.takeIf { it >= 60 }?.let { "${RouteProfile.ftM(it)} of climb" }, i.weather?.takeIf { it.endC >= 18 }?.let { "the heat" })
                 dim(c, "If you raced today, flat and cool." + if (slow.isEmpty()) "" else " Expect slower with ${slow.joinToString(" and ")}.")
             }
         }
