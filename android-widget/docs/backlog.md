@@ -1,17 +1,19 @@
 # Queued feedback (not built yet)
 
 ## Queue for the next build
-Approved 1 Jan, not built:
+**On hold: nothing is built until the user has shared screenshots of the chart style they like.**
+
+Chosen 1 Jan, not built:
 1. Trip wrap-up card (`TripWrap`): row "Back to your pre-trip N"; new row "Without the trip, that day: about N" (estimate: average daily load of the 4 weeks before, then the same plan); planned runs of past days with no activity don't count in load, Fitness or the back date, with an amber line naming the day; a run done on the day but not linked to its plan counts as done, with its SubT minutes; the card works its numbers out again after each sync instead of keeping them from "Home again?".
-
-Shown as part of the same question, confirm before building:
 2. Today: "Updating…" is drawn over the steps bar; move it so they don't overlap.
+3. Report: one switch at the top, "Compare everything with": Plan or goal (opens on this) / Best / the period before. Steps goal in reports stays 10k.
+4. Report SubT charts: swipe sideways to older months and years, with year labels.
+5. Report "How far from target": months with heart rate targets get their own bpm strip under the watts one.
+6. Reports: explanation lines under the charts move under the i; colour keys stay visible.
+7. Log automatic changes. Mockup first.
 
-Mocked up, waiting for a yes:
-3. and 4. Report wheel and balance: one rule for both, in place of separate rules per chart. One switch at the top of the report, "Compare everything with": Plan or goal / Best / the period before. Waiting for a choice: option 1, colour fills to a white line (reaches it = done; recommended), or option 2, brightness (full colour = done) with tiles for the balance.
-5. Report SubT charts: swipe sideways to older months and years, with year labels.
-6. Report "How far from target": months whose workouts had heart rate targets get their own bpm strip under the watts one (left out today).
-7. Reports: explanation lines under the charts move under the i; colour keys stay visible.
+Open: how the wheel and balance show "reached" (fill to a white line, or brightness): waiting for the user's screenshots.
+Not chosen: link from the wheel to the steps and sleep pages; Wattson next-rep cue; ask before hotel lookup.
 
 ## Released (approved 1 Jan, built, in 1.390)
 Mockups always show the real screen as it is now next to the same screen with the change.
