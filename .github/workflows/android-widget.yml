@@ -113,13 +113,14 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      # No target_commitish here or below: GitHub refuses to move it when a build script changed in between; the body names the commit
+      # The release points at main, like the Garmin ones: a commit whose build scripts are no longer on any branch is refused. The body names the commit
       - name: Publish screenshots
         if: always() && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ccr-df98c710-r5ksr7')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-widget-screens
           name: Training Today screenshots (latest build)
+          target_commitish: main
           prerelease: true
           make_latest: false
           files: android-widget/screens.zip
@@ -202,6 +203,7 @@ jobs:
         with:
           tag_name: android-widget-latest
           name: Training Today widget (latest build)
+          target_commitish: main
           prerelease: true
           make_latest: false
           files: |
