@@ -117,7 +117,7 @@ object BandViews {
     }
 
     private fun miKm(m: Double, decimals: Int) = if (decimals >= 2) String.format(Locale.US, "%.2f mi (%.1f km)", m / Fmt.M_PER_MI, m / 1000) else Fmt.dist(m)
-    private fun kmW(decimals: Int) = if (decimals >= 2) 118 else 112
+    private fun kmW(decimals: Int) = if (decimals >= 2) 128 else 126
 
     private fun cell(ctx: Context, t: String, sp: Float, color: Int, widthDp: Int, bold: Boolean, gravity: Int): TextView =
         TextView(ctx).apply {
