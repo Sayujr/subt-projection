@@ -7,8 +7,12 @@ Ideas asked 2 Jan:
 - Wattson's audio is buggy (reported 2 Jan); needs the details and a debug log.
 - Widget ideas from r/Garmin screenshots: sleep week (bed and wake times with phases), readiness tiles.
 - Approved 2 Jan, not built yet (one build, once the move display is picked): watch face A (rings show today, live bars, alert slot, no phone notice for moving), sleep week (page and widget), last night against the usual range, awards, hours moved.
-- Move display picked: both rows (hours outside, Garmin's move bar inside, filling from the first minute by our own count). Watch: six rings with brighter empty tracks, no Move ring. App: Move ring in white (#B9C3D6 to #FFFFFF, furthest from the other six in normal sight) as ring 3, between Steps and SubT. Mockup shown, waiting for the go.
-- Move aim, not confirmed: own 2-week average plus one hour, set on Mondays, at most 12 (recommended), or fixed 12.
+- Move display picked: both rows (hours outside, Garmin's move bar inside, filling from the first minute by our own count). Watch: six rings with brighter empty tracks, no Move ring. App: Move ring in white (#B9C3D6 to #FFFFFF, furthest from the other six in normal sight) as ring 3, between Steps and SubT. Approved.
+- Move aim: fixed 12 hours. Long sits have no aim; counted and compared with last week. An hour with a gym session or a ride counts.
+- Alert slot, one message at a time, "+1" only when the waiting one is about something else. Order: leave by / charge before a run; run window and gym closing (first to run out); bed by (big nights only, 30 min before); walk soon, weigh in, close the day; hours to go (evening, only while 12 is possible); today's run or gym. The phone sends the day's messages ahead with their times; the watch hides the run ones once a run is recorded.
+- Glance: second line shows the message only in its last hour, else the first goal as now. Watch app: opens on Today, then the week pages. No Move ring on the watch.
+- Fair days: flight hours and the day before a race are not judged, no walk nudges the day before a race.
+- Build started 2 Jan, all in one build.
 - Sleep source picked: Garmin, then Sleep as Android for missing nights.
 - Sleep: any app that writes sleep to Health Connect can be read (Garmin, Sleep as Android); phases to be checked on the phone. Pick one source a night, never add two.
 - To test on the watch: whether a face gets phone messages in the background. A face can't vibrate (Garmin forum).
