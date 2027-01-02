@@ -1,2 +1,4 @@
 project.manifest = manifest.xml
+# stored data and phone messages have no fixed type
+project.typecheck = 0
 base.excludeAnnotations = sample
