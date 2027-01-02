@@ -30,6 +30,8 @@ class TravelActivity : Activity() {
         const val MODE_PLAN = "plan"
         /** Build-in plan / build-out picks / taper picks ([BuildKit]), whichever phase is on (race rules win). */
         const val MODE_PICKS = "picks"
+        /** For screen tests: the calendar as if it had been read. */
+        internal var given: List<BuildKit.Item>? = null
 
         fun intent(ctx: Context, mode: String): Intent = Intent(ctx, TravelActivity::class.java).putExtra(EXTRA_MODE, mode)
 
@@ -383,6 +385,7 @@ class TravelActivity : Activity() {
     }
 
     private fun loadPicks() {
+        given?.let { pickItems = it; return }
         val pc = pickCtx() ?: return
         val creds = Prefs.credentials(this) ?: return
         val today = LocalDate.now()
@@ -391,7 +394,7 @@ class TravelActivity : Activity() {
             val r = runCatching {
                 val api = IcuApi(creds)
                 val pct = runCatching { SwapFlow.weekEasyPct(this, api) }.getOrDefault("61-65%")
-                pct to api.fetchBuildEvents(today, until).mapNotNull { BuildKit.Item.fromJson(it) }
+                pct to api.fetchBuildEvents(BuildDay.monday(today), until.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SUNDAY))).mapNotNull { BuildKit.Item.fromJson(it) }
             }
             runOnUiThread {
                 r.getOrNull()?.let { pickPct = it.first; pickItems = it.second }
@@ -417,7 +420,7 @@ class TravelActivity : Activity() {
             if (taper) "Shortening only on your tap: drop the app's doubles, the long run about 9 days out to 1h30, SubT reps −1/3 in race week. " +
                 "Each shows the race-morning Fatigue and Form (intervals.icu's model): the value, the change in brackets. Undo is on the Changes page."
             else "One 40m easy double a week at 17:30, easy runs 15 min longer, +10' easy warm-up / cool-down on SubT days. The TT, races and the long run are never touched. " +
-                "Loads are never overestimated (the week's easy load per minute, rounded down). Each line: Form and Fitness at the end of the window with that pick, the change in brackets.")
+                "Rides and walks are only offered where your calendar has a gap. Loads are never overestimated (the week's easy load per minute, rounded down). Each line: Form and Fitness at the end of the window with that pick, the change in brackets.")
         ui.text(intro, "Pick what to change. Nothing changes until Apply.", 13f, GymColors.DIM, top = 4)
 
         val guard = PhaseStore.guard(this)
@@ -425,6 +428,9 @@ class TravelActivity : Activity() {
             val g = ui.card(col)
             ui.label(g, "Form guard (build-in / build-out)", "intervals.icu's high-risk line is −30%. A pick that takes any day of the window below the guard turns red and asks first.")
             ui.chipRow(g, PhaseProj.GUARDS.map { v -> ui.chip(if (v == 0) "off" else "${FormCalc.fmt(v.toDouble())}", guard == v) { PhaseStore.setGuard(this, v); render() } })
+            val m = ui.card(col)
+            ui.label(m, "Most training in a day · walks not counted", "Runs, gym and bike count. A pick that makes a day longer than this says so in amber; you can still choose it.")
+            ui.chipRow(m, BuildDay.LIMITS.map { v -> ui.chip(if (v == 0) "off" else Fmt.dur(v), PhaseStore.dayLimit(this) == v) { PhaseStore.setDayLimit(this, v); render() } })
         }
         val ri = pc.race
         if (ri != null) {
@@ -468,7 +474,11 @@ class TravelActivity : Activity() {
         val plan = if (taper && ri != null) BuildKit.taperPicks(items, today, ri.race, rate, changed)
             else BuildKit.buildPicks(items, today, pc.from, pc.to, rate, pickPct, pc.tag, PhaseStore.races(this, s), changed,
                 s?.let { Doubles.of(it, today) }.orEmpty()) { TravelStore.isTravelling(this, it) }
-        val byKey = plan.picks.associateBy { it.key }
+        val races = PhaseStore.races(this, s); val limit = PhaseStore.dayLimit(this)
+        val walked = RunStore.acts(this).values.filter { it.type == "Walk" || it.type == "Hike" }.mapNotNull { runCatching { LocalDate.parse(it.date) }.getOrNull() }.filter { !it.isAfter(today) && !it.isBefore(BuildDay.monday(today)) }.toSet()
+        val extra = if (taper) null else BuildDay.plan(items, today, pc.from, pc.to, pc.tag, walked) { TravelStore.isTravelling(this, it) || BuildKit.raceBlocked(it, races) != null }
+        val all = plan.picks + extra?.rides.orEmpty() + extra?.walks.orEmpty()
+        val byKey = all.associateBy { it.key }
         selected.retainAll(byKey.keys.filter { byKey[it]?.applicable == true }.toSet())
         val from = maxOf(today, pc.from)
         fun chosen(extra: BuildKit.Pick? = null, without: BuildKit.Pick? = null) =
@@ -478,18 +488,38 @@ class TravelActivity : Activity() {
         fun over(list: List<BuildKit.Pick>): Boolean = !taper && list.any { it.load > 0 } && proj(list)?.let { PhaseProj.overGuard(it, from, pc.end, guard) } == true
 
         val groups = if (taper) listOf(BuildKit.Act.DROP_DOUBLE to "Doubles", BuildKit.Act.LONG_CUT to "Long run", BuildKit.Act.SUBT_REPS to "SubT reps · race week")
-            else listOf(BuildKit.Act.DOUBLE to "Doubles · ${BuildKit.DOUBLE_MIN}m easy", BuildKit.Act.EXTEND to "Longer easy · +${BuildKit.EXTEND_MIN}m",
-                BuildKit.Act.WUCD to "SubT · +${2 * BuildKit.WUCD_EACH}' easy warm-up / cool-down")
-        if (plan.picks.isEmpty()) ui.text(ui.card(col), "Nothing to pick in this window from what's planned in intervals.icu.", 14f, GymColors.DIM)
+            else listOf(BuildKit.Act.DOUBLE to "Doubles · 1 a week", BuildKit.Act.EXTEND to "Longer easy · +${BuildKit.EXTEND_MIN}m",
+                BuildKit.Act.WUCD to "SubT · +${2 * BuildKit.WUCD_EACH}' easy")
+        if (plan.picks.isEmpty() && taper) ui.text(ui.card(col), "Nothing to pick in this window from what's planned in intervals.icu.", 14f, GymColors.DIM)
+        /** How long the day is without and with [p], on top of what you picked for it already; true when that is over your limit. */
+        fun dayLine(p: BuildKit.Pick): Pair<String, Boolean> {
+            val now = BuildDay.minutes(items, p.date) + chosen(without = p).filter { it.date == p.date && it.key != p.key }.sumOf { BuildDay.adds(it) }; val then = now + BuildDay.adds(p); val over = limit > 0 && then > limit
+            return (if (p.act == BuildKit.Act.BIKE) "${p.note} · ${Fmt.dur(now)} → ${Fmt.dur(then)}" else "${Fmt.dur(now)} that day already, ${Fmt.dur(then)} with this") + (if (over) ": over ${Fmt.dur(limit)}" else "") to over
+        }
+        fun row(c: LinearLayout, p: BuildKit.Pick, day: Pair<String, Boolean>?) = pickRow(c, p, selected.contains(p.key), line(proj(listOf(p))), p.load > 0 && over(chosen(extra = p)), guard, day) { on ->
+            if (on) selected.add(p.key) else selected.remove(p.key)
+            render()
+        }
+        if (extra != null) {
+            val days = generateSequence(maxOf(pc.from, today.plusDays(1))) { it.plusDays(1) }.takeWhile { !it.isAfter(pc.to) }.map { it to BuildDay.parts(items, it) }.toList()
+            if (days.isNotEmpty()) { val c = ui.card(col); ui.label(c, "Already on your calendar", "Planned time each day in intervals.icu. Dashed line = the most you want in a day. Walks are outlined because they don't count towards it.")
+                val v = BuildDaysView(this, days, limit); ui.addView(c, v, top = 6)
+                Scrubber.attach(v) { x, _ -> val i = v.indexAt(x); val (d, m) = days[i]; Scrubber.Info(v.xAt(i), emptyList(), listOf(Scrubber.Line("${dayLabel(d)} · ${Fmt.dur(BuildDay.minutes(items, d))}")) + BuildDay.Part.entries.mapNotNull { k -> m[k]?.takeIf { it > 0 }?.let { Scrubber.Line("${k.label.substringBefore(" (")} ${Fmt.dur(it)}", k.color) } }) }
+                ui.text(c, android.text.SpannableStringBuilder().apply { for (k in BuildDay.Part.entries) { if (isNotEmpty()) append("   "); val a = length; append("● "); setSpan(android.text.style.ForegroundColorSpan(k.color), a, length, 0); append(k.label.replace(' ', '\u00A0')) } }, 12.5f, GymColors.DIM, top = 6) }
+            fun full(c: LinearLayout, t: String, sub: String, right: String) { val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, ui.dp(8), 0, ui.dp(6)) }; val l = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; ui.text(l, t, 14f); ui.text(l, sub, 12f, GymColors.FAINT); r.addView(l, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)); ui.text(r, right, 13.5f, GymColors.GOOD); c.addView(r) }
+            if (extra.days > 0) { val c = ui.card(col); ui.label(c, "Bike · ${BuildDay.WEEKDAY_RIDES} × ${BuildDay.RIDE}m weekdays, ${BuildDay.WEEKEND_RIDES} × ${BuildDay.RIDE}m weekends")
+                for (p in extra.rides) row(c, p, dayLine(p))
+                if (extra.full > 0) full(c, if (extra.rides.isEmpty()) (if (extra.days == 1) "1 day" else "All ${extra.days} days") else "${extra.full} other day${if (extra.full == 1) "" else "s"}", "every ride is on your calendar", "✓ Full") }
+            if (extra.weeks.isNotEmpty()) { val c = ui.card(col); ui.label(c, "Walks · ${BuildDay.WALKS} a week")
+                for ((m, on) in extra.weeks) { val ps = extra.walks.filter { BuildDay.monday(it.date) == m }; for (p in ps) row(c, p, "${p.note} · not counted in your day" to false)
+                    if (ps.isEmpty()) full(c, "${BuildKit.dayLabel(m)} – ${BuildKit.dayLabel(m.plusDays(6))}", on.joinToString { it.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH) }.ifEmpty { "no day left to add one" }, if (on.size >= BuildDay.WALKS) "✓ ${on.size} of ${BuildDay.WALKS}" else "${on.size} of ${BuildDay.WALKS}") } }
+        }
         for ((act, label) in groups) {
             val ps = plan.picks.filter { it.act == act }
             if (ps.isEmpty()) continue
             val c = ui.card(col)
             ui.label(c, label)
-            for (p in ps) pickRow(c, p, selected.contains(p.key), line(proj(listOf(p))), p.load > 0 && over(chosen(extra = p)), guard) { on ->
-                if (on) selected.add(p.key) else selected.remove(p.key)
-                render()
-            }
+            for (p in ps) row(c, p, if (taper) null else dayLine(p))
         }
         if (plan.skips.isNotEmpty()) {
             val k = ui.card(col)
@@ -535,11 +565,12 @@ class TravelActivity : Activity() {
     }
 
     /** One pick: title, its impact line (red and asking first when it crosses the guard), and an on / off switch. */
-    private fun pickRow(parent: LinearLayout, p: BuildKit.Pick, on: Boolean, impact: String?, overGuard: Boolean, guard: Int, toggle: (Boolean) -> Unit) {
+    private fun pickRow(parent: LinearLayout, p: BuildKit.Pick, on: Boolean, impact: String?, overGuard: Boolean, guard: Int, day: Pair<String, Boolean>? = null, toggle: (Boolean) -> Unit) {
         val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, ui.dp(8), 0, ui.dp(6)) }
         val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         left.addView(TextView(this).apply { text = p.title; textSize = 14f; setTextColor(if (p.applicable) GymColors.TEXT else GymColors.DIM) })
-        val sub = listOfNotNull(impact, p.note, if (overGuard) "over the ${FormCalc.fmt(guard.toDouble())} guard · Apply anyway?" else null).joinToString("\n")
+        if (day != null) left.addView(TextView(this).apply { text = day.first; textSize = 12f; setTextColor(if (day.second) GymColors.WARN else GymColors.FAINT) })
+        val sub = listOfNotNull(impact, p.note.takeIf { day == null }, if (overGuard) "over the ${FormCalc.fmt(guard.toDouble())} guard · Apply anyway?" else null).joinToString("\n")
         if (sub.isNotEmpty()) left.addView(TextView(this).apply { text = sub; textSize = 12f; setTextColor(if (overGuard) GymColors.BAD else GymColors.FAINT) })
         r.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         r.addView(TextView(this).apply { text = WhatIf.signedInt(p.load); textSize = 13f; setTextColor(if (p.load >= 0) GymColors.DIM else GymColors.GOOD); setPadding(ui.dp(8), 0, ui.dp(8), 0) })

@@ -34,7 +34,7 @@ import kotlin.math.roundToInt
 object BuildKit {
     enum class Tag(val label: String) { BUILD_IN("build-in"), BUILD_OUT("build-out"), TAPER("taper") }
 
-    enum class Act { DOUBLE, EXTEND, WUCD, DROP_DOUBLE, LONG_CUT, SUBT_REPS }
+    enum class Act { DOUBLE, EXTEND, WUCD, DROP_DOUBLE, LONG_CUT, SUBT_REPS, /** A missing ride or walk, added as its own event ([BuildDay]). */ BIKE, WALK }
 
     enum class Kind { EASY, SUBT, LONG, TT, OTHER }
 
@@ -121,7 +121,7 @@ object BuildKit {
         Act.EXTEND -> Kind.EASY
         Act.WUCD, Act.SUBT_REPS -> Kind.SUBT
         Act.LONG_CUT -> Kind.LONG
-        Act.DOUBLE, Act.DROP_DOUBLE -> null
+        Act.DOUBLE, Act.DROP_DOUBLE, Act.BIKE, Act.WALK -> null
     }
 
     /**
@@ -388,7 +388,7 @@ object PhaseProj {
     }
 
     /** The changes of [picks] (applicable ones) as load changes on their days. */
-    fun changes(picks: List<BuildKit.Pick>): List<LoadImpact.Change> = picks.filter { it.applicable && it.load != 0.0 }.map { LoadImpact.Change(it.date, it.load, "Run") }
+    fun changes(picks: List<BuildKit.Pick>): List<LoadImpact.Change> = picks.filter { it.applicable && it.load != 0.0 }.map { LoadImpact.Change(it.date, it.load, if (it.act == BuildKit.Act.BIKE) "Ride" else if (it.act == BuildKit.Act.WALK) "Walk" else "Run") }
 
     // ---------------------------------------------------------------- refill the valley
 

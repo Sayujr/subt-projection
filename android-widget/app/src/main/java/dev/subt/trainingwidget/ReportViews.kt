@@ -39,30 +39,6 @@ internal abstract class RepChart(ctx: Context) : View(ctx) {
     override fun performClick(): Boolean { super.performClick(); onTap?.let { performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); it(dx, dy) }; return true }
 }
 
-/** The whole month in one picture: one slice a day, clockwise from the top. */
-internal class WheelView(ctx: Context, private val l: List<Report.Day>, private val n: Int, private val big: String, private val small: String) : RepChart(ctx) {
-    private val load = max(1, l.maxOfOrNull { it.runLoad } ?: 1); private val steps = max(1, l.maxOfOrNull { it.steps ?: 0 } ?: 1); private val sleep = max(1, l.maxOfOrNull { it.sleep ?: 0 } ?: 1)
-    override fun onMeasure(w: Int, h: Int) { val x = getDefaultSize(0, w); setMeasuredDimension(x, min(x, (340 * d).roundToInt())) }
-    private val r get() = min(width, height) / 2f
-    fun at(x: Float, y: Float): Int? { val a = (Math.toDegrees(atan2((x - width / 2f).toDouble(), (height / 2f - y).toDouble())) + 360) % 360; val k = (a / 360 * n).toInt(); return k.takeIf { hypot(x - width / 2f, y - height / 2f) in r * 0.25f..r && it < l.size } }
-    override fun onDraw(c: Canvas) {
-        val cx = width / 2f; val cy = height / 2f; val sw = 360f / n
-        fun arc(k: Int, r0: Float, r1: Float, col: Int) { line(col, 1f); p.strokeCap = Paint.Cap.BUTT; p.strokeWidth = r1 - r0; val m = (r0 + r1) / 2; c.drawArc(RectF(cx - m, cy - m, cx + m, cy + m), -90 + k * sw + 0.6f, sw - 1.2f, false, p) }
-        val out = r - 15 * d; val base = r * 0.55f
-        for (k in 0 until n) {
-            val x = l.getOrNull(k)
-            arc(k, r * 0.34f, r * 0.42f, if (x?.sleep != null) Rep.mix(Rep.EMPTY, Report.SLEEP, (x.sleep / sleep.toFloat()).let { it * it }) else 0xFF1C2130.toInt())
-            arc(k, r * 0.44f, r * 0.52f, if (x?.steps != null) Rep.mix(Rep.EMPTY, Report.STEPS, x.steps / steps.toFloat()) else 0xFF1C2130.toInt())
-            arc(k, base, base + 1.5f * d, Rep.LINE)
-            if (x != null && x.runLoad > 0) arc(k, base, base + max(4 * d, (out - base) * x.runLoad / load), if (x.hard) Report.SUBT else Report.RUN)
-            val a = Math.toRadians((-90 + (k + 0.5f) * sw).toDouble())
-            if (x != null && x.gym > 0) c.drawCircle(cx + (cos(a) * (base + 7 * d)).toFloat(), cy + (sin(a) * (base + 7 * d)).toFloat(), 3.2f * d, fill(Report.GYM))
-            if (k == 0 || (k + 1) % 5 == 0) c.drawText("${k + 1}", cx + (cos(a) * (r - 6 * d)).toFloat(), cy + (sin(a) * (r - 6 * d)).toFloat() + 4 * d, txt(a = Paint.Align.CENTER))
-        }
-        c.drawText(big, cx, cy + 2 * d, txt(GymColors.TEXT, 20f, Paint.Align.CENTER, true)); c.drawText(small, cx, cy + 18 * d, txt(sp = 12f, a = Paint.Align.CENTER))
-    }
-}
-
 /** Spider with a coloured wedge for each corner; [was] is the dashed line. Shares from 0 to 1. */
 internal class SpiderView(ctx: Context, private val names: List<String>, private val colors: List<Int>, private val now: List<Double?>, private val was: List<Double?>?, private val under: List<String>) : RepChart(ctx) {
     override fun onMeasure(w: Int, h: Int) { val x = getDefaultSize(0, w); setMeasuredDimension(x, min(x, (330 * d).roundToInt())) }

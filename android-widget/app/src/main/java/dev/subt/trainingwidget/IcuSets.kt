@@ -17,7 +17,7 @@ class KeptException(message: String) : IllegalStateException(message)
  * Undo reads each event again first and never overwrites an event you edited, or did, since.
  */
 object IcuSets {
-    enum class Owner(val prefix: String) { PLAN("plan-"), FITNESS("fit-"), SWAP("swap-"), RACE("race-") }
+    enum class Owner(val prefix: String) { PLAN("plan-"), FITNESS("fit-"), SWAP("swap-"), RACE("race-"), TEST("test-") }
 
     /** Records Undo left alone: out of their set, still in the change log. */
     private const val KEPT = "kept-"
@@ -63,6 +63,8 @@ object IcuSets {
 
     /** What [FixLog.undo] asks before it puts one of these records back: true = nothing left to write. Throws [KeptException]. */
     internal fun settled(creds: Credentials, r: FixLog.Rec): Boolean {
+        // a removed event is gone because the app removed it: Undo puts it back
+        if (r.kind == FixLog.Kind.EVENT_DELETED) return false
         val id = r.target.toLongOrNull() ?: return false
         return when (look(r, event(creds, id))) {
             Look.GONE, Look.BACK -> true

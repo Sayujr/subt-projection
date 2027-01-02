@@ -214,7 +214,7 @@ class PlanUi(
         }
         // everything one tap wrote is one row with one Undo
         for (o in IcuSets.Owner.entries) IcuSets.groups(a, o).take(4).forEach { g ->
-            val what = when (o) { IcuSets.Owner.SWAP -> "Swap"; IcuSets.Owner.PLAN -> "Plan ahead"; IcuSets.Owner.FITNESS -> "Fitness"; IcuSets.Owner.RACE -> "Race added" }
+            val what = when (o) { IcuSets.Owner.SWAP -> "Swap"; IcuSets.Owner.PLAN -> "Plan ahead"; IcuSets.Owner.FITNESS -> "Fitness"; IcuSets.Owner.RACE -> "Race added"; IcuSets.Owner.TEST -> "Test day" }
             out += Change(g.at, "$what · ${g.label.ifBlank { "plan change" }} · ${g.day}", "Undo") {
                 val u = IcuSets.undo(app, g); Refresh.now(app, replace = true)
                 if (u.failed > 0) "${u.failed} couldn't be put back yet: try again" else u.text()

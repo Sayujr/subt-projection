@@ -14,7 +14,8 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Your next CP test or time trial: the power that would raise your Stryd CP, and by about how much. Reads only. */
+/** Your next CP test or time trial: the power that would raise your Stryd CP, and by about how much; and whether
+ * the day is a good one for it ([GoodDayCards], the only part that can write, on your tap and a yes). */
 class TestActivity : Activity() {
     companion object {
         fun open(ctx: Context, p: TestData.Plan) = ctx.startActivity(Intent(ctx, TestActivity::class.java).putExtra("n", p.name).putExtra("d", p.date.toString()))
@@ -62,6 +63,7 @@ class TestActivity : Activity() {
     }
 
     private lateinit var ui: GymUi; private lateinit var col: LinearLayout; private lateinit var p: TestData.Plan
+    private val good by lazy { GoodDayCards(this, ui) { d -> if (d != null && d != p.date) { p = TestData.plan(p.name, d); intent.putExtra("d", d.toString()); k = null; get(true) } else render() } }
     private var k: TestCalc? = null; private var failedNow = false
     private var len = -1; private var pick = 5; private var goal = 1; private var pair = 1; private val open = HashSet<Int>()
 
@@ -81,6 +83,7 @@ class TestActivity : Activity() {
         col.removeAllViews(); val today = LocalDate.now(); val n = ChronoUnit.DAYS.between(today, p.date)
         val set = TestData.cached(this, p); val cp = set?.cpNow ?: TestData.cpNow(RunStore.acts(this).values)
         ui.header(col, p.title, listOfNotNull(p.date.format(LONG), away(n), cp?.let { "Stryd CP ${it.roundToInt()} W" }).joinToString(" · "))
+        col.childCount.let { b -> runCatching { good.add(col, p) }.onFailure { while (col.childCount > b) col.removeViewAt(col.childCount - 1); DebugLog.error("test page card", it) } }
         val c = k
         if (c == null) {
             val x = ui.card(col); ui.label(x, "Power to hold")

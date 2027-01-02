@@ -28,38 +28,39 @@ object ReportData {
 
     // ---- the calendar's plan, by month
     class Month(val plan: List<Report.Plan>, val trip: String?)
-    private fun key(m: LocalDate) = "rep_plan_${m.toString().take(7)}"
+    private fun key(m: LocalDate) = "rep_plan2_${m.toString().take(7)}"
     fun parse(events: List<JSONObject>): JSONObject = JSONObject().put("p", JSONArray().apply { events.filter { it.optString("category") == "WORKOUT" }.forEach { e ->
-        put(JSONArray().put(e.optLong("id")).put(e.optString("start_date_local").take(10)).put(if (e.isNull("name")) "" else e.optString("name")).put(if (e.isNull("type")) "" else e.optString("type")).put(e.optInt("icu_training_load", 0))) } })
+        put(JSONArray().put(e.optLong("id")).put(e.optString("start_date_local").take(10)).put(if (e.isNull("name")) "" else e.optString("name")).put(if (e.isNull("type")) "" else e.optString("type")).put(e.optInt("icu_training_load", 0))
+            .put(e.optInt("moving_time", 0)).put(e.optDouble("distance", 0.0).takeUnless { it.isNaN() } ?: 0.0).put(if (e.optString("type").contains("Run", true)) ExpDist.encode(ExpDist.targets(e.optJSONObject("workout_doc"))) ?: "" else "")) } })
         .putOpt("t", events.firstOrNull { it.optString("name").trim().equals(TravelStore.NOTE_NAME, true) }?.optString("description")?.takeIf { it.isNotBlank() }
             // towns and dates only: an address never leaves the note
             ?.lines()?.joinToString("\n") { it.substringBefore(" @ ") })
-    fun read(t: String): Month = JSONObject(t).let { o -> val a = o.getJSONArray("p"); Month((0 until a.length()).map { a.getJSONArray(it) }.map { Report.Plan(it.getLong(0), LocalDate.parse(it.getString(1)), it.getString(2), it.getString(3), it.getInt(4)) }, o.optString("t").ifBlank { null }) }
+    fun read(t: String): Month = JSONObject(t).let { o -> val a = o.getJSONArray("p"); Month((0 until a.length()).map { a.getJSONArray(it) }.map { Report.Plan(it.getLong(0), LocalDate.parse(it.getString(1)), it.getString(2), it.getString(3), it.getInt(4), it.optInt(5), it.optDouble(6, 0.0), it.optString(7).ifBlank { null }) }, o.optString("t").ifBlank { null }) }
     fun month(ctx: Context, m: LocalDate): Month? = PlannerStore.cached(ctx, key(m), 90L * 24 * 3600_000)?.let { runCatching { read(it) }.getOrNull() }
     fun plan(ctx: Context, s: Report.Span): List<Report.Plan>? = s.months().filter { it.from <= LocalDate.now().plusMonths(2) }.map { month(ctx, it.from) ?: return null }.flatMap { it.plan }
 
     private val busy = ConcurrentHashMap.newKeySet<String>()
     private val doneAt = ConcurrentHashMap<String, Long>()
     /** Anything for [s] still missing on the phone: far enough back for the same period a year earlier, this period's laps, its plan. */
-    fun missing(ctx: Context, s: Report.Span): Boolean = (doneAt["$s"] ?: 0L) < System.currentTimeMillis() - 30 * 60_000L
+    fun missing(ctx: Context, s: Report.Span, far: Boolean = false): Boolean = (doneAt["$s"] ?: 0L) < System.currentTimeMillis() - 30 * 60_000L || far && (doneAt["far"] ?: 0L) < System.currentTimeMillis() - 30 * 60_000L
     /** For tests: nothing left to read. */
-    internal fun allRead(s: Report.Span) { doneAt["$s"] = System.currentTimeMillis() }
+    internal fun allRead(s: Report.Span) { doneAt["$s"] = System.currentTimeMillis(); doneAt["far"] = System.currentTimeMillis() }
     fun isBusy(s: Report.Span) = "$s" in busy
 
-    /** Reads what [s] needs; [step] after each part, so the page fills as it comes. Call off the main thread. */
-    fun load(ctx: Context, s: Report.Span, force: Boolean, step: () -> Unit): Boolean {
+    /** Reads what [s] needs ([far]: every month this phone may keep, for the SubT page); [step] after each part, so the page fills as it comes. Call off the main thread. */
+    fun load(ctx: Context, s: Report.Span, force: Boolean, far: Boolean = false, step: () -> Unit): Boolean {
         if (!busy.add("$s")) return true
         try {
             val cr = Prefs.credentials(ctx) ?: return false; val today = LocalDate.now(); var ok = true
             fun part(f: () -> Unit) { runCatching(f).onSuccess { step() }.onFailure { ok = false; DebugLog.error("report: couldn't read a part", it) } }
             val plans = (s.months() + Report.span(Report.Kind.MONTH, minOf(s.to, today)).move(1)).filter { it.from <= today.plusMonths(2) }.distinct()
             part { val api = IcuApi(cr); for (m in plans) { val fresh = if (m.to >= today) 3600_000L else 24 * 3600_000L
-                if (force || PlannerStore.cached(ctx, key(m.from), fresh) == null) PlannerStore.cache(ctx, key(m.from), parse(api.fetchEventsRaw(m.from, m.to)).toString()) } }
-            val want = java.time.temporal.ChronoUnit.DAYS.between(minOf(s.yearAgo().from, Report.span(Report.Kind.MONTH, s.to).move(-11).from), today).coerceIn(45, RunStore.KEEP_DAYS - 5)
+                if (force || PlannerStore.cached(ctx, key(m.from), fresh) == null) PlannerStore.cache(ctx, key(m.from), parse(api.fetchEventsRaw(m.from, m.to, resolve = true)).toString()) } }
+            val want = if (far) RunStore.KEEP_DAYS - 5 else java.time.temporal.ChronoUnit.DAYS.between(minOf(s.yearAgo().from, Report.span(Report.Kind.MONTH, s.to).move(-11).from), today).coerceIn(45, RunStore.KEEP_DAYS - 5)
             part { RunStore.sync(ctx, cr, want, 0, force) }
             var left = Int.MAX_VALUE; var n = 0
             while (left > 0 && n++ < 20 && ok) part { val l = RunStore.sync(ctx, cr, want, 40); if (l >= left) n = 99; left = l }
-            if (ok) doneAt["$s"] = System.currentTimeMillis()
+            if (ok) { doneAt["$s"] = System.currentTimeMillis(); if (far) doneAt["far"] = System.currentTimeMillis() }
             return ok
         } finally { busy.remove("$s") }
     }

@@ -48,20 +48,20 @@ class ReportScreensTest {
         for (k in 740L downTo 0L) {
             val d = today.minusDays(k); val s = d.toString(); val wave = sin(k / 55.0); val cp = 300.0 - k * 0.05; val off = k in 9..13 || k % 31 == 4L; var load = 0
             fun run(id: String, name: String, mi: Double, min: Int, l: Int, lp: List<SubtTarget.Lap> = listOf(SubtTarget.Lap(min * 60, mi * Fmt.M_PER_MI / (min * 60), 225.0, 142.0, "")), sub: SubtTarget.Score? = null, race: Boolean = false, eftp: Double? = null, strydCp: Double = cp) { load += l
-                acts += RunStore.Act(id, s, "Run", name, mi * Fmt.M_PER_MI, min * 60, l, 60.0, cp, strydCp, 50000 + k, 3, race, 190.0, 170.0, "${s}T07:00:00", eftp, eftp?.let { 1200 }, eftp); if (k < 420) laps[id] = RunStore.Laps(lp, sub, System.currentTimeMillis()) }
+                acts += RunStore.Act(id, s, "Run", name, mi * Fmt.M_PER_MI, min * 60, l, 60.0, cp, strydCp, 50000 + k, 3, race, 190.0, 170.0, "${s}T07:00:00", eftp, eftp?.let { 1200 }, eftp); if (k < 735) laps[id] = RunStore.Laps(lp, sub, System.currentTimeMillis()) }
             if (!off) when (d.dayOfWeek.value) {
                 2, 6 -> { val rep = if (d.dayOfWeek.value == 2) listOf(3 to 10, 6 to 4, 10 to 3)[((k / 7) % 3).toInt()] else 6 to 4; val lo = cp * 0.92; val hi = cp * 0.95; val w = lo + (k % 5 - 1.5) * 3; val dev = if (w < lo) w - lo else if (w > hi) w - hi else 0.0
                     val l = (1..rep.second).flatMap { listOf(SubtTarget.Lap(rep.first * 60, w / 75, w, 165.0, "WORK"), SubtTarget.Lap(60, 2.3, 190.0, 150.0, "")) }
-                    run("r$k", "${rep.first}'x${rep.second} SubT Repeats", 7.5 + wave, 66, 78, l, SubtTarget.Score(rep.first * rep.second.toDouble(), rep.second, true, false, lo, hi, w, rep.first * 60, dev, 0.0, 0.0, 0.0)) }
+                    run("r$k", "${rep.first}'x${rep.second} SubT Repeats", 7.5 + wave, 66, 78, l, if (k > 200) SubtTarget.Score(rep.first * rep.second.toDouble(), rep.second, true, true, 160.0, 166.0, 168.0, rep.first * 60, (k % 5 - 1) * 1.0, 0.0, 0.0, 0.0) else SubtTarget.Score(rep.first * rep.second.toDouble(), rep.second, true, false, lo, hi, w, rep.first * 60, dev, 0.0, 0.0, 0.0)) }
                 7 -> run("r$k", "Long run", 12.0 + 2 * wave, 112, 105); 1, 4 -> run("r$k", "Easy", 5.5 + wave, 51, 42)
-                5 -> if (k in 14..40 && d.dayOfMonth in 8..14) run("r$k", "5K time trial", 3.11, 21, 70, listOf(SubtTarget.Lap(1260, 5000.0 / 1260, cp * 1.03, 178.0, "WORK")), null, false, cp + 2) else if (k % 2 == 0L) run("r$k", "Easy", 5.0, 47, 38) }
+                5 -> if (k in 14..40 && d.dayOfMonth in 8..14 || k > 40 && (k / 7) % 9 == 3L) run("r$k", "5K time trial", 3.11, 21, 70, listOf(SubtTarget.Lap(1260, 5000.0 / 1260, cp * 1.03, 178.0, "WORK")), null, false, cp + 2) else if (k % 2 == 0L) run("r$k", "Easy", 5.0, 47, 38) }
             if (k % 4 == 1L) { acts += RunStore.Act("w$k", s, if (k == 24L || k == 25L) "Hike" else "Walk", if (k in 24..25) "Falls Canyon Trail" else "Walk", 2500.0 + 300 * (k % 7), 2400, 6, 30.0, null, null, null, null, false, null, null, "${s}T17:00:00"); load += 6 }
             ctl += (load - ctl) / 42; days += RunStore.DayRow(s, 9000 + ((k * 1371) % 8000).toInt(), (if (k % 9 == 0L) 280 else 375 + ((k * 37) % 80).toInt()) * 60, ctl, ctl, 47 + (k % 4).toInt(), 80.0)
         }
         RunStore.saveActs(ctx, acts); RunStore.saveLaps(ctx, laps); RunStore.saveDays(ctx, days)
         // the plan: most runs paired, two not done, a test next month
-        for (i in 0L..1L) { val m = month.move(i.toInt()); PlannerStore.cache(ctx, "rep_plan_${m.from.toString().take(7)}", ReportData.parse((0 until m.days).filter { it % 7 != 2 }.map { k -> val d = m.from.plusDays(k.toLong())
-            JSONObject().put("category", "WORKOUT").put("id", if (k in 10..11) 90000 + k else 50000 + (today.toEpochDay() - d.toEpochDay()).toInt()).put("start_date_local", "${d}T07:00:00").put("name", if (i == 1L && k == 18) "5K TT" else "Easy").put("type", "Run").put("icu_training_load", 55) }).toString()) }
+        for (i in 0L..1L) { val m = month.move(i.toInt()); PlannerStore.cache(ctx, "rep_plan2_${m.from.toString().take(7)}", ReportData.parse((0 until m.days).filter { it % 7 != 2 }.map { k -> val d = m.from.plusDays(k.toLong())
+            JSONObject().put("category", "WORKOUT").put("id", if (k in 10..11) 90000 + k else 50000 + (today.toEpochDay() - d.toEpochDay()).toInt()).put("start_date_local", "${d}T07:00:00").put("name", if (i == 1L && k == 18) "5K TT" else "Easy").put("type", "Run").put("icu_training_load", 55).put("moving_time", 3000) }).toString()) }
         for (k in 1L..60L) { val d = today.minusDays(k); val good = k % 3 != 0L
             val o = JSONObject().put("date", d.toString()).put("sentAt", "2027-01-01T08:00:00Z").put("estimate", if (k < 12) "guess" else "logged").put("totals", JSONObject().put("kcal", if (good) 2450 else 2900).put("protein_g", 128).put("fiber_g", if (good) 33 else 24).put("satFat_g", 19).put("sugar_g", if (good) 44 else 61).put("chol_mg", 280))
                 .put("targets", JSONObject().put("kcal_max", 2500).put("protein_g_min", 120).put("fiber_g_min", 30).put("satFat_g_max", 16).put("sugar_g_max", 50).put("chol_mg_max", 300)).put("energy", JSONObject().put("target_kcal", 2500).put("maintenance_kcal", 2650).put("balance_kcal", if (good) -200 else 250))
@@ -88,6 +88,28 @@ class ReportScreensTest {
         for (k in listOf(Kind.QUARTER, Kind.HALF, Kind.YEAR)) { val x = report(Report.span(k, month.from)).get(); val q = texts(x.window.decorView); assertTrue("$k $q", q.any { it.equals("In short", true) } && q.any { it.equals("Open an area", true) }); save("report_${k.name.lowercase()}", x) }
     }
 
+    private fun tap(a: android.app.Activity, t: String) { all(a.window.decorView, TextView::class.java).first { it.text.toString().equals(t, true) }.let { v -> if (!v.performClick()) (v.parent as View).performClick() }; settle() }
+
+    /** The switch drives the cards below it; the eight numbers open and one shows its bars. */
+    @Test fun compareSwitch() {
+        val a = report(month).get(); assertTrue(texts(a.window.decorView).any { it == "COMPARE EVERYTHING WITH" }); assertTrue("${texts(a.window.decorView)}", texts(a.window.decorView).any { it.contains(" full · ") && it.contains(" missed") })
+        tap(a, "All 8 numbers"); assertTrue(texts(a.window.decorView).any { it == "Hide the numbers" }); all(a.window.decorView, TextView::class.java).first { it.text.startsWith("Miles") && (it.parent as View).hasOnClickListeners() }.let { (it.parent as View).performClick() }; settle(); save("report_month_numbers", a)
+        tap(a, "Best"); save("report_month_best", a); tap(a, Report.span(Kind.MONTH, month.from).move(-1).name); save("report_month_before", a); assertTrue(texts(a.window.decorView).none { it.contains(" missed") })
+    }
+
+    /** Build-out picks with gaps: two rides and a walk missing, one day near the limit. */
+    @Test fun buildOutPicks() {
+        TravelStore.saveTrip(ctx, Travel.Trip(listOf(Travel.Stop(today.minusDays(6), today.minusDays(1), "Town A", Travel.Kind.HOTEL, null, null, 41.5, -88.1, "America/Chicago")), "test", ""))
+        val mon = BuildDay.monday(today); var id = 1L; val l = ArrayList<BuildKit.Item>(); fun add(d: LocalDate, type: String, name: String, min: Int, load: Double, desc: String? = null) { l += BuildKit.Item(id++, d, name, type, min, load, desc) }
+        for (k in 0L..27L) { val d = mon.plusDays(k); val w = d.dayOfWeek.value
+            if (w in listOf(2, 4)) { add(d, "Run", "6'x6 SubT", 82, 75.0, "- 10m 61-65%\n\n6x\n- 6m 90-95%\n- 1m 61-65%\n\n- 10m 61-65%"); add(d, "WeightTraining", "Gym", 25, 5.0) } else if (w == 7) add(d, "Run", "Long run", 120, 75.0, "- 120m 61-65%") else add(d, "Run", "60m Easy", 60, 33.0, "- 60m 61-65%")
+            if (d != today.plusDays(2)) add(d, "Ride", "Bike", if (w > 5) 10 else 40, if (w > 5) 2.0 else 8.0); if (w in listOf(1, 3, 5) && d != today.plusDays(4)) add(d, "Walk", "Walk", 20, 2.0) }
+        TravelActivity.given = l
+        try { val a = Robolectric.buildActivity(TravelActivity::class.java, TravelActivity.intent(ctx, TravelActivity.MODE_PICKS)).setup().get(); settle(); save("build_out_picks", a); val t = texts(a.window.decorView)
+            for (h in listOf("Most training in a day · walks not counted", "Already on your calendar", "Walks · 3 a week")) assertTrue("$h in $t", t.any { it.equals(h, true) }); assertTrue("$t", t.any { it.contains("rides planned") || it.contains("ride planned") })
+        } finally { TravelActivity.given = null }
+    }
+
     @Test fun everyArea() {
         val want = mapOf(ReportActivity.Area.RUNNING to "Easy pace by month", ReportActivity.Area.SUBT to "How far from target, on average", ReportActivity.Area.GYM to "Where the sets went", ReportActivity.Area.BODY to "Sleep", ReportActivity.Area.FOOD to "Eaten minus burned, per day", ReportActivity.Area.GOALS to "Load-balance weeks", ReportActivity.Area.TRIPS to "Home against trip")
         for ((x, h) in want) { val a = report(month, x).get(); val t = texts(a.window.decorView); save("report_area_${x.name.lowercase()}", a); assertTrue("$x: $h in $t", t.any { it.equals(h, true) }) }
@@ -107,8 +129,11 @@ class ReportScreensTest {
         fun curve(c: Double, w: Double) = CpModel.Curve(DoubleArray(CpModel.T.size) { c + 1000 * w / (CpModel.T[it] + 15) }, CpModel.T.map { null })
         val r = (0..6).map { k -> CpModel.Reading(today.minusDays(60L - k * 8).toString(), cp - 4 + k * 0.5, curve(cp - 4 + k * 0.5, 12.0)) }; val now = curve(cp, 12.0)
         TestData.keep(TestData.Set(p, cp, now, curve(cp - 1, 12.0), curve(cp - 3, 11.5), CpModel.build(r, now, cp)))
+        FormCalc.percent = true; val items = (1L..75L).flatMap { k -> val d = today.plusDays(k); val n = d.toEpochDay(); listOf(when { k == 15L || k == 43L -> BuildKit.Item(n, d, "5K TT", "Run", 40, 60.0, null); d.dayOfWeek.value in listOf(2, 4) || k == 13L || k == 41L -> BuildKit.Item(n, d, "6'x6 SubT", "Run", 75, 85.0, null); else -> BuildKit.Item(n, d, "60m Easy", "Run", 60, 40.0, null) }) } + BuildKit.Item(1, today.plusDays(10), "Easy run (double)", "Run", 40, 22.0, "Added by Training Today (build-out double)")
+        GoodDayCards.given = items; var c0 = 52.0; var a0 = 60.0
+        Prefs.saveSnapshot(ctx, Prefs.snapshot(ctx)!!.copy(proj = (1L..75L).map { k -> val d = today.plusDays(k); val x = items.filter { it.date == d }.sumOf { it.load!! }; c0 += (x - c0) * LoadModel.K_FITNESS; a0 += (x - a0) * LoadModel.K_FATIGUE; Day(d.toString(), c0, a0) }), 400)
         val a = Robolectric.buildActivity(TestActivity::class.java, Intent(ctx, TestActivity::class.java).putExtra("n", p.name).putExtra("d", p.date.toString())).setup().get(); settle(); save("test_page", a)
-        assertTrue(texts(a.window.decorView).any { it.contains("time trial", true) })
+        assertTrue(texts(a.window.decorView).any { it.contains("time trial", true) }); val td = texts(a.window.decorView); assertTrue("$td", td.any { it.equals("Good day for a PB?", true) } && td.any { it.equals("What you can do", true) } && td.any { it == "Lighter week…" }); GoodDayCards.given = null
         val ui = Robolectric.buildActivity(android.app.Activity::class.java).setup().get(); val col = android.widget.LinearLayout(ui).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(24, 24, 24, 24) }; ui.setContentView(ScrollView(ui).apply { addView(col) })
         PaceCard.add(ui, col); settle(); assertTrue("${texts(col)}", texts(col).any { it.endsWith("VDOT") }); save("pace_card", ui)
         all(col, TextView::class.java).first { it.text.toString() == "Power (CP)" }.performClick(); settle(); save("pace_card_power", ui)

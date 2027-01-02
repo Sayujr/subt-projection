@@ -143,6 +143,7 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         if (creds != null) runCatching { HikeStore.sync(ctx, creds, force) }.onFailure { DebugLog.error("hikes note not read", it) }
         if (creds != null) runCatching { HikeDone.sync(ctx, creds, force) }.onFailure { DebugLog.error("recorded hikes not read", it) }
         if (creds != null) runCatching { StepsStore.sync(ctx, creds) }.onFailure { DebugLog.error("steps sync failed", it) }
+        runCatching { TripWrap.refresh(ctx) }
         // each run's laps (expected distance, SubT by target, reports): the last six weeks first, older months a few runs at a time
         if (creds != null) runCatching { RunStore.refresh(ctx, creds, force || newActivity, light) }.onFailure { DebugLog.error("run laps not read", it) }
         healthConnect(ctx, force)

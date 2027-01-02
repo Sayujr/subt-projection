@@ -1,9 +1,13 @@
 # Queued feedback (not built yet)
 
 ## Queue for the next build
-**On hold (confirmed 2 Jan): build nothing until the user says go.**
+Nothing approved yet. Each idea needs a mockup and the user's go.
 
-Chosen 1 Jan, not built:
+Ideas asked 2 Jan:
+- Warn when to charge the watch, the HR strap and the Stryd pod. Checked in real files: the activity FIT (intervals.icu `/activity/{id}/file`) has the strap's `battery_level` in `device_info`, and message 104 field 2 (undocumented) looks like the watch's own %. Stryd reports 0 there; try its Bluetooth battery level while Wattson is connected, else count run hours since the last charge.
+- Widget ideas from r/Garmin screenshots: sleep week (bed and wake times with phases), readiness tiles.
+
+## Built 2 Jan (approved: "build all 10 now")
 1. Trip wrap-up card (`TripWrap`): row "Back to your pre-trip N"; new row "Without the trip, that day: about N" (estimate: average daily load of the 4 weeks before, then the same plan); planned runs of past days with no activity don't count in load, Fitness or the back date, with an amber line naming the day; a run done on the day but not linked to its plan counts as done, with its SubT minutes; the card works its numbers out again after each sync instead of keeping them from "Home again?".
 2. Today: "Updating…" is drawn over the steps bar; give it its own line above (mockup shown 2 Jan).
 3. Report: one switch at the top, "Compare everything with": Plan or goal (opens on this) / Best / the period before. Steps goal in reports stays 10k.

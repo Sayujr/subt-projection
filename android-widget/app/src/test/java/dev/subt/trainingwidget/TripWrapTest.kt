@@ -29,10 +29,25 @@ class TripWrapTest {
         assertEquals(3, c.days)
         assertEquals(listOf(
             "Load" to "100 of 175 planned", "SubT minutes" to "36 of 66", "Planned runs" to "2 done · 1 not done · 1 moved", "Longest run" to "1h12",
-            "Steps a day" to "14,000 non-running", "Fitness" to "40.0 → 39.4", "Back to 40.0 on your plan" to "20 Mar",
+            "Steps a day" to "14,000 non-running", "Fitness" to "40.0 → 39.4", "Back to your pre-trip 40.0" to "20 Mar",
         ), c.rows.map { it.label to it.value })
         assertEquals(TripWrap.WARN, c.rows.first { it.label == "Fitness" }.tone)
         assertEquals(c.rows.map { it.value }, TripWrap.Card.fromJson(c.toJson())!!.rows.map { it.value })
+    }
+
+    @Test fun aPlannedRunWithoutARunIsNamed() {
+        val days = listOf(d(9, 40.0, 50.0), d(10, 39.6, 30.0), d(11, 39.2, 0.0), d(12, 39.4, 70.0))
+        val c = TripWrap.of(start, end, days, listOf(ev(10, "Easy 40", 30, null), ev(11, "6'x6 Repeats", 70, null)), listOf(act(10, 2400)), emptyMap(), 0, null)!!
+        assertEquals("the run on the 10th counts though it isn't paired", 1, c.missed.size); assertEquals(true, c.missed[0].startsWith("11 Mar: no run found for 6'x6"))
+        assertEquals(c.missed, TripWrap.Card.fromJson(c.toJson())!!.missed)
+    }
+
+    @Test fun cardsSavedByAnOlderVersionStillRead() {
+        val c = TripWrap.Card.fromJson("{\"d\":3,\"r\":[{\"l\":\"Load\",\"v\":\"1 of 2\",\"t\":0}]}")!!; assertEquals(3, c.days); assertEquals(emptyList<String>(), c.missed); assertEquals(false, c.estimate)
+    }
+
+    @Test fun coachNoteWords() {
+        assertEquals("added to the day's Coach notes: rep results and 3 comments", CoachSync.said(false, true, 3)); assertEquals("new Coach notes note for the day: 1 comment", CoachSync.said(true, false, 1))
     }
 
     @Test fun nothingKnownNoCard() {

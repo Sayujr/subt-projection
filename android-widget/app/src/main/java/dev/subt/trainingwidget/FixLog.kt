@@ -20,7 +20,7 @@ object FixLog {
         ACTIVITY_INTERVALS }
 
     enum class Why(val label: String) {
-        AFTER_RUN("After-run log"),
+        AFTER_RUN("After-run log"), COACH_NOTE("Coach note"),
         GYM_FIX("Gym fix"), PAIRING("Paired with plan"), LOAD_FILL("Load fill"), RUN_RATING("Run rating"), DUPLICATE("Duplicate removed"),
         PLANNED_LOAD("Planned load copied"), TM_UPDATE("Training max"), PLAN_CHANGE("Plan change"), HEVY("Hevy"), MANUAL_GYM("Gym from Strava"), GYM_ROLL("Gym moved"), RUN_TARGETS("Run targets"),
         TRAVEL_PLAN("Travel plan"), PROXY_WALK("Walk from steps"), STEPS_FIX("Steps fix"), FOOD("Food from Cadence"), BUILD_IN("Build-in"), BUILD_OUT("Build-out"), TAPER("Taper"), MOVED("Moved by you"), REMOVED("Removed by you"), CALENDAR("Calendar"), LIBRARY("Library"), GYM_LOG("Gym logger"), BIKE_DROP("Bike removed at 7pm"), LAPS("Laps joined"), OTHER("Change")
@@ -109,6 +109,7 @@ object FixLog {
         if (r.kind == Kind.ACTIVITY_CREATED) return "added gym activity ${r.after?.optString("name")?.ifBlank { null } ?: r.title}" +
             (r.after?.optInt("moving_time")?.takeIf { it > 0 }?.let { " (${it / 60} min)" } ?: "") +
             (r.after?.optInt("icu_training_load")?.takeIf { it > 0 }?.let { ", load $it" } ?: "") + " (the Strava copy is read-only)"
+        if (r.why == Why.COACH_NOTE) return r.note ?: "Coach notes"
         if (r.kind == Kind.EVENT_DELETED) return "removed planned session " + (r.before?.optString("name")?.ifBlank { null } ?: r.title) + " (Undo puts it back)"
         if (r.kind == Kind.EVENT_CREATED) return "added planned session " + (r.after?.optString("name")?.ifBlank { null } ?: r.title)
         if (r.kind == Kind.NOTE) return r.note ?: r.title
@@ -223,6 +224,12 @@ object FixLog {
         val api = GymIcu(creds)
         // part of a plan, a suggestion or a swap: an event you edited or did since is left alone
         if (IcuSets.owns(r) && IcuSets.settled(creds, r)) { markUndone(ctx, setOf(r.id)); return }
+        // a day's Coach notes: later additions sit on top of earlier ones, so only the text this record left is put back
+        if (r.why == Why.COACH_NOTE) when (IcuSets.look(r, IcuSets.event(creds, r.target.toLongOrNull() ?: throw IllegalStateException("The note's id isn't known (the write's answer never came): check intervals.icu")))) {
+            IcuSets.Look.GONE, IcuSets.Look.BACK -> { markUndone(ctx, setOf(r.id)); return }
+            IcuSets.Look.SAME -> {}
+            else -> throw KeptException("The note was changed after this, so it was left alone. Undo the newer coach note of that day first")
+        }
         when (r.kind) {
             Kind.ACTIVITY -> try { api.putActivity(r.target, undoBody(r)) } catch (e: IOException) {
                 if (r.after?.has("paired_event_id") == true) api.putActivity(r.target, undoBody(r, zeroPair = true)) else throw e

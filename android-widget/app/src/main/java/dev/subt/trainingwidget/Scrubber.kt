@@ -82,15 +82,15 @@ object Scrubber {
         }
 
     /** [onTap]: what a quick tap does on a hold graph (pick a day, a week); without it the tap goes to the card the graph sits in. */
-    fun attach(v: View, hold: Boolean = false, onTap: ((x: Float, y: Float) -> Unit)? = null, info: (x: Float, y: Float) -> Info?) {
-        v.setOnTouchListener(listener(v, hold, onTap, info))
+    fun attach(v: View, hold: Boolean = false, onTap: ((x: Float, y: Float) -> Unit)? = null, /** With [hold]: a quick tap shows the label too. */ tapShows: Boolean = false, info: (x: Float, y: Float) -> Info?) {
+        v.setOnTouchListener(listener(v, hold, onTap, tapShows, info))
     }
 
     /**
      * The same touch handling as [attach] without setting it, for a view that also handles touch itself (say, a sideways drag that pages):
      * its own listener forwards every event here first. With [hold], a drag that moves before [HOLD_MS] never starts the scrub.
      */
-    fun listener(v: View, hold: Boolean = false, onTap: ((x: Float, y: Float) -> Unit)? = null, info: (x: Float, y: Float) -> Info?): View.OnTouchListener {
+    fun listener(v: View, hold: Boolean = false, onTap: ((x: Float, y: Float) -> Unit)? = null, tapShows: Boolean = false, info: (x: Float, y: Float) -> Info?): View.OnTouchListener {
         val slop = ViewConfiguration.get(v.context).scaledTouchSlop
         val h = Handler(Looper.getMainLooper())
         var on = false; var downX = 0f; var downY = 0f; var lastX = 0f; var lastY = 0f; var moved = false
@@ -126,7 +126,8 @@ object Scrubber {
                         val keep = if (wasOn) layer else null
                         if (keep != null) { on = false; h.removeCallbacksAndMessages(null); layer = null; stick(v, keep) } else stop()
                         // a quick tap on a hold graph still taps whatever it sits in (opens the workout, etc.)
-                        if (hold && !wasOn && !moved) { if (onTap != null) onTap(downX, downY) else clickUp(v) }
+                        if (hold && !wasOn && !moved && tapShows) { show(); layer?.let { layer = null; stick(v, it) } }
+                        else if (hold && !wasOn && !moved) { if (onTap != null) onTap(downX, downY) else clickUp(v) }
                         true
                     }
                     MotionEvent.ACTION_CANCEL -> { stop(); true }

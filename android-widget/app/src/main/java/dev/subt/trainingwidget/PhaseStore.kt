@@ -19,6 +19,10 @@ object PhaseStore {
     fun guard(ctx: Context): Int = sp(ctx).getInt(K_GUARD, PhaseProj.DEFAULT_GUARD).takeIf { it in PhaseProj.GUARDS } ?: PhaseProj.DEFAULT_GUARD
     fun setGuard(ctx: Context, g: Int) = sp(ctx).edit().putInt(K_GUARD, g).apply()
 
+    /** The most training (run, gym, bike) you want in a day, for the same picks: 150, 180 (default) or 210 minutes, 0 = off. */
+    fun dayLimit(ctx: Context): Int = sp(ctx).getInt("day_limit", BuildDay.DEFAULT_LIMIT).takeIf { it in BuildDay.LIMITS } ?: BuildDay.DEFAULT_LIMIT
+    fun setDayLimit(ctx: Context, m: Int) = sp(ctx).edit().putInt("day_limit", m).apply()
+
     /** Race build-out you chose: 7 or 14 days; null when none is chosen (then by priority: 7 after a C race, 14 after A / B, [RacePhases.defaultOut]). */
     fun raceBuildOut(ctx: Context): Int? = sp(ctx).getInt(K_RACE_OUT, 0).takeIf { it in RacePhases.OUT_LENGTHS }
     fun setRaceBuildOut(ctx: Context, d: Int) = sp(ctx).edit().putInt(K_RACE_OUT, d).apply()

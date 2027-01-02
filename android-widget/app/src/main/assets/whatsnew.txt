@@ -1,3 +1,12 @@
+- Time trials and CP tests: "Good day for a PB?" is now the first card on the test's page (open it from Races). It compares your Form on that morning with the Form before your fastest past tests. "What you can do" shows a lighter week, another date, or keeping it, each with Form and Fitness. "Lighter week…" asks first and can be undone for 7 days.
+- Reports: one switch, "Compare everything with", under "In short": plan or goal, best, or the period before. Every comparison on the page follows it.
+- Reports, month wheel: steps and sleep fill up to your goal, full runs are bright, shorter ones duller, and a planned run that wasn't done is a dashed yellow outline. The counts are under it.
+- Reports, balance: your plan is a dashed yellow line and your best a white edge. "All 8 numbers" opens tiles; tap one for its bars.
+- Reports, SubT: swipe sideways for older months, with the years marked. Months with heart rate targets have their own strip in bpm. Explanations moved under the ⓘ on every chart.
+- Build-in and build-out picks count the whole day: what is on your calendar each day, a limit for run, gym and bike together (walks not counted), and rides and walks only where there is a gap.
+- Trip card: "Back to your pre-trip" Fitness, an estimate of where you'd be without the trip, and planned runs with no run found are named.
+- Change list: the Coach notes the app writes are listed too, with Undo.
+- Fixed: "Updating…" no longer covers the page.
 - Reports (new, ☰ More): your month, quarter, half-year or year in pictures. What went well, what slipped and why Fitness moved, a month wheel, totals with your last 12 months, a balance web, and planned against done. Tap any day, week or month to go deeper. Share it as a picture.
 - Reports, areas: Running, SubT, Gym, Body, Food and weight, Goals and streaks, Hikes and travel each have their own page. The SubT one holds every session against the target that workout had on its own day.
 - Report reminder: at 20:00 on the last day of the month, then each morning to the 5th until you open it, each day with another finding. Today shows "report is ready" as well. This replaces the recap on the 1st. Settings, Notifications turns it off or moves the morning time.

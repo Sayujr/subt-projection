@@ -10,6 +10,7 @@ import java.time.LocalDate
  *  - a double: a new "Easy run (double)" event at 17:30 ("Added by Training Today (build-in double)"); Undo removes it;
  *  - an easy run 15 min longer, +10' easy warm-up / cool-down on a SubT session, the long run cut, SubT reps −1/3: the event's workout text
  *    and moving time (a line at the end says what changed); Undo puts both back;
+ *  - a missing ride or walk: a new event on that day, without a time; Undo removes it;
  *  - an app-added double dropped in the taper: removed with its full event saved first; Undo puts it back. Events you planned are never removed.
  */
 object PhaseWrites {
@@ -27,6 +28,7 @@ object PhaseWrites {
                 IcuWriteLock.hold {
                     when (p.act) {
                         BuildKit.Act.DOUBLE -> addDouble(ctx, api, p, pct, tag, why)
+                        BuildKit.Act.BIKE, BuildKit.Act.WALK -> addExtra(ctx, api, p, tag, why)
                         BuildKit.Act.EXTEND -> rewrite(ctx, api, gym, p, why, "${tag.label}: ${p.title}") { desc, min ->
                             BuildKit.extendText(desc, min, min + BuildKit.EXTEND_MIN, pct)?.let {
                                 BuildKit.tagged(it, tag, "${Fmt.dur(min)} → ${Fmt.dur(min + BuildKit.EXTEND_MIN)} easy") to BuildKit.EXTEND_MIN * 60
@@ -73,14 +75,33 @@ object PhaseWrites {
         if (BuildKit.overlapsDouble(run)) throw IllegalStateException("The run at ${Swaps.hhmm(run.startMin ?: 0)} takes the ${Swaps.hhmm(BuildKit.DOUBLE_START_MIN)} slot")
         val text = SwapFlow.easyDocText(ctx, BuildKit.DOUBLE_MIN, pct, BuildKit.doubleNote(tag))
         val title = "${tag.label.replaceFirstChar { it.uppercase() }}: double ${Gym.dayLabel(date)}"
-        val after = JSONObject().put("name", BuildKit.DOUBLE_NAME)
+        return created(ctx, api, p, why, title, BuildKit.DOUBLE_NAME, "Added at ${Swaps.hhmm(BuildKit.DOUBLE_START_MIN)}") { api.createRunEvent(date.toString(), BuildKit.DOUBLE_START_MIN, BuildKit.DOUBLE_NAME, BuildKit.DOUBLE_MIN, text) }
+    }
+
+    /** A ride or walk missing from the day. The day is read again first, so a second Apply never adds it twice. */
+    private fun addExtra(ctx: Context, api: IcuApi, p: BuildKit.Pick, tag: BuildKit.Tag, why: FixLog.Why): FixLog.Rec {
+        val date = p.date; if (!date.isAfter(LocalDate.now())) throw IllegalStateException("Only for days ahead")
+        val day = api.fetchBuildEvents(date, date).mapNotNull { BuildKit.Item.fromJson(it) }.filter { it.date == date }
+        if (day.any { it.race }) throw IllegalStateException("That day has a race")
+        val note = BuildDay.note(tag); val title = "${tag.label.replaceFirstChar { it.uppercase() }}: ${p.title}"
+        if (p.act == BuildKit.Act.WALK) {
+            if (day.any { BuildDay.part(it) == BuildDay.Part.WALK }) throw IllegalStateException("That day has a walk already")
+            val name = "${p.minutes}m Walk"; return created(ctx, api, p, why, title, name, "Added") { api.createWalkEvent(date.toString(), 0, name, p.minutes, SwapFlow.walkDoc(p.minutes, false, note)) }
+        }
+        if (BuildDay.rides(day, date) + p.minutes / BuildDay.RIDE > BuildDay.ridesWanted(date)) throw IllegalStateException("The rides of that day changed; open the picks again")
+        val name = BuildDay.rideName(p.minutes); return created(ctx, api, p, why, title, name, "Added") { api.createRideEvent(date.toString(), 0, name, p.minutes, BuildDay.rideDoc(p.minutes, note), "Ride", true) }
+    }
+
+    /** Writes one new event, its record first. */
+    private fun created(ctx: Context, api: IcuApi, p: BuildKit.Pick, why: FixLog.Why, title: String, name: String, said: String, write: () -> Long): FixLog.Rec {
+        val date = p.date; val after = JSONObject().put("name", name)
         // recorded first (pending, its id not known yet): a kill or a lost answer never leaves the new event without a record
         val pending = FixLog.Rec(FixLog.newId(), System.currentTimeMillis(), date.toString(), why, FixLog.Kind.EVENT_CREATED, "", title, null, after,
-            note = "Added at ${Swaps.hhmm(BuildKit.DOUBLE_START_MIN)}; the answer from intervals.icu never came, so check that day there", pending = true)
+            note = "$said; the answer from intervals.icu never came, so check that day there", pending = true)
         FixLog.addChecked(ctx, pending)
-        val id = try { api.createRunEvent(date.toString(), BuildKit.DOUBLE_START_MIN, BuildKit.DOUBLE_NAME, BuildKit.DOUBLE_MIN, text) } catch (e: Throwable) {
+        val id = try { write() } catch (e: Throwable) {
             if (FixWrite.refused(e)) FixLog.remove(ctx, pending.id)
-            else DebugLog.log(null, DebugLog.ERR, "fix log: outcome of the double for $date unknown, record kept (${e.javaClass.simpleName})")
+            else DebugLog.log(null, DebugLog.ERR, "fix log: outcome of the new event on $date unknown, record kept (${e.javaClass.simpleName})")
             throw e
         }
         val rec = FixLog.Rec(pending.id, pending.at, date.toString(), why, FixLog.Kind.EVENT_CREATED, id.toString(), title, null, after)

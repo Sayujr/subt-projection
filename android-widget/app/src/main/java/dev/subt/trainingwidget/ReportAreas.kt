@@ -49,7 +49,7 @@ internal object ReportAreas {
         fun running() {
             a.short(find(listOf(M.DIST, M.SUBT, M.LONG)))
             val c = a.card("This ${s.kind.label.lowercase()}"); fun big(m: M) = b.value(m, s)?.let { v -> Rep.Big(m.label, Report.text(m, v), b.value(m, prev.from, prev.to)?.let { "was ${Report.text(m, it)}" }) }
-            Rep.bigs(ui, c, listOfNotNull(big(M.DIST), big(M.RUNS), big(M.TIME))); Rep.bigs(ui, c, listOfNotNull(big(M.SUBT), big(M.LONG), big(M.LOAD)), 12); a.quiet(c, "\"Was\" = ${prev.name}.")
+            Rep.bigs(ui, c, listOfNotNull(big(M.DIST), big(M.RUNS), big(M.TIME))); Rep.bigs(ui, c, listOfNotNull(big(M.SUBT), big(M.LONG), big(M.LOAD)), 12); a.tip(c, "\"Was\" = ${prev.name}.")
         }
         fun runMix() {
             val w = Report.mix(b, if (s.kind == Kind.MONTH) Span(Kind.QUARTER, s.from.minusMonths(2)) else s); if (w.size < 2) return
@@ -65,8 +65,8 @@ internal object ReportAreas {
             val hr = year.map { k -> val l = of(k).flatMap { laps[it.id]?.laps.orEmpty() }.filter { it.hr != null }; if (l.sumOf { it.sec } < 3600) null else l.sumOf { it.hr!! * it.sec } / l.sumOf { it.sec } }
             if (pace.count { it != null } >= 2) { val c = a.card("Easy pace by month", "Runs without SubT, tests or races. Months with fewer than 3 such runs are left out."); val lo = pace.filterNotNull().min() * 0.9
                 // from a raised floor, or every bar looks the same: taller = faster
-                val top = pace.filterNotNull().max() * 1.04; a.bars(c, year.map { it.letter }, year.map { it.title }, pace.map { p -> p?.let { top - it } }, Report.RUN, { Fmt.clock((top - it) * Fmt.KM_PER_MI) }, { Fmt.paceSec(top - it) }, 130) { a.openSpan(year[it]) }; if (lo > 0) a.quiet(c, "Minutes a mile. A taller bar is faster; the bars don't start at zero.") }
-            if (hr.count { it != null } >= 2) { val c = a.card("Heart rate on easy runs by month"); val f = hr.filterNotNull().min() - 12; a.bars(c, year.map { it.letter }, year.map { it.title }, hr.map { it?.minus(f) }, 0xFFFF6B6B.toInt(), { Report.n(it + f) }, { "${Report.n(it + f)} bpm" }, 130) { a.openSpan(year[it]) }; a.quiet(c, "Average bpm. Read it with the pace above: same pace at a lower heart rate is fitter. The bars don't start at zero.") }
+                val top = pace.filterNotNull().max() * 1.04; a.bars(c, year.map { it.letter }, year.map { it.title }, pace.map { p -> p?.let { top - it } }, Report.RUN, { Fmt.clock((top - it) * Fmt.KM_PER_MI) }, { Fmt.paceSec(top - it) }, 130) { a.openSpan(year[it]) }; if (lo > 0) a.tip(c, "Minutes a mile. A taller bar is faster; the bars don't start at zero.") }
+            if (hr.count { it != null } >= 2) { val c = a.card("Heart rate on easy runs by month"); val f = hr.filterNotNull().min() - 12; a.bars(c, year.map { it.letter }, year.map { it.title }, hr.map { it?.minus(f) }, 0xFFFF6B6B.toInt(), { Report.n(it + f) }, { "${Report.n(it + f)} bpm" }, 130) { a.openSpan(year[it]) }; a.tip(c, "Average bpm. Read it with the pace above: same pace at a lower heart rate is fitter. The bars don't start at zero.") }
         }
         fun runs() {
             val l = RunStore.acts(a).values.filter { it.isRun && it.date >= s.from.toString() && it.date <= s.to.toString() }.sortedByDescending { it.start.ifEmpty { it.date } }; if (l.isEmpty()) return
@@ -86,12 +86,31 @@ internal object ReportAreas {
                     val v = TargetView(a, x, from, last); ui.addView(c, v, top = 8); a.scrub(v) { px -> val q = v.at(px); Scrubber.Info(v.x(q.date), listOf(Scrubber.Dot(v.y(q.watts), Report.SUBT)), listOf(Scrubber.Line("${Report.dm(q.date)} · ${q.act.name}"), Scrubber.Line("${Report.n(q.watts)} W, ${Report.off(q.dev)}", Report.SUBT), Scrubber.Line("target ${Report.n(q.lo)}–${Report.n(q.hi)} W"))) { WorkoutActivity.open(a, q.act.id) } } }
                 val n = a.card("How to read it"); a.legend(n, listOf("that day's target" to 0xFF5A6278.toInt(), "your average watts" to Report.SUBT), 4); val other = l.count { Report.rep(it) == null }
                 a.quiet(n, "The target climbs as your CP climbs, so each session is held against its own target and never against today's." + (if (other > 0) " $other session${if (other == 1) "" else "s"} with other or mixed rep lengths ${if (other == 1) "is" else "are"} not in the charts above." else "") + (if (w != s) " Shown: ${Report.dm(from)} to ${Report.dm(last)}." else ""), 4)
-                val c = a.card("How far from target, on average", "Average watts outside the target across that month's sessions, weighted by minutes. 0 = inside the target."); val dev = year.map { k -> l2(k).takeIf { it.isNotEmpty() }?.let { q -> q.sumOf { it.dev * it.minutes } / q.sumOf { it.minutes } } }
-                a.bars(c, year.map { it.letter }, year.map { it.title }, dev, Report.SUBT, { String.format(Locale.US, "%.1f", it) }, { Report.off(it) + if (abs(it) < 0.5) " the target" else "" }, 150); a.quiet(c, "Below the line = under target. Reps cut short are left out.")
             }
-            val c = a.card("SubT time by month", "Minutes at each workout's own target. Runs with no saved target are counted by their rep length."); months(c, M.SUBT); if (year.any { it.from >= b.first && b.value(M.SUBT, it) == null }) a.quiet(c, "A month is blank until every SubT run in it has been read.")
+            // months you can swipe back through, as far as this phone keeps
+            val end = Report.span(Kind.MONTH, last); val acts = RunStore.acts(a); val laps = RunStore.laps(a)
+            val all = Report.sessions(acts, laps, b.first, last); val hr = Report.sessions(acts, laps, b.first, last, hr = true)
+            val m = generateSequence(end) { it.move(-1) }.takeWhile { it.to >= b.first }.take(36).toList().reversed()
+            val empty = m.drop(maxOf(0, m.size - 12)).firstOrNull()?.let { k -> m.indexOf(k) } ?: 0
+            val from0 = m.indices.firstOrNull { k -> (b.value(M.SUBT, m[k]) ?: 0.0) > 0 || (all + hr).any { it.date in m[k].from..m[k].to } }?.coerceAtMost(empty) ?: empty; val months = m.drop(from0)
+            fun off(l: List<Report.Session>) = months.map { k -> l.filter { it.date in k.from..k.to }.takeIf { it.isNotEmpty() }?.let { q -> q.sumOf { it.dev * it.minutes } / q.sumOf { it.minutes } } }
+            val w1 = off(all); val h1 = off(hr)
+            if (w1.any { it != null } || h1.any { it != null }) {
+                val lastHr = hr.maxOfOrNull { it.date }; val firstW = all.minOfOrNull { it.date }; fun my(d: LocalDate) = Report.span(Kind.MONTH, d).title
+                val c = a.card("How far from target, on average", "0 = inside the target. Below = under it. Reps cut short are left out." + (if (lastHr != null && firstW != null) "\n\nYour workouts had heart rate targets until ${my(lastHr)} and power targets from ${my(firstW)}, so each is measured in its own unit." else "") + "\n\n– = no saved target. Swipe for older months, tap one to read it.")
+                fun n(v: Double) = String.format(Locale.US, "%.1f", v).let { if (it == "-0.0") "0.0" else it }
+                swipe(c, months, listOfNotNull(if (w1.any { it != null }) MonthsView.Row("Power targets, watts", Report.SUBT, w1, ::n, { Report.off(it) + if (abs(it) < 0.5) " the target" else "" }) else null,
+                    if (h1.any { it != null }) MonthsView.Row("Heart rate targets, bpm", 0xFFFF6B6B.toInt(), h1, ::n, { Report.off(it, "bpm") + if (abs(it) < 0.5) " the target" else "" }) else null), "far")
+            }
+            val c = a.card("SubT time by month", "Minutes at each workout's own target. Runs with no saved target are counted by their rep length.\n\n– = no SubT that month. A month is empty until every SubT run in it has been read. Swipe for older months.")
+            swipe(c, months, listOf(MonthsView.Row(null, M.SUBT.color, months.map { k -> if (k.to < b.first) null else b.value(M.SUBT, k)?.takeIf { it > 0 } ?: if (b.value(M.SUBT, k) == null) Double.NaN else null }, { Report.bare(M.SUBT, it) }, { Report.text(M.SUBT, it) }, 130)), "time")
         }
-        private fun l2(k: Span) = if (k.to < b.first) emptyList() else Report.sessions(RunStore.acts(a), RunStore.laps(a), k.from, k.to)
+        private fun swipe(c: LinearLayout, months: List<Span>, rows: List<MonthsView.Row>, key: String) {
+            val v = MonthsView(a, months, rows, if (s.kind == Kind.MONTH) months.size - 1 else -1)
+            MonthsView.add(ui, c, v, a.pick["at$key"] ?: 0) { a.pick["at$key"] = it }
+            // a sideways drag swipes the months; a tap or a long press reads one
+            Scrubber.attach(v, hold = months.size > 12, tapShows = true) { x, _ -> val i = v.indexAt(x); Scrubber.Info(v.xAt(i), v.dots(i), listOf(Scrubber.Line(months[i].title)) + v.words(i).map { Scrubber.Line(it.first, it.second) }.ifEmpty { listOf(Scrubber.Line("nothing to show")) }) { a.openSpan(months[i]) } }
+        }
 
         // ---------------------------------------------------------------- gym
         private val hevy by lazy { GymStore.hevyCached(a) }
@@ -103,7 +122,7 @@ internal object ReportAreas {
             val top = Part.entries.maxByOrNull { n(now, it) }!!; val low = Part.entries.minByOrNull { n(now, it) }!!
             a.short(listOf(Triple("Most work", top.color, a.colored(top.color, top.label, " took ${n(now, top)} sets, ${n(was, top)} in ${prev.name}.")), Triple("Least work", low.color, a.colored(low.color, low.label, " took ${n(now, low)}, ${n(was, low)} in ${prev.name}."))))
             val c = a.card("Where the sets went", "Sets from Hevy by muscle group, warm-ups and holds included, as on the Gym page."); ui.addView(c, SpiderView(a, Part.entries.map { it.label }, Part.entries.map { it.color }, Part.entries.map { sqrt(n(now, it) / hi) }, if (was.sessions > 0) Part.entries.map { sqrt(n(was, it) / hi) } else null, Part.entries.map { "${n(now, it)}, was ${n(was, it)}" }), top = 6)
-            a.quiet(c, "Colour = ${s.name}. Dashed = ${prev.name}. Stretched near the middle, so small numbers can still be seen.")
+            a.tip(c, "Colour = ${s.name}. Dashed = ${prev.name}. Stretched near the middle, so small numbers can still be seen.")
         }
         fun gymSets() {
             val t = tally(s.from, last); if (t.sessions == 0) return; val p = tally(prev.from, prev.to); val w = hevy.filter { x -> x.date()?.let { it in s.from..last } == true }; val min = w.sumOf { x -> if (x.start != null && x.end != null) java.time.Duration.between(x.start, x.end).toMinutes().coerceIn(0, 240) else 0L }.toInt()
@@ -125,7 +144,7 @@ internal object ReportAreas {
                 val c = a.card(m.label); val now = b.value(m, s); Rep.bigs(ui, c, listOfNotNull(now?.let { Rep.Big(if (m == M.CTL) "At the end" else "Average", Report.text(m, it)) }, b.value(m, prev.from, prev.to)?.let { Rep.Big(prev.name, Report.text(m, it)) }, if (m == M.SLEEP) Rep.Big("7h or more", "${l.count { (it.sleep ?: 0) >= 420 }} nights") else if (m == M.STEPS) Rep.Big("10k or more", "${l.count { (it.steps ?: 0) >= 10000 }} days") else null), 4)
                 val f = if (m == M.RHR || m == M.CTL) v.filterNotNull().min() - (if (m == M.RHR) 6 else 4) else 0.0; val cut = f > 0
                 a.bars(c, if (wk) w.map { Report.dm(it.first) } else l.map { "${it.date.dayOfMonth}" }, if (wk) w.map { "${Report.dm(it.first)} to ${Report.dm(it.second)}" } else l.map { Report.dm(it.date) }, v.map { q -> q?.let { if (cut) it - f else it } }, m.color, { if (v.size > 16) "" else Report.bare(m, if (cut) it + f else it) }, { Report.text(m, if (cut) it + f else it) }, 130, open = if (wk) null else { i -> a.openDay(l[i].date) })
-                a.quiet(c, (if (wk) "Week by week. " else "") + "Slide across to read one." + if (cut) " The bars don't start at zero." else "")
+                a.tip(c, (if (wk) "Week by week. " else "") + "Slide across to read one." + if (cut) " The bars don't start at zero." else "")
                 if (wk || s.kind == Kind.MONTH) { val x = year.map { b.value(m, it) }; val on = a.pick["y${m.name}"] == 1; ui.text(c, if (on) "Hide the last 12 months" else "See the last 12 months ›", 14f, GymColors.LINK, top = 8).setOnClickListener { a.pick["y${m.name}"] = if (on) 0 else 1; a.redraw() }; if (on) months(c, m, x.map { q -> q?.let { if (cut) it - x.filterNotNull().min() + 4 else it } }, bare = { Report.bare(m, if (cut) it + x.filterNotNull().min() - 4 else it) }, full = { Report.text(m, if (cut) it + x.filterNotNull().min() - 4 else it) }) }
             }
         }
@@ -156,8 +175,8 @@ internal object ReportAreas {
 
             val shown = KEYS.filter { hit[it]!!.isNotEmpty() }.sortedByDescending { k -> hit[k]!!.count { it } }
             if (shown.isNotEmpty()) { val d = a.card("Which goals, which days", "Cadence's own pass or fail for each goal.")
-                if (days) { val l = b.list(s.from, s.to); val gv = GoalGridView(a, shown.map { it.label to it.color }, l.size, { r, i -> f[l[i].date]?.let { FoodData.met(it, shown[r].k) } }); ui.addView(d, gv, top = 8); gv.onTap = { x, _ -> gv.at(x)?.let { i -> if (l[i].date in f) FoodActivity.openDay(a, l[i].date) } }; a.quiet(d, "One square per day. Filled = goal met. Tap a day to see what you ate.") }
-                else { ui.addView(d, CellsView(a, groups.map { it.first.take(if (s.kind == Kind.YEAR) 3 else 2).trim() }, shown.map { it.label to null }, { r, i -> val l = groups[i].second.mapNotNull { f[it]?.let { o -> FoodData.met(o, shown[r].k) } }; if (l.isEmpty()) "–" to 0xFF1C2130.toInt() else "${l.count { it }}" to Rep.mix(0xFF232A3C.toInt(), shown[r].color, 0.1f + 0.9f * l.count { it } / l.size) }, 78, textSp = 11f), top = 8); a.quiet(d, "Days each goal was met, by ${if (s.kind == Kind.YEAR) "month" else "week"}.") } }
+                if (days) { val l = b.list(s.from, s.to); val gv = GoalGridView(a, shown.map { it.label to it.color }, l.size, { r, i -> f[l[i].date]?.let { FoodData.met(it, shown[r].k) } }); ui.addView(d, gv, top = 8); gv.onTap = { x, _ -> gv.at(x)?.let { i -> if (l[i].date in f) FoodActivity.openDay(a, l[i].date) } }; a.tip(d, "One square per day. Filled = goal met. Tap a day to see what you ate.") }
+                else { ui.addView(d, CellsView(a, groups.map { it.first.take(if (s.kind == Kind.YEAR) 3 else 2).trim() }, shown.map { it.label to null }, { r, i -> val l = groups[i].second.mapNotNull { f[it]?.let { o -> FoodData.met(o, shown[r].k) } }; if (l.isEmpty()) "–" to 0xFF1C2130.toInt() else "${l.count { it }}" to Rep.mix(0xFF232A3C.toInt(), shown[r].color, 0.1f + 0.9f * l.count { it } / l.size) }, 78, textSp = 11f), top = 8); a.tip(d, "Days each goal was met, by ${if (s.kind == Kind.YEAR) "month" else "week"}.") } }
 
             val t = KEYS.filter { avg[it] != null && lim[it] != null && lim[it]!! > 0 }; if (t.isNotEmpty()) { val d = a.card("Average against target"); val one = t.maxOf { avg[it]!! / lim[it]!! }.coerceAtLeast(1.2)
                 ui.addView(d, HBarsView(a, t.sortedBy { avg[it]!! / lim[it]!! }.map { k -> HBarsView.Row(k.label, "${if (k.limit) "up to" else "at least"} ${Report.n(lim[k]!!)}${k.unit}", "${Report.n(avg[k]!!)}${k.unit}", null, avg[k]!! / lim[k]!!, 1.0, k.color) }, one), top = 10); a.quiet(d, "White line = your target. Bars share one scale: times the target.") }
@@ -171,7 +190,7 @@ internal object ReportAreas {
             val spans: List<Pair<String, List<LocalDate>>> = if (days) generateSequence(s.from) { it.plusDays(7) }.takeWhile { it <= last }.map { x -> val y = minOf(x.plusDays(6), last); "${x.dayOfMonth}–${Report.dm(y)}" to f.keys.filter { it in x..y } }.toList() else groups
             val bal = spans.mapNotNull { (n, l) -> av(l) { FoodData.num(FoodData.obj(it, "energy"), "balance_kcal") }?.let { n to it } }
             if (bal.isNotEmpty()) { val d = a.card("Eaten minus burned, per day", "Cadence's balance: calories eaten less what it works out you burned."); val hi = bal.maxOf { abs(it.second) }.coerceAtLeast(1.0); ui.addView(d, HBarsView(a, bal.map { (n, x) -> HBarsView.Row(n, if (x < 0) "under" else "over", FoodUi.signed(x) + " kcal", null, abs(x), null, Report.FOOD, pale = x < 0) }, hi), top = 8)
-                val cut = FoodData.str(goal, "kcal_from")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }; a.quiet(d, "Bright = ate more than you burned, pale = less." + if (cut != null && cut > s.to) " Your cut numbers start on ${Report.dm(cut)}, so this is the \"before\" picture." else "") }
+                val cut = FoodData.str(goal, "kcal_from")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }; a.tip(d, "Bright = ate more than you burned, pale = less." + if (cut != null && cut > s.to) " Your cut numbers start on ${Report.dm(cut)}, so this is the \"before\" picture." else "") }
         }
 
         // ---------------------------------------------------------------- goals and streaks
@@ -189,18 +208,18 @@ internal object ReportAreas {
         }
         fun glance() {
             if (s.kind != Kind.MONTH) return; val c = a.card("Every day at a glance"); val v = DayRingsView(a, s.from, s.days, { i -> goals.map { g -> g.color.takeIf { days.getOrNull(i)?.let(g.on) == true } } }); ui.addView(c, v, top = 10); v.onTap = { x, y -> v.at(x, y)?.let { i -> days.getOrNull(i)?.let { a.openDay(it.date) } } }
-            a.legend(c, goals.map { it.label to it.color }); a.quiet(c, "Four goals, four parts of the ring. A full ring = all four. Tap a day to open it.", 4)
+            a.legend(c, goals.map { it.label to it.color }); a.tip(c, "Four goals, four parts of the ring. A full ring = all four. Tap a day to open it.")
         }
         fun streaks() {
             val from = maxOf(year.first().from, b.first); val l = b.list(from, last); if (l.size < 14) return; val c = a.card("Streaks across the year")
             for ((t, g) in listOf("Days in a row with a run" to goals[1], "Days in a row over 10k steps" to goals[0])) { val r = Report.streaks(l, g.on); if (r.isEmpty()) continue; ui.text(c, t, 13.5f, top = 10); val v = StreakBar(a, from, last, r, g.color); ui.addView(c, v, top = 5); val out = ui.text(c, "", 12.5f, GymColors.DIM)
                 fun say(x: Report.Streak) { out.text = "${x.n} day${if (x.n == 1) "" else "s"}, ${Report.dm(x.from)} to ${Report.dm(x.to)}" + (if (x.to >= last) ", still going" else "; ended on ${Report.dm(x.to.plusDays(1))}" + (b.days[x.to.plusDays(1)]?.let { d -> if (g === goals[0]) d.steps?.let { " with ${Report.n(it.toDouble())} steps" } ?: " with no steps read" else ", a day without a run" } ?: "")) }
                 say(r.maxByOrNull { it.n }!!); v.onTap = { x, _ -> v.at(x)?.let { say(it) } } }
-            a.quiet(c, "Brightest = your longest. Tap a bar for its dates and what ended it.")
+            a.tip(c, "Brightest = your longest. Tap a bar for its dates and what ended it.")
         }
         fun reached() {
             val c = a.card("Days reached, month by month"); val rows = goals.map { g -> year.map { m -> if (m.from < b.first) null else b.list(m.from, m.to).count(g.on) } }
-            val v = CellsView(a, year.map { it.letter }, listOf("Steps", "Ran", "7h sleep", "Gym").map { it to null }, { r, k -> val x = rows[r][k]; val y = rows[r].filterNotNull(); val lo = y.minOrNull() ?: 0; val hi = y.maxOrNull() ?: 1; if (x == null) "–" to 0xFF1C2130.toInt() else "$x" to Rep.mix(0xFF232A3C.toInt(), goals[r].color, if (hi > lo) 0.15f + 0.85f * (x - lo) / (hi - lo) else 0.6f) }, 62, textSp = 11f); ui.addView(c, v, top = 8); a.quiet(c, "Dark = lowest month, bright = best.")
+            val v = CellsView(a, year.map { it.letter }, listOf("Steps", "Ran", "7h sleep", "Gym").map { it to null }, { r, k -> val x = rows[r][k]; val y = rows[r].filterNotNull(); val lo = y.minOrNull() ?: 0; val hi = y.maxOrNull() ?: 1; if (x == null) "–" to 0xFF1C2130.toInt() else "$x" to Rep.mix(0xFF232A3C.toInt(), goals[r].color, if (hi > lo) 0.15f + 0.85f * (x - lo) / (hi - lo) else 0.6f) }, 62, textSp = 11f); ui.addView(c, v, top = 8); a.tip(c, "Dark = lowest month, bright = best.")
         }
         /** The Streaks page's own results; nothing is judged again here. */
         fun weeks() {
@@ -224,7 +243,7 @@ internal object ReportAreas {
             if (enough && s1 != null && s0 != null) out += Triple(if (Report.text(M.STEPS, s1) == Report.text(M.STEPS, s0)) "Same steps" else if (s1 > s0) "More steps" else "Fewer steps", Report.STEPS, a.colored(Report.STEPS, "Steps", " averaged ${Report.text(M.STEPS, s1)} a day, against ${Report.text(M.STEPS, s0)} at home."))
             if (enough && z1 != null && z0 != null) out += Triple(if (abs(z1 - z0) < 5) "Same sleep" else if (z1 > z0) "More sleep" else "Slipped", Report.SLEEP, a.colored(Report.SLEEP, "Sleep", " ${Report.text(M.SLEEP, z1)} a night, against ${Report.text(M.SLEEP, z0)} at home.")); a.short(out)
             val towns = ArrayList<Pair<Travel.Stop, Double>>(); for (d in l) { val q = t.stopOn(d.date) ?: continue; val i = towns.indexOfFirst { Travel.sameTown(it.first, q) }; if (i < 0) towns += q to mi(d.walk) else towns[i] = towns[i].let { it.first to it.second + mi(d.walk) } }
-            val put = towns.filter { it.first.located }; if (put.size >= 2) { val c = a.card("Where you walked, miles", "Each walk counts for the town your trip note has for that day."); ui.addView(c, TownsView(a, put.map { (q, m) -> TownsView.T(q.city.substringBefore(','), q.lat!!, q.lon!!, m) }), top = 8); a.quiet(c, "Bigger circle = more miles. Town level only, never an address.") }
+            val put = towns.filter { it.first.located }; if (put.size >= 2) { val c = a.card("Where you walked, miles", "Each walk counts for the town your trip note has for that day."); ui.addView(c, TownsView(a, put.map { (q, m) -> TownsView.T(q.city.substringBefore(','), q.lat!!, q.lon!!, m) }), top = 8); a.tip(c, "Bigger circle = more miles. Town level only, never an address.") }
             else if (towns.isNotEmpty()) { val c = a.card("Where you walked"); for ((q, m) in towns) ui.row(c, q.city.substringBefore(','), "${Fmt.mi(m)} mi", GymColors.DIM) }
             val c = a.card("The trip, day by day"); val lab = l.map { "${it.date.dayOfMonth}" }; val nm = l.map { Report.dm(it.date) }; fun strip(h: String, v: List<Double?>, color: Int, tx: (Double) -> String, full: (Double) -> String, colors: List<Int>? = null) { a.quiet(c, h); a.bars(c, lab, nm, v, color, tx, full, 84, colors = colors) { a.openDay(l[it].date) } }
             strip("Run, mi", l.map { mi(it.metres).takeIf { q -> q > 0 } }, Report.RUN, { Fmt.mi(it) }, { Fmt.distMi(it) }, l.map { if (it.hard) Report.SUBT else Report.RUN }); strip("Walk, mi", l.map { mi(it.walk).takeIf { q -> q > 0 } }, Report.WALK, { Fmt.mi(it) }, { Fmt.distMi(it) }); strip("Steps, thousands", l.map { it.steps?.toDouble() }, Report.STEPS, { Report.n(it / 1000) }, { "${Report.n(it)} steps" })

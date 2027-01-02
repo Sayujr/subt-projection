@@ -21,9 +21,11 @@ class PullScroll(ctx: Context, private val onPull: () -> Unit) : ScrollView(ctx)
     private var downX = 0f; private var downY = 0f; private var from = 0f
     private var pulling = false
     private var pull = 0f
-    /** An update you asked for is running: the page sits a line lower with "Updating…" above it. */
+    /** An update you asked for is running: "Updating…" has a line of its own above the page (real space, so a rebuilt page never slides under it). */
     var busy = false
-        set(v) { field = v; place(if (v) HOLD * d else 0f) }
+        set(v) { field = v; place(0f); setPadding(paddingLeft, if (v) (HOLD * d).toInt() else 0, paddingRight, paddingBottom) }
+
+    init { clipToPadding = false }
 
     companion object {
         const val NEED = 64
@@ -68,7 +70,9 @@ class PullScroll(ctx: Context, private val onPull: () -> Unit) : ScrollView(ctx)
 
     override fun dispatchDraw(c: Canvas) {
         super.dispatchDraw(c)
-        if (pull > 8 * d) c.drawText(words(pull / d, busy), width / 2f, pull / 2 + paint.textSize / 3 + scrollY, paint)
+        // drawn with the page, not over it: scrolled down, the line scrolls away too
+        val room = if (busy) HOLD * d else pull
+        if (room > 8 * d) c.drawText(words(room / d, busy), width / 2f, room / 2 + paint.textSize / 3, paint)
     }
 }
 

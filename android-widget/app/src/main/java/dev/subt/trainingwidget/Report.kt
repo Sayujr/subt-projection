@@ -173,7 +173,8 @@ object Report {
         Week(x, l.sumOf { it.split.first } / Fmt.M_PER_MI, l.sumOf { it.split.second } / Fmt.M_PER_MI, l.sumOf { it.split.third } / Fmt.M_PER_MI) }
 
     // ---------------------------------------------------------------- planned and done
-    data class Plan(val id: Long, val date: LocalDate, val name: String, val type: String, val load: Int) { val isRun get() = type.contains("Run", true) }
+    /** [steps]: the run's steps with their targets ([ExpDist.encode]), for its expected distance. */
+    data class Plan(val id: Long, val date: LocalDate, val name: String, val type: String, val load: Int, val sec: Int = 0, val metres: Double = 0.0, val steps: String? = null) { val isRun get() = type.contains("Run", true) }
     data class Done(val runs: Int, val of: Int, val load: Int, val ofLoad: Int, val missed: List<Plan>)
     fun done(plan: List<Plan>, acts: Collection<RunStore.Act>, s: Span, today: LocalDate): Done {
         val p = plan.filter { it.isRun && it.date in s.from..s.to && !it.date.isAfter(today) }; val by = acts.filter { it.eventId != null }.associateBy { it.eventId!! }
@@ -191,15 +192,15 @@ object Report {
     }
 
     // ---------------------------------------------------------------- SubT against its target
-    /** One SubT session: average watts against the target it had that day. */
+    /** One SubT session: average watts (or bpm, when its target was a heart rate) against the target it had that day. */
     data class Session(val act: RunStore.Act, val date: LocalDate, val rep: Int, val lo: Double, val hi: Double, val watts: Double, val dev: Double, val minutes: Double)
     val REPS = listOf(3, 6, 10)
-    fun sessions(acts: Map<String, RunStore.Act>, laps: Map<String, RunStore.Laps>, from: LocalDate, to: LocalDate): List<Session> = laps.mapNotNull { (id, x) ->
-        val s = x.sub?.takeIf { it.saved && !it.hr } ?: return@mapNotNull null; val a = acts[id] ?: return@mapNotNull null; val d = runCatching { LocalDate.parse(a.date) }.getOrNull() ?: return@mapNotNull null
+    fun sessions(acts: Map<String, RunStore.Act>, laps: Map<String, RunStore.Laps>, from: LocalDate, to: LocalDate, hr: Boolean = false): List<Session> = laps.mapNotNull { (id, x) ->
+        val s = x.sub?.takeIf { it.saved && it.hr == hr } ?: return@mapNotNull null; val a = acts[id] ?: return@mapNotNull null; val d = runCatching { LocalDate.parse(a.date) }.getOrNull() ?: return@mapNotNull null
         if (d < from || d > to) null else Session(a, d, s.repSec, s.lo, s.hi, s.watts, s.dev, s.minutes) }.sortedBy { it.date }
     /** The rep length a session belongs to: within 8% of 3, 6 or 10 minutes. */
     fun rep(x: Session): Int? = REPS.firstOrNull { abs(x.rep - it * 60) <= it * 60 * 0.08 }
-    fun off(w: Double): String = if (abs(w) < 0.5) "inside" else String.format(Locale.US, "%.1f W %s", abs(w), if (w > 0) "over" else "under")
+    fun off(w: Double, unit: String = "W"): String = if (abs(w) < 0.5) "inside" else String.format(Locale.US, "%.1f $unit %s", abs(w), if (w > 0) "over" else "under")
 }
 
 /** When the report notices go out. Pure. */

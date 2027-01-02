@@ -35,7 +35,7 @@ class FixedActivity : Activity() {
         val all = FixLog.newestFirst(this)
         ui.header(col, "Fixed by Training Today", "${all.size} change${if (all.size == 1) "" else "s"} · newest first")
         val intro = ui.card(col)
-        ui.text(intro, "Everything the app wrote to intervals.icu for you: gym fixes, pairings, load copies, run ratings, training-max descriptions and plan changes. Undo puts the old values back. A removed duplicate can't be undone.", 12.5f, GymColors.DIM)
+        ui.text(intro, "Everything the app wrote to intervals.icu for you: gym fixes, pairings, load copies, run ratings, training-max descriptions, plan changes and coach notes. Undo puts the old values back. A removed duplicate can't be undone.", 12.5f, GymColors.DIM)
         if (all.isEmpty()) { ui.text(ui.card(col), "Nothing yet.", 14f, GymColors.FAINT); return }
         for (r in all.take(shown)) {
             val c = ui.card(col)
