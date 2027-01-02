@@ -57,7 +57,7 @@ internal class WheelView(ctx: Context, private val l: List<Report.Day>, private 
             if (k == 0 || (k + 1) % 5 == 0) c.drawText("${k + 1}", cx + (cos(a) * (r - 6 * d)).toFloat(), cy + (sin(a) * (r - 6 * d)).toFloat() + 4 * d, txt(a = Paint.Align.CENTER))
         }
         val q = txt(GymColors.TEXT, 19f, Paint.Align.CENTER, true); while (q.measureText(big) > r * 0.5f && q.textSize > 10 * d) q.textSize -= d
-        c.drawText(big, cx, cy + 2 * d, q); c.drawText(small, cx, cy + 17 * d, txt(sp = 11.5f, a = Paint.Align.CENTER))
+        val sub = small.split("\n"); val up = (sub.size - 1) * 7 * d; c.drawText(big, cx, cy + 2 * d - up, q); sub.forEachIndexed { i, x -> c.drawText(x, cx, cy + (17 + 14 * i) * d - up, txt(sp = 11.5f, a = Paint.Align.CENTER)) }
     }
 }
 

@@ -61,11 +61,11 @@ class GoalScreensTest {
     private fun goal(): Activity = Robolectric.buildActivity(MainActivity::class.java, Notifier.target(ctx, GoalNotify.TAB)).setup().also { settle() }.get()
 
     @Test fun theGoalPageShowsRatesCpWorkAndRaces() {
-        val a = goal(); val t = texts(a)
+        val a = goal(); save("goal_page", a); val t = texts(a)
         for (h in listOf("SUB-3 MARATHON", "YOUR RATE AGAINST THE RATE YOU NEED", "CP TOWARDS SUB-3", "THE WORK · WEEKLY AVERAGE", "SAME FITNESS, OTHER RACES")) assertTrue("$h in $t", h in t)
         assertTrue("both dates $t", t.count { it.contains("goal date: ") } == 2); assertTrue("$t", t.any { it.startsWith("Likely ") || it.startsWith("Your SubT is there") })
-        assertTrue("adjusted times stay folded $t", t.any { it.contains("▾") } && t.none { it == "Adjusted to my bests" })
-        save("goal_page", a)
+        val adj = all(a.window.decorView, TextView::class.java).filter { it.text.toString() == "Adjusted to my bests" }
+        assertTrue("adjusted times stay folded $t", t.any { it.contains("▾") } && adj.none { v -> generateSequence(v as View) { it.parent as? View }.all { it.visibility == View.VISIBLE } })
     }
 
     @Test fun theWorkoutPageShowsWhereTheRunStands() {

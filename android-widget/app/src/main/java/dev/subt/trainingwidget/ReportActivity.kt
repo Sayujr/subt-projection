@@ -184,7 +184,7 @@ internal object ReportPages {
             val l = b.list(s.from, s.to); val w = cmp.wheel(mode); val P = ReportCompare.Mode.PLAN
             val c = a.card("The whole month in one picture", "One slice a day, clockwise from the top. Outside = run load in intervals.icu, then steps, then sleep.\n\n" + when (mode) { P -> "Full and bright = plan or goal reached; a run counts from 90% of its planned load. Duller = under it. Dashed = a planned run that wasn't done."
                 ReportCompare.Mode.BEST -> "Full and bright = your best day this month; a run counts from 90% of its load."; else -> "Full and bright = your average day in ${prev.name}; a run counts from 90% of its load." } + "\n\nTap a slice to open that day.")
-            val v = WheelView(a, l, s.days, Report.text(M.DIST, l.sumOf { it.metres } / Fmt.M_PER_MI).substringBefore(" ("), "(${Report.n(l.sumOf { it.metres } / 1000)} km) · ${l.sumOf { it.runs }} runs", w); ui.addView(c, v, top = 10)
+            val v = WheelView(a, l, s.days, Report.text(M.DIST, l.sumOf { it.metres } / Fmt.M_PER_MI).substringBefore(" ("), "(${Report.n(l.sumOf { it.metres } / 1000)} km)\n${l.sumOf { it.runs }} runs", w); ui.addView(c, v, top = 10)
             v.onTap = { x, y -> v.at(x, y)?.let { a.openDay(l[it].date) } }
             a.legend(c, listOf("easy run" to Report.RUN, "SubT or test" to Report.SUBT, "gym" to Report.GYM))
             val full = w.count(ReportCompare.Cell.FULL); val cut = w.count(ReportCompare.Cell.SHORT); val name = if (l.any { it.runs > 1 }) "Run days" else "Runs"; val n = l.size

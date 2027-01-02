@@ -81,6 +81,6 @@ class HikeInfoTest {
     @Test fun photosNearestFirstAndSpread() {
         fun raw(id: String, la: Double, w: Int = 1000) = PhotoRules.Raw(id, "t", "f", LL(la, -105.0), w, 700, "c", null, "A", "CC0")
         val l = PhotoRules.near(listOf(raw("far", 40.02), raw("b", 40.005), raw("a", 40.001), raw("same spot", 40.0011), raw("small", 40.003, 300), raw("hidden", 40.004)), LL(40.0, -105.0), setOf("hidden"))
-        assertEquals(listOf("a", "b"), l.map { it.id }); assertEquals("0.3 mi from start", HikeInfoUi.near(l[1]))
+        assertEquals(listOf("a", "b"), l.map { it.id }); assertEquals("0.3 mi (0.6 km) from start", HikeInfoUi.near(l[1]))
     }
 }
