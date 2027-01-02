@@ -8,10 +8,14 @@ Ideas asked 2 Jan:
   - Strap: `battery_level` in the FIT `device_info` (intervals.icu `/activity/{id}/file`). Keep straps apart by serial number, and use the lowest value of the run (it starts higher and falls).
   - Watch: message 104 field 2, undocumented, matches the watch's %.
   - Stryd: 0 in the file. Read it over Bluetooth after a run syncs, without Wattson. Stryd says its Bluetooth is always on and takes one connection at a time, so connect, read, disconnect. Untested whether it answers the standard battery service; 0% means it is on the charger. Backup: run hours since the last charge.
+  - Rule (user, 2 Jan: too low a level can't finish the next run): warn when the forecast level at the END of the next planned run is under 20%. Forecast = last level, minus the runner's own drop per idle day, minus their own drop per hour of running times the planned time. Works the same with the live level.
+  - Live watch level: `System.getSystemStats().battery` in our watch app, sent to the phone when the watch app is open. Sending it in the background is unconfirmed (test on the watch).
+- Devices page under More, in place of a Batteries page (mockup shown 2 Jan, waiting for a yes): ready for the next run, what is connected now (audio, with a test cue), every device with its trend; a page each for watch and straps. Headphone % has no public Android call (hidden `getBatteryLevel`), so it needs a test on the phone.
+- Test page: highlight "Lighter week" only when the planned day isn't already the best option.
 - Wattson's audio is buggy (reported 2 Jan); needs the details and a debug log.
 - Widget ideas from r/Garmin screenshots: sleep week (bed and wake times with phases), readiness tiles.
 
-## Built 2 Jan (approved: "build all 10 now")
+## Released in 1.392 (approved 2 Jan: "build all 10 now")
 1. Trip wrap-up card (`TripWrap`): row "Back to your pre-trip N"; new row "Without the trip, that day: about N" (estimate: average daily load of the 4 weeks before, then the same plan); planned runs of past days with no activity don't count in load, Fitness or the back date, with an amber line naming the day; a run done on the day but not linked to its plan counts as done, with its SubT minutes; the card works its numbers out again after each sync instead of keeping them from "Home again?".
 2. Today: "Updating…" is drawn over the steps bar; give it its own line above (mockup shown 2 Jan).
 3. Report: one switch at the top, "Compare everything with": Plan or goal (opens on this) / Best / the period before. Steps goal in reports stays 10k.
