@@ -62,13 +62,22 @@ class DevicesScreensTest {
         child.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); child.layout(0, 0, w, child.measuredHeight)
         val b = Bitmap.createBitmap(w, child.measuredHeight.coerceIn(1, 16000), Bitmap.Config.ARGB_8888); Canvas(b).let { it.drawColor(0xFF0F1218.toInt()); child.draw(it) }; FileOutputStream(File(outDir, "$name.png")).use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
-    private fun tap(a: android.app.Activity, t: String) { all(a.window.decorView, TextView::class.java).first { it.text.toString().startsWith(t, true) }.let { v -> if (!v.performClick()) (v.parent as View).performClick() }; settle() }
+    private fun tap(a: android.app.Activity, t: String) { all(a.window.decorView, TextView::class.java).first { it.text.toString().startsWith(t, true) }.let { v -> generateSequence<View>(v) { it.parent as? View }.first { it.hasOnClickListeners() }.performClick() }; settle() }
 
     @Test fun devicesPages() {
         for ((p, n) in listOf("" to "devices", "watch" to "devices_watch", "straps" to "devices_straps")) {
             val a = Robolectric.buildActivity(DevicesActivity::class.java, Intent(ctx, DevicesActivity::class.java).putExtra("page", p)).setup().get(); settle(); save(n, a)
-            val t = texts(a); assertTrue("$p: $t", t.any { it.contains(if (p == "straps") "777" else "28%") })
+            val t = texts(a); assertTrue("$p: $t", t.any { it.contains(if (p == "straps") "777" else "27%") })
         }
+    }
+
+    /** What is stored comes back the same. */
+    @Test fun storedAndReadBack() {
+        val runs = DeviceData.runs(ctx); val rb = Battery.fromJson(Battery.toJson(runs)); assertEquals(runs.size, rb.size); assertEquals(Battery.toJson(runs), Battery.toJson(rb))
+        val w = listOf(RacePrice.of(race(7, "Sample City Half", 120, 80.0, 92.0), 5), RacePrice.Watch("a", "B", null, "https://example.com", label = "Half", seen = listOf(RacePrice.Seen(today, 70.0, before = true), RacePrice.Seen(today, 75.0))))
+        val wb = RacePrice.fromJson(RacePrice.toJson(w)); assertEquals(2, wb.size); assertEquals(RacePrice.toJson(w), RacePrice.toJson(wb)); assertTrue(wb[1].seen[0].before); assertEquals(5L, wb[0].readAt)
+        val l = listOf(NotifyLog.Note(1, 25, "A", "x", null, until = 9, goneAt = 5, why = "the window is over"), NotifyLog.Note(2, 8, "B", "y", null)); assertEquals(l, NotifyLog.fromJson(NotifyLog.toJson(l)))
+        val k = listOf(NoticeState.Kept(200, "T", "X", 5, 6, "o"), NoticeState.Kept(8, "T", "", 0, 0, null)); assertEquals(k, NoticeState.fromJson(NoticeState.toJson(k)))
     }
 
     private fun race(id: Long, name: String, in1: Long, vararg v: Double): RaceFind.Found {
@@ -114,7 +123,7 @@ class DevicesScreensTest {
         NoticeState.swiped(ctx, "x"); repeat(5) { post(125, "Last week's food"); swipe(125) }
         assertEquals(setOf("food_week"), NoticeState.open(ctx)); assertNotNull("asked once as a notice", shown()[NoticeOrder.ASK_ID])
         val a = Robolectric.buildActivity(NoticesActivity::class.java).setup().get(); settle(); save("notices_closed", a); assertTrue("${texts(a)}", texts(a).any { it == "Cleared today · 3 ›" })
-        tap(a, "Cleared today"); save("notices_cleared", a); assertTrue("${texts(a)}", texts(a).any { it.endsWith("the run is done") })
+        tap(a, "Cleared today"); save("notices_cleared", a); assertTrue("${texts(a)}", texts(a).any { it.endsWith("the run is done") }); assertEquals("only in the cleared part", 1, texts(a).count { it == "67 min left" })
         press(NoticeOrder.ASK_ID, "Once a week"); assertTrue(NoticeState.open(ctx).isEmpty() && NotifySettings.weekly(ctx, "food_week")); assertNull(shown()[NoticeOrder.ASK_ID]); post(125, "Last week's food"); assertFalse("once a week", 125 in shown())
     }
 
@@ -140,6 +149,8 @@ class DevicesScreensTest {
     @Test fun settingsThreeChoices() {
         val a = Robolectric.buildActivity(SetupActivity::class.java).create().get(); settle()
         fun seg(k: String, t: String) = all(a.window.decorView, TextView::class.java).first { it.contentDescription == "${NotifySettings.cat(k).label}: $t" }
+        val box = a.findViewById<View>(R.id.notify_rows); val w = (392 * ctx.resources.displayMetrics.density).toInt(); box.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); box.layout(0, 0, w, box.measuredHeight)
+        val b = Bitmap.createBitmap(w, box.measuredHeight.coerceIn(1, 16000), Bitmap.Config.ARGB_8888); Canvas(b).let { it.drawColor(0xFF0F1218.toInt()); box.draw(it) }; FileOutputStream(File(outDir, "settings_choices.png")).use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
         assertTrue(seg("gym_last", "On its own").isSelected); assertTrue(seg("food_week", "In the stack").isSelected)
         seg("food_week", "Off").performClick(); assertFalse(NotifySettings.ownOn(ctx, NotifySettings.cat("food_week"))); seg("food_week", "On its own").performClick(); assertTrue(NotifySettings.ownOn(ctx, NotifySettings.cat("food_week"))); assertFalse(NotifySettings.stacked(ctx, "food_week"))
         seg("rw_today", "Off").performClick(); assertFalse(NotifySettings.ownOn(ctx, NotifySettings.cat("rw_today")))

@@ -62,7 +62,7 @@ object NoticeOrder {
     }
 
     /** Your choice's default: stacked, except what is urgent and app updates. */
-    fun stacksByDefault(id: Int) = id !in NOW_IDS && id != UPDATE && id != ASK_ID
+    fun stacksByDefault(id: Int) = id !in NOW_IDS && id != UPDATE && id != ASK_ID && id != 60
 
     /** Which stack each of [ids] is in: null is on its own. [stacks]: may this one be stacked; [open]: the main stack is already there. */
     fun groups(ids: Collection<Int>, stacks: (Int) -> Boolean, open: Boolean): Map<Int, String?> {
@@ -257,7 +257,7 @@ object NoticeOrder {
         fun a(label: String, what: String, n: Int) = Notification.Action.Builder(null, label, PendingIntent.getBroadcast(ctx, ASK_ID * 10 + n, Intent(ctx, NoticeReceiver::class.java).setAction(what).putExtra("kind", kind),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()
         val c = NotifySettings.cat(kind)
-        Notifier.show(ctx, NotifyChannels.APP, ASK_ID, "Show \"${c.label}\" less often?", ASK_TEXT, "NOTICES", a("Once a week", NoticeReceiver.WEEKLY, 1), listOf(a("Keep", NoticeReceiver.KEEP, 2)))
+        Notifier.show(ctx, NotifyChannels.APP, ASK_ID, "Show \"${c.label}\" less often?", ASK_TEXT, "NOTICES", a("Once a week", NoticeReceiver.WEEKLY, 1), listOf(a("Keep", NoticeReceiver.KEEP, 2), a("Off", NoticeReceiver.OFF, 3)))
     }
     const val ASK_TEXT = "You swiped it away five times in a row. Nothing changes unless you choose."
 
@@ -299,7 +299,7 @@ object NoticeState {
     }
     /** Kinds whose question you haven't answered. */
     fun open(ctx: Context): Set<String> = sp(ctx).getStringSet("open", emptySet()).orEmpty().toSet()
-    fun answer(ctx: Context, kind: String, weekly: Boolean) { NotifySettings.setWeekly(ctx, kind, weekly); sp(ctx).edit().putStringSet("open", open(ctx) - kind).remove("ign_$kind").apply() }
+    fun answer(ctx: Context, kind: String, weekly: Boolean, off: Boolean = false) { NotifySettings.setWeekly(ctx, kind, weekly); if (off) { NotifySettings.setOn(ctx, NotifySettings.cat(kind), false); DailyRefresh.ensure(ctx) }; sp(ctx).edit().putStringSet("open", open(ctx) - kind).remove("ign_$kind").apply() }
 
     fun toJson(l: List<Kept>): String = JSONArray().apply { l.forEach { put(JSONObject().put("i", it.id).put("t", it.title).put("x", it.text).put("a", it.at).put("u", it.until).putOpt("o", it.open)) } }.toString()
     fun fromJson(s: String?): List<Kept> = runCatching { val a = JSONArray(s ?: return emptyList()); (0 until a.length()).map { a.getJSONObject(it) }.map { Kept(it.getInt("i"), it.optString("t"), it.optString("x"), it.optLong("a"), it.optLong("u"), it.optString("o").ifEmpty { null }) } }.getOrDefault(emptyList())
@@ -314,7 +314,7 @@ class NoticeLaterWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx
 
 /** Swiped or timed out, Later, Not today, the end of a run, and the answers to "less often?". */
 class NoticeReceiver : BroadcastReceiver() {
-    companion object { const val GONE = "gone"; const val LATER = "later"; const val NOT_TODAY = "not_today"; const val RELEASE = "release"; const val WEEKLY = "weekly"; const val KEEP = "keep"
+    companion object { const val GONE = "gone"; const val LATER = "later"; const val NOT_TODAY = "not_today"; const val RELEASE = "release"; const val WEEKLY = "weekly"; const val KEEP = "keep"; const val OFF = "off"
         /** The run ended. Wattson has its own process, so the waiting is done in the receiver. */
         fun runEnded(ctx: Context) { runCatching { ctx.sendBroadcast(Intent(ctx, NoticeReceiver::class.java).setAction(RELEASE)) } } }
 
@@ -332,7 +332,7 @@ class NoticeReceiver : BroadcastReceiver() {
                 NOT_TODAY -> { kind?.let { NoticeState.hideToday(ctx, it); NoticeState.answered(ctx, it) }; NoticeOrder.clear(ctx, id, "you said not today"); NoticeOrder.fold(ctx) }
                 // the live card needs a moment to go
                 RELEASE -> { val p = goAsync(); android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ runCatching { NoticeOrder.release(ctx) }; runCatching { p?.finish() } }, 3_000L) }
-                WEEKLY, KEEP -> { NoticeState.answer(ctx, i.getStringExtra("kind") ?: return, i.action == WEEKLY); ctx.getSystemService(NotificationManager::class.java)?.cancel(NoticeOrder.ASK_ID) }
+                WEEKLY, KEEP, OFF -> { NoticeState.answer(ctx, i.getStringExtra("kind") ?: return, i.action == WEEKLY, i.action == OFF); ctx.getSystemService(NotificationManager::class.java)?.cancel(NoticeOrder.ASK_ID) }
             }
         }.onFailure { DebugLog.error("notice ${i.action}", it) }
     }

@@ -81,12 +81,15 @@ class NoticesActivity : Activity() {
         for (k in NoticeState.open(this).sorted()) runCatching {
             val kind = NotifySettings.cat(k); val c = ui.card(col)
             ui.text(c, "Show \"${kind.label}\" less often?", 15f, GymColors.TEXT, bold = true); ui.text(c, NoticeOrder.ASK_TEXT, 13.5f, GymColors.DIM, top = 2)
-            fun answer(weekly: Boolean) { NoticeState.answer(this, k, weekly); getSystemService(android.app.NotificationManager::class.java)?.cancel(NoticeOrder.ASK_ID); draw(ui, col) }
-            ui.smallButtons(c, listOf(Triple("Once a week", false) { answer(true) }, Triple("Keep", false) { answer(false) }))
+            fun answer(weekly: Boolean, off: Boolean = false) { NoticeState.answer(this, k, weekly, off); getSystemService(android.app.NotificationManager::class.java)?.cancel(NoticeOrder.ASK_ID); draw(ui, col) }
+            ui.smallButtons(c, listOf(Triple("Once a week", false) { answer(true) }, Triple("Keep", false) { answer(false) }, Triple("Off", false) { answer(false, true) }))
         }
         if (l.isEmpty()) { ui.text(ui.card(col), "Nothing yet. From this version on, every notification this app shows is kept here.", 14f, GymColors.DIM); return }
         val today = LocalDate.now()
-        for (n in l) {
+        val gone = NotifyLog.cleared(l, today)
+        // the question has its own card above; what was cleared today is in the closed line at the bottom
+        for (n in l - gone.toSet()) {
+            if (n.id == NoticeOrder.ASK_ID) continue
             val c = ui.card(col)
             val open = NotifyLog.intent(this, n)
             ui.text(c, NotifyLog.time(n.at, today), 12f, GymColors.FAINT)
@@ -102,12 +105,12 @@ class NoticesActivity : Activity() {
             NotifyLog.clear(this); draw(ui, col)
             UndoBar.show(this, "List cleared") { getSharedPreferences("notify_log", MODE_PRIVATE).edit().putString("list", NotifyLog.toJson(old)).apply(); draw(ui, col) }
         }
-        val gone = NotifyLog.cleared(l, today)
         if (gone.isNotEmpty()) {
             ui.text(col, "Cleared today · ${gone.size} " + if (showCleared) "▾" else "›", 14f, GymColors.DIM).apply { setPadding(ui.dp(4), ui.dp(8), ui.dp(12), ui.dp(12)) }.setOnClickListener { showCleared = !showCleared; draw(ui, col) }
             if (showCleared) for (n in gone) {
                 val c = ui.card(col); val open = NotifyLog.intent(this, n)
-                ui.text(c, n.title, 15f, GymColors.TEXT, bold = true); ui.text(c, "${NotifyLog.time(n.goneAt, today).removePrefix("Today ")} · ${n.why}", 13.5f, GymColors.DIM, top = 2)
+                ui.text(c, "Came " + NotifyLog.time(n.at, today).replaceFirstChar { it.lowercase() }.removePrefix("today "), 12f, GymColors.FAINT); ui.text(c, n.title, 15f, GymColors.TEXT, bold = true, top = 2)
+                ui.text(c, "Cleared ${NotifyLog.time(n.goneAt, today).removePrefix("Today ")} · ${n.why}", 13.5f, GymColors.DIM, top = 2)
                 if (open != null) { ui.text(c, "Open ›", 13f, GymColors.LINK, top = 6); c.setOnClickListener { runCatching { startActivity(open) }.onFailure { ui.toast("That page can't be opened any more") } } }
             }
         }

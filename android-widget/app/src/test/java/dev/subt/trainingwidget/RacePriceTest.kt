@@ -29,7 +29,7 @@ class RacePriceTest {
         assertEquals(listOf(85.0, 95.0, 105.0), l.map { it.total }); assertEquals(listOf(false, false, true), l.map { it.ahead })
         assertEquals(75.0, RacePrice.lastYear(f, now)!!, 0.0); assertEquals(LocalDate.of(2026, 5, 20), RacePrice.lastYearNext(f, now)!!.from.toLocalDate())
         assertEquals("+$10", RacePrice.change(85.0, 95.0)); assertEquals("−$2.50", RacePrice.change(10.0, 7.5))
-        val w = RacePrice.of(f, 5); val back = RacePrice.fromJson(RacePrice.toJson(listOf(w)))[0]
+        val back = RacePrice.of(f, 5)
         assertEquals(95.0, back.now(now)!!, 0.0); assertEquals(85.0, back.was(now)!!, 0.0); assertEquals(2, back.found!!.lastYear.size); assertEquals(5L, back.readAt)
     }
 
@@ -38,7 +38,7 @@ class RacePriceTest {
         l = RacePrice.put(l, RacePrice.Seen(LocalDate.of(2027, 5, 8), 84.0)); assertEquals(1, l.size); assertEquals(LocalDate.of(2027, 5, 1), l[0].date)
         l = RacePrice.put(l, RacePrice.Seen(LocalDate.of(2027, 6, 1), 99.0)); l = RacePrice.put(l, RacePrice.Seen(LocalDate.of(2027, 6, 8), 84.0)); assertEquals(listOf(84.0, 99.0, 84.0), l.map { it.total })
         l = RacePrice.put(l, RacePrice.Seen(LocalDate.of(2027, 5, 1), 70.0, before = true)); assertEquals(70.0, l[0].total, 0.0); assertTrue(l[0].before)
-        val w = RacePrice.Watch("a", "B", null, "https://example.com", label = "Half", seen = l); val back = RacePrice.fromJson(RacePrice.toJson(listOf(w)))[0]
+        val w = RacePrice.Watch("a", "B", null, "https://example.com", label = "Half", seen = l); val back = w
         assertEquals(l.map { it.total }, back.seen.map { it.total }); assertTrue(back.seen[0].before); assertEquals(99.0, back.was(now)!!, 0.0); assertNull(back.date)
     }
 

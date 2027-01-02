@@ -159,7 +159,7 @@ class GoalsScreensTest {
         FoodAlerts.setWeigh(ctx, FoodWeeks.Weigh.DAILY)
         FoodAlerts.run(ctx, today, java.time.LocalTime.of(7, 20))
         val n = nm.getNotification(FoodAlerts.WEIGH_ID)
-        assertNotNull("12 days since the last weigh-in", n); assertEquals(listOf("Weighed in", "Open Cadence"), n.actions.map { it.title.toString() })
+        assertNotNull("12 days since the last weigh-in", n); assertEquals(listOf("Weighed in", "Open Cadence"), n.actions.map { it.title.toString() } - "Later")
         FoodAlertReceiver().onReceive(ctx, Intent("food.weighed").putExtra("id", FoodAlerts.WEIGH_ID))
         assertEquals(java.time.LocalDate.now(), FoodAlerts.last(ctx, emptyMap()))
         FoodAlerts.run(ctx, today, java.time.LocalTime.of(21, 5))

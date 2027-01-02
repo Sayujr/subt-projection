@@ -185,7 +185,7 @@ object NotifySettings {
         else -> null
     }
     /** Kinds that stand on their own unless you stack them. */
-    private val ALONE = setOf("rw_left", "gym_closing", "gym_last", "bat_strap", "backup", "update")
+    private val ALONE = setOf("rw_left", "gym_special", "gym_closing", "gym_last", "bat_strap", "backup", "update")
     fun stacked(ctx: Context, key: String, def: Boolean = key !in ALONE): Boolean = sp(ctx).getBoolean("nstack_$key", def)
     fun setStacked(ctx: Context, key: String, on: Boolean) = sp(ctx).edit().putBoolean("nstack_$key", on).apply()
     fun weekly(ctx: Context, key: String): Boolean = sp(ctx).getBoolean("nweekly_$key", false)

@@ -38,7 +38,6 @@ class BatteryTest {
         val b = Battery.of("x", r); assertEquals(listOf(60, 57, 90, 30, 20), listOf(b.w0, b.w1, b.s0, b.s1, b.sLow)); assertFalse(b.noStrap)
         val z = ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { it.write(f) } }.toByteArray(); assertEquals(2, FitBattery.parse(z)!!.watch.size)
         assertNull(FitBattery.parse("not a run file at all".toByteArray())); FitBattery.parse(f.copyOf(60))
-        assertEquals(Battery.toJson(listOf(b)), Battery.toJson(Battery.fromJson(Battery.toJson(listOf(b)))))
     }
 
     @Test fun drainAndForecast() {

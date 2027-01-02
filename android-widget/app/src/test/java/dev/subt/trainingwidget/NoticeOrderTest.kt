@@ -53,8 +53,7 @@ class NoticeOrderTest {
     @Test fun clearedListKeepsReasonAndDay() {
         val at = day.atTime(14, 0).toEpochSecond(ZoneOffset.UTC) * 1000
         val l = listOf(NotifyLog.Note(1, 25, "A", "x", null, until = 9, goneAt = at, why = "the window is over"), NotifyLog.Note(2, 8, "B", "y", null), NotifyLog.Note(3, 8, "C", "", null, goneAt = at - 86_400_000, why = "old"))
-        assertEquals(l, NotifyLog.fromJson(NotifyLog.toJson(l))); assertEquals(listOf("A"), NotifyLog.cleared(l, day, ZoneOffset.UTC).map { it.title })
-        val k = listOf(NoticeState.Kept(200, "T", "X", 5, 6, "o"), NoticeState.Kept(8, "T", "", 0, 0, null)); assertEquals(k, NoticeState.fromJson(NoticeState.toJson(k)))
+        assertEquals(listOf("A"), NotifyLog.cleared(l, day, ZoneOffset.UTC).map { it.title })
     }
 
     @Test fun everyKindIsOnTheSettingsPage() {
