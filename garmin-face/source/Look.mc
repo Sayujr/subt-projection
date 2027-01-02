@@ -16,14 +16,14 @@ module Look {
     function dur(m as Number) as String { return m < 60 ? m + " min" : (m / 60) + "h" + pad(m % 60); }
 
     //! What is worth saying at [now]: the phone's messages, a walk that is due, hours still to go. Returns [message or null, another topic waiting].
-    function pick(now as Number, l as Array, done as Array, sit, hours as Array, from as Number, quiet as Boolean) as Array {
+    function pick(now as Number, l as Array, done as Array, sit, hours as Array, from as Number, quiet as Boolean, aim as Number) as Array {
         var all = [];
         for (var i = 0; i < l.size(); i++) { var q = l[i]; if (now >= q[0] && now < q[1] && done.indexOf(q[5]) < 0) { all.add(q); } }
         if (!quiet && sit != null && sit >= 50) { all.add([0, 1440, 4, sit < 60 ? "Walk: " + (60 - sit) + " min left" : "Sat " + dur(sit), sit < 60 ? SOFT : 0xFF5A52, "walk"]); }
         if (!quiet && now >= 18 * 60) {
             var n = 0; var open = 0;
             for (var i = 0; i < hours.size(); i++) { if (hours[i] == 1) { n++; } else if (from + i <= 23 && (hours[i] == 2 || hours[i] == 3)) { open++; } }
-            var need = Moves.AIM - n;
+            var need = aim - n;
             if (need > 0 && need <= open) { all.add([0, 1440, 5, need == 1 ? "1 hour to go" : need + " hours to go", SOFT, "walk"]); }
         }
         var best = null;
@@ -95,7 +95,7 @@ module Look {
             for (var i = 0; i < x.size(); i++) { var e = (x[i] + 1) * 60; if (e > q) { q = e > min ? min : e; } }
             sit = min - q;
         }
-        var p = pick(min, f != null && f["m"] != null ? f["m"] : [], act[0], sit, hours, from, f != null && f["q"] == 1);
+        var p = pick(min, f != null && f["m"] != null ? f["m"] : [], act[0], sit, hours, from, f != null && f["q"] == 1, Moves.aim(from, no));
         var k = sky(); var cal = info.calories == null ? 0 : info.calories;
         return { "h" => pad(c.hour), "m" => pad(c.min), "s" => pad(c.sec), "min" => min, "day" => t.day, "wd" => t.day_of_week - 1, "steps" => st, "stepsF" => sf, "kcal" => cal, "kcalF" => cal / usual(),
             "bat" => sys.battery / 100.0, "days" => (sys has :batteryInDays && sys.batteryInDays != null) ? sys.batteryInDays.toNumber() + "d" : sys.battery.toNumber() + "%",
@@ -119,9 +119,9 @@ module Look {
         var h = new [24]; for (var k = 0; k < 24; k++) { h[k] = [7, 8, 9, 11, 13, 16, 17, 18, 19].indexOf(k) >= 0 && k <= min / 60 ? 400 : 20; }
         var hours = Moves.hours(h, H, min, [], []); var sit = [5, 50, 15, 50][i];
         var l = [[0, 1440, 6, "Today: SubT 3×10", 0x8A93A6, "run"], [990, 1320, 2, "Gym closes 22:00", 0xFF5A52, "gym"]];
-        var p = pick(min, l, i == 2 ? ["run"] : [], sit, hours, H, false); var r = [];
+        var p = pick(min, l, i == 2 ? ["run"] : [], sit, hours, H, false, Moves.AIM); var r = [];
         for (var k = 0; k < 6; k++) { r.add(k == 1 ? [st / 10, NONE[1][1], NONE[1][2]] : (k == 5 ? [0, NONE[5][1], NONE[5][2], i == 2 ? 400 : 0] : [F[k], NONE[k][1], NONE[k][2]])); }
         return { "h" => pad(min / 60), "m" => pad(min % 60), "s" => "43", "min" => min, "day" => 12, "wd" => 2, "steps" => st, "stepsF" => st / 10000.0, "kcal" => [520, 1480, 2230, 1480][i], "kcalF" => [0.2, 0.55, 0.85, 0.55][i],
-            "bat" => 0.7, "days" => "5d", "sky" => [1, 2, 0, 1][i], "temp" => "54°", "rings" => r, "hours" => hours, "sit" => sit, "alert" => p[0], "more" => p[1], "dim" => i == 3 };
+            "bat" => 0.7, "days" => "5d", "sky" => [1, 2, 0, 1][i], "temp" => "6°", "rings" => r, "hours" => hours, "sit" => sit, "alert" => p[0], "more" => p[1], "dim" => i == 3 };
     }
 }

@@ -51,6 +51,12 @@ module Moves {
         h[b / 60] += left;
     }
 
+    //! The goal: 12 of 16, and the same share when some hours aren't judged.
+    function aim(from as Number, no as Array) as Number {
+        var n = 0; for (var i = 0; i < no.size(); i++) { if (no[i] >= from && no[i] < from + HOURS) { n++; } }
+        var a = (AIM * (HOURS - n) * 2 + HOURS) / (HOURS * 2); return a < 1 ? 1 : a;
+    }
+
     //! One state per waking hour from [from] on: 1 walked, 0 missed, 2 now, 3 to come, 4 not judged. [x]: hours that count for another reason, [no]: hours left out.
     function hours(h as Array, from as Number, now as Number, x as Array, no as Array) as Array {
         var out = new [HOURS];
