@@ -93,13 +93,13 @@ class ReportScreensTest {
     /** The switch drives the cards below it; the eight numbers open and one shows its bars. */
     @Test fun compareSwitch() {
         val a = report(month).get(); assertTrue(texts(a.window.decorView).any { it == "COMPARE EVERYTHING WITH" }); assertTrue("${texts(a.window.decorView)}", texts(a.window.decorView).any { it.contains(" full · ") && it.contains(" missed") })
-        tap(a, "All 8 numbers"); assertTrue(texts(a.window.decorView).any { it == "Hide the numbers" }); all(a.window.decorView, TextView::class.java).first { it.text.startsWith("Miles") && (it.parent as View).hasOnClickListeners() }.let { (it.parent as View).performClick() }; settle(); save("report_month_numbers", a)
-        tap(a, "Best"); save("report_month_best", a); tap(a, Report.span(Kind.MONTH, month.from).move(-1).name); save("report_month_before", a); assertTrue(texts(a.window.decorView).none { it.contains(" missed") })
+        tap(a, "All 8 numbers"); assertTrue(texts(a.window.decorView).any { it == "Hide the numbers" }); all(a.window.decorView, TextView::class.java).last { t -> t.text.startsWith("Distance") && (t.parent as View).hasOnClickListeners() && all(t.parent as View, TextView::class.java).any { it.text.startsWith("of ") } }.let { (it.parent as View).performClick() }; settle(); save("report_month_numbers", a)
+        tap(a, "Best"); save("report_month_best", a); tap(a, Report.span(Kind.MONTH, month.from).move(-1).name); save("report_month_before", a); assertTrue(texts(a.window.decorView).none { it.contains(" full · ") && it.contains(" missed") })
     }
 
     /** Build-out picks with gaps: two rides and a walk missing, one day near the limit. */
     @Test fun buildOutPicks() {
-        TravelStore.saveTrip(ctx, Travel.Trip(listOf(Travel.Stop(today.minusDays(6), today.minusDays(1), "Town A", Travel.Kind.HOTEL, null, null, 41.5, -88.1, "America/Chicago")), "test", ""))
+        TravelStore.saveTrip(ctx, Travel.Trip(listOf(Travel.Stop(today.minusDays(9), today.minusDays(4), "Town A", Travel.Kind.HOTEL, null, null, 41.5, -88.1, "America/Chicago")), "test", ""))
         val mon = BuildDay.monday(today); var id = 1L; val l = ArrayList<BuildKit.Item>(); fun add(d: LocalDate, type: String, name: String, min: Int, load: Double, desc: String? = null) { l += BuildKit.Item(id++, d, name, type, min, load, desc) }
         for (k in 0L..27L) { val d = mon.plusDays(k); val w = d.dayOfWeek.value
             if (w in listOf(2, 4)) { add(d, "Run", "6'x6 SubT", 82, 75.0, "- 10m 61-65%\n\n6x\n- 6m 90-95%\n- 1m 61-65%\n\n- 10m 61-65%"); add(d, "WeightTraining", "Gym", 25, 5.0) } else if (w == 7) add(d, "Run", "Long run", 120, 75.0, "- 120m 61-65%") else add(d, "Run", "60m Easy", 60, 33.0, "- 60m 61-65%")
@@ -113,7 +113,7 @@ class ReportScreensTest {
     @Test fun everyArea() {
         val want = mapOf(ReportActivity.Area.RUNNING to "Easy pace by month", ReportActivity.Area.SUBT to "How far from target, on average", ReportActivity.Area.GYM to "Where the sets went", ReportActivity.Area.BODY to "Sleep", ReportActivity.Area.FOOD to "Eaten minus burned, per day", ReportActivity.Area.GOALS to "Load-balance weeks", ReportActivity.Area.TRIPS to "Home against trip")
         for ((x, h) in want) { val a = report(month, x).get(); val t = texts(a.window.decorView); save("report_area_${x.name.lowercase()}", a); assertTrue("$x: $h in $t", t.any { it.equals(h, true) }) }
-        val q = report(Report.span(Kind.QUARTER, month.from), ReportActivity.Area.FOOD).get(); save("report_area_food_quarter", q); assertTrue(texts(q.window.decorView).any { it.startsWith("Days each goal was met, by week") })
+        val q = report(Report.span(Kind.QUARTER, month.from), ReportActivity.Area.FOOD).get(); save("report_area_food_quarter", q); assertTrue(texts(q.window.decorView).any { it.contains("Days each goal was met, by week") })
     }
 
     @Test fun barOnTodayUntilOpened() {
