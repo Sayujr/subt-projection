@@ -39,6 +39,17 @@ jobs:
             monkeyc -f shots.jungle -d $d -o bin/shot-$d.prg -y /tmp/k.der -w || exit 1
           done
           cp bin/goals-fenix843mm.prg out/Goals-43mm.prg; cp bin/goals-fenix847mm.prg out/Goals-47-51mm.prg; ls -la out
+      - name: Package for Garmin's store (private beta)
+        env:
+          KEY: ${{ secrets.GARMIN_DEV_KEY_B64 }}
+        run: |
+          # store updates must always be signed with the same key. Without the secret this only checks that the package builds.
+          K=/tmp/k.der
+          if [ -n "$KEY" ]; then printf '%s' "$KEY" | tr -d ' \r\n\t' | base64 -d > /tmp/store.der; K=/tmp/store.der; fi
+          monkeyc -e -f monkey.jungle -o bin/store.iq -y $K -r -w || exit 1
+          ls -la bin/store.iq
+          if [ -n "$KEY" ]; then cp bin/store.iq out/Goals-store.iq; else echo "no store key yet: package checked, not published"; fi
+          rm -f /tmp/store.der
       - name: Screenshots in Garmin's simulator (made-up numbers)
         continue-on-error: true   # pictures only; the compile step above decides whether the build passes
         run: |
