@@ -98,7 +98,7 @@ class MainActivity : Activity() {
     private var histError: String? = null
 
     // SubT sub-screens
-    private enum class SubtView(val label: String) { PACE("Pace"), ANALYSIS("Analysis"), FORECAST("Sub-3 forecast"), PLAN("Sub-3 plan") }
+    private enum class SubtView(val label: String) { GOAL("Goal"), PACE("Pace"), ANALYSIS("Analysis"), FORECAST("Sub-3 forecast"), PLAN("Sub-3 plan") }
     private var subtView = SubtView.PACE
     private var powerView = 0
 
@@ -185,6 +185,7 @@ class MainActivity : Activity() {
             raceIndex = Prefs.snapshot(this)?.races.orEmpty().filter { it.date >= LocalDate.now().toString() }.indexOfFirst { it.date == d }.coerceAtLeast(0)
         }
         if (pendingScroll == OPEN_WORKOUT) { openWorkout = true; pendingScroll = null }
+        if (t == Tab.SUBT && pendingScroll == SUBT_GOAL) { subtView = SubtView.GOAL; pendingScroll = null }
         if (t == Tab.STREAKS && pendingScroll == SCROLL_STEPS) { stepsOpen = true; calendarOpen = false; pendingScroll = null }
         return true
     }
@@ -200,6 +201,8 @@ class MainActivity : Activity() {
         const val SCROLL_STEPS = "steps"
         /** With EXTRA_TAB = "HOME": opens today's workout (the menu on the app's icon). */
         const val OPEN_WORKOUT = "workout"
+        /** With EXTRA_TAB = "SUBT": opens its Goal page. */
+        const val SUBT_GOAL = "goal"
         /** With EXTRA_TAB = "RACE": the race's date, to open that race. */
         const val EXTRA_RACE = "race_date"
     }
@@ -879,7 +882,7 @@ class MainActivity : Activity() {
         }
         if (lastWeek != null) { add(" · Last week ", dim); add(WeekMetrics.headerText(metric, WeekMetrics.doneTotal(metric, lastWeek, zr)), txt) }
         list.addView(TextView(this).apply {
-            text = if (metric == WeekMetrics.Metric.TIME) "TIME" else "DISTANCE (MI)"
+            text = if (metric == WeekMetrics.Metric.TIME) "TIME" else "DISTANCE · MI (KM)"
             setTextColor(txt); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
             letterSpacing = 0.06f; setPadding(dp(4), dp(14), dp(4), 0)
         })
@@ -1338,6 +1341,7 @@ class MainActivity : Activity() {
         val subtPage: View? = if (tab == Tab.SUBT && subtView != SubtView.PACE) {
             val screens = AppScreens(this, wDp) { drawContent() }
             when (subtView) {
+                SubtView.GOAL -> scrollPage("goal") { screens.goal(it) }
                 SubtView.ANALYSIS -> {
                     loadReps(force = false)
                     val cached = Prefs.subtReps(this)

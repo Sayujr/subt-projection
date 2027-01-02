@@ -888,7 +888,7 @@ class RouteMapActivity : Activity() {
             val warn = RouteProfile.daylightWarning(finishMin, set, closes, startMin, rise)
             row("Daylight", warn ?: ("Finish ~${RGeo.hhmm(finishMin)}" + (set?.let { ", before sunset (${RGeo.hhmm(it)})" } ?: "")), if (warn != null) GymColors.BAD else GymColors.GOOD)
         }
-        row("Bail-out", if (marks.bail.isEmpty()) "none marked · scrub, then tap the label" else "at " + marks.bail.joinToString(", ") { String.format(java.util.Locale.US, "%.1f", it / RGeo.M_PER_MI) } + " mi",
+        row("Bail-out", if (marks.bail.isEmpty()) "none marked · scrub, then tap the label" else "at " + marks.bail.joinToString(", ") { RouteProfile.mi(it) },
             if (marks.bail.isEmpty()) GymColors.DIM else GymColors.TEXT)
         if (marks.notes.isNotEmpty()) row("Notes", marks.notes.joinToString(" · ") { "${RouteProfile.mi(it.first)}: ${it.second}" }, RouteColors.PURPLE)
     }

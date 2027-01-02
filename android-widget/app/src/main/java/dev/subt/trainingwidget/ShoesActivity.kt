@@ -121,7 +121,7 @@ object ShoesNotify {
         val due = Shoes.toTell(pairs, limits, ShoesStore.told(ctx))
         if (due.isEmpty()) return
         val one = due.singleOrNull()
-        val title = one?.let { "${it.name}: past ${limits[it.id]} mi" } ?: "${due.size} pairs of shoes past your miles"
+        val title = one?.let { "${it.name}: past ${limits[it.id]?.let { n -> Fmt.whole(n) }}" } ?: "${due.size} pairs of shoes past your miles"
         val text = one?.let { "${Shoes.miKm(it.meters ?: 0.0)} so far. You asked to be told." } ?: due.joinToString("\n") { "${it.name}: ${Shoes.miKm(it.meters ?: 0.0)}" }
         if (post(ctx, title, text, one?.id)) for (p in due) ShoesStore.setTold(ctx, p.id, limits.getValue(p.id))
     }
@@ -170,7 +170,7 @@ class ShoeLine(ctx: Context, private val pts: List<Shoes.Pt>, private val metric
         val q = pts[i]
         val day = q.run.date.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.US))
         return Scrubber.Info(x(i), listOf(Scrubber.Dot(y(q.v), color)), listOf(
-            Scrubber.Line((q.mi?.let { "${it.roundToInt()} mi · " } ?: "") + "${f(q.v)} ${metric.unit}", color),
+            Scrubber.Line((q.mi?.let { "${Fmt.whole(it.roundToInt())} · " } ?: "") + "${f(q.v)} ${metric.unit}", color),
             Scrubber.Line("$day · ${q.run.name.take(24)}", GymColors.DIM),
         )) { open(q.run) }
     }
@@ -180,7 +180,7 @@ class ShoeLine(ctx: Context, private val pts: List<Shoes.Pt>, private val metric
         if (!small) {
             p.style = Paint.Style.STROKE; p.strokeWidth = 1f; p.color = 0x339AA3B2
             for (k in 0..3) { val v = lo + (hi - lo) * k / 3; c.drawLine(gl, y(v), gr, y(v), p); c.drawText(f(v), 2 * dp, y(v) + 3.5f * dp, t) }
-            val a = if (byMiles) "${x0.roundToInt()} mi" else "first runs"; val b = if (byMiles) "${x1.roundToInt()} mi" else "latest runs"
+            val a = if (byMiles) Fmt.whole(x0.roundToInt()) else "first runs"; val b = if (byMiles) Fmt.whole(x1.roundToInt()) else "latest runs"
             c.drawText(a, gl, height - 4 * dp, t); c.drawText(b, gr - t.measureText(b), height - 4 * dp, t)
         }
         val path = Path(); pts.indices.forEach { i -> if (i == 0) path.moveTo(x(i), y(pts[i].v)) else path.lineTo(x(i), y(pts[i].v)) }
@@ -262,7 +262,7 @@ class ShoesActivity : Activity() {
 
     private fun statusRow() {
         val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, ui.dp(8)) }
-        r.addView(tv(status ?: "Miles are intervals.icu's.", GymColors.DIM, Ui.NOTE), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        r.addView(tv(status ?: "Distances are intervals.icu's.", GymColors.DIM, Ui.NOTE), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         r.addView(tv("⟳ Refresh", GymColors.LINK, Ui.BODY_S).apply {
             minHeight = ui.dp(CardLines.TAP_DP); gravity = Gravity.CENTER_VERTICAL; setPadding(ui.dp(12), 0, 0, 0); setOnClickListener { refresh(); render() } })
         col.addView(r)
@@ -304,7 +304,7 @@ class ShoesActivity : Activity() {
         two(c, tv(p.name, GymColors.TEXT, Ui.LEAD, bold = true), tv(p.miles?.let { "${it.roundToInt()} mi" } ?: "no miles yet", if (p.miles != null) GymColors.TEXT else GymColors.DIM, if (p.miles != null) Ui.TITLE else Ui.BODY_S, bold = p.miles != null))
         two(c, tv(Shoes.runsLine(p, LocalDate.now()), GymColors.DIM, Ui.BODY_S), tv(p.meters?.let { "(${(it / 1000).roundToInt()} km)" } ?: "", GymColors.DIM, Ui.BODY_S), 2)
         val at = ShoesStore.limit(this, p.id)
-        if (Shoes.past(p, at)) ui.text(c, "Past your $at mi", Ui.BODY_S, GymColors.WARN, bold = true, top = 4)
+        if (Shoes.past(p, at)) ui.text(c, "Past your ${Fmt.whole(at!!)}", Ui.BODY_S, GymColors.WARN, bold = true, top = 4)
         val pts = Shoes.points(p, Shoes.Metric.GROUND, mech, p0)
         if (pts.size >= 2) {
             val ch = Shoes.change(p, pts, Shoes.Metric.GROUND)
@@ -365,9 +365,9 @@ class ShoesActivity : Activity() {
         val f = FlowRow(this, ui.dp(6))
         ui.addView(c, f, top = 8)
         f.addView(ui.chip("Off", at == null) { set(null) })
-        for (n in Shoes.LIMITS) f.addView(ui.chip("$n mi", at == n) { set(n) })
-        f.addView(ui.chip(if (at != null && at !in Shoes.LIMITS) "$at mi" else "Other", at != null && at !in Shoes.LIMITS) { askMiles(at) { set(it) } })
-        ui.text(c, if (Shoes.past(p, at)) "Past your $at mi." else "Your own number, for this pair. One silent notice, then one line on its card.", Ui.BODY_S,
+        for (n in Shoes.LIMITS) f.addView(ui.chip(Fmt.whole(n), at == n) { set(n) })
+        f.addView(ui.chip(if (at != null && at !in Shoes.LIMITS) Fmt.whole(at) else "Other", at != null && at !in Shoes.LIMITS) { askMiles(at) { set(it) } })
+        ui.text(c, if (Shoes.past(p, at)) "Past your ${Fmt.whole(at!!)}." else "Your own number, for this pair. One silent notice, then one line on its card.", Ui.BODY_S,
             if (Shoes.past(p, at)) GymColors.WARN else GymColors.DIM, top = 8)
     }
 

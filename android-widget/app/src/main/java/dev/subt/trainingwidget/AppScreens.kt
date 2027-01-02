@@ -529,7 +529,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
             val pace = if (km > 0) r.seconds!! / km / 60 else null
             stats3(c, listOf(
                 Triple("Time", t(r.seconds!!) to TEXT, pace?.let { Fmt.paceMi(it) } ?: ""),
-                Triple("Avg HR", (r.avgHr?.roundToInt()?.toString() ?: "–") to 0xFFFF7A90.toInt(), String.format(loc, "%.2f mi", km / Fmt.KM_PER_MI)),
+                Triple("Avg HR", (r.avgHr?.roundToInt()?.toString() ?: "–") to 0xFFFF7A90.toInt(), Fmt.dist2(km * 1000)),
                 Triple("Race-morning Form", (if (r.eveCtl != null && r.eveAtl != null) FormCalc.fmt(FormCalc.of(r.eveCtl, r.eveAtl)) else "–") to
                     (if (r.eveCtl != null && r.eveAtl != null) FormZone.of(FormCalc.of(r.eveCtl, r.eveAtl)).color else DIM), ""),
             ))
@@ -784,18 +784,31 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         c.addView(edits)
         if (Prefs.pbs(a) == null) text(c, "Still loading PBs from intervals.icu. Tap ⟳ on any screen, or enter them with Edit.", 12f, FAINT, top = 4)
         if (pbs.fiveK != null || pbs.half != null) {
-            val usePb = Prefs.gapFromPb(a)
-            SubtModel.applyGap(a)
+            SubtModel.calibrate(a)
+            val b = SubtModel.BASIS
             text(c, spans(
-                "Calibrated race gaps: " to DIM,
-                "5K ${fmt1(SubtModel.GAP * 100)}% · half ${fmt1(SubtModel.GAP_HM * 100)}% · marathon ${fmt1(SubtModel.GAP_FM * 100)}%" to TEXT,
-                (if (usePb) "  (from your PBs at the SubT you had then; the page assumes 11%)" else "  (page default)") to FAINT,
+                "Your SubT is " to DIM, SubtModel.ratioText() to TEXT, " than threshold pace" to DIM,
+                (if (b != null) ", measured at your ${t(b.seconds)} 5K${b.date?.let { d -> date(d)?.let { " of ${it.format(dm)}" } } ?: ""}." else ", measured at your half.") to DIM,
             ), 13f, top = 10)
-            chipRow(c, listOf("Use my PBs", "Page default (11%)"), if (usePb) 0 else 1) {
-                Prefs.setGapFromPb(a, it == 0); SubtModel.applyGap(a); onChange()
-            }
-            info(c, "Predictions are never shown slower than a PB you've already run.")
+            raceTimesPick(c)
+            info(c, "Predictions are never shown slower than a best you've already run. The 5K used is your best of the last 12 months. When it is over 6 months old, your fastest 5K since then is used.")
         }
+    }
+
+    private var timesOpen = false
+    /** Plain VDOT times, or half and marathon from your own half best. Closed until tapped. */
+    private fun raceTimesPick(c: LinearLayout) {
+        val adj = Prefs.raceAdjusted(a)
+        if (Prefs.effectivePbs(a).half == null && !adj) return
+        val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; visibility = if (timesOpen) View.VISIBLE else View.GONE }
+        val name = if (adj) "adjusted to my bests" else "plain VDOT"
+        val head = text(c, "", 13f, FormColors.FITNESS, top = 8)
+        fun title() { head.text = "Race times: $name " + if (timesOpen) "▴" else "▾" }
+        title()
+        head.setOnClickListener { timesOpen = !timesOpen; box.visibility = if (timesOpen) View.VISIBLE else View.GONE; title() }
+        c.addView(box)
+        chipRow(box, listOf("Plain VDOT", "Adjusted to my bests"), if (adj) 1 else 0) { Prefs.setRaceAdjusted(a, it == 1); SubtModel.calibrate(a); onChange() }
+        text(box, "Plain: what your 5K level is worth at every distance. Adjusted: half and marathon from your own best half, and the marathon 2% slower than that half says.", 12.5f, DIM, top = 6)
     }
 
     // ---------------------------------------------------------------- SubT extras (below the widget card)
@@ -844,7 +857,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         val sub = Prefs.subt(a) ?: return
         val months = sub.months.filter { !it.outlier }
         val cur = SubtModel.currentPace(a) ?: return
-        SubtModel.applyGap(a)
+        SubtModel.calibrate(a)
         pbCard(col, cur)
         val pb5 = Prefs.effectivePbs(a).fiveK
 
@@ -884,7 +897,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
                 (if (done) "" else "${m(f)} – ${m(sl)}") to FAINT,
             ), weights = listOf(1.3f, 0.9f, 1.1f, 1.4f))
         }
-        info(c, "Same model as your projection page: Daniels VDOT, ${fmt1(SubtModel.GAP * 100)}% race gap (${if (Prefs.gapFromPb(a) && pb5 != null) "from your PB" else "page default"}; half/marathon ${fmt1(SubtModel.GAP_HM * 100)}/${fmt1(SubtModel.GAP_FM * 100)}%), rates per month of −19 s/mi (−12 s/km) while rebuilding to 7:18 /mi (4:32 /km), then −3 s/mi (−2 s/km) (realistic; fast −5, slow −2 s/mi) down to 6:26 /mi (4:00 /km). Overrides you set on the page aren't visible here.")
+        info(c, "From Jack Daniels' VDOT formula and your own SubT: yours is ${SubtModel.ratioText()} than threshold pace (measured at your 5K best). Steady gains of 3 s/mi (2 s/km) a month (fast 5, slow 2 s/mi) down to 6:26 /mi (4:00 /km), then about 2 s/mi (1 s/km).")
     }
 
     // ---------------------------------------------------------------- shared controls
@@ -980,11 +993,15 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         return SubtNow(months, cur)
     }
 
+    // ---------------------------------------------------------------- Goal
+
+    fun goal(col: LinearLayout) = GoalPage.draw(a, col, onChange) { raceTimesPick(it) }
+
     // ---------------------------------------------------------------- Sub-3 forecast
 
     fun sub3Forecast(col: LinearLayout) {
         val sn = subtNow(col) ?: return
-        SubtModel.applyGap(a)
+        SubtModel.calibrate(a)
         val cur = sn.cur
         val w = weightIn()
         val need = SubtModel.requiredSubt(3, SubtModel.SUB3)
@@ -1046,7 +1063,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
                 t(fm) to (if (hit) GOOD else TEXT),
             ), weights = listOf(1f, 0.9f, 1f, 1.2f, 1.2f))
         }
-        info(tb, "These are the race times your SubT supports each month, using Daniels VDOT plus your race-readiness gaps (5K ${fmt1(SubtModel.GAP * 100)}%, half ${fmt1(SubtModel.GAP_HM * 100)}%, marathon ${fmt1(SubtModel.GAP_FM * 100)}%), never slower than your PBs. A 5K at or under the time shown means you're on or ahead of the curve.")
+        info(tb, "These are the race times your SubT supports each month, from Jack Daniels' VDOT formula${if (SubtModel.ADJUSTED) ", with half and marathon adjusted to your own half" else ""}, never slower than your bests. A 5K at or under the time shown means you're on or ahead of the curve.")
 
         weightCard(col, cur, need)
     }
@@ -1061,7 +1078,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
 
     fun sub3Plan(col: LinearLayout) {
         val sn = subtNow(col) ?: return
-        SubtModel.applyGap(a)
+        SubtModel.calibrate(a)
         val cur = sn.cur
         val w = weightIn()
         val today = LocalDate.now()
@@ -2387,7 +2404,7 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         label(c, "Race predictions from power")
         if (re == null || kg == null) { text(c, "Needs your weight and a few runs with power to work out running effectiveness.", 14f, DIM, top = 4); return }
         val fm = PowerModel.fmShare(a)
-        SubtModel.applyGap(a)
+        SubtModel.calibrate(a)
         val subt = SubtModel.currentPace(a)
         val pbs = Prefs.effectivePbs(a)
         row(c, listOf("" to FAINT, "POWER" to FAINT, "@ W" to FAINT, "VDOT" to FAINT, "PB" to FAINT), header = true, weights = listOf(0.9f, 1.1f, 0.8f, 1.1f, 1.1f))

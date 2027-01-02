@@ -176,8 +176,8 @@ class WorkoutActivity : Activity() {
     private fun bpm(v: Double?) = v?.let { "${it.roundToInt()} bpm" } ?: "–"
     private fun pct(v: Double?) = v?.let { "${(it * 100).roundToInt()}%" } ?: "–"
     private fun dur(sec: Int) = SubtModel.time(sec.toDouble())
-    /** Tiles (tight): "6.21 mi". */
-    private fun distTile(m: Double) = String.format(Locale.US, "%.2f mi", m / Fmt.M_PER_MI)
+    /** Tiles: "6.21 mi", the km small under it. */
+    private fun distTile(m: Double) = String.format(Locale.US, "%.2f mi\n(%.2f km)", m / Fmt.M_PER_MI, m / 1000)
     /** Run: "7:45 /mi (4:49 /km)". Ride: "18.6 mph (30.0 km/h)". Without [unit] (min / max line): mi only, "7:45" or "18.6". */
     private fun spd(v: Double?, ride: Boolean, unit: Boolean = true): String {
         if (v == null || v <= 0) return "–"
@@ -273,7 +273,7 @@ class WorkoutActivity : Activity() {
         for ((k, v) in items) {
             val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             cell.addView(TextView(this).apply { text = k; textSize = 11.5f; setTextColor(DIM) })
-            cell.addView(TextView(this).apply { text = v; textSize = 17f; setTextColor(TEXT); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
+            cell.addView(TextView(this).apply { text = Ui.smallKm(v); textSize = 17f; setTextColor(TEXT); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) })
             r.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         parent.addView(r)
@@ -633,6 +633,7 @@ class WorkoutActivity : Activity() {
         val zAny = if (det.heart.any { it != null } || det.watts.any { it != null }) runCatching { Zones.compute(raw, Prefs.lt1(this).toDouble(), Prefs.cpOverride(this) ?: Prefs.snapshot(this)?.runFtp, marks) }.getOrNull() else null
         val z = if (det.heart.any { it != null }) zAny else null
         vsPlanCard(det)
+        runCatching { GoalPage.workoutCard(this, col, det.id.ifEmpty { id }) }.onFailure { DebugLog.error("towards sub-3 card", it) }
         coachCard(detPlain ?: det, z, raw)
 
         // Summary

@@ -425,7 +425,7 @@ object MileageBuild {
         for (k in 1..n) {
             val level = min(base + k * amt, target)
             val pct = if (base > 0) (level / base - 1) * 100.0 else 0.0
-            val label = if (s.growBy == GrowBy.PCT) pctText(pct) else "+${mi(level - base)} mi"
+            val label = if (s.growBy == GrowBy.PCT) pctText(pct) else "+${miKm(level - base)}"
             out += Step(k, label, level, pct, week, s.holdWeeks, startMonday.plusWeeks(week.toLong()))
             week += s.holdWeeks + (if (s.lighter) 1 else 0)
         }
@@ -812,7 +812,7 @@ object MileageBuild {
         val warns = ArrayList<String>()
         if (st.size < 2) return Advice("The target is not above your week now (${miKm(baseMiles)}): nothing to build.", null, null, warns)
         val n = st.size - 1
-        val stepTxt = if (s.growBy == GrowBy.PCT) pctText(s.stepPct) else "+${mi(s.stepMiles)} mi"
+        val stepTxt = if (s.growBy == GrowBy.PCT) pctText(s.stepPct) else "+${miKm(s.stepMiles)}"
         val totalWeeks = st.last().startWeek + s.holdWeeks
         val summary = "$n step${if (n == 1) "" else "s"} of $stepTxt, ${s.holdWeeks} weeks each → ${miKm(target)} from ${dateText(st.last().start)}" +
             " ($totalWeeks weeks${if (s.lighter) " with lighter weeks" else ""})"
@@ -840,7 +840,7 @@ object MileageBuild {
             if (exit != null) warns.add(formExitText(exit))
         }
         val held = biggestHeld(weeks, NORMAL_WEEK_SHARE * baseMiles)
-        val biggestTxt = if (held != null) "Biggest step you've held before: ${pctText(held.pct)} (${held.whenText}, ${mi(held.fromMi)} → ${mi(held.toMi)} mi a week)" else null
+        val biggestTxt = if (held != null) "Biggest step you've held before: ${pctText(held.pct)} (${held.whenText}, ${mi(held.fromMi)} → ${mi(held.toMi)} mi (${km(held.fromMi)} → ${km(held.toMi)} km) a week)" else null
         if (held != null && pct > held.pct + 0.05) warns += "Each step (${pctText(pct)}) is bigger than the biggest you've held (${pctText(held.pct)})."
         val peak = weeks.maxOfOrNull { it.second }
         if (peak != null && target > peak + 0.5 && !s.lighter) warns += "${miKm(target)} is above your peak week (${miKm(peak)}) with no lighter weeks."

@@ -199,7 +199,7 @@ object LongRunMath {
         val parts = listOfNotNull(d.drop10?.let { "${sgn0(it)}% after 10" }, d.drop20?.let { "${sgn0(it)}% after 20 kJ/kg" })
         if (parts.isEmpty()) return "No long run reached 10 kJ/kg yet"
         val mi = listOfNotNull(d.drop10?.let { kjMiles(10) }, d.drop20?.let { kjMiles(20) }).joinToString(" / ")
-        return "Drop: " + parts.joinToString(" · ") + (if (d.drop20 == null) " kJ/kg" else "") + " (≈$mi mi)"
+        return "Drop: " + parts.joinToString(" · ") + (if (d.drop20 == null) " kJ/kg" else "") + " (≈$mi mi, ${listOfNotNull(d.drop10?.let { "10" }, d.drop20?.let { "20" }).joinToString(" / ")} km)"
     }
 
     // ---------------------------------------------------------------- fueling

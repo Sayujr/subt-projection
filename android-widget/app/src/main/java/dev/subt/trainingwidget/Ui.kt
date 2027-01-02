@@ -16,6 +16,12 @@ object Ui {
     const val TITLE = 18f     // sheet titles
     const val BIG = 22f       // big numbers
 
+    /** "5.6 mi (9.0 km)" with the km part smaller, for big numbers; any other text stays as it is. */
+    fun smallKm(t: String): CharSequence {
+        val i = t.lastIndexOf('('); if (i < 1 || !t.endsWith("km)")) return t
+        return android.text.SpannableString(t).apply { setSpan(android.text.style.RelativeSizeSpan(0.65f), i, t.length, 0) }
+    }
+
     val SCALE = listOf(XS, LABEL, SMALL, NOTE, BODY_S, BODY, HEAD, LEAD, TITLE, BIG)
 
     /** The scale value nearest to [sp] (the larger one on a tie). */

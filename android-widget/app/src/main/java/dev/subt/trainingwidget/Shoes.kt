@@ -87,7 +87,7 @@ object Shoes {
 
     private fun since(p: Pair, first: Pt): String {
         val start = first.mi?.minus(first.run.meters / M_PER_MI) ?: return "since ${day(first.run.date)}"
-        return if (start <= NEW_MI) "since new" else "since ${start.roundToInt()} mi"
+        return if (start <= NEW_MI) "since new" else "since ${Fmt.whole(start.roundToInt())}"
     }
 
     private fun day(d: LocalDate) = d.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.US))

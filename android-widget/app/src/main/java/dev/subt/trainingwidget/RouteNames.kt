@@ -98,7 +98,7 @@ object RouteNames {
         return RouteTags.surfaceText(w.key, w.value.firstNotNullOfOrNull { it.tags["surface"] })
     }
 
-    /** "On your route: 0.4–1.1 mi · +120 ft (+37 m)", or that it isn't on it. Two passes (out and back) count the first. */
+    /** "On your route: 0.4–1.1 mi (0.6–1.8 km) · +120 ft (+37 m)", or that it isn't on it. Two passes (out and back) count the first. */
     fun onRoute(name: String, pts: List<RPoint>): String {
         val a = pts.indexOfFirst { it.wayName == name }
         if (a < 0) return "Not on your route"
@@ -107,7 +107,7 @@ object RouteNames {
         while (i < pts.size && pts[i].d - pts[b].d <= 80) { if (pts[i].wayName == name) b = i; i++ }
         var up = 0.0; var known = true
         for (k in a + 1..b) { val e0 = pts[k - 1].ele; val e1 = pts[k].ele; if (e0 == null || e1 == null) known = false else if (e1 > e0) up += e1 - e0 }
-        return "On your route: ${String.format(java.util.Locale.US, "%.1f", pts[a].d / RGeo.M_PER_MI)}–${RouteProfile.mi(pts[b].d)}" + if (known && b > a) " · " + RGeo.ftM(up) else ""
+        return "On your route: ${Fmt.span(pts[a].d, pts[b].d)}" + if (known && b > a) " · " + RGeo.ftM(up) else ""
     }
 
     // ================================================================ popular runs

@@ -253,7 +253,7 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
             row(c, "Target", pill("${MileageBuild.miKm(s.targetMiles)} ▾") {
                 askNumber("Target miles a week", "miles", MileageBuild.mi(s.targetMiles), true) { saveSetup(s.copy(targetMiles = it)) }
             })
-            row(c, "Each step", pill("+${MileageBuild.mi(s.stepMiles)} mi ▾") {
+            row(c, "Each step", pill("+${MileageBuild.miKm(s.stepMiles)} ▾") {
                 val opts = listOf(1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0)
                 choose("Each step (miles)", opts.map { "+${MileageBuild.mi(it)} mi (${MileageBuild.km(it)} km)" }, opts.indexOfFirst { it == s.stepMiles }) { saveSetup(s.copy(stepMiles = opts[it])) }
             })
@@ -268,11 +268,11 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
             for (p in picks) {
                 val m = base * (1 + p / 100.0)
-                quick("+${p.toInt()}%", "${MileageBuild.mi(m)} mi", "${MileageBuild.km(m)} km", s.targetPct == p) { saveSetup(s.copy(targetPct = p)) }
+                quick("+${p.toInt()}%", "${MileageBuild.mi(m)} mi", "(${MileageBuild.km(m)} km)", s.targetPct == p) { saveSetup(s.copy(targetPct = p)) }
             }
             val custom = s.targetPct !in picks
             val cm = base * (1 + s.targetPct / 100.0)
-            quick("Custom", if (custom) MileageBuild.pctText(s.targetPct) else "__ %", if (custom) "${MileageBuild.mi(cm)} mi · ${MileageBuild.km(cm)} km" else "", custom) {
+            quick("Custom", if (custom) MileageBuild.pctText(s.targetPct) else "__ %", if (custom) MileageBuild.miKm(cm) else "", custom) {
                 askNumber("Custom increase (%)", "percent", MileageBuild.mi(s.targetPct), true) { saveSetup(s.copy(targetPct = it.coerceAtMost(200.0))) }
             }
             c.addView(qs, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4); bottomMargin = dp(4) })
@@ -804,7 +804,7 @@ class BuildUi(private val a: Activity, private val redraw: () -> Unit, private v
         val extra = DoubleArray(7) { MileageBuild.extraLoad(plan[it], est) }
         val sim = snap?.let { runCatching { MileageBuild.simulateStep(it, today, week, step.start, extra) }.getOrNull() }
         val r1 = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
-        tile(r1, "Miles", MileageBuild.miKm(pm.miles), signedMi(pm.miles - bm.miles) + " mi", if (pm.miles >= bm.miles) GOOD else WARN)
+        tile(r1, "Miles", MileageBuild.miKm(pm.miles), signedMi(pm.miles - bm.miles) + " mi (" + signedMi((pm.miles - bm.miles) * Fmt.KM_PER_MI) + " km)", if (pm.miles >= bm.miles) GOOD else WARN)
         tile(r1, "Time", MileageBuild.timeText(pm.minutes), (if (pm.minutes >= bm.minutes) "+" else "−") + MileageBuild.timeText(kotlin.math.abs(pm.minutes - bm.minutes)), GOOD)
         tile(r1, "Run load", "≈${pm.load.roundToInt()}", (if (pm.load >= bm.load) "+" else "−") + kotlin.math.abs(pm.load - bm.load).roundToInt(), GOOD)
         c.addView(r1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })

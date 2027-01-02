@@ -450,8 +450,8 @@ class NavRunActivity : Activity(), LocationListener {
         b1?.text = st.banner.first
         b2?.text = st.banner.second
         b3?.let { v -> val t3 = st.banner.third; v.text = t3 ?: ""; v.visibility = if (t3 != null) View.VISIBLE else View.GONE }
-        sDone?.text = RGeo.mi(st.doneM)
-        sTarget?.text = st.targetM?.let { RGeo.mi(it) } ?: "–"
+        sDone?.text = Ui.smallKm(RGeo.mi(st.doneM))
+        sTarget?.text = st.targetM?.let { Ui.smallKm(RGeo.mi(it)) } ?: "–"
         sTargetLabel?.text = st.targetLabel
         sNext?.text = (st.nextLine ?: "") + (st.nextEtaS?.let { if (st.nextLine != null) " · ETA " + clock(System.currentTimeMillis() + (it * 1000).toLong()) else "" } ?: "")
         sWarn?.let { v -> v.text = st.warn ?: ""; v.visibility = if (st.warn != null) View.VISIBLE else View.GONE }

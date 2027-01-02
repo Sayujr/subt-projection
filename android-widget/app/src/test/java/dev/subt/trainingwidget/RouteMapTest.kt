@@ -134,8 +134,8 @@ class RouteMapTest {
         assertEquals(Safety.NONE, RouteTags.safety(mapOf("highway" to "unclassified", "shoulder" to "no")))
         assertEquals(Safety.UNKNOWN, RouteTags.safety(mapOf("highway" to "residential")))
         assertEquals(Safety.SIDEWALK, RouteTags.safety(mapOf("highway" to "living_street")))
-        assertEquals("⚠ 0.3 mi no sidewalk · shoulder only", RouteProfile.safetyFlag(Safety.SHOULDER, 480.0))
-        assertEquals("⚠ 0.3 mi no footpath", RouteProfile.safetyFlag(Safety.NONE, 480.0))
+        assertEquals("⚠ 0.3 mi (0.5 km) no sidewalk · shoulder only", RouteProfile.safetyFlag(Safety.SHOULDER, 480.0))
+        assertEquals("⚠ 0.3 mi (0.5 km) no footpath", RouteProfile.safetyFlag(Safety.NONE, 480.0))
         assertNull(RouteProfile.safetyFlag(Safety.OFFROAD, 480.0))
     }
 
@@ -199,13 +199,13 @@ class RouteMapTest {
         val eta = Instant.parse("2026-06-01T16:52:00Z").toEpochMilli()
         val along = listOf(Along(300.0, "turn", "turn left"), Along(500.0, "crossing", "crossing"), Along(1500.0, "water", "water"))
         val lines = RouteProfile.scrubLines(pts, g, 5, null, eta, RouteProfile.Sun.SHADE, along, zone)
-        assertEquals("0.1 mi from start · 1.2 mi to go", lines[0])
+        assertEquals("0.1 mi (0.1 km) from start · 1.2 mi (1.9 km) to go", lines[0])
         assertEquals("354 ft · grade 8% ↑ · trail (dirt)", lines[1])
         assertEquals("ETA 16:52 at your pace · shade ✓ at that time", lines[2])
-        assertEquals("Next: turn left in 0.1 mi · crossing in 0.2 mi · water at 0.9 mi", lines[3])
+        assertEquals("Next: turn left in 0.1 mi (0.2 km) · crossing in 0.2 mi (0.4 km) · water at 0.9 mi (1.5 km)", lines[3])
         assertEquals(4, lines.size)
         val toTurn = RouteProfile.scrubLines(pts, g, 5, 1000.0, null, null, emptyList(), zone)
-        assertEquals("0.1 mi from start · 0.6 mi to the turnaround", toTurn[0])
+        assertEquals("0.1 mi (0.1 km) from start · 0.6 mi (0.9 km) to the turnaround", toTurn[0])
         assertEquals("Pace unknown: no ETA", toTurn[2])
         assertEquals(3, toTurn.size)
         // on a street: the footpath line
@@ -214,7 +214,7 @@ class RouteMapTest {
         assertTrue(street[2].endsWith("dark by then"))
         assertEquals("Street: shoulder only (Oak Road)", street[3])
         // water passed
-        assertEquals("Next: water at 0.9 mi (passed)", RouteProfile.nextLine(1800.0, listOf(Along(1500.0, "water", "water"))))
+        assertEquals("Next: water at 0.9 mi (1.5 km) (passed)", RouteProfile.nextLine(1800.0, listOf(Along(1500.0, "water", "water"))))
     }
 
     @Test fun stretchStats() {
@@ -224,9 +224,9 @@ class RouteMapTest {
         assertEquals(40.0, s.fromM, 1e-9); assertEquals(140.0, s.toM, 1e-9)
         assertEquals(10.0, s.climbM, 1e-9)
         assertEquals(10.0, s.avgGradePct, 1e-9)
-        assertEquals("0.0 → 0.1 mi · +33 ft · avg 10.0% · 100% trail", RouteProfile.stretchText(s))
+        assertEquals("0.0 → 0.1 mi (0.0 → 0.1 km) · +33 ft · avg 10.0% · 100% trail", RouteProfile.stretchText(s))
         val s2 = RouteProfile.stretch(pts, 8, 10)
-        assertEquals("0.1 → 0.1 mi · +13 ft · avg 10.0% · 50% paved · 50% trail", RouteProfile.stretchText(s2))
+        assertEquals("0.1 → 0.1 mi (0.2 → 0.2 km) · +13 ft · avg 10.0% · 50% paved · 50% trail", RouteProfile.stretchText(s2))
     }
 
     @Test fun totalsAndStreetWords() {
@@ -235,12 +235,12 @@ class RouteMapTest {
         assertEquals(1000.0, t.totalM, 1e-9)
         assertEquals(0.7, t.offroadFrac, 1e-9)
         assertEquals(300.0, t.streetM, 1e-9)
-        assertEquals("0.2 mi street (sidewalk)", RouteProfile.streetText(t))
+        assertEquals("0.2 mi (0.3 km) street (sidewalk)", RouteProfile.streetText(t))
         assertEquals(GymColors.GOOD, RouteProfile.streetTone(t))
         val mixed = RouteProfile.Totals(2000.0, 700.0, 1300.0, 700.0, 0.0, mapOf(Safety.SIDEWALK to 805.0, Safety.SHOULDER to 483.0), 0.0, 0.0, 0.0)
-        assertEquals("0.8 mi street · 0.5 sidewalk · 0.3 shoulder", RouteProfile.streetText(mixed))
+        assertEquals("0.8 mi (1.3 km) street · 0.5 mi (0.8 km) sidewalk · 0.3 mi (0.5 km) shoulder", RouteProfile.streetText(mixed))
         assertEquals(GymColors.WARN, RouteProfile.streetTone(mixed))
-        assertEquals("sidewalk 0.5 · shoulder 0.3 · none 0.0 mi", RouteProfile.safetyLine(mixed))
+        assertEquals("sidewalk 0.5 mi (0.8 km) · shoulder 0.3 mi (0.5 km) · none 0.0 mi (0.0 km)", RouteProfile.safetyLine(mixed))
     }
 
     @Test fun daylightAndClosing() {

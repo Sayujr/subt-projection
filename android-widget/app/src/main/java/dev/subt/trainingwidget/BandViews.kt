@@ -72,16 +72,16 @@ object BandViews {
         return iv
     }
 
-    /** One table row: label, time, share (0–100, null = hidden), distance in miles (null = hidden; the cell is narrow, so no km). */
+    /** One table row: label, time, share (0–100, null = hidden), distance in miles and km (null = hidden). */
     fun statRow(ctx: Context, label: String, sec: Double, pct: Double?, m: Double?, emphasised: Boolean = false, decimals: Int = 1, pctColor: Int? = null): LinearLayout {
         val d = ctx.resources.displayMetrics.density
         val line = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, (3 * d).roundToInt(), 0, (3 * d).roundToInt()) }
         val c = if (emphasised) TEXT else 0xFFD3D8E2.toInt()
         val sp = if (emphasised) 15f else 14f
         line.addView(cell(ctx, label, sp, c, 0, emphasised, Gravity.START))
-        line.addView(cell(ctx, if (sec > 0) SubtModel.time(sec) else "–", sp, c, 66, emphasised, Gravity.END))
-        if (pct != null) line.addView(cell(ctx, if (sec > 0) "${pct.roundToInt()}%" else "–", sp, pctColor ?: c, 48, emphasised, Gravity.END))
-        if (m != null) line.addView(cell(ctx, if (m > 0) String.format(Locale.US, "%.${decimals}f mi", m / Fmt.M_PER_MI) else "–", sp, c, 66, emphasised, Gravity.END))
+        line.addView(cell(ctx, if (sec > 0) SubtModel.time(sec) else "–", sp, c, 58, emphasised, Gravity.END))
+        if (pct != null) line.addView(cell(ctx, if (sec > 0) "${pct.roundToInt()}%" else "–", sp, pctColor ?: c, 42, emphasised, Gravity.END))
+        if (m != null) line.addView(cell(ctx, if (m > 0) miKm(m, decimals) else "–", sp, c, kmW(decimals), emphasised, Gravity.END))
         return line
     }
 
@@ -116,10 +116,13 @@ object BandViews {
         parent.addView(tv)
     }
 
+    private fun miKm(m: Double, decimals: Int) = if (decimals >= 2) String.format(Locale.US, "%.2f mi (%.1f km)", m / Fmt.M_PER_MI, m / 1000) else Fmt.dist(m)
+    private fun kmW(decimals: Int) = if (decimals >= 2) 118 else 112
+
     private fun cell(ctx: Context, t: String, sp: Float, color: Int, widthDp: Int, bold: Boolean, gravity: Int): TextView =
         TextView(ctx).apply {
             text = t; setTextSize(TypedValue.COMPLEX_UNIT_SP, sp); setTextColor(color); this.gravity = gravity
-            maxLines = 1
+            maxLines = if (widthDp > 0) 1 else 2
             if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             layoutParams = if (widthDp > 0) LinearLayout.LayoutParams((widthDp * ctx.resources.displayMetrics.density).roundToInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
             else LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -160,9 +163,9 @@ object BandViews {
             val c = if (r.emphasised) TEXT else 0xFFD3D8E2.toInt()
             val sp = if (r.emphasised) 15f else 14f
             line.addView(cell(ctx, r.label, sp, c, 0, r.emphasised, Gravity.START))
-            line.addView(cell(ctx, if (r.sec > 0) SubtModel.time(r.sec) else "–", sp, c, 66, r.emphasised, Gravity.END))
-            line.addView(cell(ctx, if (r.sec > 0) "${r.pct.roundToInt()}%" else "–", sp, c, 48, r.emphasised, Gravity.END))
-            line.addView(cell(ctx, if (r.m > 0) String.format(Locale.US, "%.${decimals}f mi", r.m / Fmt.M_PER_MI) else "–", sp, c, 66, r.emphasised, Gravity.END))
+            line.addView(cell(ctx, if (r.sec > 0) SubtModel.time(r.sec) else "–", sp, c, 58, r.emphasised, Gravity.END))
+            line.addView(cell(ctx, if (r.sec > 0) "${r.pct.roundToInt()}%" else "–", sp, c, 42, r.emphasised, Gravity.END))
+            line.addView(cell(ctx, if (r.m > 0) miKm(r.m, decimals) else "–", sp, c, kmW(decimals), r.emphasised, Gravity.END))
             box.addView(line)
         }
         return box

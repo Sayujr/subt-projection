@@ -1,3 +1,11 @@
+- Goal page (SubT tab, first chip): your likely sub-3 month, and for SubT pace, CP and 5K how fast you improve against how fast you need to. Two goal dates, both changed by tap. Also the CP path, your weekly work and what sub-3 equals in a 5K and half.
+- Towards sub-3: a card on each SubT run. Ahead of or behind the line for both dates, and pace, power as a share of that day's CP and heart rate against the 4 weeks before.
+- Three new notifications: after each SubT run (inside "Run done" when that goes out), after a 5K test or race, and a monthly check. Each has its own switch in Settings, Notifications.
+- Sub-3 forecast and plan: the pace table behind them had threshold paces that were too slow. It now uses the VDOT formula, and your 5K best of the last 12 months sets how your SubT pace compares. A best older than 6 months gives way to your fastest 5K since.
+- The forecast no longer has a quick jump at the start. Gains are steady.
+- Race times are plain VDOT. Times adjusted to your own bests are in a section that stays closed until you tap it.
+- Distances show miles, then km in brackets, everywhere. Map mile markers, chart axes and spoken directions stay in miles.
+- Plan page: this week's estimated distance instead of "no planned distance".
 - Notifications in order: what runs out first is on top. Reports share one line; the others become one stack at four or more. Gym closing, a run window ending, a dying strap and app updates stay on their own.
 - Notifications that no longer apply go away by themselves: the run is done, the gym is done, you weighed in, you tapped Undo and it worked. They are at the bottom of the bell page under "Cleared today", each with the reason.
 - Later and Not today on today's tasks. Later brings it back in 2 hours, Not today hides that kind until tomorrow.

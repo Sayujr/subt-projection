@@ -82,7 +82,7 @@ class RaceFindActivity : Activity() {
                 override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
             })
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(6) })
-        ui.chipRow(c, RaceFind.RADII.map { r -> ui.chip("$r mi", r == radius) { radius = r; render() } })
+        Rep.chips(ui, c, RaceFind.RADII.map { r -> Triple(Fmt.whole(r), r == radius) { radius = r; render() } }, 2)
         small(c, "Months")
         val from = YearMonth.now()
         for (row in (0L..11L).map { from.plusMonths(it) }.chunked(4)) ui.chipRow(c, row.map { m -> ui.chip(m.format(MONTH) + if (m.monthValue == 1 || m == from) " ’${m.year % 100}" else "", m in months) { if (!months.remove(m)) months += m; render() } })

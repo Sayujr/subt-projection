@@ -76,8 +76,8 @@ object RouteStore {
     /** What is offered for [l]: running there 0.5 to 3 mi (in tenths), walking 5 / 10 / 15 / 20 min, driving up to 40 min. */
     fun choices(l: Lim): List<Int> = when (l) { Lim.RUN -> RUN_CHOICES; Lim.WALK -> RouteFinder.Limits.WALK_CHOICES; Lim.DRIVE -> CHOICES }
 
-    /** "≤ 2 mi", "≤ 10 min". */
-    fun limitWord(l: Lim, v: Int): String = if (l == Lim.RUN) "≤ " + (if (v % 10 == 0) "${v / 10}" else "${v / 10}.${v % 10}") + " mi" else "≤ $v min"
+    /** "≤ 2 mi (3.2 km)", "≤ 10 min". */
+    fun limitWord(l: Lim, v: Int): String = if (l == Lim.RUN) "≤ " + (if (v % 10 == 0) "${v / 10}" else "${v / 10}.${v % 10}") + " mi (${Fmt.km(v / 10.0 * Fmt.KM_PER_MI)} km)" else "≤ $v min"
 
     /** Defaults: run there ≤ 2 mi, walk ≤ 10 min; drive off until you switch it on. */
     private fun defOf(l: Lim) = when (l) { Lim.RUN -> 20; Lim.WALK -> 10; Lim.DRIVE -> 0 }

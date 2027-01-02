@@ -1,23 +1,18 @@
 # Queued feedback (not built yet)
 
 ## Queue for the next build
-Approved 2 Jan, for the next build:
-- Both units everywhere, miles first: "6.8 mi (10.9 km)" where only miles show (calendar tiles, week bars and band rows, zones calendar, shoes, routes, build page, race finder radius). Two lines on half-width tiles. Not on map mile markers, spoken directions or pace.
-- Plan page, "This week": the estimated distance of the week in place of "no planned distance".
-
-Approved 2 Jan, for the next build (goal page):
-- Goal page on the SubT tab: own rate against the rate needed for SubT pace, CP and 5K, a likely date, the CP path, the weekly work. Two goal dates: November 2027 and spring 2028.
-- Race times at the goal level: plain VDOT. A section closed by default opens to the times adjusted to the user's bests beside them.
-- "Towards the goal" card on SubT workouts. After-SubT line in the run-done notice, every SubT. A notice after a 5K test and one check a month.
-- Not picked: the line between reps.
-
-Waiting for an answer: the threshold-pace column in `SubtModel.VDOT` (copied from `index.html`) is 14 to 26 s/km slower than the VDOT formula from 5:00 /km and faster; its race columns are close to it. Fixing it moves the forecast and plan pages, so show before and after first.
-
-Everything else needs a mockup and the user's go.
+Nothing approved is waiting. Everything else needs a mockup and the user's go.
 
 Ideas asked 2 Jan:
 - Wattson's audio is buggy (reported 2 Jan); needs the details and a debug log.
 - Widget ideas from r/Garmin screenshots: sleep week (bed and wake times with phases), readiness tiles.
+
+## Released after 1.395 (approved 2 Jan)
+1. Goal page (`GoalMath`, `GoalData`, `GoalUi`): own rate against the needed rate for SubT pace, CP and 5K; two goal dates; CP path; weekly work; race equivalents. The "endurance" line was dropped. The line to each date is kept in prefs (`goal_line_0/1`) and drawn again when the date changes.
+2. "Towards sub-3" card on SubT runs. 3. Notices 205 to 207 (`GoalNotify`).
+4. `SubtModel`: the threshold-pace column was 14 to 26 s/km slower than the VDOT formula from 5:00 /km and faster. Table and "11% gap" replaced by the formula and the user's own ratio (SubT around the basis 5K). Basis: 12-month best, or the fastest 5K of the last 6 months when that best is older. Rebuild rate removed.
+5. Both units everywhere; weekly estimate on the Plan page.
+Not done: `index.html` has the same wrong column (needs its own go). Not picked: the line between reps in Wattson.
 
 ## Released after 1.392 (approved 2 Jan: "build it all together")
 1. Race price tracker (`RacePrice`, `RacePriceUi`): weekly and on the 1st.

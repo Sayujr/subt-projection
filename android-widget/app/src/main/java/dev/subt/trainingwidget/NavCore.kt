@@ -361,7 +361,7 @@ object NavText {
         return null
     }
 
-    fun spokenThen(then: String?): String? = then?.replace(" · ", " at ")?.replace("%", " percent")?.replace(" mi ", " miles ")
+    fun spokenThen(then: String?): String? = then?.replace(Regex("\\s*\\(.*?\\)"), "")?.replace(" · ", " at ")?.replace("%", " percent")?.replace(" mi ", " miles ")
 
     /** The banner: "In 200 ft (60 m)", "Left onto X", "then 0.4 mi climb · 9%". */
     fun banner(distM: Double, t: NavTurn, then: String?): Triple<String, String, String?> = Triple("In ${short(distM)}", turnLine(t), then)

@@ -217,10 +217,10 @@ object RaceCourse {
 
     // ================================================================ words
 
-    /** "Course is 25.4 mi, race is 26.2 mi" when they differ by more than 3%. */
+    /** "Course is 25.4 mi (40.9 km), race is 26.2 mi (42.2 km)" when they differ by more than 3%. */
     fun mismatch(courseM: Double, raceM: Double?): String? {
         if (raceM == null || raceM <= 0 || abs(courseM - raceM) / raceM <= 0.03) return null
-        return "Course is ${Fmt.distShort(courseM)}, race is ${Fmt.distShort(raceM)}"
+        return "Course is ${Fmt.dist(courseM)}, race is ${Fmt.dist(raceM)}"
     }
 
     /** The race's distance: the event's own, else a standard one from its name. */

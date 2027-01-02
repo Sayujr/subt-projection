@@ -103,6 +103,8 @@ object ExpDist {
     fun mi(metres: Double): String = "~" + String.format(Locale.US, "%.1f", metres / 1609.344) + " mi"
     /** "~6.4 mi (10.3 km)" */
     fun both(metres: Double): String = mi(metres) + String.format(Locale.US, " (%.1f km)", metres / 1000)
+    /** "53 mi (85 km)", whole numbers. */
+    fun whole(metres: Double): String = "${(metres / 1609.344).roundToInt()} mi (${(metres / 1000).roundToInt()} km)"
     /** "To run ~53 mi (85 km), estimated" */
     fun total(metres: Double): String = String.format(Locale.US, "To run ~%d mi (%d km), estimated", (metres / 1609.344).roundToInt(), (metres / 1000).roundToInt())
     fun targetText(t: Target): String = when {

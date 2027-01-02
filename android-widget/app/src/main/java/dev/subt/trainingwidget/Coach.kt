@@ -327,7 +327,7 @@ object Coach {
 
     fun subt(ctx: Context): Readout? {
         val pace = SubtModel.currentPace(ctx) ?: return null
-        SubtModel.applyGap(ctx)
+        SubtModel.calibrate(ctx)
         val reps = Prefs.subtReps(ctx)?.second.orEmpty()
         val today = LocalDate.now()
         val lines = mutableListOf<Line>()
@@ -362,7 +362,7 @@ object Coach {
             appendLine("Recent months (month: pace, reps): " + months.takeLast(6).joinToString("; ") { "${it.month}: ${paceStr(it.pace)}, ${it.laps}${if (it.outlier) " (few, ignored in trend)" else ""}" })
             appendLine("Times this pace supports: 5K ${SubtModel.time(t5)}, half ${SubtModel.time(th)}, marathon ${SubtModel.time(tf)}")
             appendLine("Gap to 3:00:00 marathon: ${if (gap <= 0) "${SubtModel.time(-gap)} inside" else "${SubtModel.time(gap)} outside"}")
-            appendLine("Race-readiness gaps used: 5K ${pct(SubtModel.GAP)}, half ${pct(SubtModel.GAP_HM)}, marathon ${pct(SubtModel.GAP_FM)}")
+            appendLine("How the times are worked out: Daniels' VDOT formula, with SubT ${SubtModel.ratioText()} than threshold pace (measured at the 5K best)")
         }.trim()
         return Readout("SubT pace", lines.take(5), data, questionsFor(Topic.SUBT))
     }

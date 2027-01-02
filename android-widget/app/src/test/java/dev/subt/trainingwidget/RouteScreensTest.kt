@@ -93,7 +93,7 @@ class RouteScreensTest {
         waitFor("the photos") { "What you'll see" in texts(root(a)) }
         val t = texts(root(a))
         assertTrue("$t", "3 photos" in t && "Go to start" in t && "Open in…" in t && "Get to the start" in t)
-        assertTrue("$t", t.any { it.startsWith("0.0 mi · start") } && "The lake from the path" in t)
+        assertTrue("$t", t.any { it.startsWith("0.0 mi (0.0 km) · start") } && "The lake from the path" in t)
         shoot((root(a).getChildAt(0) as ViewGroup).getChildAt(0), "route_photos")
         // a tap opens that photo's page
         find(root(a)) { it.contentDescription?.startsWith("Photo: The lake") == true }!!.performClick()

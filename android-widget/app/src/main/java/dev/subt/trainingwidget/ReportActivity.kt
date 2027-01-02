@@ -161,7 +161,7 @@ internal object ReportPages {
         val mode: ReportCompare.Mode get() = ReportCompare.Mode.entries.getOrNull(a.pick["cmp"] ?: 0)?.takeIf { it != ReportCompare.Mode.BEFORE || older } ?: ReportCompare.Mode.PLAN
         val beforeName = s.move(-1).name.removePrefix("the ").replaceFirstChar { it.uppercase() }
         val per = s.kind.label.lowercase().let { if (it == "half") "half-year" else it }
-        /** A number of the plan or goal: "~212 mi" when the distance is estimated, "10k". */
+        /** A number of the plan or goal: "~212 mi (341 km)" when the distance is estimated, "10k". */
         fun mark(m: M, v: Double, x: ReportCompare.Mode) = (if (x == ReportCompare.Mode.PLAN && (m == M.DIST || m == M.CTL)) "~" else "") + Report.text(m, v).replace(".0k", "k")
         fun against(m: M): String? = cmp.value(m, mode)?.let { v -> when (mode) { ReportCompare.Mode.PLAN -> (if (m == M.STEPS || m == M.SLEEP) "goal " else "of ") + mark(m, v, mode) + (if (m == M.STEPS || m == M.SLEEP) "" else " planned"); ReportCompare.Mode.BEST -> "best ${mark(m, v, mode)}"; else -> "was ${mark(m, v, mode)}" } }
 
@@ -184,7 +184,7 @@ internal object ReportPages {
             val l = b.list(s.from, s.to); val w = cmp.wheel(mode); val P = ReportCompare.Mode.PLAN
             val c = a.card("The whole month in one picture", "One slice a day, clockwise from the top. Outside = run load in intervals.icu, then steps, then sleep.\n\n" + when (mode) { P -> "Full and bright = plan or goal reached; a run counts from 90% of its planned load. Duller = under it. Dashed = a planned run that wasn't done."
                 ReportCompare.Mode.BEST -> "Full and bright = your best day this month; a run counts from 90% of its load."; else -> "Full and bright = your average day in ${prev.name}; a run counts from 90% of its load." } + "\n\nTap a slice to open that day.")
-            val v = WheelView(a, l, s.days, Report.text(M.DIST, l.sumOf { it.metres } / Fmt.M_PER_MI), "${l.sumOf { it.runs }} runs", w); ui.addView(c, v, top = 10)
+            val v = WheelView(a, l, s.days, Report.text(M.DIST, l.sumOf { it.metres } / Fmt.M_PER_MI).substringBefore(" ("), "(${Report.n(l.sumOf { it.metres } / 1000)} km) · ${l.sumOf { it.runs }} runs", w); ui.addView(c, v, top = 10)
             v.onTap = { x, y -> v.at(x, y)?.let { a.openDay(l[it].date) } }
             a.legend(c, listOf("easy run" to Report.RUN, "SubT or test" to Report.SUBT, "gym" to Report.GYM))
             val full = w.count(ReportCompare.Cell.FULL); val cut = w.count(ReportCompare.Cell.SHORT); val name = if (l.any { it.runs > 1 }) "Run days" else "Runs"; val n = l.size
@@ -288,7 +288,7 @@ internal object ReportPages {
 
         // ---- quarter, half, year
         fun mix() {
-            val w = Report.mix(b, s); if (w.size < 2) return; val c = a.card("What the miles were made of", "A day counts once: as a long run when it was 1h30 or more, else as SubT when it was a SubT workout, test or race.")
+            val w = Report.mix(b, s); if (w.size < 2) return; val c = a.card("What the distance was made of", "A day counts once: as a long run when it was 1h30 or more, else as SubT when it was a SubT workout, test or race.")
             val v = StackView(a, w); ui.addView(c, v, top = 8)
             a.scrub(v) { x -> val i = v.indexAt(x); val k = w[i]; Scrubber.Info(v.xAt(i), emptyList(), listOf(Scrubber.Line("${Report.dm(k.from)} to ${Report.dm(k.from.plusDays(6))} · ${Report.text(M.DIST, k.all)}"), Scrubber.Line("long ${Report.text(M.DIST, k.long)}", Report.LONG), Scrubber.Line("SubT days ${Report.text(M.DIST, k.hard)}", Report.SUBT), Scrubber.Line("easy ${Report.text(M.DIST, k.easy)}", Report.RUN))) }
             a.legend(c, listOf("easy" to Report.RUN, "SubT and test days" to Report.SUBT, "long runs" to Report.LONG)); a.tip(c, "Miles a week. Long = 1h30 or more.")

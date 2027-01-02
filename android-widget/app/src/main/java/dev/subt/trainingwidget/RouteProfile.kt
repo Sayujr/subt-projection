@@ -254,7 +254,7 @@ object RouteProfile {
 
     // ---------------------------------------------------------------- words
 
-    fun mi(m: Double): String = String.format(Locale.US, "%.1f mi", m / RGeo.M_PER_MI)
+    fun mi(m: Double): String = RGeo.miKm(m)
     fun miKm(m: Double): String = RGeo.miKm(m)
     fun ft(m: Double): String = String.format(Locale.US, "%,d ft", (m / RGeo.M_PER_FT).roundToInt())
     fun ftM(m: Double): String = String.format(Locale.US, "%,d ft (%,d m)", (m / RGeo.M_PER_FT).roundToInt(), m.roundToInt())
@@ -338,7 +338,7 @@ object RouteProfile {
         return StretchStats(pts[i0].d, pts[i1].d, up, down, avg, mix)
     }
 
-    /** "1.1 → 2.3 mi · +410 ft · avg 6.5% · 100% trail". */
+    /** "1.1 → 2.3 mi (1.8 → 3.7 km) · +410 ft · avg 6.5% · 100% trail". */
     fun stretchText(s: StretchStats): String {
         val len = s.toM - s.fromM
         val mix = if (len <= 0) "" else Surface.entries.mapNotNull { k ->
@@ -346,7 +346,7 @@ object RouteProfile {
             if (v <= 0) null else (v / len * 100).roundToInt().takeIf { it > 0 }?.let { "$it% ${if (k == Surface.UNKNOWN) "unknown" else k.word}" }
         }.joinToString(" · ")
         return listOfNotNull(
-            String.format(Locale.US, "%.1f → %.1f mi", s.fromM / RGeo.M_PER_MI, s.toM / RGeo.M_PER_MI),
+            Fmt.span(s.fromM, s.toM, " → "),
             "+" + ft(s.climbM) + if (s.dropM >= 3) " −" + ft(s.dropM) else "",
             String.format(Locale.US, "avg %.1f%%", s.avgGradePct),
             mix.ifBlank { null },
@@ -380,12 +380,12 @@ object RouteProfile {
         return Totals(tot, off, pav, unp, unk, st, pp, lit, unlit)
     }
 
-    /** "0.4 mi street (sidewalk)", "0.8 mi street · 0.3 shoulder", "no streets". */
+    /** "0.4 mi (0.6 km) street (sidewalk)", "0.8 mi (1.3 km) street · 0.3 mi (0.5 km) shoulder", "no streets". */
     fun streetText(t: Totals): String {
         if (t.streetM < 30) return "no streets"
         val parts = listOf(Safety.SIDEWALK, Safety.SHOULDER, Safety.NONE, Safety.UNKNOWN).mapNotNull { s -> (t.street[s] ?: 0.0).takeIf { it >= 30 }?.let { s to it } }
         if (parts.size == 1) return "${mi(t.streetM)} street (${parts[0].first.word})"
-        return "${mi(t.streetM)} street · " + parts.joinToString(" · ") { (s, m) -> String.format(Locale.US, "%.1f %s", m / RGeo.M_PER_MI, s.word) }
+        return "${mi(t.streetM)} street · " + parts.joinToString(" · ") { (s, m) -> "${mi(m)} ${s.word}" }
     }
 
     /** Worst road safety on the route, for the card's colour: green with sidewalks only, amber with shoulders or unknown, red with none. */
@@ -395,9 +395,9 @@ object RouteProfile {
         else -> GymColors.GOOD
     }
 
-    /** "sidewalk 0.3 · shoulder 0.3 · none 0 mi". */
+    /** "sidewalk 0.3 mi (0.5 km) · none 0.0 mi (0.0 km)". */
     fun safetyLine(t: Totals): String = listOf(Safety.SIDEWALK, Safety.SHOULDER, Safety.NONE, Safety.UNKNOWN).filter { it != Safety.UNKNOWN || (t.street[it] ?: 0.0) >= 30 }
-        .joinToString(" · ") { s -> val w = if (s == Safety.NONE) "none" else if (s == Safety.UNKNOWN) "unknown" else s.word; String.format(Locale.US, "%s %.1f", w, (t.street[s] ?: 0.0) / RGeo.M_PER_MI) } + " mi"
+        .joinToString(" · ") { s -> val w = if (s == Safety.NONE) "none" else if (s == Safety.UNKNOWN) "unknown" else s.word; "$w ${mi(t.street[s] ?: 0.0)}" }
 
     /**
      * Daylight / closing warning: "Finishes 17:40, after sunset (17:05)" or "Park closes at 18:00 (opening_hours), you finish 18:20"; null

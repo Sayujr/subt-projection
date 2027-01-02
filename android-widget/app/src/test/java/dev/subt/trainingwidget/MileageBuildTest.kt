@@ -80,7 +80,7 @@ class MileageBuildTest {
     @Test fun mileStepsEndOnTheTargetMiles() {
         val st = MileageBuild.steps(50.0, Setup(GrowBy.MILES, targetMiles = 60.0, stepMiles = 3.0), mon)
         assertEquals(listOf(50.0, 53.0, 56.0, 59.0, 60.0), st.map { it.miles })
-        assertEquals(listOf("Now", "+3 mi", "+6 mi", "+9 mi", "+10 mi"), st.map { it.label })
+        assertEquals(listOf("Now", "+3 mi (5 km)", "+6 mi (10 km)", "+9 mi (14 km)", "+10 mi (16 km)"), st.map { it.label })
         assertEquals(10.0, MileageBuild.stepPctOf(50.0, Setup(GrowBy.MILES, stepMiles = 5.0)), 1e-9)
         assertEquals(5.0, MileageBuild.stepPctOf(50.0, Setup(GrowBy.PCT, stepPct = 5.0)), 1e-9)
     }

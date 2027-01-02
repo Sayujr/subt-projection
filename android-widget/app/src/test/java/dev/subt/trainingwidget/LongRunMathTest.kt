@@ -117,8 +117,8 @@ class LongRunMathTest {
         assertEquals(372.0, d.fresh, 1e-9)
         assertEquals(-5.645, d.drop10!!, 0.01)
         assertEquals(-11.56, d.drop20!!, 0.01)
-        assertEquals("Drop: −6% after 10 · −12% after 20 kJ/kg (≈6 / 12 mi)", LongRunMath.dropText(d))
-        assertEquals("Drop: −6% after 10 kJ/kg (≈6 mi)", LongRunMath.dropText(LongRunMath.Durab(372.0, 351.0, null)))
+        assertEquals("Drop: −6% after 10 · −12% after 20 kJ/kg (≈6 / 12 mi, 10 / 20 km)", LongRunMath.dropText(d))
+        assertEquals("Drop: −6% after 10 kJ/kg (≈6 mi, 10 km)", LongRunMath.dropText(LongRunMath.Durab(372.0, 351.0, null)))
         assertNull(LongRunMath.durability(listOf(Triple(null, null, null))))
     }
 

@@ -395,10 +395,10 @@ enum class RaceDistance(val label: String, val metres: Double) {
 /** A best time for a distance. */
 data class Pb(val seconds: Double, val date: String?, val name: String?)
 
-data class Pbs(val fetchedAt: Long, val fiveK: Pb?, val tenK: Pb?, val half: Pb?) {
+data class Pbs(val fetchedAt: Long, val fiveK: Pb?, val tenK: Pb?, val half: Pb?, /** The fastest 5K of the last 6 months. */ val fiveKRecent: Pb? = null) {
     fun toJson(): String {
         fun j(p: Pb?) = p?.let { JSONObject().put("s", it.seconds).putOpt("d", it.date).putOpt("n", it.name) }
-        return JSONObject().put("t", fetchedAt).putOpt("5k", j(fiveK)).putOpt("10k", j(tenK)).putOpt("hm", j(half)).toString()
+        return JSONObject().put("t", fetchedAt).putOpt("5k", j(fiveK)).putOpt("10k", j(tenK)).putOpt("hm", j(half)).putOpt("5kr", j(fiveKRecent)).toString()
     }
 
     companion object {
@@ -407,7 +407,7 @@ data class Pbs(val fetchedAt: Long, val fiveK: Pb?, val tenK: Pb?, val half: Pb?
             fun p(k: String) = o.optJSONObject(k)?.let {
                 Pb(it.getDouble("s"), it.optString("d").ifBlank { null }, it.optString("n").ifBlank { null })
             }
-            Pbs(o.getLong("t"), p("5k"), p("10k"), p("hm"))
+            Pbs(o.getLong("t"), p("5k"), p("10k"), p("hm"), p("5kr"))
         } catch (e: Exception) {
             null
         }

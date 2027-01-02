@@ -105,6 +105,13 @@ class PlanUi(
 
     // ---------------------------------------------------------------- this week
 
+    /** Metres of this week's runs: done as run, the rest as planned or estimated. Null when a run has neither, or nothing is left to estimate. */
+    private fun weekEstimate(snap: Snapshot): Double? {
+        val runs = snap.week.filter { it.type.contains("Run", true) }; var sum = 0.0; var est = false
+        for (r in runs) sum += r.distanceM.takeIf { it > 0 } ?: RunStore.expected(a, r)?.metres?.also { est = true } ?: return null
+        return sum.takeIf { est }
+    }
+
     private fun weekCard(col: LinearLayout, snap: Snapshot) {
         val w = PlanData.week(snap)
         val c = card(col)
@@ -112,7 +119,9 @@ class PlanUi(
         val tiles = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
         tile(tiles, "Load", "${w.loadDone} / ${w.loadPlan}", if (w.loadPlan > w.loadDone) "${w.loadPlan - w.loadDone} to go" else "plan reached")
         val doneMi = w.runDoneM / Fmt.M_PER_MI
-        tile(tiles, "Run", Fmt.mi(doneMi) + " mi", if (w.runPlanM > 0) "of ${Fmt.distMi(w.runPlanM / Fmt.M_PER_MI)}" else "no planned distance")
+        // intervals.icu gives no distance for time-based steps: then the whole week is the runs done plus the app's estimate of the rest
+        val est = if (w.runPlanM > 0) null else weekEstimate(snap)
+        tile(tiles, "Run", Ui.smallKm(Fmt.distMi(doneMi)), if (w.runPlanM > 0) "of ${Fmt.distMi(w.runPlanM / Fmt.M_PER_MI)}" else est?.let { "of ~${ExpDist.whole(it)}, estimated" } ?: "no planned distance")
         val f = w.sundayForm
         if (f != null) {
             val z = FormZone.of(f)

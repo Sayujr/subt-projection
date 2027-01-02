@@ -41,7 +41,7 @@ object ExpDistUi {
             val l = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
             l.addView(tv(ExpDist.rowText(x), 14f, GymColors.TEXT)); l.addView(tv(ExpDist.speedText(x.speed), 12.5f, GymColors.DIM))
             row.addView(l, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            row.addView(tv(String.format(Locale.US, "%.1f mi", x.metres / 1609.344), 14f, GymColors.TEXT).apply { setPadding(dp(8), 0, 0, 0) })
+            row.addView(tv(Fmt.dist(x.metres), 14f, GymColors.TEXT).apply { setPadding(dp(8), 0, 0, 0) })
             box.addView(row)
         }
         box.addView(tv("From your own speed at each target over the last 6 weeks. A standing rest counts as zero.", 12.5f, GymColors.DIM).apply { setPadding(0, dp(12), 0, 0) })

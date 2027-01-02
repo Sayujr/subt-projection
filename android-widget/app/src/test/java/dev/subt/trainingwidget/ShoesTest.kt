@@ -49,7 +49,7 @@ class ShoesTest {
         assertEquals("no change", change(10, 100.0, { 230.0 + it * 0.2 }).text)
         val up = change(10, 100.0, { 225.0 + it })
         assertEquals("+5 ms since new", up.text); assertEquals(Shoes.Change.Kind.WORSE, up.kind)
-        assertEquals("+5 ms since 200 mi", change(10, 300.0, { 225.0 + it }).text)
+        assertEquals("+5 ms since 200 mi (322 km)", change(10, 300.0, { 225.0 + it }).text)
         val spring = change(10, 100.0, { 230.0 }, Shoes.Metric.SPRING, { if (it < 5) 11.0 else 9.9 })
         assertEquals("−10% since new", spring.text); assertEquals(Shoes.Change.Kind.WORSE, spring.kind)
     }

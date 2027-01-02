@@ -26,7 +26,7 @@ object Report {
     fun n(v: Double): String = String.format(Locale.US, "%,d", v.roundToInt())
     private fun hm(min: Double) = Fmt.dur(min.roundToInt())
     fun text(m: M, v: Double): String = when (m) {
-        M.DIST -> "${n(v)} mi"; M.SUBT, M.SLEEP, M.TIME -> hm(v); M.LOAD, M.CTL -> n(v); M.STEPS -> if (v >= 1000) String.format(Locale.US, "%.1fk", v / 1000) else n(v)
+        M.DIST -> "${n(v)} mi (${n(v * Fmt.KM_PER_MI)} km)"; M.SUBT, M.SLEEP, M.TIME -> hm(v); M.LOAD, M.CTL -> n(v); M.STEPS -> if (v >= 1000) String.format(Locale.US, "%.1fk", v / 1000) else n(v)
         M.RHR -> "${n(v)} bpm"; else -> n(v)
     }
     /** For bars and grids: no unit. */

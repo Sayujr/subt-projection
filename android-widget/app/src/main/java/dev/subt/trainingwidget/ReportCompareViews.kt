@@ -179,7 +179,7 @@ internal class MonthsView(ctx: Context, private val months: List<Report.Span>, p
 internal fun compareTile(ui: GymUi, name: String, value: String, of: String, color: Int, share: Double?, tap: () -> Unit): View {
     val on = (share ?: 0.0) >= 0.995; val bg = if (on) color else CompareInk.dull(color, (0.14 + 0.48 * (share ?: 0.0).coerceIn(0.0, 1.0)).toFloat()); val ink = Rep.ink(bg)
     return LinearLayout(ui.a).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(12), ui.dp(9), ui.dp(10), ui.dp(9)); background = android.graphics.drawable.GradientDrawable().apply { setColor(bg); cornerRadius = ui.dp(10).toFloat() }
-        ui.text(this, if (on) "$name ✓" else name, 13f, ink); ui.text(this, value, 20f, ink, bold = true); ui.text(this, of, 12f, ink); setOnClickListener { tap() } }
+        ui.text(this, if (on) "$name ✓" else name, 13f, ink); ui.text(this, Ui.smallKm(value), 20f, ink, bold = true); ui.text(this, of, 12f, ink); setOnClickListener { tap() } }
 }
 
 /** "swatches  Runs ......... 19 full · 3 short". */

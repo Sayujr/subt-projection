@@ -672,7 +672,19 @@ object Charts {
         val doneT = labelPaint(density).apply { textSize = 10.5f * density; color = 0xFF3DD68C.toInt(); isFakeBoldText = true }
         val showNumbers = colW >= doneT.measureText(fmt(max)) + 4f * density
         val markH = 9f * density
-        val topPad = if (showNumbers) 15f * density + markH else 4f * density
+        // distance: km in brackets on a second, smaller line (not on a bar that shows 0.0)
+        val kmT = labelPaint(density).apply { textSize = 8.5f * density }
+        fun kmOf(v: Double) = "(${WeekMetrics.kmText(v)})"
+        val kmOn = metric == WeekMetrics.Metric.DIST && showNumbers && colW >= kmT.measureText(kmOf(max)) + 2f * density
+        val kmH = if (kmOn) 9.5f * density else 0f
+        /** The number with its last line at [y]; gives the height of what was drawn above the first line. */
+        fun number(v: Double, cx: Float, y: Float, p: Paint): Float {
+            val sTxt = fmt(v); val two = kmOn && v >= 80
+            if (two) { kmT.color = p.color; val kTxt = kmOf(v); c.drawText(kTxt, cx - kmT.measureText(kTxt) / 2, y, kmT) }
+            c.drawText(sTxt, cx - p.measureText(sTxt) / 2, y - if (two) kmH else 0f, p)
+            return if (two) kmH else 0f
+        }
+        val topPad = if (showNumbers) 15f * density + markH + kmH else 4f * density
         val bottomPad = 15f * density
         val barW = colW * (if (n <= 7) 0.56f else 0.7f)
         val chartH = h - topPad - bottomPad
@@ -754,13 +766,11 @@ object Charts {
                 if (showNumbers) {
                     val short = pl - dn
                     if (pl > 0 && short > 0 && (y - planTop) >= 12f * density) {
-                        val sTxt = fmt(short)
-                        c.drawText(sTxt, cx - missT.measureText(sTxt) / 2, (planTop + y) / 2 + 3.5f * density, missT)
+                        if (kmOn && y - planTop >= 24f * density) number(short, cx, (planTop + y) / 2 + 3.5f * density + kmH / 2, missT)
+                        else { val sTxt = fmt(short); c.drawText(sTxt, cx - missT.measureText(sTxt) / 2, (planTop + y) / 2 + 3.5f * density, missT) }
                     }
                     if (dn > 0 || pl > 0) {
-                        val sTxt = fmt(dn)
-                        c.drawText(sTxt, cx - doneT.measureText(sTxt) / 2, labelY, if (dn > 0) doneT else missT)
-                        labelY -= 11f * density
+                        labelY -= number(dn, cx, labelY, if (dn > 0) doneT else missT) + 11f * density
                     }
                     if (pl > 0) planMark(dn.roundToInt(), pl.roundToInt(), tolPct)?.let { mark(cx, labelY - markH / 2 + 2f * density, it) }
                 }
@@ -773,18 +783,16 @@ object Charts {
                     fun inside(span: Pair<Float, Float>?, v: Double, p: Paint): Boolean {
                         if (span == null) return false
                         if (span.second - span.first < 12f * density) return false
-                        val sTxt = fmt(v)
-                        c.drawText(sTxt, cx - p.measureText(sTxt) / 2, (span.first + span.second) / 2 + 3.5f * density, p)
+                        if (kmOn && span.second - span.first >= 24f * density) number(v, cx, (span.first + span.second) / 2 + 3.5f * density + kmH / 2, p)
+                        else { val sTxt = fmt(v); c.drawText(sTxt, cx - p.measureText(sTxt) / 2, (span.first + span.second) / 2 + 3.5f * density, p) }
                         return true
                     }
                     inside(missSpan, agg.missed[i], missT)
                     val todoIn = inside(todoSpan, agg.todo[i], todoInT)
                     if (dn > 0) {
-                        val sTxt = fmt(dn)
-                        c.drawText(sTxt, cx - doneT.measureText(sTxt) / 2, labelY, doneT)
+                        number(dn, cx, labelY, doneT)
                     } else if (agg.todo[i] > 0 && !todoIn) {
-                        val sTxt = fmt(agg.todo[i])
-                        c.drawText(sTxt, cx - todoT.measureText(sTxt) / 2, labelY, todoT)
+                        number(agg.todo[i], cx, labelY, todoT)
                     }
                 }
             }

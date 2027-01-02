@@ -172,11 +172,12 @@ class NavRunTest {
         val line = NavLine(lRoute())
         val t = NavTurn(300.0, -90.0, "Rogue Valley Trail")
         val then = NavText.thenLine(line, t, null)
-        assertEquals("then 0.4 mi climb · 9%", then)
+        assertEquals("then 0.4 mi (0.6 km) climb · 9%", then)
+        assertEquals("spoken in miles only", "then 0.4 miles climb at 9 percent", NavText.spokenThen(then))
         val (a, b, c) = NavText.banner(60.0, t, then)
         assertEquals("In 200 ft (60 m)", a)
         assertEquals("Left onto Rogue Valley Trail", b)
-        assertEquals("then 0.4 mi climb · 9%", c)
+        assertEquals("then 0.4 mi (0.6 km) climb · 9%", c)
         assertEquals("In 200 feet, left onto Rogue Valley Trail, then 0.4 miles climb at 9 percent.", NavText.spokenAhead(60.0, t, then))
         assertEquals("Left now onto Rogue Valley Trail.", NavText.spokenAt(t))
         assertEquals("↰", NavText.glyph(t))
@@ -333,7 +334,7 @@ class NavRunTest {
         val s = NavMarks.stretches(line, wpts).single()
         assertEquals(200.0, s.start, 2.0)
         assertEquals(350.0, s.end, 2.0)
-        assertEquals("In 200 ft (60 m): 0.1 mi no sidewalk", NavText.noSidewalk(s, 60.0))
+        assertEquals("In 200 ft (60 m): 0.1 mi (0.2 km) no sidewalk", NavText.noSidewalk(s, 60.0))
     }
 
     // ---------------------------------------------------------------- OSM names

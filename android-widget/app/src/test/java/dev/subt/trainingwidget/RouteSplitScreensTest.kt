@@ -116,7 +116,7 @@ class RouteSplitScreensTest {
         val t = texts(root(a))
         assertTrue("$t", t.any { it.startsWith("River Path B") || it.endsWith("River Path B") })
         assertFalse("not among the picks: $t", t.any { it.contains("Park Path A") })
-        assertTrue("$t", t.any { it.contains("getting there and back") } && t.any { it.startsWith("Run there 0.5 mi") })
+        assertTrue("$t", t.any { it.contains("getting there and back") } && t.any { it.startsWith("Run there 0.5 mi (0.8 km)") })
         shoot(a, "routes_split_list")
         find(root(a)) { it is TextView && it.text.startsWith("Too short for this run") }!!.performClick()
         assertTrue("${texts(root(a))}", "Park Path A" in texts(root(a)))

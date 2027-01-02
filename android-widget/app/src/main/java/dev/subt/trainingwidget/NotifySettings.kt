@@ -149,6 +149,12 @@ object NotifySettings {
             example = "Charge your watch: about 17%\nTomorrow's 2h00 run would end near 6%."),
         Cat("bat_strap", "Strap problems", "After a run: the strap's battery fell 30 points or more, or there was no strap although you usually wear one. Once per run", true, null, group = G_BAT,
             example = "Strap …123 is dying\nIt fell from 90% to 20% in one run. Change its battery."),
+        Cat("goal_subt", "After SubT: towards sub-3", "Ahead of or behind the pace line to your goal dates, after each SubT run. Inside \"Run done\" when that goes out, else on its own", true, null, group = G_LOAD,
+            example = "SubT done: 2 s/mi ahead of the Nov 2030 line\n6' reps at 8:31 /mi. 46 min of SubT left this week."),
+        Cat("goal_5k", "After a 5K test or race", "Your time against the last one and against the 5K that equals sub-3. Once per 5K", true, null, group = G_LOAD,
+            example = "5K 24:30: 23 s faster than last time\nSub-3 level is 18:48. Likely sub-3: Nov 2030."),
+        Cat("goal_month", "Monthly sub-3 check", "On the 1st (or the first day it can, up to the 5th): which of SubT pace, CP and 5K improve fast enough for your goal dates", true, 9 * 60 + 20, group = G_LOAD,
+            example = "Sub-3 check: 1 of 3 on pace for Nov 2030\nSubT ✓ on pace · CP stalled since Aug 2029 · 5K ! behind."),
         // ---- had no switch here before
         Cat("bedtime", "Bedtime before an early run", "From 21:00, when tomorrow's run needs an early night. In bed and Not tonight stop it for the night", true, null, group = G_OTHER, example = "Bed soon\nBed now gets you 8 h before tomorrow's 06:45 run."),
         Cat("long_run", "Long-run report and carbs", "After a long run: the report, and what you ate if it isn't filled in", true, null, group = G_LOAD, example = "Long run: steady\nHow much did you eat? How hard did it feel?"),
@@ -181,6 +187,7 @@ object NotifySettings {
         120 -> "race_morning"; 121 -> "food_missing"; 122 -> "gym_noload"; 123 -> "food_weigh"; 124 -> "food_close"; 125 -> "food_week"; 126 -> "food_goal"; 127 -> "food_scale"; 128 -> "food_over"; 129 -> "food_good"
         130, 131 -> "widget_nudge"; 150 -> "bedtime"; in LoadPickNotify.IDS -> "load_pick"; 177, 178 -> "long_run"
         191 -> "stryd_cp"; 192 -> "mech_monthly"; 193 -> "shoe_miles"; 194 -> "hikes_fri"; 195 -> "backup"; 196 -> "xfactor"; 197 -> "taper_start"; 198, 199 -> "race_price"
+        GoalNotify.SUBT_ID -> "goal_subt"; GoalNotify.TEST_ID -> "goal_5k"; GoalNotify.MONTH_ID -> "goal_month"
         DeviceNotify.ID -> DeviceNotify.kind; DeviceNotify.STRAP_ID -> "bat_strap"
         else -> null
     }
@@ -201,7 +208,7 @@ object NotifySettings {
     /** Added later (default on); kept apart from [NEW_KEYS] so other additions merge cleanly. */
     private val BOOST_KEYS = setOf("boost")
     /** Stryd CP alert and monthly mechanics report (default on). */
-    private val MECH_NOTIFY_KEYS = setOf("stryd_cp", "mech_monthly", "shoe_miles")
+    private val MECH_NOTIFY_KEYS = setOf("stryd_cp", "mech_monthly", "shoe_miles", "goal_subt", "goal_5k", "goal_month")
     /** The load chooser's reminder (default on); its own set so other additions merge cleanly. */
     private val LOAD_PICK_KEYS = setOf("load_pick")
 

@@ -127,7 +127,7 @@ object PhotoRules {
         return out.sortedBy { it.alongM }
     }
 
-    /** "0.0 mi · start", "2.4 mi · top", "2.0 mi". [topM]: where the highest point is, when known. */
+    /** "0.0 mi (0.0 km) · start", "2.4 mi (3.9 km) · top". [topM]: where the highest point is, when known. */
     fun where(p: RoutePhoto, topM: Double?): String =
         RouteProfile.mi(p.alongM) + if (p.alongM < 160) " · start" else if (topM != null && abs(topM - p.alongM) < 200) " · top" else ""
 

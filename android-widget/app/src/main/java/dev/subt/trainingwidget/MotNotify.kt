@@ -177,6 +177,7 @@ object NotifyExtras {
         runCatching { LoadPickNotify.check(ctx) }.onFailure { DebugLog.error("load chooser reminder failed", it) }
         runCatching { GymNotify.check(ctx) }.onFailure { DebugLog.error("gym notifications failed", it) }
         runCatching { MotNotify.check(ctx) }.onFailure { DebugLog.error("motivation notifications failed", it) }
+        runCatching { GoalNotify.check(ctx) }.onFailure { DebugLog.error("goal notices failed", it) }
         runCatching { ReportData.notice(ctx) }.onFailure { DebugLog.error("report notice failed", it) }
         runCatching { BikeDrop.check(ctx) }.onFailure { ErrText.log("bike check failed", it) }
     }

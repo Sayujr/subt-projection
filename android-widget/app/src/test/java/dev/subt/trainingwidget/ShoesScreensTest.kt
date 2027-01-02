@@ -103,13 +103,13 @@ class ShoesScreensTest {
     @Test fun pairAndTellMe() {
         val v = page("g1")
         assertTrue("${texts(v)}", texts(v).contains("Ground time at the same power, by miles"))
-        find(v, "400 mi")!!.performClick()
+        find(v, "400 mi (644 km)")!!.performClick()
         assertEquals(400, ShoesStore.limit(ctx, "g1"))
-        assertTrue(texts(v).contains("Past your 400 mi."))
+        assertTrue(texts(v).contains("Past your 400 mi (644 km)."))
         save("shoes_pair", v)
         find(v, "Leg spring")!!.performClick()
         assertTrue("${texts(v)}", texts(v).contains("Leg spring at the same power, by miles") && texts(v).contains("No change"))
-        assertTrue(texts(page()).contains("Past your 400 mi"))
+        assertTrue(texts(page()).contains("Past your 400 mi (644 km)"))
     }
 
     @Test fun oneSilentNotice() {
@@ -121,7 +121,7 @@ class ShoesScreensTest {
         ShoesStore.setLimit(ctx, "g1", 400)
         ShoesNotify.tell(ctx, pairs)
         val n = shadowOf(nm).getNotification(ShoesNotify.NOTIFY_ID)
-        assertEquals("Daily Pair A: past 400 mi", shadowOf(n).contentTitle.toString())
+        assertEquals("Daily Pair A: past 400 mi (644 km)", shadowOf(n).contentTitle.toString())
         nm.cancelAll()
         ShoesNotify.tell(ctx, pairs)
         assertEquals(null, shadowOf(nm).getNotification(ShoesNotify.NOTIFY_ID))

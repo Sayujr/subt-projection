@@ -75,7 +75,7 @@ class HikeInfoTest {
         assertEquals("Lake Trail", g.own!!.name); assertEquals(4, g.own!!.pts.size)
         assertNull(g.to(far)); assertNull(HikeGround(d, a, "Some Other Walk").own)
         val m = HikeGround.model("x", t) { l -> l.indices.map { it * 2.0 } }
-        assertTrue(HikeGround.scrub(m, m.pts.lastIndex), HikeGround.scrub(m, m.pts.lastIndex).let { it.startsWith("0.3 mi") && it.contains(" from the start · ") && it.endsWith(" so far") })
+        assertTrue(HikeGround.scrub(m, m.pts.lastIndex), HikeGround.scrub(m, m.pts.lastIndex).let { it.startsWith("0.3 mi (") && it.contains(" from the start · ") && it.endsWith(" so far") })
     }
 
     @Test fun photosNearestFirstAndSpread() {

@@ -113,6 +113,8 @@ object GymNotify {
             Notifier.post(ctx, Notifier.ALERTS, 65, "Run, then gym", GymHours.stackText(cfg.title(gym), h.close, travel, runMin), "GYM", until = until)
         }
         fun withRun(t: String) = if (runFirst == null) t else "$t\n$runFirst"
+        /** After a SubT run: where it stands towards sub-3, in this notice instead of one more. */
+        fun withGoal(t: String) = if (!st.runDone) t else GoalNotify.lineForRunDone(ctx)?.let { "$t\n$it" } ?: t
         if (hoursKnown && nowMin < h.open) return
         // after-run nudge (also on a day with no run planned, from the "alerts from" time)
         val late = GymHours.closingState(nowMin, h.open, h.close, travel) == GymHours.Closing.TOO_LATE
@@ -123,7 +125,7 @@ object GymNotify {
         val afterFrom = if (hoursKnown && pending && runMin != null) minOf(N.alertsFrom(ctx), GymHours.stackStartBy(h.close, travel, runMin) - 45) else N.alertsFrom(ctx)
         if (N.isOn(ctx, after) && ((st.runPlanned && !pending) || nowMin >= afterFrom)) {
             Notifier.once(ctx, "gym_after", today) {
-                Notifier.post(ctx, Notifier.DAILY, 61, if (st.runDone) "Run done ✓ Gym next" else if (pending) "Gym after your run" else "Gym today", withRun(if (hoursKnown) "$what\n${cfg.title(gym)} open till ${GymHours.hhmm(h.close)} · leave by $by" else what), "GYM")
+                Notifier.post(ctx, Notifier.DAILY, 61, if (st.runDone) "Run done ✓ Gym next" else if (pending) "Gym after your run" else "Gym today", withGoal(withRun(if (hoursKnown) "$what\n${cfg.title(gym)} open till ${GymHours.hhmm(h.close)} · leave by $by" else what)), "GYM")
             }
         }
         // closing heads-up, then the last call

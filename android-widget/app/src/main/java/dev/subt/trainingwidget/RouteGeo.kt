@@ -90,8 +90,8 @@ object RGeo {
     /** "2.3 mi (3.7 km)". */
     fun miKm(m: Double): String = String.format(Locale.US, "%.1f mi (%.1f km)", m / M_PER_MI, m / 1000.0)
 
-    /** "2.3 mi". */
-    fun mi(m: Double): String = String.format(Locale.US, "%.1f mi", m / M_PER_MI)
+    /** "2.3 mi (3.7 km)", the same as [miKm]. */
+    fun mi(m: Double): String = miKm(m)
 
     /** "+300 ft (+91 m)". */
     fun ftM(m: Double): String = String.format(Locale.US, "+%d ft (+%d m)", Math.round(m / M_PER_FT), Math.round(m))

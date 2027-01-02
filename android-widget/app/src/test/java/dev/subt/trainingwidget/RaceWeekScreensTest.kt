@@ -183,7 +183,7 @@ class RaceWeekScreensTest {
         val r = race(0, "RACE_B"); seed(r)
         RaceWeekStore.save(ctx, r, RaceWeek.State(plan = plan, course = RaceWeekStore.keepCourse(ctx, r, "Harbour Marathon", course(24.0))))
         val t = texts(open("race_week_course_short", "Your plan and its climbs"))
-        assertTrue("$t", "Course is 24.0 mi, race is 26.2 mi" in t)
+        assertTrue("$t", "Course is 24.0 mi (38.6 km), race is 26.2 mi (42.2 km)" in t)
         RaceWeekStore.save(ctx, r, RaceWeek.State(plan = plan, course = RaceWeekStore.keepCourse(ctx, r, "Broken", "not a route")))
         val b = texts(open("race_week_course_bad", "This course has no route line the app can read. Pick another."))
         for (x in listOf("Power plan", "285–290 W", "Timeline")) assertTrue("the plan keeps working: $x in $b", x in b)

@@ -258,7 +258,8 @@ class CalendarActivity : Activity() {
 
     private val zoneColors = intArrayOf(0xFF8A94A6.toInt(), 0xFF4EA1FF.toInt(), 0xFF3DD68C.toInt(), 0xFFFFC53D.toInt(), 0xFFF5A04A.toInt(), 0xFFFF7A7A.toInt(), 0xFFB07CFF.toInt(), 0xFF2FB5A5.toInt())
 
-    /** "~6.4 mi" on a planned run's tile; null without an estimate. */
+    /** "6.8 mi (10.9 km)" on a done run, "~6.4 mi (10.3 km)" on a planned run's tile; null without an estimate. */
+    private fun distance(it: CalData.Item): String? = it.distanceM?.takeIf { m -> m > 0 && it.done }?.let { m -> Fmt.dist(m) } ?: estimate(it)?.let { e -> ExpDist.both(e.metres) }
     private fun estimate(it: CalData.Item): ExpDist.Result? = if (it.done || !it.isRun) null else RunStore.expected(this, it.toWorkout())
 
     /** What is still to run this week, when at least one run's distance is an estimate. */
@@ -398,7 +399,7 @@ class CalendarActivity : Activity() {
         }
         t.addView(tv((if (it.done) "✓ " else "") + it.name, 13f, GymColors.TEXT, bold = true, lines = 2))
         val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
-        val sub = listOfNotNull(Fmt.durSec(it.seconds).takeIf { _ -> it.seconds > 0 }, it.distanceM?.takeIf { m -> m > 0 && it.done }?.let { m -> "${miles(m)} mi" } ?: estimate(it)?.let { e -> ExpDist.mi(e.metres) }, it.load?.let { l -> "$l" })
+        val sub = listOfNotNull(Fmt.durSec(it.seconds).takeIf { _ -> it.seconds > 0 }, distance(it), it.load?.let { l -> "$l" })
         r.addView(tv(sub.joinToString(" · "), 11.5f, GymColors.DIM), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         if (!it.done) {
             val plan = runCatching { WorkoutDetail.flattenPlan(it.doc, ftp) }.getOrDefault(emptyList())
@@ -417,8 +418,9 @@ class CalendarActivity : Activity() {
 
     private fun tile(it: CalData.Item, ids: MutableList<String>): View {
         val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = box(!it.done) }
-        val head = tv(listOfNotNull(Fmt.durSec(it.seconds).takeIf { _ -> it.seconds > 0 }, it.distanceM?.takeIf { m -> m > 0 && it.done }?.let { m -> "${miles(m)} mi" } ?: estimate(it)?.let { e -> ExpDist.mi(e.metres) })
-            .joinToString(" · ").ifEmpty { it.type }, 14f, if (it.done) GymColors.GOOD else GymColors.TEXT, bold = true).apply {
+        // two tiles share the width, so the distance gets its own line
+        val head = tv(listOfNotNull(Fmt.durSec(it.seconds).takeIf { _ -> it.seconds > 0 }, distance(it))
+            .joinToString("\n").ifEmpty { it.type }, 14f, if (it.done) GymColors.GOOD else GymColors.TEXT, bold = true).apply {
             gravity = Gravity.CENTER; setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4))
             if (it.done) background = GradientDrawable().apply { cornerRadii = FloatArray(8) { i -> if (i < 4) ui.dp(10).toFloat() else 0f }; setColor(0xFF11422A.toInt()) }
         }

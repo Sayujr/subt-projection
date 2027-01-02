@@ -142,7 +142,7 @@ class RaceCourseTest {
     }
 
     @Test fun lengthMismatch() {
-        assertEquals("Course is 25.4 mi, race is 26.2 mi", RaceCourse.mismatch(25.4 * mi, 42195.0))
+        assertEquals("Course is 25.4 mi (40.9 km), race is 26.2 mi (42.2 km)", RaceCourse.mismatch(25.4 * mi, 42195.0))
         assertNull(RaceCourse.mismatch(26.6 * mi, 42195.0)); assertNull(RaceCourse.mismatch(10_000.0, null))
         assertEquals(42195.0, RaceCourse.raceM(Race("2027-03-14", "Spring Marathon", "Run", "RACE_A"))!!, 0.0)
         assertEquals(15000.0, RaceCourse.raceM(Race("2027-03-14", "Spring Marathon", "Run", "RACE_A", distanceM = 15000.0))!!, 0.0)

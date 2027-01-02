@@ -119,6 +119,7 @@ object NotifyChannels {
         83, 84, 85, 86, 87, 88 -> REPORTS         // wins / back to best, monthly recap
         177 -> REPORTS                            // long-run report
         191 -> REPORTS                            // Stryd CP above yours
+        205, 206, 207 -> REPORTS                  // towards sub-3: after SubT, after a 5K, monthly ([GoalNotify])
         192 -> REPORTS                            // monthly mechanics report
         193 -> REPORTS                            // shoes past the miles you set ([ShoesNotify.NOTIFY_ID])
         125, 127, 129 -> REPORTS                  // last week's food, scale result, good week ([FoodAlerts.WEEK_ID])
@@ -164,7 +165,7 @@ object NotifyChannels {
     /** Every notification id the app posts today (see [channelOrNull]). */
     val KNOWN_IDS: List<Int> = listOf(1, 2, 3, 4, 5, 6, 7, 8, 20, 21, 22, 23, 24, 25, 40, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69,
         70, 71, 72, 73, 74, 75, 76, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129,
-        130, 131, 140, 141, 150, 160, 161, 177, 178, 191, 192, 193, 194, 195, XFactorNotify.ID, RaceNotify.TAPER_ID, RaceNotify.PRICE_ID, PriceWatch.ID, DeviceNotify.ID, DeviceNotify.STRAP_ID, NoticeOrder.NOW_ID, NoticeOrder.LATER_ID, NoticeOrder.ASK_ID, 0x4E41, 0x4E44, 0x4E45, 0x4E51)
+        130, 131, 140, 141, 150, 160, 161, 177, 178, 191, 192, 193, 194, 195, XFactorNotify.ID, RaceNotify.TAPER_ID, RaceNotify.PRICE_ID, PriceWatch.ID, DeviceNotify.ID, DeviceNotify.STRAP_ID, NoticeOrder.NOW_ID, NoticeOrder.LATER_ID, NoticeOrder.ASK_ID, GoalNotify.SUBT_ID, GoalNotify.TEST_ID, GoalNotify.MONTH_ID, 0x4E41, 0x4E44, 0x4E45, 0x4E51)
 
     /** The old channels whose types now go out on [newChannel]. */
     fun sourcesOf(newChannel: String): List<String> =

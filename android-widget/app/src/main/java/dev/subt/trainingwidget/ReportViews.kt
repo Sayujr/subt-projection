@@ -69,7 +69,7 @@ internal class TileView(ctx: Context, private val name: String, private val valu
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(getDefaultSize(0, w), (112 * d).roundToInt())
     override fun onDraw(c: Canvas) {
         bar(c, 0f, 0f, width.toFloat(), height.toFloat(), 0xFF1B2030.toInt(), 10f); bar(c, 0f, 8 * d, 3.5f * d, height - 8 * d, color, 2f)
-        c.drawText(name, 13 * d, 20 * d, txt(sp = 12f)); val v = txt(GymColors.TEXT, 21f, bold = true); c.drawText(value, 13 * d, 44 * d, v)
+        c.drawText(name, 13 * d, 20 * d, txt(sp = 12f)); val v = txt(GymColors.TEXT, 21f, bold = true); val big = value.substringBefore(" ("); c.drawText(big, 13 * d, 44 * d, v); if (big != value) c.drawText(value.substring(big.length + 1), 18 * d + v.measureText(big), 44 * d, txt(sp = 12.5f))
         was?.let { c.drawText(it, 13 * d, 60 * d, txt(sp = 11.5f)) }
         val x = hist.withIndex().filter { it.value != null }; if (x.size < 2) return
         val lo = x.minOf { it.value!! }; val hi = x.maxOf { it.value!! }; val t = 70 * d; val b = height - 10 * d; val l = 13 * d; val w = width - 26 * d
@@ -273,7 +273,7 @@ internal class TownsView(ctx: Context, private val l: List<T>) : RepChart(ctx) {
         l.zipWithNext().forEach { (a, b) -> c.drawLine(px(a), py(a), px(b), py(b), line(Report.WEIGHT, 1.4f, true)) }
         val hi = max(0.1, l.maxOf { it.miles }); val put = ArrayList<RectF>()
         for (t in l) { val r = (4 + 12 * Math.sqrt(t.miles / hi)).toFloat() * d; c.drawCircle(px(t), py(t), r + 1.5f * d, fill(0xFF1B2030.toInt())); c.drawCircle(px(t), py(t), r, fill(clear(Report.WALK, 0.85f))); put += RectF(px(t) - r, py(t) - r, px(t) + r, py(t) + r) }
-        for (t in l.sortedByDescending { it.miles }) { val r = (4 + 12 * Math.sqrt(t.miles / hi)).toFloat() * d; val q = txt(GymColors.TEXT, 12f); val tail = if (t.miles > 0) " ${Fmt.mi(t.miles)}" else ""; val w = q.measureText(t.name + tail)
+        for (t in l.sortedByDescending { it.miles }) { val r = (4 + 12 * Math.sqrt(t.miles / hi)).toFloat() * d; val q = txt(GymColors.TEXT, 12f); val tail = if (t.miles > 0) " ${Fmt.distMi(t.miles)}" else ""; val w = q.measureText(t.name + tail)
             val at = listOf(px(t) + r + 5 * d to py(t) + 4 * d, px(t) - r - 5 * d - w to py(t) + 4 * d, px(t) - w / 2 to py(t) + r + 14 * d, px(t) - w / 2 to py(t) - r - 6 * d)
                 .firstOrNull { (x, y) -> val b = RectF(x, y - 11 * d, x + w, y + 3 * d); b.left > 2 * d && b.right < width - 2 * d && b.top > 0 && b.bottom < height && put.none { RectF.intersects(it, b) } } ?: continue
             put += RectF(at.first, at.second - 11 * d, at.first + w, at.second + 3 * d); c.drawText(t.name, at.first, at.second, q); c.drawText(tail, at.first + q.measureText(t.name), at.second, txt(sp = 12f)) }

@@ -46,7 +46,7 @@ object RaceInfo {
         val share = PowerModel.share(ctx, d) ?: return null
         val p = PowerModel.now(ctx)
         val power = if (p?.re != null && p.kg != null) PowerModel.time(d.metres, p.cp, share, p.re, p.kg) else null
-        SubtModel.applyGap(ctx)
+        SubtModel.calibrate(ctx)
         val subt = SubtModel.currentPace(ctx)?.let { when (d) { RaceDistance.K5 -> SubtModel.fiveK(it); RaceDistance.HALF -> SubtModel.half(it); RaceDistance.FULL -> SubtModel.full(it); else -> null } }
         val pbs = Prefs.effectivePbs(ctx)
         return Finish(power, subt, when (d) { RaceDistance.K5 -> pbs.fiveK; RaceDistance.K10 -> pbs.tenK; RaceDistance.HALF -> pbs.half; else -> null }?.seconds)

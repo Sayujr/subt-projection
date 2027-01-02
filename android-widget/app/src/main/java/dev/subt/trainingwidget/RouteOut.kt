@@ -90,9 +90,9 @@ object MapsParts {
             (if (mid.isEmpty()) "" else "&waypoints=" + mid.joinToString("%7C") { c(it) }) + "&travelmode=walking"
     }
 
-    /** "Part 1 of 3 · 0.0–1.5 mi". */
+    /** "Part 1 of 3 · 0.0–1.5 mi (0.0–2.4 km)". */
     fun label(k: Int, n: Int, p: Part): String =
-        (if (n == 1) "The whole route" else "Part ${k + 1} of $n") + String.format(Locale.US, " · %.1f–%.1f mi", p.fromM / RGeo.M_PER_MI, p.toM / RGeo.M_PER_MI)
+        (if (n == 1) "The whole route" else "Part ${k + 1} of $n") + " · " + Fmt.span(p.fromM, p.toM)
 }
 
 /** "Open in…": the route in another app, each saying whether it gets the exact line. Apps you don't have are left out; the last used comes first. */

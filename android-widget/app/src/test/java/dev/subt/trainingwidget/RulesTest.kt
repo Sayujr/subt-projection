@@ -309,9 +309,9 @@ class RulesTest {
 
     // ---- SubT model: projections never slower than a PB, never faster than the floor
     @Test fun predictionsNeverSlowerThanPb() {
-        SubtModel.GAP = 0.20; SubtModel.PB5K = 20 * 60 + 40.0
+        SubtModel.RATIO = 1.0; SubtModel.PB5K = 20 * 60 + 40.0
         for (p in listOf(4.2, 4.5, 4.8, 5.2)) assertTrue(SubtModel.fiveK(p) <= SubtModel.PB5K!! + 1e-9)
-        SubtModel.PB5K = null; SubtModel.GAP = SubtModel.PAGE_GAP
+        SubtModel.PB5K = null; SubtModel.RATIO = SubtModel.RATIO_DEFAULT
     }
 
     @Test fun subtPathImprovesAndRespectsFloor() {

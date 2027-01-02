@@ -8,7 +8,7 @@ import kotlin.math.roundToInt
  * The one place distances and durations are turned into text, so every screen reads the same.
  * Distance: miles with km in brackets, "9.6 mi (15.4 km)". Duration: "1h40" from an hour up, "45m" under it.
  * Pace "7:45 /mi (4:49 /km)", elevation "+610 ft (186 m)", temperature "64°F (18°C)", wind "12 mph (19 km/h)".
- * Where space is tight (tiles, chart axes) the *Mi / *F forms give only the imperial unit. Display only: stored values stay metric. Pure; no Android.
+ * Every distance shows both units; only map mile markers, chart axes and spoken directions give miles alone. For the rest the *Mi / *F forms give only the imperial unit where space is tight. Display only: stored values stay metric. Pure; no Android.
  */
 object Fmt {
     const val M_PER_MI = 1609.344
@@ -40,6 +40,15 @@ object Fmt {
 
     /** "9.6 mi" from metres (tight spaces). */
     fun distShort(meters: Double): String = "${mi(meters / M_PER_MI)} mi"
+
+    /** "6.21 mi (9.99 km)" from metres: one workout's own distance. */
+    fun dist2(meters: Double): String = String.format(Locale.US, "%.2f mi (%.2f km)", meters / M_PER_MI, meters / 1000)
+
+    /** "350 mi (563 km)" from whole miles (limits and choices). */
+    fun whole(miles: Int): String = "$miles mi (${(miles * KM_PER_MI).roundToInt()} km)"
+
+    /** "0.4–1.1 mi (0.6–1.8 km)" from metres; [sep] goes between the two ends. */
+    fun span(fromM: Double, toM: Double, sep: String = "–"): String = "${mi(fromM / M_PER_MI)}$sep${mi(toM / M_PER_MI)} mi (${km(fromM / 1000)}$sep${km(toM / 1000)} km)"
 
     /** "4:49" from seconds (rounded to the second). */
     fun clock(sec: Double): String { val t = sec.roundToInt().coerceAtLeast(0); return String.format(Locale.US, "%d:%02d", t / 60, t % 60) }

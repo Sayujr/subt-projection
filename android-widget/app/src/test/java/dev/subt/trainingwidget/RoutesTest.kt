@@ -180,12 +180,12 @@ class RoutesTest {
         assertEquals("79% nice part" to "21% getting there and back", RouteEngine.splitText(pk))
         assertEquals("2 times out and back · turn at 0.7 mi (1.1 km)", RouteEngine.howText(pk))
         assertEquals("1h00 → path too short", RouteEngine.fitText(pk, 60, 3.0))
-        assertEquals("Run there 0.4 mi", RouteEngine.accessText(pk.access))
+        assertEquals("Run there 0.4 mi (0.6 km)", RouteEngine.accessText(pk.access))
         // the way there would eat the run: walk it instead
         val short = RouteFinder.find(area(), RouteFinder.Params(at(0.0, 0.0), 7, 3.0, RouteFinder.Limits(runInM = 3218.7)), 7 * 60, 6 * 60, 18 * 60)
         assertEquals(RouteFinder.Mode.WALK, short.picks.first { it.name == "Creek Trail" }.access.mode)
         assertEquals("3 × out & back, turn at 0.6 mi (1.0 km)", FocusText.turn(1000.0, "out & back", 3))
-        assertEquals("≤ 2 mi" to "≤ 1.5 mi", RouteStore.limitWord(RouteStore.Lim.RUN, 20) to RouteStore.limitWord(RouteStore.Lim.RUN, 15))
+        assertEquals("≤ 2 mi (3.2 km)" to "≤ 1.5 mi (2.4 km)", RouteStore.limitWord(RouteStore.Lim.RUN, 20) to RouteStore.limitWord(RouteStore.Lim.RUN, 15))
     }
 
     /** The detailed streets end before the turn of a long run: the door route is a shorter one, repeated, never missing. */

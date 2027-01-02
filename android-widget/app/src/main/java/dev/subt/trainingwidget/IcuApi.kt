@@ -694,18 +694,26 @@ class IcuApi(private val creds: Credentials) {
         val ath = URLEncoder.encode(creds.athleteId, "UTF-8")
         val targets = listOf(5000.0, 10000.0, 21097.5)
         val best = arrayOfNulls<Pb>(3)
-        fun offer(i: Int, pb: Pb) { if (best[i] == null || pb.seconds < best[i]!!.seconds) best[i] = pb }
+        var recent: Pb? = null
+        val since = today.minusDays(SubtModel.OLD_DAYS).toString()
+        fun offer(i: Int, pb: Pb) {
+            if (best[i] == null || pb.seconds < best[i]!!.seconds) best[i] = pb
+            if (i == 0 && pb.date != null && pb.date >= since && (recent == null || pb.seconds < recent!!.seconds)) recent = pb
+        }
 
         // 1) Pace curve (defensive parsing: distances in metres + times in seconds, or speeds)
         runCatching {
-            val text = getText("/athlete/$ath/pace-curves", mapOf("type" to "Run", "curves" to "1y"))
+            val text = getText("/athlete/$ath/pace-curves", mapOf("type" to "Run", "curves" to "1y,180d"))
             val root = org.json.JSONTokener(text).nextValue()
             val curves = when (root) {
                 is JSONObject -> root.optJSONArray("list")?.objects() ?: listOf(root)
                 is JSONArray -> root.objects()
                 else -> emptyList()
             }
+            // each best names the run it came from; the runs are listed beside the curves
+            val runs = (root as? JSONObject)?.optJSONObject("activities")
             for (cv in curves) {
+                val ids = cv.optJSONArray("activity_id")
                 val dist = cv.optJSONArray("distance") ?: continue
                 val vals = cv.optJSONArray("values") ?: cv.optJSONArray("secs") ?: continue
                 for ((ti, target) in targets.withIndex()) {
@@ -718,7 +726,10 @@ class IcuApi(private val creds: Credentials) {
                     var v = vals.optDouble(bi)
                     if (v.isNaN() || v <= 0) continue
                     if (v < 20) v = target / v          // a speed (m/s), not a time
-                    if (v in target * 0.12..target * 0.6) offer(ti, Pb(v, null, "pace curve"))
+                    if (v in target * 0.12..target * 0.6) {
+                        val run = ids?.optString(bi)?.takeIf { it.isNotBlank() && it != "null" }?.let { runs?.optJSONObject(it) }
+                        offer(ti, Pb(v, run?.optString("start_date_local")?.take(10)?.takeIf { it.length == 10 }, run?.optString("name")?.ifBlank { null } ?: "pace curve"))
+                    }
                 }
             }
         }
@@ -736,7 +747,7 @@ class IcuApi(private val creds: Credentials) {
                 }
             }
         }
-        return Pbs(System.currentTimeMillis(), best[0], best[1], best[2])
+        return Pbs(System.currentTimeMillis(), best[0], best[1], best[2], recent)
     }
 
     /**

@@ -267,7 +267,7 @@ object Prefs {
     fun subtOverride(ctx: Context): Double? = sp(ctx).getFloat("subt_override", 0f).takeIf { it > 0 }?.toDouble()
     fun setSubtOverride(ctx: Context, p: Double?) = sp(ctx).edit().putFloat("subt_override", (p ?: 0.0).toFloat()).apply()
 
-    // ---- PBs and race gap
+    // ---- PBs
 
     fun pbs(ctx: Context): Pbs? = sp(ctx).getString("pbs", null)?.let { Pbs.fromJson(it) }
     fun savePbs(ctx: Context, p: Pbs) = sp(ctx).edit().putString("pbs", p.toJson()).apply()
@@ -280,11 +280,14 @@ object Prefs {
         val f = pbs(ctx)
         // A PB you entered is treated as accurate and always wins
         fun pick(fetched: Pb?, key: String): Pb? = manualPb(ctx, key)?.let { Pb(it, null, "entered by you") } ?: fetched
-        return Pbs(f?.fetchedAt ?: 0L, pick(f?.fiveK, "5k"), pick(f?.tenK, "10k"), pick(f?.half, "hm"))
+        return Pbs(f?.fetchedAt ?: 0L, pick(f?.fiveK, "5k"), pick(f?.tenK, "10k"), pick(f?.half, "hm"), f?.fiveKRecent)
     }
-    /** true = calibrate the race gap from your 5K PB; false = the projection page's 11 %. */
-    fun gapFromPb(ctx: Context): Boolean = sp(ctx).getBoolean("gap_from_pb", true)
-    fun setGapFromPb(ctx: Context, on: Boolean) = sp(ctx).edit().putBoolean("gap_from_pb", on).apply()
+    /** Half and marathon times from your own half best; false = plain VDOT from your 5K level. */
+    fun raceAdjusted(ctx: Context): Boolean = sp(ctx).getBoolean("race_adjusted", false)
+    fun setRaceAdjusted(ctx: Context, on: Boolean) = sp(ctx).edit().putBoolean("race_adjusted", on).apply()
+    /** The second marathon date of the Goal page (yyyy-MM-dd); the first is [marathonDate]. */
+    fun marathonDate2(ctx: Context): String? = sp(ctx).getString("marathon_date2", null)
+    fun setMarathonDate2(ctx: Context, d: String) = sp(ctx).edit().putString("marathon_date2", d).apply()
 
     // ---- marathon / weight planning
 
@@ -297,6 +300,12 @@ object Prefs {
     fun setWeightPlan(ctx: Context, i: Int) = sp(ctx).edit().putInt("weight_plan", i).apply()
     fun marathonDate(ctx: Context): String? = sp(ctx).getString("marathon_date", null)
     fun setMarathonDate(ctx: Context, d: String) = sp(ctx).edit().putString("marathon_date", d).apply()
+    /** The pace line to each goal date: "date|start day|start pace" ([GoalData]). */
+    fun goalLine(ctx: Context, i: Int): String? = sp(ctx).getString("goal_line_$i", null)
+    fun setGoalLine(ctx: Context, i: Int, v: String) = sp(ctx).edit().putString("goal_line_$i", v).apply()
+    /** Your own weekly distance target for the Goal page, in miles; null = the plan's. */
+    fun goalWeekMi(ctx: Context): Double? = sp(ctx).getFloat("goal_week_mi", 0f).takeIf { it > 0 }?.toDouble()
+    fun setGoalWeekMi(ctx: Context, v: Double?) = sp(ctx).edit().putFloat("goal_week_mi", (v ?: 0.0).toFloat()).apply()
     fun marathonTarget(ctx: Context): Int = sp(ctx).getInt("marathon_target", SubtModel.SUB3.toInt())
     fun setMarathonTarget(ctx: Context, sec: Int) = sp(ctx).edit().putInt("marathon_target", sec).apply()
 

@@ -172,7 +172,7 @@ class HikesTest {
         val pts = RouteMatch.points((0..20).map { LL(40.0 + it * 0.001, -105.0) })
         for (p in pts.filter { it.d in 500.0..1100.0 }) { p.wayName = "Creek Path"; p.ele = 100.0 + p.d / 100 }
         val t = RouteNames.onRoute("Creek Path", pts)
-        assertTrue(t, t.startsWith("On your route: 0.3–0.7 mi · +1") || t.startsWith("On your route: 0.3–0.7 mi · +2"))
+        assertTrue(t, t.startsWith("On your route: 0.3–0.7 mi (0.5–1.1 km) · +1") || t.startsWith("On your route: 0.3–0.7 mi (0.5–1.1 km) · +2"))
         assertEquals("Not on your route", RouteNames.onRoute("Elsewhere", pts))
         assertEquals(RouteNames.HEAT[0], RouteNames.heat(10, 10, 9000)); assertEquals(RouteNames.HEAT[3], RouteNames.heat(9000, 10, 9000))
         val s = listOf(LL(40.0, -105.0), LL(40.01, -105.0)); assertEquals(3, RouteNames.course(s).size)
