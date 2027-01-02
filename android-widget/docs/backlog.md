@@ -7,7 +7,9 @@ Ideas asked 2 Jan:
 - Wattson's audio is buggy (reported 2 Jan); needs the details and a debug log.
 - Widget ideas from r/Garmin screenshots: sleep week (bed and wake times with phases), readiness tiles.
 - Approved 2 Jan, not built yet (one build, once the move display is picked): watch face A (rings show today, live bars, alert slot, no phone notice for moving), sleep week (page and widget), last night against the usual range, awards, hours moved.
-- Move display, mockups shown 2 Jan, waiting for a pick: 1 combined (one arc of waking hours), 2 both (hours outside, Garmin's move bar inside), 3 move bar only. Move bar: `ActivityMonitor.Info.moveBarLevel` 0 to 5 (60, 75, 90, 105, 120 min; may be null). Aim = own 2-week average plus one hour, or one long sit fewer.
+- Move display picked: both rows (hours outside, Garmin's move bar inside, filling from the first minute by our own count). Watch: six rings with brighter empty tracks, no Move ring. App: Move ring in white (#B9C3D6 to #FFFFFF, furthest from the other six in normal sight) as ring 3, between Steps and SubT. Mockup shown, waiting for the go.
+- Move aim, not confirmed: own 2-week average plus one hour, set on Mondays, at most 12 (recommended), or fixed 12.
+- Sleep source picked: Garmin, then Sleep as Android for missing nights.
 - Sleep: any app that writes sleep to Health Connect can be read (Garmin, Sleep as Android); phases to be checked on the phone. Pick one source a night, never add two.
 - To test on the watch: whether a face gets phone messages in the background. A face can't vibrate (Garmin forum).
 
