@@ -5,13 +5,15 @@ import Toybox.Lang;
 import Toybox.System;
 import Toybox.WatchUi;
 
-//! Keeps what the phone sent last. "g": the big rings (all the glance needs), "s": the rings inside each.
+//! Keeps what the phone sent last. "g": the week's big rings, "s": the rings inside each, "t": today's rings, "m": the day's messages and "d" the day they are for.
 (:background, :glance)
 module Store {
     function take(data) as Void {
         if (!(data instanceof Dictionary) || data["g"] == null) { return; }
         Application.Storage.setValue("g", data["g"]);
         Application.Storage.setValue("s", data["s"]);
+        var k = ["t", "m", "d"];
+        for (var i = 0; i < k.size(); i++) { if (data[k[i]] != null) { Application.Storage.setValue(k[i], data[k[i]]); } else { Application.Storage.deleteValue(k[i]); } }
     }
 }
 

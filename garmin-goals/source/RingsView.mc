@@ -6,7 +6,7 @@ import Toybox.Math;
 import Toybox.System;
 import Toybox.WatchUi;
 
-//! Page 0: all rings. The pages after it: the rings inside each goal, as bars.
+//! Today's rings, today's numbers, the week's rings, then the rings inside each of the week's goals as bars.
 class RingsView extends WatchUi.View {
     var page as Number = 0;
     var bands as Array = [];
@@ -22,7 +22,9 @@ class RingsView extends WatchUi.View {
     function onHide() as Void { Communications.registerForPhoneAppMessages(null); }
     function onPhone(msg as Communications.PhoneAppMessage) as Void { Store.take(msg.data); WatchUi.requestUpdate(); }
 
-    function pages() as Number { var g = Rings.main(); return g == null ? 1 : g["r"].size() + 1; }
+    //! How many pages come before the week's rings.
+    function week() as Number { return Rings.today() == null ? 0 : 2; }
+    function pages() as Number { var g = Rings.main(); return g == null ? 1 : week() + g["r"].size() + 1; }
     function subs(i as Number) as Array {
         var d = Rings.sample(); var s = d != null ? d["s"] : Application.Storage.getValue("s");
         return (s != null && i < s.size() && s[i] != null) ? s[i] : [];
@@ -48,7 +50,16 @@ class RingsView extends WatchUi.View {
             return;
         }
         if (page >= pages()) { page = 0; }
-        if (page > 0) { detail(dc, w, g["r"][page - 1], subs(page - 1)); return; }
+        var k = week(); var age;
+        if (page > k) {
+            var q = g["r"][page - k - 1];
+            detail(dc, w, q["l"], q["v"], q["b"], subs(page - k - 1).size() == 0 ? [q] : subs(page - k - 1)); return;
+        }
+        if (page < k) { g = Rings.today(); }
+        if (page == 1 && k == 2) {
+            age = Rings.age(g["at"]);
+            detail(dc, w, age[1] ? age[0] : "Today", g["n"] + " of " + g["of"] + " closed", age[1] ? 0xFFB43A : 0xFFFFFF, g["r"]); return;
+        }
         var l = g["r"];
         bands = Rings.all(dc, c, c, c - 3, l, 10);
         for (var i = 0; i < l.size(); i++) {
@@ -64,17 +75,18 @@ class RingsView extends WatchUi.View {
             dc.drawRadialText(c, c, f, t, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER, 90 - from, r, Graphics.RADIAL_TEXT_DIRECTION_CLOCKWISE);
         }
         var last = bands[bands.size() - 1]; var hole = last[0] - last[1] / 2;
-        var age = Rings.age(g["at"]);
-        text(dc, c, c - hole * 0.18, hole * 0.62, g["n"] + " of " + g["of"], 0xFFFFFF, J, hole * 1.7);
-        text(dc, c, c + hole * 0.38, hole * 0.36, age[0], age[1] ? 0xFFB43A : 0x9AA3B5, J, hole * 1.5);
+        age = Rings.age(g["at"]);
+        text(dc, c, c - hole * 0.52, hole * 0.34, page < k ? "Today" : "This week", 0xC6CEDC, J, hole * 1.5);
+        text(dc, c, c, hole * 0.6, g["n"] + " of " + g["of"], 0xFFFFFF, J, hole * 1.8);
+        text(dc, c, c + hole * 0.5, hole * 0.32, age[0], age[1] ? 0xFFB43A : 0x9AA3B5, J, hole * 1.5);
     }
 
-    function detail(dc as Dc, w, q as Dictionary, s as Array) as Void {
+    function detail(dc as Dc, w, head as String, sub as String, col, rows as Array) as Void {
         var c = w / 2.0; var J = Graphics.TEXT_JUSTIFY_CENTER;
-        text(dc, c, w * 0.15, w * 0.085, q["l"], q["b"], J, w * 0.5);
-        text(dc, c, w * 0.235, w * 0.06, q["v"], 0xFFFFFF, J, w * 0.66);
-        var rows = s.size() == 0 ? [q] : s; var n = rows.size() > 5 ? 5 : rows.size();
-        var top = w * 0.34; var step = w * (n > 4 ? 0.105 : 0.13); var x0 = w * 0.14; var x1 = w * 0.86;
+        text(dc, c, w * 0.15, w * 0.085, head, col, J, w * 0.5);
+        text(dc, c, w * 0.235, w * 0.06, sub, 0xFFFFFF, J, w * 0.66);
+        var n = rows.size() > 7 ? 7 : rows.size();
+        var top = w * (n > 5 ? 0.325 : 0.34); var step = w * (n > 6 ? 0.08 : (n > 5 ? 0.093 : (n > 4 ? 0.105 : 0.13))); var x0 = w * 0.14; var x1 = w * 0.86;
         if (n < 4) { top += (4 - n) * step * 0.4; }
         for (var i = 0; i < n; i++) {
             var r = rows[i]; var y = top + i * step;
@@ -94,7 +106,7 @@ class RingsView extends WatchUi.View {
     }
 }
 
-//! Up / down or a swipe: next goal. Tap a ring: its page. Back: all rings, then out.
+//! Up / down or a swipe: next page. Tap the day's rings: its numbers; a ring of the week: its page. Back: the rings it came from, then today, then out.
 class RingsDelegate extends WatchUi.BehaviorDelegate {
     var v as RingsView;
     function initialize(view as RingsView) { BehaviorDelegate.initialize(); v = view; }
@@ -102,14 +114,16 @@ class RingsDelegate extends WatchUi.BehaviorDelegate {
     function onNextPage() as Boolean { return go((v.page + 1) % v.pages()); }
     function onPreviousPage() as Boolean { return go((v.page + v.pages() - 1) % v.pages()); }
     function onSelect() as Boolean { return go((v.page + 1) % v.pages()); }
-    function onBack() as Boolean { if (v.page == 0) { return false; } return go(0); }
+    function onBack() as Boolean { if (v.page == 0) { return false; } return go(v.page > v.week() ? v.week() : 0); }
     function onTap(e as WatchUi.ClickEvent) as Boolean {
-        if (v.page > 0) { return go(0); }
+        var k = v.week();
+        if (v.page < k) { return go(1 - v.page); }
+        if (v.page > k) { return go(k); }
         var c = System.getDeviceSettings().screenWidth / 2.0; var p = e.getCoordinates();
         var d = Math.sqrt((p[0] - c) * (p[0] - c) + (p[1] - c) * (p[1] - c));
         var best = -1; var off = 9999.0;
         for (var i = 0; i < v.bands.size(); i++) { var x = (v.bands[i][0] - d).abs(); if (x < off) { off = x; best = i; } }
-        return best < 0 ? false : go(best + 1);
+        return best < 0 ? false : go(k + best + 1);
     }
 }
 

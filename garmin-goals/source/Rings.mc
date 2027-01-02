@@ -12,6 +12,23 @@ module Rings {
         return d != null ? d["g"] : Application.Storage.getValue("g");
     }
 
+    //! Today's rings; null with a phone app that doesn't send them yet.
+    function today() as Dictionary? {
+        var d = sample();
+        return d != null ? d["t"] : Application.Storage.getValue("t");
+    }
+
+    //! The message whose moment is now: [from minute, to minute, rank, words, colour, topic, minute from which it is said here]. Most messages have no seventh part.
+    function soon() as Array? {
+        var d = sample(); var l = d != null ? d["m"] : Application.Storage.getValue("m");
+        if (l == null) { return null; }
+        var t = Time.Gregorian.info(Time.now(), Time.FORMAT_SHORT); var now = t.hour * 60 + t.min;
+        if (d == null && Application.Storage.getValue("d") != t.year * 10000 + t.month * 100 + t.day) { return null; }
+        var best = null;
+        for (var i = 0; i < l.size(); i++) { var q = l[i]; if (q.size() > 6 && now >= q[6] && now < q[1] && (best == null || q[2] < best[2])) { best = q; } }
+        return best;
+    }
+
     function mix(a as Number, b as Number, t as Float) as Number {
         var r = ((a >> 16) & 255) + (((b >> 16) & 255) - ((a >> 16) & 255)) * t;
         var g = ((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * t;
@@ -122,6 +139,14 @@ module Rings {
             [ { "l" => "Full week", "v" => "182 / 401", "f" => 454, "a" => 0xE39A10, "b" => 0xFFC445 }, { "l" => "Today", "v" => "0 / 55", "f" => 0, "a" => 0x1FA85A, "b" => 0x5CF09A } ],
             [], [ { "l" => "SubT", "v" => "54 / 45 min", "f" => 1000, "a" => 0xFF4B00, "b" => 0xFFA500 }, { "l" => "Easy", "v" => "28 min / 4h36", "f" => 101, "a" => 0x7AD800, "b" => 0xC8FF3A },
                   { "l" => "LT1", "v" => "3 / 44 min", "f" => 68, "a" => 0x10A8A0, "b" => 0x7FF5E8 }, { "l" => "SubT pace", "v" => "7:18 /mi", "f" => 460, "a" => 0x8A90A8, "b" => 0xFFFFFF } ],
-            [], [], [] ] };
+            [], [], [] ],
+          "t" => { "at" => Time.now().value(), "t" => "Today", "n" => 2, "of" => 6, "r" => [
+            { "l" => "Load", "w" => "Load 55", "v" => "55 / 55", "f" => 1000, "o" => 0, "a" => 0xE3001B, "b" => 0xFF2F8E, "p" => 0 },
+            { "l" => "Steps", "w" => "Steps 6.2k", "v" => "6.2k / 10k", "f" => 620, "o" => 0, "a" => 0x00B4E8, "b" => 0x00FFD0, "p" => 0 },
+            { "l" => "SubT", "w" => "SubT 30 min", "v" => "30 / 30 min", "f" => 1000, "o" => 0, "a" => 0xFF4B00, "b" => 0xFFA500, "p" => 0 },
+            { "l" => "Sleep", "w" => "Sleep 7h28", "v" => "7h28 / 8h", "f" => 933, "o" => 0, "a" => 0x5A20FF, "b" => 0xB060FF, "p" => 0 },
+            { "l" => "Food", "w" => "Food", "v" => "not closed yet", "f" => 0, "o" => 0, "a" => 0x35DC00, "b" => 0xB6FF00, "p" => 0 },
+            { "l" => "Weight", "w" => "", "v" => "+250 g, goal -500 g", "f" => 0, "o" => 0, "a" => 0xFFB800, "b" => 0xFFF200, "p" => 0, "d" => 500 } ] },
+          "m" => [[0, 1440, 2, "Gym closes 22:00", 0xFF5A52, "gym", 0]] };
     }
 }
