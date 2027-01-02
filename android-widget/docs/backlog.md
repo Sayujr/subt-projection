@@ -12,7 +12,7 @@ Chosen 1 Jan, not built:
 6. Reports: explanation lines under the charts move under the i; colour keys stay visible.
 7. Log automatic changes. Mockup first.
 
-Open: how the wheel and balance show "reached" (fill to a white line, or brightness): waiting for the user's screenshots.
+Mockup shown 2 Jan, waiting for a yes: wheel = W2 + W3 + W5 (steps and sleep fill up, full and bright = reached; runs full colour = plan reached, duller = shorter than planned, dashed yellow = missed; counts for all three under it). Balance = spider with plan and best lines; "All 8 numbers" opens colour tiles under it; a tapped tile opens plan, best and the period before. Open: does a run close to its plan count as full?
 Not chosen: link from the wheel to the steps and sleep pages; Wattson next-rep cue; ask before hotel lookup.
 
 ## Released (approved 1 Jan, built, in 1.390)
