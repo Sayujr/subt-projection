@@ -448,22 +448,35 @@ class SetupActivity : Activity() {
                 orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
                 setPadding(0, dp(8), 0, dp(2)); alpha = if (enabled) 1f else 0.45f
             }
-            val sw = android.widget.CheckBox(this).apply {
-                isChecked = N.ownOn(this@SetupActivity, c)
-                setOnCheckedChangeListener { _, on -> N.setOn(this@SetupActivity, c, on); DailyRefresh.ensure(this@SetupActivity) }
-            }
             val txt = android.widget.LinearLayout(this).apply { orientation = vertical }
             txt.addView(TextView(this).apply { text = c.label; setTextColor(0xFFF2F4F8.toInt()); textSize = 15f })
-            txt.addView(small(c.help))
-            val ex = small("e.g. " + c.example.replace("\n", "  ·  "), 0xFF8FD3FF.toInt()).apply { visibility = View.GONE; setPadding(0, dp(3), 0, 0) }
+            txt.addView(small(N.short(c)))
+            val ex = small(c.help + (if (c.example.isBlank()) "" else "\ne.g. " + c.example.replace("\n", "  ·  ")), 0xFF8FD3FF.toInt()).apply { visibility = View.GONE; setPadding(0, dp(3), 0, 0) }
             txt.addView(ex)
-            r.addView(sw); r.addView(txt, android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            if (c.example.isNotBlank()) r.addView(TextView(this).apply {
-                text = "ⓘ"; textSize = 15f; setTextColor(0xFF6B7386.toInt()); setPadding(dp(8), dp(6), dp(8), dp(6)); contentDescription = "Example"
+            r.addView(txt, android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            r.addView(TextView(this).apply {
+                text = "ⓘ"; textSize = 15f; setTextColor(0xFF6B7386.toInt()); setPadding(dp(8), dp(6), dp(8), dp(6)); contentDescription = "About ${c.label}"
                 setOnClickListener { ex.visibility = if (ex.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
             })
             if (c.defaultTime != null) r.addView(timeChip(N.time(this, c)) { N.setTime(this, c, it) })
             box.addView(r)
+            // on its own, in the stack, or off; a line inside another notice is only on or off
+            val part = c.key in N.PARTS; val on = N.ownOn(this, c); val names = if (part) listOf("On", "Off") else listOf("On its own", "In the stack", "Off")
+            val sel = if (!on) names.lastIndex else if (!part && N.stacked(this, c.key)) 1 else 0
+            val seg = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL; setPadding(0, dp(4), 0, dp(4)); alpha = if (enabled) 1f else 0.45f }
+            names.forEachIndexed { i, t ->
+                seg.addView(TextView(this).apply {
+                    text = t; textSize = 13f; gravity = android.view.Gravity.CENTER; setPadding(dp(4), dp(8), dp(4), dp(8)); isSelected = i == sel
+                    setTextColor(if (i == sel) 0xFFF2F4F8.toInt() else 0xFF9AA3B2.toInt()); contentDescription = "${c.label}: $t"
+                    background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(9).toFloat(); setColor(if (i == sel) 0xFF2B5F9E.toInt() else 0xFF171B23.toInt()) }
+                    setOnClickListener {
+                        N.setOn(this@SetupActivity, c, i != names.lastIndex); if (!part && i != names.lastIndex) N.setStacked(this@SetupActivity, c.key, i == 1)
+                        DailyRefresh.ensure(this@SetupActivity); buildNotifyRows()
+                    }
+                }, android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = dp(4) })
+            }
+            box.addView(seg)
+            if (N.weekly(this, c.key)) box.addView(small("At most once a week · show every time ›", 0xFF4EA1FF.toInt()).apply { setPadding(0, dp(4), 0, dp(6)); setOnClickListener { N.setWeekly(this@SetupActivity, c.key, false); buildNotifyRows() } })
         }
         fun stepper(title: String, help: String, value: Int, unit: String, lo: Int, hi: Int, step: Int, onSet: (Int) -> Unit, enabled: Boolean = true) {
             val r = android.widget.LinearLayout(this).apply {

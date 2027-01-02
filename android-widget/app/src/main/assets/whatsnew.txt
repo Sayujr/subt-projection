@@ -1,3 +1,13 @@
+- Notifications in order: what runs out first is on top. Reports share one line; the others become one stack at four or more. Gym closing, a run window ending, a dying strap and app updates stay on their own.
+- Notifications that no longer apply go away by themselves: the run is done, the gym is done, you weighed in, you tapped Undo and it worked. They are at the bottom of the bell page under "Cleared today", each with the reason.
+- Later and Not today on today's tasks. Later brings it back in 2 hours, Not today hides that kind until tomorrow.
+- During a run with Wattson or navigation, notifications that can wait come after the run.
+- Settings, Notifications: every kind can be On its own, In the stack or Off. 12 kinds had no switch before. Explanations are behind the i.
+- Swipe the same kind away five times in a row and the app asks once if you want it less often. Nothing changes by itself.
+- Devices (new, More): your watch, straps, Stryd and headphones, with battery trends and a test sound.
+- Battery warnings when your next run would end under 20%: 2 hours after a run, 14:00 the next day and 20:00 the evening before. Also an alert for a strap that is dying.
+- Race prices: watch a race and see its price since sign-up opened, the next rise and last year's price. Checked once a week and on the 1st. Halves near you with a rise coming are listed too.
+- Time trials: "Lighter week" is only highlighted when the planned day isn't already the best option.
 - Time trials and CP tests: "Good day for a PB?" is now the first card on the test's page (open it from Races). It compares your Form on that morning with the Form before your fastest past tests. "What you can do" shows a lighter week, another date, or keeping it, each with Form and Fitness. "Lighter week…" asks first and can be undone for 7 days.
 - Reports: one switch, "Compare everything with", under "In short": plan or goal, best, or the period before. Every comparison on the page follows it.
 - Reports, month wheel: steps and sleep fill up to your goal, full runs are bright, shorter ones duller, and a planned run that wasn't done is a dashed yellow outline. The counts are under it.

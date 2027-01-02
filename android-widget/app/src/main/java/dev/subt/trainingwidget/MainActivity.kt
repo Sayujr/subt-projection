@@ -360,6 +360,7 @@ class MainActivity : Activity() {
             MoreMenu.Item.NEEDS_LOOK -> Issues.openNow(this)
             MoreMenu.Item.REORDER -> HomeReorder.open(this) { if (tab == Tab.HOME) drawContent() }
             MoreMenu.Item.WIDGETS -> WidgetsActivity.open(this)
+            MoreMenu.Item.DEVICES -> DevicesActivity.open(this)
             MoreMenu.Item.SETTINGS -> startActivity(Intent(this, SetupActivity::class.java))
             MoreMenu.Item.INTERVALS -> runCatching { startActivity(WidgetRenderer.browserIntent(this, "https://intervals.icu/")) }
                 .onFailure { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://intervals.icu/"))) }

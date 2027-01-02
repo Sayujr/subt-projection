@@ -39,6 +39,21 @@ object IcuHttp {
 
     private fun shortPath(url: String) = url.removePrefix(BASE).substringBefore('?')
 
+    /** A run's original file; null when it has none (typed in by hand, or kept from another service). Reads only. */
+    fun file(creds: Credentials, path: String): ByteArray? {
+        val conn = Net.open(URL(BASE + path))
+        try {
+            readBucket.acquire()
+            conn.connectTimeout = 15_000; conn.readTimeout = 40_000
+            conn.setRequestProperty("Authorization", "Basic " + Base64.encodeToString("API_KEY:${creds.apiKey}".toByteArray(), Base64.NO_WRAP))
+            val code = conn.responseCode
+            if (code == 404 || code == 422) return null
+            if (code == 401 || code == 403) throw AuthException()
+            if (code !in 200..299) throw IOException("intervals.icu returned HTTP $code")
+            return conn.inputStream.use { it.readBytes() }
+        } finally { conn.disconnect() }
+    }
+
     private fun once(creds: Credentials, method: String, url: String, body: String?, notFoundText: String?, okOn404: Boolean): String {
         val conn = Net.open(URL(url))
         try {

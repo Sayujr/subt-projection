@@ -305,6 +305,9 @@ object LongRunNotify {
     const val ASK_ID = 178
     private fun sp(ctx: Context) = ctx.getSharedPreferences("long_run", Context.MODE_PRIVATE)
 
+    /** The run the last notice asked about has its carbs and effort. */
+    fun answered(ctx: Context): Boolean = LongRunStore.runs(ctx).firstOrNull { it.id == sp(ctx).getString("notice_run", null) }?.let { it.carbs != null && it.rpe != null } == true
+
     /** From the background refresh, at most every 20 min. Network; read only (one list read, and the streams of a new long run). */
     fun checkIfDue(ctx: Context) {
         val now = System.currentTimeMillis()
@@ -347,9 +350,8 @@ object LongRunNotify {
         if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         if (!runCatching { PhaseStore.notifyAllowed(ctx, id) }.getOrDefault(true)) return
         val ch = Notifier.channelFor(id)
-        val nm: NotificationManager = ctx.getSystemService(NotificationManager::class.java) ?: return
         Notifier.ensureChannels(ctx)
-        fun pi(req: Int, i: Intent) = PendingIntent.getActivity(ctx, req, i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        fun pi(req: Int, i: Intent) = PendingIntent.getActivity(ctx, req, i.putExtra(NoticeOrder.EXTRA, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val workout = Intent(ctx, WorkoutActivity::class.java).putExtra(WorkoutActivity.EXTRA_ID, r.id).putExtra(WorkoutActivity.EXTRA_NAME, r.name)
         val log = LongRunActivity.intent(ctx, LongRunActivity.PAGE_LOG, r.id)
         val b = android.app.Notification.Builder(ctx, ch)
@@ -358,7 +360,8 @@ object LongRunNotify {
             .setContentIntent(pi(id * 10, if (id == REPORT_ID) workout else log)).setAutoCancel(true)
         if (askAction) b.addAction(android.app.Notification.Action.Builder(null, "Carbs & RPE", pi(id * 10 + 1, log)).build())
         if (id == REPORT_ID) b.addAction(android.app.Notification.Action.Builder(null, "Report", pi(id * 10 + 2, Intent(workout))).build())
-        nm.notify(id, b.build())
+        if (!NoticeOrder.send(ctx, id, b)) return
+        sp(ctx).edit().putString("notice_run", r.id).apply()
         NotifyLog.add(ctx, id, title, text, if (id == REPORT_ID) workout else log)
         DebugLog.decision(ctx, "long-run notice $id for ${r.id}: $title")
     }

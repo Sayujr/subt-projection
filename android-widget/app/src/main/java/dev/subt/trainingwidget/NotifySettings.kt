@@ -23,9 +23,10 @@ object NotifySettings {
     const val G_LOAD = "load"
     const val G_GYM = "gym"
     const val G_MOT = "mot"
+    const val G_BAT = "bat"
     const val G_OTHER = "other"
     /** Settings sections in order, each with a master switch. */
-    val GROUPS = listOf(G_RW to "Run windows", G_LOAD to "Running load", G_GYM to "Gym", G_MOT to "Motivation", G_OTHER to "Other")
+    val GROUPS = listOf(G_RW to "Run windows", G_LOAD to "Running load", G_GYM to "Gym", G_MOT to "Motivation", G_BAT to "Batteries", G_OTHER to "Other")
 
     val CATS = listOf(
         // ---- Run windows (keys kept from earlier versions so saved choices carry over)
@@ -140,9 +141,59 @@ object NotifySettings {
             example = "Scale says 77.9 kg\nThe guess was 78.3 kg, give or take 1.2. It held up. One reading also moves with water and salt."),
         Cat("food_over", "Week running over", "When this week's closed days are 500 kcal or more over: against maintenance, or against your own day targets while you travel or before the goal's food guide starts. At most twice a week, only if it grew; not around a race", true, 12 * 60, group = G_OTHER,
             example = "This week is over so far\nAbout 900 kcal over maintenance (to Wed). Eating to today's target stops it growing."),
+        Cat("bat_after", "After a run", "2 hours after a run, only when something is low for the next one. At most one battery notice a day", true, null, group = G_BAT,
+            example = "Charge your watch: about 27%\nSunday's 1h30 run would end near 11%."),
+        Cat("bat_next", "Next day, if still low", "Skipped when you charged it or tapped Charged", true, 14 * 60, group = G_BAT,
+            example = "Charge your watch: about 19%\nTomorrow's 1h30 run would end near 8%."),
+        Cat("bat_eve", "Evening before a run", "Skipped when you were already told that day", true, 20 * 60, group = G_BAT,
+            example = "Charge your watch: about 17%\nTomorrow's 2h00 run would end near 6%."),
+        Cat("bat_strap", "Strap problems", "After a run: the strap's battery fell 30 points or more, or there was no strap although you usually wear one. Once per run", true, null, group = G_BAT,
+            example = "Strap …123 is dying\nIt fell from 90% to 20% in one run. Change its battery."),
+        // ---- had no switch here before
+        Cat("bedtime", "Bedtime before an early run", "From 21:00, when tomorrow's run needs an early night. In bed and Not tonight stop it for the night", true, null, group = G_OTHER, example = "Bed soon\nBed now gets you 8 h before tomorrow's 06:45 run."),
+        Cat("long_run", "Long-run report and carbs", "After a long run: the report, and what you ate if it isn't filled in", true, null, group = G_LOAD, example = "Long run: steady\nHow much did you eat? How hard did it feel?"),
+        Cat("taper_start", "Taper starts", "Once per race, up to 2 days before load comes down", true, null, group = G_LOAD, example = "Taper starts Mon 4 May\n14 days to Sample Half."),
+        Cat("xfactor", "X-factor: good time", "Once per race, when all three signs say yes", true, null, group = G_LOAD, example = "X-factor: good time from this week"),
+        Cat("race_price", "Race prices", "3 days before an entry price goes up, and when a price you watch changes", true, null, group = G_OTHER, example = "Sample Half: price goes up Mon 4 May\n$99 today, $110 from Mon 4 May, fees included."),
+        Cat("icu_changes", "Changes the app made", "When it changed load, time, date or type in intervals.icu. Off: the changes still happen and stay in the change log, with Undo", true, null, group = G_OTHER, example = "intervals.icu updated · 2 changes"),
+        Cat("walks_added", "Walks added on a trip", "From your steps, with Undo. Off: they are still added and stay in the change log", true, null, group = G_OTHER, example = "Added: walk 45 min · load 12"),
+        Cat("bike_drop", "Bike ride removed", "At 19:00, when a planned ride wasn't done. Off: it is still removed and stays in the change log", true, null, group = G_OTHER, example = "Bike removed: not done by 7pm"),
+        Cat("gym_noload", "Gym session without load", "When intervals.icu counts a session with load 0 that had one planned", true, null, group = G_GYM, example = "Gym on Mon has no load"),
+        Cat("steps_check", "Steps that differ", "From 21:00, when Health Connect counts fewer steps than intervals.icu for a day", true, null, group = G_OTHER, example = "Steps differ for Monday"),
+        Cat("food_missing", "Yesterday's food missing", "From 11:00, when it hasn't come from Cadence", true, null, group = G_OTHER, example = "Monday's food isn't in Health Connect"),
+        Cat("backup", "Backup overdue", "At most once a week, when a backup didn't save or needs your tap", true, null, group = G_OTHER, example = "Backup hasn't saved for 9 days"),
         Cat("food_good", "Good week", "Once a week, not on Monday: when Cadence's trend moved towards your goal over the last full week", true, 8 * 60 + 30, group = G_OTHER,
             example = "0.4 kg towards your goal\nIn the week to Sun 11 May. What you ate worked: do the same this week."),
     )
+    /** Kinds checked where the notice goes out ([NoticeState.allowed]); the others are checked before. */
+    val OWN_GATE = setOf("bedtime", "long_run", "taper_start", "xfactor", "race_price", "icu_changes", "walks_added", "bike_drop", "gym_noload", "steps_check", "food_missing", "backup")
+    /** Lines inside another notice, or another try of one: on or off only. */
+    val PARTS = setOf("rw_today", "rw_refire", "rw_fallback", "food_one")
+
+    /** Which kind a notice is; null for live cards and answers to your taps. */
+    fun kind(id: Int): String? = when (id) {
+        1 -> "recovery"; 2 -> "rhr"; 3 -> "eftp"; 4 -> "taper"; 5 -> "streak"; 6 -> "deviations"; 7 -> "reminder"; 8 -> "workout"
+        20 -> "rw_tomorrow"; 21 -> "rw_shift"; 22 -> "swap_missed"; 23 -> "swap_risk"; 24 -> "rw_missed"; 25 -> "rw_left"; 40 -> "update"
+        60 -> "gym_special"; 61 -> "gym_after"; 62, 65 -> "gym_closing"; 63 -> "gym_last"; 64 -> "mot_usual"; 66 -> "bike_drop"; 67 -> "gym_roll"; 69 -> "icu_changes"
+        70 -> "load_wed"; 71 -> "load_gap"; 72 -> "load_trend"; 73 -> "load_outlook"; 75 -> "boost"
+        80 -> "mot_streak"; 81 -> "mot_lift"; 82 -> "mot_why"; in 83..87 -> "mot_wins"; 88 -> "mot_recap"; 89 -> "mot_missed"
+        109 -> "travel_clock"; 110 -> "travel_plan"; 111 -> "travel_long"; 112 -> "travel_steps"; 113 -> "travel_home"; 114 -> "travel_upnext"; 115, 117, 119 -> "walks_added"; 116 -> "steps_risk"; 118 -> "steps_check"
+        120 -> "race_morning"; 121 -> "food_missing"; 122 -> "gym_noload"; 123 -> "food_weigh"; 124 -> "food_close"; 125 -> "food_week"; 126 -> "food_goal"; 127 -> "food_scale"; 128 -> "food_over"; 129 -> "food_good"
+        130, 131 -> "widget_nudge"; 150 -> "bedtime"; in LoadPickNotify.IDS -> "load_pick"; 177, 178 -> "long_run"
+        191 -> "stryd_cp"; 192 -> "mech_monthly"; 193 -> "shoe_miles"; 194 -> "hikes_fri"; 195 -> "backup"; 196 -> "xfactor"; 197 -> "taper_start"; 198, 199 -> "race_price"
+        DeviceNotify.ID -> DeviceNotify.kind; DeviceNotify.STRAP_ID -> "bat_strap"
+        else -> null
+    }
+    /** Kinds that stand on their own unless you stack them. */
+    private val ALONE = setOf("rw_left", "gym_closing", "gym_last", "bat_strap", "backup", "update")
+    fun stacked(ctx: Context, key: String, def: Boolean = key !in ALONE): Boolean = sp(ctx).getBoolean("nstack_$key", def)
+    fun setStacked(ctx: Context, key: String, on: Boolean) = sp(ctx).edit().putBoolean("nstack_$key", on).apply()
+    fun weekly(ctx: Context, key: String): Boolean = sp(ctx).getBoolean("nweekly_$key", false)
+    fun setWeekly(ctx: Context, key: String, on: Boolean) = sp(ctx).edit().putBoolean("nweekly_$key", on).apply()
+    /** The first few words of the help, for the page; the rest is behind the i. */
+    fun short(c: Cat): String = Regex("[;(]|: |\\. ").findAll(c.help).firstOrNull { it.range.first > 20 }.let { if (it == null) c.help else c.help.take(it.range.first) }.trim()
+
+    private val BAT_KEYS = setOf("bat_after", "bat_next", "bat_eve", "bat_strap")
     private val NEW_KEYS = setOf("load_wed", "load_gap", "load_trend", "load_outlook", "gym_after", "gym_closing", "gym_last", "gym_special", "gym_roll",
         "mot_streak", "mot_lift", "mot_why", "mot_wins", "mot_recap", "mot_missed", "mot_usual",
         "travel_plan", "travel_long", "travel_steps", "travel_home", "travel_upnext", "travel_clock", "steps_risk", "hikes_fri", "race_morning", "widget_nudge", "food_weigh", "food_close", "food_goal", "food_week",
@@ -166,6 +217,8 @@ object NotifySettings {
 
     /** The category's own switch, ignoring its section's master. */
     fun ownOn(ctx: Context, c: Cat): Boolean {
+        if (c.key == "food_missing") return FoodStore.reminder(ctx)
+        if (c.key == "steps_check") return StepsCheckRun.dailyCheck(ctx)
         val p = sp(ctx)
         if (p.contains("ncat_${c.key}")) return p.getBoolean("ncat_${c.key}", c.defaultOn)
         // Earlier versions had three switches: carry them over
@@ -173,6 +226,7 @@ object NotifySettings {
             "recovery" -> p.getBoolean("notify_morning", c.defaultOn)
             "workout", "reminder", "rw_tomorrow", "rw_today", "rw_shift", "rw_missed", "rw_left", "rw_refire", "rw_fallback", "swap_missed", "swap_risk" -> c.defaultOn
             in NEW_KEYS -> c.defaultOn
+            in BAT_KEYS, in OWN_GATE -> c.defaultOn
             in BOOST_KEYS -> c.defaultOn
             in MECH_NOTIFY_KEYS -> c.defaultOn
             in LOAD_PICK_KEYS -> c.defaultOn
@@ -180,7 +234,7 @@ object NotifySettings {
         }
     }
     fun catsIn(group: String) = CATS.filter { it.group == group }
-    fun setOn(ctx: Context, c: Cat, on: Boolean) = sp(ctx).edit().putBoolean("ncat_${c.key}", on).apply()
+    fun setOn(ctx: Context, c: Cat, on: Boolean) = if (c.key == "food_missing") FoodStore.setReminder(ctx, on) else if (c.key == "steps_check") StepsCheckRun.setDailyCheck(ctx, on) else sp(ctx).edit().putBoolean("ncat_${c.key}", on).apply()
     fun time(ctx: Context, c: Cat): Int = sp(ctx).getInt("ntime_${c.key}", c.defaultTime ?: ALERTS_FROM_DEFAULT)
     fun setTime(ctx: Context, c: Cat, min: Int) = sp(ctx).edit().putInt("ntime_${c.key}", min).apply()
     fun alertsFrom(ctx: Context): Int = sp(ctx).getInt("ntime_alerts_from", ALERTS_FROM_DEFAULT)

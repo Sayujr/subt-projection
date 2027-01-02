@@ -90,10 +90,9 @@ object StrydCpAlert {
     private fun post(ctx: Context, title: String, text: String): Boolean {
         if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         if (!runCatching { PhaseStore.notifyAllowed(ctx, NOTIFY_ID) }.getOrDefault(true)) return false
-        val nm: NotificationManager = ctx.getSystemService(NotificationManager::class.java) ?: return false
         Notifier.ensureChannels(ctx)
         val ch = Notifier.channelFor(NOTIFY_ID)
-        val fitness = Intent(ctx, FitnessActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val fitness = Intent(ctx, FitnessActivity::class.java).putExtra(NoticeOrder.EXTRA, NOTIFY_ID).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val open = PendingIntent.getActivity(ctx, NOTIFY_ID * 10, fitness, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = android.app.Notification.Builder(ctx, ch)
             .setSmallIcon(R.drawable.ic_notify).setContentTitle(title).setContentText(text)
@@ -101,8 +100,7 @@ object StrydCpAlert {
             .setContentIntent(open).setAutoCancel(true)
             .addAction(android.app.Notification.Action.Builder(null, "Open Fitness", open).build())
             .addAction(android.app.Notification.Action.Builder(null, "Dismiss", NotifyDismissReceiver.pending(ctx, NOTIFY_ID)).build())
-            .build()
-        return runCatching { nm.notify(NOTIFY_ID, n) }.onSuccess { NotifyLog.add(ctx, NOTIFY_ID, title, text, fitness) }.isSuccess
+        return runCatching { if (!NoticeOrder.send(ctx, NOTIFY_ID, n)) return true }.onSuccess { NotifyLog.add(ctx, NOTIFY_ID, title, text, fitness) }.isSuccess
     }
 }
 

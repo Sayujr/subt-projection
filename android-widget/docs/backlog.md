@@ -4,19 +4,15 @@
 Nothing approved yet. Each idea needs a mockup and the user's go.
 
 Ideas asked 2 Jan:
-- Battery warnings (mockup shown 2 Jan, waiting for a yes). Notices only when something is low: 2h after a run, 14:00 the next day if still low, 20:00 the evening before a run; at most one a day; "Charged" stops them until the next run. A Batteries page under More.
-  - Strap: `battery_level` in the FIT `device_info` (intervals.icu `/activity/{id}/file`). Keep straps apart by serial number, and use the lowest value of the run (it starts higher and falls).
-  - Watch: message 104 field 2, undocumented, matches the watch's %.
-  - Stryd: 0 in the file. Read it over Bluetooth after a run syncs, without Wattson. Stryd says its Bluetooth is always on and takes one connection at a time, so connect, read, disconnect. Untested whether it answers the standard battery service; 0% means it is on the charger. Backup: run hours since the last charge.
-  - Rule (user, 2 Jan: too low a level can't finish the next run): warn when the forecast level at the END of the next planned run is under 20%. Forecast = last level, minus the runner's own drop per idle day, minus their own drop per hour of running times the planned time. Works the same with the live level.
-  - Live watch level: `System.getSystemStats().battery` in our watch app, sent to the phone when the watch app is open. Sending it in the background is unconfirmed (test on the watch).
-- Devices page under More, in place of a Batteries page (mockup shown 2 Jan, waiting for a yes): ready for the next run, what is connected now (audio, with a test cue), every device with its trend; a page each for watch and straps. Headphone % has no public Android call (hidden `getBatteryLevel`), so it needs a test on the phone.
-- Test page: highlight "Lighter week" only when the planned day isn't already the best option.
 - Wattson's audio is buggy (reported 2 Jan); needs the details and a debug log.
 - Widget ideas from r/Garmin screenshots: sleep week (bed and wake times with phases), readiness tiles.
-- **Race price tracker** (mockup sent, not approved). Cost card: step chart of prices since sign-up opened, steps already announced, same day last year. Races page: "Price watch" list (next rise first) and "Nearby, price goes up" with one-tap Watch. RunSignup's `registration_periods` holds every past and future step and earlier years (`/Rest/race/{id}?future_events_only=F&most_recent_events_only=F`), so no history of our own is needed there. Other sign-up sites show only today's price: read once a week and on the 1st of the month (not daily: asked 2 Jan why so often), keep each price seen. All checks run in the app, none from outside it. Watched races live on the phone, never in this repo.
-- **Notices in order of importance** (mockup sent, not approved). One group with a sort key: do today, this week, can wait (folded into one). Take a notice away when it no longer applies, keep it in Past notices. Re-posting must be silent.
-- **Strap test**: the strap trend should also flag a level that rises again at rest (weak cell), not only a low one.
+
+## Released after 1.392 (approved 2 Jan: "build it all together")
+1. Race price tracker (`RacePrice`, `RacePriceUi`): weekly and on the 1st.
+2. Devices page with watch and strap pages, battery warnings (`Battery`, `DeviceData`, `DevicesActivity`). Forecast = last level, minus the drop per idle day, minus the drop per hour times the planned hours; warns under 20%. Watch level: FIT message 104 field 2 (undocumented). Strap: lowest `battery_level` of the run, by serial. Stryd: 0 in the file, read over Bluetooth, untested on the phone.
+3. Notices (`NoticeOrder`): order by what runs out first; reports stack from 2, others from 4; cleared with a reason; Later / Not today; held during a Wattson or navigation run; three choices per kind; asks once after five swipes.
+4. Lighter week is only highlighted when it helps.
+To check on the phone: Stryd and headphone %, live watch level (needs the new watch app), stacking and timeouts as Android shows them.
 
 ## Released in 1.392 (approved 2 Jan: "build all 10 now")
 1. Trip wrap-up card (`TripWrap`): row "Back to your pre-trip N"; new row "Without the trip, that day: about N" (estimate: average daily load of the 4 weeks before, then the same plan); planned runs of past days with no activity don't count in load, Fitness or the back date, with an amber line naming the day; a run done on the day but not linked to its plan counts as done, with its SubT minutes; the card works its numbers out again after each sync instead of keeping them from "Home again?".

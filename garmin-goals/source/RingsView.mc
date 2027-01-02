@@ -16,6 +16,8 @@ class RingsView extends WatchUi.View {
     function onShow() as Void {
         // while the app is open, new numbers show at once
         Communications.registerForPhoneAppMessages(method(:onPhone));
+        // the phone's Devices page shows how full the watch is now
+        try { Communications.transmit({ "bat" => System.getSystemStats().battery.toNumber() }, null, new Sent()); } catch (e) { }
     }
     function onHide() as Void { Communications.registerForPhoneAppMessages(null); }
     function onPhone(msg as Communications.PhoneAppMessage) as Void { Store.take(msg.data); WatchUi.requestUpdate(); }
@@ -109,4 +111,11 @@ class RingsDelegate extends WatchUi.BehaviorDelegate {
         for (var i = 0; i < v.bands.size(); i++) { var x = (v.bands[i][0] - d).abs(); if (x < off) { off = x; best = i; } }
         return best < 0 ? false : go(best + 1);
     }
+}
+
+//! Nothing to do either way: the phone asks for nothing and the next opening sends it again.
+class Sent extends Communications.ConnectionListener {
+    function initialize() { ConnectionListener.initialize(); }
+    function onComplete() { }
+    function onError() { }
 }

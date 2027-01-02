@@ -121,7 +121,7 @@ object SleepNudge {
     fun stopTonight(ctx: Context) {
         val night = nightOf(LocalDateTime.now())
         sp(ctx).edit().putBoolean("stop_$night", true).apply()
-        runCatching { ctx.getSystemService(NotificationManager::class.java)?.cancel(NOTE_ID) }
+        runCatching { NoticeState.answered(ctx, "bedtime"); ctx.getSystemService(NotificationManager::class.java)?.cancel(NOTE_ID); NoticeOrder.fold(ctx) }
         schedule(ctx)
     }
 
@@ -168,14 +168,14 @@ object SleepNudge {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         runCatching { Notifier.ensureChannels(ctx) }   // the 15 categories (this one keeps its id)
         if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(CHANNEL, "Bedtime before an early run", NotificationManager.IMPORTANCE_DEFAULT))
-        val open = PendingIntent.getActivity(ctx, REQ + 3, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(ctx, REQ + 3, Intent(ctx, MainActivity::class.java).putExtra(NoticeOrder.EXTRA, NOTE_ID).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
         val b = (if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(ctx))
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(title).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(open).setAutoCancel(true)
             .addAction(Notification.Action.Builder(null, "In bed ✓", pi(ctx, ACTION_BED, REQ + 1)).build())
             .addAction(Notification.Action.Builder(null, "Not tonight", pi(ctx, ACTION_BED, REQ + 2)).build())
-        runCatching { nm.notify(NOTE_ID, b.build()) }.onSuccess { NotifyLog.add(ctx, NOTE_ID, title, text, Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "HOME")) }
+        runCatching { if (!NoticeOrder.send(ctx, NOTE_ID, b)) return }.onSuccess { NotifyLog.add(ctx, NOTE_ID, title, text, Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "HOME")) }
     }
 }
 

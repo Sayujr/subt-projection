@@ -29,7 +29,7 @@ object MoreMenu {
         RECOVERY(Group.BODY, "♥", "Recovery"), FOOD(Group.BODY, "🍽", "Food"), GYM(Group.BODY, "🏋", "Gym"),
         ROUTES(Group.PLACES, "📍", "Routes"), HIKES(Group.PLACES, "⛰", "Hikes"), TRAVEL(Group.PLACES, "✈", "Travel"),
         NEEDS_LOOK(Group.APP, "⚠", "Needs a look"), REORDER(Group.APP, "↕", "Reorder Today"), WIDGETS(Group.APP, "▦", "Widgets"), SETTINGS(Group.APP, "⚙", "Settings"),
-        INTERVALS(Group.APP, "↗", "intervals.icu"),
+        INTERVALS(Group.APP, "↗", "intervals.icu"), DEVICES(Group.APP, "⌚", "Devices"),
     }
 
     const val COUNT = 4
@@ -106,6 +106,12 @@ object MoreMenu {
                     addView(TextView(a).apply { text = i.label; textSize = 12.5f; gravity = Gravity.CENTER; maxLines = 2; setTextColor(GymColors.TEXT) })
                     contentDescription = i.label
                     setOnClickListener { onPick(i) }
+                    // an amber dot while a battery is too low for the next run
+                    if (i == Item.DEVICES && runCatching { DeviceData.low(a).isNotEmpty() }.getOrDefault(false)) {
+                        contentDescription = "${i.label}, a battery is low"
+                        foreground = android.graphics.drawable.LayerDrawable(arrayOf(GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(GymColors.WARN) })).apply {
+                            setLayerGravity(0, Gravity.TOP or Gravity.END); setLayerSize(0, ui.dp(8), ui.dp(8)); setLayerInsetEnd(0, ui.dp(9)); setLayerInsetTop(0, ui.dp(8)) }
+                    }
                     if (hold != null) setOnLongClickListener { hold(i); true }
                 }
                 row.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { if (k > 0) marginStart = ui.dp(7) })

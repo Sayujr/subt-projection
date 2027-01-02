@@ -168,14 +168,13 @@ object HikeNotify {
     private fun post(ctx: Context, b: HikeBase, i: Hikes.Item, better: Hikes.DayWx?) {
         if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         if (!runCatching { PhaseStore.notifyAllowed(ctx, NOTIFY_ID) }.getOrDefault(true)) return
-        val nm = ctx.getSystemService(android.app.NotificationManager::class.java) ?: return
         Notifier.ensureChannels(ctx)
         val text = listOfNotNull("${i.hike.name} · ★ ${i.hike.rating} · ${i.drive?.let { Hikes.driveText(it) } ?: ""}", better?.let { "${Hikes.dayName(it.date)} looks better: ${Hikes.dayText(it)}." }).joinToString("\n")
-        val page = HikesActivity.intent(ctx, b, i.hike.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val page = HikesActivity.intent(ctx, b, i.hike.id).putExtra(NoticeOrder.EXTRA, NOTIFY_ID).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val open = PendingIntent.getActivity(ctx, NOTIFY_ID * 10, page, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         runCatching {
-            nm.notify(NOTIFY_ID, android.app.Notification.Builder(ctx, Notifier.channelFor(NOTIFY_ID)).setSmallIcon(R.drawable.ic_notify).setContentTitle("A hike this weekend?").setContentText(text)
-                .setStyle(android.app.Notification.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true).build())
+            if (!NoticeOrder.send(ctx, NOTIFY_ID, android.app.Notification.Builder(ctx, Notifier.channelFor(NOTIFY_ID)).setSmallIcon(R.drawable.ic_notify).setContentTitle("A hike this weekend?").setContentText(text)
+                .setStyle(android.app.Notification.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true))) return
         }.onSuccess { NotifyLog.add(ctx, NOTIFY_ID, "A hike this weekend?", text, page) }
     }
 }

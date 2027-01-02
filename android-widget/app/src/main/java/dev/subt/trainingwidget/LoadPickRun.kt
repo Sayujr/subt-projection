@@ -121,7 +121,7 @@ object LoadPickNotify {
     }
 
     /** Opens the run's workout page, scrolled to the load card. */
-    private fun runPage(ctx: Context, actId: String) = Intent(ctx, WorkoutActivity::class.java).putExtra(WorkoutActivity.EXTRA_ID, actId).putExtra(LoadPickCard.EXTRA_SCROLL, true)
+    private fun runPage(ctx: Context, actId: String) = Intent(ctx, WorkoutActivity::class.java).putExtra(WorkoutActivity.EXTRA_ID, actId).putExtra(LoadPickCard.EXTRA_SCROLL, true).putExtra(NoticeOrder.EXTRA, IDS[0])
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
     private fun openRun(ctx: Context, nid: Int, actId: String): PendingIntent =
@@ -155,7 +155,7 @@ object LoadPickNotify {
         val customPi = PendingIntent.getBroadcast(ctx, base + 3, tapIntent(ctx, nid, actId, name, l, typical, -1), mutable or PendingIntent.FLAG_UPDATE_CURRENT)
         b.addAction(Notification.Action.Builder(null, "Custom ✎", customPi)
             .addRemoteInput(RemoteInput.Builder(KEY_CUSTOM).setLabel("Load, e.g. ${typical ?: l.hr ?: 60}").build()).build())
-        ctx.getSystemService(NotificationManager::class.java).notify(nid, b.build())
+        if (!NoticeOrder.send(ctx, nid, b)) return
         NotifyLog.add(ctx, nid, "Yesterday's load: pick one?", text, runPage(ctx, actId))
         runCatching { NotifyQueue.noteSent(ctx, urgent = true) }
     }
@@ -171,7 +171,7 @@ object LoadPickNotify {
             .setContentIntent(openRun(ctx, nid, actId))
             .setAutoCancel(true)
         if (recId != null) b.addAction(IcuUndo.action(ctx, IcuUndo.fix(listOf(recId))))
-        ctx.getSystemService(NotificationManager::class.java).notify(nid, b.build())
+        if (!NoticeOrder.send(ctx, nid, b)) return
         NotifyLog.add(ctx, nid, title, text, runPage(ctx, actId))
     }
 }

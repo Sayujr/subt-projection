@@ -238,11 +238,10 @@ object LongBoostNotify {
     /** The question with three buttons (+10, +20, Not this week); they are plain notification actions, so they also work from a watch. */
     private fun show(ctx: Context, title: String, text: String, day: LocalDate) {
         if (!allowed(ctx)) return
-        val nm = ctx.getSystemService(NotificationManager::class.java)
         Notifier.ensureChannels(ctx)
         val channel = Notifier.channelFor(ASK_ID)
         val open = PendingIntent.getActivity(ctx, ASK_ID,
-            Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "HOME").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "HOME").putExtra(NoticeOrder.EXTRA, ASK_ID).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = Notification.Builder(ctx, channel)
             .setSmallIcon(R.drawable.ic_notify)
@@ -254,8 +253,7 @@ object LongBoostNotify {
             .addAction(action(ctx, "+10", day, 10))
             .addAction(action(ctx, "+20", day, 20))
             .addAction(action(ctx, "Not this week", day, 0))
-            .build()
-        nm.notify(ASK_ID, n)
+        if (!NoticeOrder.send(ctx, ASK_ID, n)) return
         NotifyLog.add(ctx, ASK_ID, title, text, Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, "HOME"))
         runCatching { NotifyQueue.noteSent(ctx, urgent = true) }
     }
@@ -267,7 +265,7 @@ class BoostReceiver : BroadcastReceiver() {
         val day = runCatching { LocalDate.parse(intent.getStringExtra("date")) }.getOrNull() ?: return
         val add = intent.getIntExtra("add", 0)
         val app = ctx.applicationContext
-        app.getSystemService(NotificationManager::class.java).cancel(LongBoostNotify.ASK_ID)
+        NoticeState.answered(app, "boost"); app.getSystemService(NotificationManager::class.java).cancel(LongBoostNotify.ASK_ID); NoticeOrder.fold(app)
         if (add <= 0) { BoostStore.setAnswer(app, day, "no"); return }
         val pending = goAsync()
         Thread {

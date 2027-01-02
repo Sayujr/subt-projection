@@ -45,7 +45,7 @@ object NotifyChannels {
     /** The 17 categories, in order. */
     val CHANNELS = listOf(
         Channel(LOAD, "Running load", IMP_LOW, "Wed load pace · load gap by Fri · fitness trend · week outlook · taper"),
-        Channel(RW_TODAY, "Run windows", IMP_DEFAULT, "Today's workout + windows · 1h30 left · too tight · missed · night/treadmill · not done · streak at stake"),
+        Channel(RW_TODAY, "Run windows", IMP_DEFAULT, "Today's workout + windows · 1h30 left · too tight · missed · night/treadmill · not done · streak at stake · charge before a run"),
         Channel(RW_AHEAD, "Run windows · ahead", IMP_LOW, "Tomorrow's windows · window changed · at-risk days · missed-session options"),
         Channel(GYM, "Gym", IMP_DEFAULT, "After your run · closing · last call · special hours · missed gym moved"),
         Channel(WATCH, "Answer from watch", IMP_DEFAULT, "Yesterday's load pick · long-run boost · carbs/RPE · 7pm bike check"),
@@ -77,6 +77,9 @@ object NotifyChannels {
         // Run windows (today, alert)
         8, 7 -> RW_TODAY                          // today's workout (+ today's windows), workout not done
         24, 25 -> RW_TODAY                        // window missed (+ night run / treadmill fallback), 1h30 left / too tight / possible again
+        200, 201 -> RW_TODAY                      // charge before the next run, strap dying or not worn ([DeviceNotify])
+        204 -> APP                                // "Show this less often?" ([NoticeOrder.ASK_ID])
+        202 -> RW_TODAY                           // heading over several notices ([NoticeOrder]); goes out on its first notice's channel
         80 -> RW_TODAY                            // streak at stake
         // Run windows · ahead (silent)
         20, 21, 22, 23 -> RW_AHEAD                // tomorrow's windows, window changed, missed-session options, at-risk days
@@ -119,6 +122,8 @@ object NotifyChannels {
         192 -> REPORTS                            // monthly mechanics report
         193 -> REPORTS                            // shoes past the miles you set ([ShoesNotify.NOTIFY_ID])
         125, 127, 129 -> REPORTS                  // last week's food, scale result, good week ([FoodAlerts.WEEK_ID])
+        199 -> REPORTS                            // a watched race's price changed or is about to ([PriceWatch.ID])
+        203 -> REPORTS                            // "2 more to read" ([NoticeOrder])
         198 -> REPORTS                            // a race's price goes up ([RaceNotify.PRICE_ID])
         195 -> REPORTS                            // backup due, or not saved for 14 days
         // Motivation
@@ -159,7 +164,7 @@ object NotifyChannels {
     /** Every notification id the app posts today (see [channelOrNull]). */
     val KNOWN_IDS: List<Int> = listOf(1, 2, 3, 4, 5, 6, 7, 8, 20, 21, 22, 23, 24, 25, 40, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69,
         70, 71, 72, 73, 74, 75, 76, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129,
-        130, 131, 140, 141, 150, 160, 161, 177, 178, 191, 192, 193, 194, 195, XFactorNotify.ID, RaceNotify.TAPER_ID, RaceNotify.PRICE_ID, 0x4E41, 0x4E44, 0x4E45, 0x4E51)
+        130, 131, 140, 141, 150, 160, 161, 177, 178, 191, 192, 193, 194, 195, XFactorNotify.ID, RaceNotify.TAPER_ID, RaceNotify.PRICE_ID, PriceWatch.ID, DeviceNotify.ID, DeviceNotify.STRAP_ID, NoticeOrder.NOW_ID, NoticeOrder.LATER_ID, NoticeOrder.ASK_ID, 0x4E41, 0x4E44, 0x4E45, 0x4E51)
 
     /** The old channels whose types now go out on [newChannel]. */
     fun sourcesOf(newChannel: String): List<String> =

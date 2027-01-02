@@ -27,6 +27,7 @@ object Notifier {
         LongBoostNotify.ASK_ID, LongBoostNotify.RESULT_ID -> NotifySettings.G_LOAD
         in LoadPickNotify.IDS -> NotifySettings.G_LOAD
         in 80..89 -> NotifySettings.G_MOT
+        DeviceNotify.ID, DeviceNotify.STRAP_ID -> NotifySettings.G_BAT
         else -> NotifySettings.G_OTHER
     }
 
@@ -74,14 +75,14 @@ object Notifier {
 
     /** Time-dependent notices (see [NotifyQueue.URGENT]) and ones with an action go out now; the rest are staggered. */
     internal fun post(ctx: Context, channel: String, id: Int, title: String, text: String, tab: String, action: android.app.Notification.Action? = null,
-                      undo: String? = null, positive: Boolean = false, more: List<android.app.Notification.Action> = emptyList()) {
+                      undo: String? = null, positive: Boolean = false, more: List<android.app.Notification.Action> = emptyList(), /** When it stops applying (ms), when known: [NoticeOrder]. */ until: Long? = null) {
         if (!allowed(ctx)) return
         // race profile ([PhaseNotify]): no "more load" pushes in a taper; only positive notices (the morning check included) in the last
         // 4 days before a race and on race day. The notices of the app's own writes (with Undo / Restore) are never gated; outside a race
         // phase every notification goes out exactly as before.
         if (id !in PhaseNotify.NEVER_GATED && !runCatching { PhaseStore.notifyAllowed(ctx, id, undo != null, positive) }.getOrDefault(true)) return
         if (NotifyQueue.urgent(id, action != null)) {
-            show(ctx, channel, id, title, text, tab, action ?: undo?.let { IcuUndo.action(ctx, it) }, more)
+            show(ctx, channel, id, title, text, tab, action ?: undo?.let { IcuUndo.action(ctx, it) }, more, until)
             runCatching { NotifyQueue.noteSent(ctx, urgent = true) }
         } else {
             NotifyQueue.add(ctx, NotifyQueue.Item(channel, id, title, text, tab, LocalDate.now().toString(), undo))
@@ -94,6 +95,8 @@ object Notifier {
         tab == "FOOD" -> Intent(ctx, FoodActivity::class.java)
         tab == XFactorNotify.TAB -> Intent(ctx, FitnessActivity::class.java)
         tab == RaceNotify.TAB -> Intent(ctx, RacesActivity::class.java)
+        tab == DeviceNotify.TAB -> Intent(ctx, DevicesActivity::class.java)
+        tab == "NOTICES" -> Intent(ctx, NoticesActivity::class.java)
         tab == "SETTINGS" -> Intent(ctx, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_OPEN, "update")
         tab.startsWith("SWAP:") -> tab.removePrefix("SWAP:").split(":").let { parts ->
             SwapActivity.intent(ctx, runCatching { LocalDate.parse(parts[0]) }.getOrNull(), parts.getOrNull(1)?.toLongOrNull(),
@@ -108,27 +111,20 @@ object Notifier {
         else -> Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, tab)
     }
 
+    /** A notice with its words, page and buttons; [NoticeOrder.send] puts it in order and shows it. */
+    internal fun plain(ctx: Context, id: Int, title: String, text: String, target: Intent, actions: List<android.app.Notification.Action>): android.app.Notification.Builder {
+        val pi = PendingIntent.getActivity(ctx, id, target.putExtra(NoticeOrder.EXTRA, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        return android.app.Notification.Builder(ctx, channelFor(id)).setSmallIcon(R.drawable.ic_notify).setContentTitle(title).setContentText(text)
+            .setStyle(android.app.Notification.BigTextStyle().bigText(text)).setContentIntent(pi).setAutoCancel(true).apply { actions.forEach { addAction(it) } }
+    }
+
     internal fun show(ctx: Context, channel: String, id: Int, title: String, text: String, tab: String, action: android.app.Notification.Action?,
-                      more: List<android.app.Notification.Action> = emptyList()) {
+                      more: List<android.app.Notification.Action> = emptyList(), until: Long? = null) {
         if (!allowed(ctx)) return
         channels(ctx)
         val target = target(ctx, tab)
-        val pi = PendingIntent.getActivity(
-            ctx, id, target
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val n = android.app.Notification.Builder(ctx, channelFor(id))
-            .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(android.app.Notification.BigTextStyle().bigText(text))
-            .setContentIntent(pi)
-            .setAutoCancel(true)
-            .apply { if (action != null) addAction(action); more.forEach { addAction(it) } }
-            .build()
-        ctx.getSystemService(NotificationManager::class.java).notify(id, n)
-        NotifyLog.add(ctx, id, title, text, target)
+        if (!NoticeOrder.send(ctx, id, plain(ctx, id, title, text, target, listOfNotNull(action) + more), until)) return
+        NotifyLog.add(ctx, id, title, text, target, until)
     }
 
     /** "Update ready" once per new build (shown even with alerts off: it's how you get fixes). */
@@ -180,7 +176,7 @@ object Notifier {
         if (!RwText.headsUpSend(seen, wasTight, fits)) return
         Prefs.setLastNotified(ctx, "rw_left", RwText.headsUpKey(date, window))
         Prefs.setLastNotified(ctx, "rw_left_tight", if (fits) "0" else "1")
-        post(ctx, ALERTS, 25, note.title, note.body, "RW:$date")
+        post(ctx, ALERTS, 25, note.title, note.body, "RW:$date", until = window.second * 1000)
     }
 
     /**

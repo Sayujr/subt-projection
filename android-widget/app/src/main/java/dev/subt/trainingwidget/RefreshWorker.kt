@@ -100,7 +100,10 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         runCatching { BackupAuto.notifyIfDue(ctx) }.onFailure { DebugLog.error("backup notice failed", it) }
         runCatching { RaceMorning.run(ctx) }.onFailure { DebugLog.error("race morning notification failed", it) }
         runCatching { WidgetNudge.run(ctx) }.onFailure { DebugLog.error("widget reminder failed", it) }
+        runCatching { PriceWatch.run(ctx) }.onFailure { DebugLog.error("race price watch failed", it) }
+        runCatching { DeviceNotify.run(ctx) }.onFailure { DebugLog.error("battery notice failed", it) }
         runCatching { IcuUndo.notifyChanges(ctx) }
+        runCatching { NoticeOrder.sweep(ctx) }.onFailure { DebugLog.error("notices not tidied", it) }
         runCatching { WatchGoals.sendIfChanged(ctx) }.onFailure { DebugLog.error("goals to the watch failed", it) }
         Result.success()
     }
@@ -146,6 +149,8 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         runCatching { TripWrap.refresh(ctx) }
         // each run's laps (expected distance, SubT by target, reports): the last six weeks first, older months a few runs at a time
         if (creds != null) runCatching { RunStore.refresh(ctx, creds, force || newActivity, light) }.onFailure { DebugLog.error("run laps not read", it) }
+        // battery levels out of each new run's own file
+        if (creds != null && !light) runCatching { DeviceData.sync(ctx, creds)?.let { DeviceNotify.newRun(ctx, it) } }.onFailure { DebugLog.error("battery levels not read", it) }
         healthConnect(ctx, force)
         // walks from steps of the last 7 days: their activities and planned runs, read only, only while a day may be due
         if (creds != null) runCatching { PastWalksRun.syncIfDue(ctx, creds) }.onFailure { DebugLog.error("walks from steps: past days not read", it) }

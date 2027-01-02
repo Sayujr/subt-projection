@@ -149,7 +149,7 @@ internal class GoodDayCards(private val a: Activity, private val ui: GymUi, priv
                 val sub: CharSequence = if (x.best) SpannableStringBuilder("Best chance · ${x.sub}").apply { setSpan(ForegroundColorSpan(GymColors.GOOD), 0, 11, 0) } else x.sub
                 Rep.cols(ui, c, listOf(x.date.format(LONG) + (if (x.cuts.isNotEmpty()) ", lighter week" else if (x.date == p.date) ", as planned" else "") to GymColors.TEXT, FormCalc.fmt(x.form) to (if (good) GymColors.GOOD else GymColors.WARN), "${x.fitness.roundToInt()}" to GymColors.TEXT), w, sub, tap = if (x.cuts.isEmpty()) null else ({ ask(p, x, s, today) })) }
             val lite = o.firstOrNull { it.date == p.date && it.cuts.isNotEmpty() }
-            ui.chipRow(c, listOfNotNull(lite?.let { ui.chip("Lighter week…", true) { ask(p, it, s, today) } }, ui.chip("Move it…", false) { move(p) }, ui.chip("Keep", false) { kept = true; changed(null) })) }
+            ui.chipRow(c, listOfNotNull(lite?.let { ui.chip("Lighter week…", o.none { x -> x.best && x.date == p.date && x.cuts.isEmpty() }) { ask(p, it, s, today) } }, ui.chip("Move it…", false) { move(p) }, ui.chip("Keep", false) { kept = true; changed(null) })) }
         if (done != null) { ui.text(c, "Done: ${done.label}", 13f, GymColors.GOOD, top = 10); ui.smallButtons(c, listOf(Triple("Undo lighter week", false) { undo(done) })) }
     }
 

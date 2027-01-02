@@ -42,6 +42,7 @@ class App : Application() {
         CrashLog.install(this)
         DebugLog.init(this)
         PreviewAsk.install(this)
+        NoticeOrder.watchOpens(this)
         runCatching { QuietHours.load(this) }
         DayCache.store = object : DayStore {
             private val sp = getSharedPreferences("training_widget", MODE_PRIVATE)

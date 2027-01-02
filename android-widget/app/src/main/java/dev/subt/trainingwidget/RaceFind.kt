@@ -23,7 +23,8 @@ object RaceFind {
     class Period(val from: LocalDateTime, val to: LocalDateTime, val price: Double, val fee: Double) { val total get() = price + fee }
 
     class Found(val raceId: Long, val eventId: Long, val race: String, val event: String, val date: LocalDate, val startMin: Int?, val metres: Double,
-                val street: String, val city: String, val state: String, val zip: String, val url: String, val charity: Boolean, val periods: List<Period>) {
+                val street: String, val city: String, val state: String, val zip: String, val url: String, val charity: Boolean, val periods: List<Period>,
+                /** What the same event charged for last year's race; only after a full read ([parseAll]). */ val lastYear: List<Period> = emptyList()) {
         val town get() = listOf(city, state).filter { it.isNotBlank() }.joinToString(", ")
         val where get() = listOf(street, listOf(town, zip).filter { it.isNotBlank() }.joinToString(" ")).filter { it.isNotBlank() }.joinToString(", ")
         fun now(t: LocalDateTime): Period? = periods.filter { !it.from.isAfter(t) && !it.to.isBefore(t) }.minByOrNull { it.total }
@@ -32,13 +33,15 @@ object RaceFind {
 
         fun toJson(): String = JSONObject().put("r", raceId).put("e", eventId).put("n", race).put("en", event).put("d", date.toString()).putOpt("s", startMin).put("m", metres)
             .put("st", street).put("c", city).put("sa", state).put("z", zip).put("u", url).put("ch", charity)
-            .put("p", org.json.JSONArray(periods.map { org.json.JSONArray().put(it.from.toString()).put(it.to.toString()).put(it.price).put(it.fee) })).toString()
+            .put("p", list(periods)).apply { if (lastYear.isNotEmpty()) put("y", list(lastYear)) }.toString()
+        fun withLastYear(l: List<Period>) = Found(raceId, eventId, race, event, date, startMin, metres, street, city, state, zip, url, charity, periods, l)
+        private fun list(l: List<Period>) = org.json.JSONArray(l.map { org.json.JSONArray().put(it.from.toString()).put(it.to.toString()).put(it.price).put(it.fee) })
         companion object {
             fun fromJson(j: String?): Found? = runCatching {
-                val o = JSONObject(j!!); val p = o.getJSONArray("p")
+                val o = JSONObject(j!!)
+                fun list(k: String) = o.optJSONArray(k)?.let { p -> (0 until p.length()).map { val x = p.getJSONArray(it); Period(LocalDateTime.parse(x.getString(0)), LocalDateTime.parse(x.getString(1)), x.getDouble(2), x.getDouble(3)) } }
                 Found(o.getLong("r"), o.getLong("e"), o.getString("n"), o.getString("en"), LocalDate.parse(o.getString("d")), if (o.has("s")) o.getInt("s") else null, o.getDouble("m"),
-                    o.optString("st"), o.optString("c"), o.optString("sa"), o.optString("z"), o.optString("u"), o.optBoolean("ch"),
-                    (0 until p.length()).map { val x = p.getJSONArray(it); Period(LocalDateTime.parse(x.getString(0)), LocalDateTime.parse(x.getString(1)), x.getDouble(2), x.getDouble(3)) })
+                    o.optString("st"), o.optString("c"), o.optString("sa"), o.optString("z"), o.optString("u"), o.optBoolean("ch"), list("p")!!, list("y").orEmpty())
             }.getOrNull()
         }
     }
@@ -48,6 +51,10 @@ object RaceFind {
     fun url(zip: String, miles: Int, d: Dist, from: LocalDate, to: LocalDate) = "https://runsignup.com/Rest/races?format=json&events=T&race_headings=F&sort=date+ASC&page=1&results_per_page=$PER_PAGE" +
         "&zipcode=${zip.trim()}&radius=$miles&start_date=$from&end_date=$to&min_distance=${d.fromMi}&max_distance=${d.toMi}&distance_units=M"
     fun oneUrl(raceId: Long) = "https://runsignup.com/Rest/race/$raceId?format=json&future_events_only=T&race_headings=F"
+
+    /** Every year of a race, with each price it had: past steps and the ones already announced. */
+    fun allUrl(raceId: Long) = "https://runsignup.com/Rest/race/$raceId?format=json&future_events_only=F&most_recent_events_only=F&race_headings=F"
+    fun nameUrl(name: String, state: String, from: LocalDate) = "https://runsignup.com/Rest/races?format=json&events=T&race_headings=F&page=1&results_per_page=25&start_date=$from&state=$state&name=" + java.net.URLEncoder.encode(name, "UTF-8")
 
     private val STAMP = DateTimeFormatter.ofPattern("M/d/yyyy HH:mm", Locale.US)
     private fun stamp(t: String?): LocalDateTime? = t?.let { runCatching { LocalDateTime.parse(it.trim(), STAMP) }.getOrNull() }
@@ -96,6 +103,23 @@ object RaceFind {
 
     /** The same event read again, for its price today. */
     fun parseOne(body: String, eventId: Long): Found? = JSONObject(body).optJSONObject("race")?.let { events(it) }?.firstOrNull { it.eventId == eventId }
+
+    /** [eventId] with what last year's race of the same length charged. */
+    fun parseAll(body: String, eventId: Long): Found? {
+        val l = JSONObject(body).optJSONObject("race")?.let { events(it) } ?: return null
+        val f = l.firstOrNull { it.eventId == eventId } ?: return null
+        val y = l.filter { it.eventId != eventId && ChronoUnit.DAYS.between(it.date, f.date) in 330L..400L && Math.abs(it.metres - f.metres) < f.metres * 0.01 && it.periods.isNotEmpty() }
+            .minWithOrNull(compareBy({ if (it.event.trim().equals(f.event.trim(), true)) 0 else 1 }, { it.charity }, { SIDE.containsMatchIn(it.event) }))
+        return if (y == null) f else f.withLastYear(y.periods)
+    }
+
+    /** The events of the races in a search answer whose own page is [slug] ("…/Race/IL/Sampletown/SampleHalf"). */
+    fun bySlug(body: String, slug: String): List<Found> {
+        val a = JSONObject(body).optJSONArray("races") ?: return emptyList()
+        return (0 until a.length()).flatMap { i -> a.optJSONObject(i)?.optJSONObject("race")?.let { r -> runCatching { events(r) }.getOrDefault(emptyList()) } ?: emptyList() }.filter { it.url.trimEnd('/').endsWith("/$slug", true) }
+    }
+
+    fun side(f: Found) = f.charity || SIDE.containsMatchIn(f.event)
 
     /** [score] orders "Best fit". */
     class Fit(val score: Int, val title: String, val text: String)

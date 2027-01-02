@@ -4462,7 +4462,7 @@ class RulesTest {
 
     @Test fun notificationSettingsDefaults() {
         val N = NotifySettings
-        assertEquals(listOf("rw", "load", "gym", "mot", "other"), N.GROUPS.map { it.first })
+        assertEquals(listOf("rw", "load", "gym", "mot", "bat", "other"), N.GROUPS.map { it.first })
         for ((g, _) in N.GROUPS) { assertTrue("$g master on by default", N.groupOn(ctx, g)); assertTrue("section $g has items", N.catsIn(g).isNotEmpty()) }
         for (c in N.CATS) { assertTrue("${c.key} is in a section", N.GROUPS.any { it.first == c.group }); assertTrue("${c.key} has an example", c.example.isNotBlank()); assertTrue("${c.key} has a description", c.help.isNotBlank()) }
         assertEquals("keys are unique", N.CATS.size, N.CATS.map { it.key }.toSet().size)

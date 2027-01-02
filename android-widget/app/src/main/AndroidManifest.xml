@@ -585,6 +585,7 @@
         <activity android:name=".WattsonPreRunActivity" android:exported="false" />
         <activity android:name=".WattsonLiveActivity" android:exported="false" android:launchMode="singleTop"
             android:showWhenLocked="true" android:turnScreenOn="true" />
+        <activity android:name=".DevicesActivity" android:exported="false" />
         <activity android:name=".WattsonSettingsActivity" android:exported="false" />
         <service android:name=".WattsonService" android:process=":wattson" android:exported="false"
             android:foregroundServiceType="connectedDevice|microphone" />
@@ -594,6 +595,8 @@
         <service android:name=".NavService" android:exported="false" android:foregroundServiceType="location" />
         <receiver android:name=".NavCheckInReceiver" android:exported="false" />
         <receiver android:name=".SleepNudgeReceiver" android:exported="false" />
+        <receiver android:name=".NoticeReceiver" android:exported="false" />
+        <receiver android:name=".ChargedReceiver" android:exported="false" />
         <receiver android:name=".NotifyDismissReceiver" android:exported="false" />
         <receiver android:name=".WattsonStateReceiver" android:exported="false">
             <intent-filter><action android:name="dev.subt.trainingwidget.wattson.STATE" /></intent-filter>

@@ -182,6 +182,7 @@ class NavService : Service(), LocationListener {
         runCatching { getSystemService(NotificationManager::class.java)?.cancel(CUE_ID) }
         runCatching { DebugLog.log(applicationContext, DebugLog.DEC, "nav: navigation stopped, GPS off" + (stopReason?.let { " ($it)" } ?: "")) }
         listener?.invoke()
+        NoticeReceiver.runEnded(this)   // notices that waited for the run to end
         super.onDestroy()
     }
 

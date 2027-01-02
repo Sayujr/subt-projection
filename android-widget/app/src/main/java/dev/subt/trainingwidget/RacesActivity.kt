@@ -97,6 +97,11 @@ class RacesActivity : Activity() {
         }
         if (adding) form(today) else ui.button(col, "+ Add a race I know", primary = false) { adding = true; status = null; render() }
         if (!adding) ui.button(col, "Find a race ›", primary = races.isEmpty()) { RaceFindActivity.open(this) }
+        if (!adding) runCatching {
+            val redraw = { if (!isFinishing && !adding) render() }
+            col.addView(android.view.View(this), LinearLayout.LayoutParams(1, ui.dp(12)))
+            RacePriceUi.watch(this, ui, col, redraw); RacePriceUi.near(this, ui, col, redraw)
+        }.onFailure { DebugLog.error("race prices", it) }
         val st = RaceInfo.start(this)
         val sc = ui.card(col).also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(12) }
         ui.label(sc, "Start point for drives", "Used for the distance and drive time to each race. A school or shop near you is enough. It stays on this phone, out of backups, and goes only to the map services that work out the drive.")

@@ -63,10 +63,9 @@ object MechMonthlyNotify {
     private fun post(ctx: Context, title: String, text: String): Boolean {
         if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         if (!runCatching { PhaseStore.notifyAllowed(ctx, NOTIFY_ID) }.getOrDefault(true)) return false
-        val nm: NotificationManager = ctx.getSystemService(NotificationManager::class.java) ?: return false
         Notifier.ensureChannels(ctx)
         val ch = Notifier.channelFor(NOTIFY_ID)
-        val report = Intent(ctx, MechanicsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val report = Intent(ctx, MechanicsActivity::class.java).putExtra(NoticeOrder.EXTRA, NOTIFY_ID).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val open = PendingIntent.getActivity(ctx, NOTIFY_ID * 10, report, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareText(title, text))
         val chooser = Intent.createChooser(send, "Share report").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -77,7 +76,6 @@ object MechMonthlyNotify {
             .setContentIntent(open).setAutoCancel(true)
             .addAction(android.app.Notification.Action.Builder(null, "Open report", open).build())
             .addAction(android.app.Notification.Action.Builder(null, "Share", share).build())
-            .build()
-        return runCatching { nm.notify(NOTIFY_ID, n) }.onSuccess { NotifyLog.add(ctx, NOTIFY_ID, title, text, report) }.isSuccess
+        return runCatching { if (!NoticeOrder.send(ctx, NOTIFY_ID, n)) return true }.onSuccess { NotifyLog.add(ctx, NOTIFY_ID, title, text, report) }.isSuccess
     }
 }

@@ -20,6 +20,9 @@ object IcuUndo {
         return Notification.Action.Builder(null, if (undo == "bike") "Restore" else "Undo", pi).build()
     }
 
+    /** Did [msg], what [run] said, leave nothing to undo? */
+    fun worked(msg: String) = listOf("Couldn't", "couldn't", "the rest", "Connect", "again", "failed").none { it in msg }
+
     fun fix(ids: List<String>) = "fix:" + ids.joinToString(",")
 
     /** Automatic changes worth a notice: run-side changes the app writes on its own. Gym fixes, pairing, planned-load copies,
@@ -79,6 +82,8 @@ class IcuUndoReceiver : BroadcastReceiver() {
         Thread {
             PreviewAsk.agree()   // an Undo from a notification has no screen to ask on
             val msg = runCatching { IcuUndo.run(ctx.applicationContext, undo) }.getOrElse { "Couldn't undo: ${ErrText.shown("IcuUndo", it)}" }
+            // it worked: nothing left to undo there. After a failure the notice stays, to try again
+            if (IcuUndo.worked(msg)) NoticeOrder.undone(ctx.applicationContext, undo)
             Notifier.post(ctx.applicationContext, Notifier.DAILY, IcuUndo.RESULT_ID, "Undo", msg, "HOME")
             pending.finish()
         }.start()

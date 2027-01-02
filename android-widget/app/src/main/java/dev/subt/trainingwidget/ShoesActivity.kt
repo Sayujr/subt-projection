@@ -129,13 +129,12 @@ object ShoesNotify {
     private fun post(ctx: Context, title: String, text: String, gearId: String?): Boolean {
         if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         if (!runCatching { PhaseStore.notifyAllowed(ctx, NOTIFY_ID) }.getOrDefault(true)) return false
-        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return false
         Notifier.ensureChannels(ctx)
-        val open = PendingIntent.getActivity(ctx, NOTIFY_ID * 10, ShoesActivity.intent(ctx, gearId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        val open = PendingIntent.getActivity(ctx, NOTIFY_ID * 10, ShoesActivity.intent(ctx, gearId).putExtra(NoticeOrder.EXTRA, NOTIFY_ID).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = android.app.Notification.Builder(ctx, Notifier.channelFor(NOTIFY_ID)).setSmallIcon(R.drawable.ic_notify).setContentTitle(title).setContentText(text)
-            .setStyle(android.app.Notification.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true).build()
-        return runCatching { nm.notify(NOTIFY_ID, n) }.onSuccess { NotifyLog.add(ctx, NOTIFY_ID, title, text, ShoesActivity.intent(ctx, gearId)) }.isSuccess
+            .setStyle(android.app.Notification.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true)
+        return runCatching { if (!NoticeOrder.send(ctx, NOTIFY_ID, n)) return true }.onSuccess { NotifyLog.add(ctx, NOTIFY_ID, title, text, ShoesActivity.intent(ctx, gearId)) }.isSuccess
     }
 }
 

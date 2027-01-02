@@ -85,6 +85,8 @@ object GymNotify {
         val gym = GymHours.effectiveGym(cfg, GymStore.defaultGym(ctx), LocalDate.now())
         val h = GymHours.hoursFor(cfg, gym, LocalDate.now())
         val travel = cfg.travelMin(gym)
+        /** The last moment to leave for the gym: its notices are ordered by it and go away after it. */
+        val until = runCatching { LocalDate.now().atStartOfDay(zone).plusMinutes(GymHours.leaveBy(h.close, travel).toLong()).toInstant().toEpochMilli() }.getOrNull()
         // until you have checked your gym hours once (they now live only on the phone), no alert quotes opening or closing times
         val hoursKnown = !GymHours.Store.needsSetup(ctx)
         if (!st.gymDay || st.done) return
@@ -108,7 +110,7 @@ object GymNotify {
             else "Out running? Stop at ${cfg.title(gym)} on the way (${GymHours.SESSION_MIN} min) · open till ${GymHours.hhmm(h.close)}"
         if (hoursKnown && pending && runMin != null && N.isOn(ctx, N.cat("gym_closing")) &&
             GymHours.stackState(nowMin, h.open, h.close, travel, runMin) == GymHours.Stack.HEADS_UP) Notifier.once(ctx, "gym_stack", today) {
-            Notifier.post(ctx, Notifier.ALERTS, 65, "Run, then gym", GymHours.stackText(cfg.title(gym), h.close, travel, runMin), "GYM")
+            Notifier.post(ctx, Notifier.ALERTS, 65, "Run, then gym", GymHours.stackText(cfg.title(gym), h.close, travel, runMin), "GYM", until = until)
         }
         fun withRun(t: String) = if (runFirst == null) t else "$t\n$runFirst"
         if (hoursKnown && nowMin < h.open) return
@@ -127,10 +129,10 @@ object GymNotify {
         // closing heads-up, then the last call
         if (hoursKnown) when (GymHours.closingState(nowMin, h.open, h.close, travel)) {
             GymHours.Closing.HEADS_UP -> if (N.isOn(ctx, N.cat("gym_closing"))) Notifier.once(ctx, "gym_closing", today) {
-                Notifier.post(ctx, Notifier.ALERTS, 62, "Gym before it closes", withRun(GymHours.closingText(cfg.title(gym), h.close, travel)), "GYM")
+                Notifier.post(ctx, Notifier.ALERTS, 62, "Gym before it closes", withRun(GymHours.closingText(cfg.title(gym), h.close, travel)), "GYM", until = until)
             }
             GymHours.Closing.LAST_CALL -> if (N.isOn(ctx, N.cat("gym_last"))) Notifier.once(ctx, "gym_last", today) {
-                Notifier.post(ctx, Notifier.ALERTS, 63, "Last call for the gym", withRun(GymHours.lastCallText(cfg.title(gym), h.close, travel)), "GYM")
+                Notifier.post(ctx, Notifier.ALERTS, 63, "Last call for the gym", withRun(GymHours.lastCallText(cfg.title(gym), h.close, travel)), "GYM", until = until)
             }
             else -> Unit
         }

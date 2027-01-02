@@ -150,6 +150,7 @@ class WattsonService : Service() {
         runCatching { sensors?.stop() }
         runCatching { wake?.takeIf { it.isHeld }?.release() }
         thread.quitSafely()
+        NoticeReceiver.runEnded(this)   // notices that waited for the run to end
         super.onDestroy()
     }
 

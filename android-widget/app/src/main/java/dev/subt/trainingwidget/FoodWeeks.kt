@@ -464,6 +464,11 @@ object FoodAlerts {
         sp(ctx).edit().putString("goal_told", "$key#$today").apply()
     }
 
+    fun weighedOn(ctx: Context, d: LocalDate) = last(ctx, FoodUi.load(ctx).figures)?.isBefore(d) == false
+    fun closed(ctx: Context, d: LocalDate) = d in FoodUi.load(ctx).figures
+    /** The buttons again, for a notice that comes back. */
+    fun actions(ctx: Context, id: Int): List<Notification.Action> = when (id) { WEIGH_ID -> listOfNotNull(weighed(ctx), cadence(ctx, id)); CLOSE_ID -> listOfNotNull(cadence(ctx, id)); else -> emptyList() }
+
     private fun weighed(ctx: Context): Notification.Action = Notification.Action.Builder(null, "Weighed in",
         PendingIntent.getBroadcast(ctx, 1707, Intent(ctx, FoodAlertReceiver::class.java).setAction("food.weighed").putExtra("id", WEIGH_ID), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()
     private fun cadence(ctx: Context, id: Int): Notification.Action? = link(ctx)?.let { l ->
@@ -474,6 +479,6 @@ object FoodAlerts {
 class FoodAlertReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         when (intent.action) { "food.weighed" -> FoodAlerts.setWeighed(ctx, LocalDate.now()); else -> return }
-        ctx.getSystemService(android.app.NotificationManager::class.java)?.cancel(intent.getIntExtra("id", FoodAlerts.WEIGH_ID))
+        NoticeState.answered(ctx, FoodAlerts.WEIGH); NoticeOrder.clear(ctx, intent.getIntExtra("id", FoodAlerts.WEIGH_ID), "you weighed in"); NoticeOrder.fold(ctx)
     }
 }

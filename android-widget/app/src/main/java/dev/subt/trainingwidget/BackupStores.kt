@@ -85,6 +85,10 @@ object BackupStores {
         // the planner: saved scenarios and ticks; the last read is a cache, and so is what was looked up for a race;
         // where you drive from stays on this phone; Undo belongs to this phone's calendar writes
         Store("planner", rules = rules(Keep.SKIP to listOf("data", "rc_*", "startAt", "findZip"), Keep.GUARD to listOf("undo"))),
+        // races whose price you follow and the prices seen; races near you are looked up again
+        Store("race_prices", rules = rules(Keep.SKIP to listOf("near"))),
+        // when you charged or changed a battery, and the Stryd pod's levels; the watch's live level is of the moment
+        Store("devices", default = Keep.ADD, rules = rules(Keep.SKIP to listOf("live"))),
         Store("busy_times", rules = rules(Keep.SKIP to listOf("cal_*"))),                  // the phone calendar's switch and ignored events belong to this phone
         // the miles you want to be told at, per pair; the list itself is read again from intervals.icu
         Store("shoes", default = Keep.SKIP, rules = rules(Keep.ADD to listOf("at_*", "told_*"))),
@@ -127,6 +131,7 @@ object BackupStores {
         "travel_geo" to "cache of town places, looked up again",
         "stays" to "the live-location override, for today only",
         "notify_queue" to "notifications waiting or sent",
+        "notice_state" to "notices that wait, were swiped or hidden today on this phone",
         "notify_log" to "the last 30 notifications this phone showed",
         "widget_nudge" to "add-a-widget reminders already sent on this phone",
         "reports" to "which month's report you last opened on this phone",
@@ -161,6 +166,7 @@ object BackupStores {
         "wattson" to "a run in progress and runs waiting to be sent (told.json is backed up)",
         "gymlog" to "a gym session in progress (done.json is backed up)",
         "long_history.json" to "copy of intervals.icu Fitness history",
+        "battery.json" to "battery levels, read again from your runs' files",
         "mechanics.json" to "worked out again from intervals.icu",
         "rw_scoring.json" to "30 days of forecast checks, learned again",
         "hevy_lib.json" to "copy of your Hevy routines",

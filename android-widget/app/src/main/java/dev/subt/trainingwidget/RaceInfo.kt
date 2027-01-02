@@ -100,11 +100,11 @@ object RaceNet {
 
     fun search(zip: String, miles: Int, d: RaceFind.Dist, from: LocalDate, to: LocalDate): List<RaceFind.Found> = RaceFind.parse(get(RaceFind.url(zip, miles, d, from, to)), d, from, to, LocalDateTime.now())
 
-    /** The race's prices, read at most twice a day. */
+    /** The race's prices, past steps included: read at most twice a day while you look at them, and when [RacePrice.maxAge] says so in the background. */
     fun price(ctx: Context, l: Pair<Long, Long>, maxAgeMs: Long = DAY_MS / 2): RaceFind.Found? {
         val k = "price_${l.second}"
         PlannerStore.cached(ctx, k, maxAgeMs)?.let { return RaceFind.Found.fromJson(it) }
-        val f = runCatching { RaceFind.parseOne(get(RaceFind.oneUrl(l.first)), l.second) }.onFailure { DebugLog.error("race price", it) }.getOrNull() ?: return null
+        val f = runCatching { RaceFind.parseAll(get(RaceFind.allUrl(l.first)), l.second) }.onFailure { DebugLog.error("race price", it) }.getOrNull() ?: return null
         PlannerStore.cache(ctx, k, f.toJson())
         return f
     }
@@ -204,7 +204,7 @@ object RaceNotify {
             val l = RaceAdd.listing(r.notes) ?: return@runCatching
             if (signed(ctx, key)) return@runCatching
             val now = LocalDateTime.now()
-            val f = RaceNet.price(ctx, l, 24 * 3600_000L) ?: return@runCatching
+            val f = RaceNet.price(ctx, l, RacePrice.maxAge(now)) ?: return@runCatching
             val next = f.next(now)?.takeIf { it.total > (f.now(now)?.total ?: 0.0) } ?: return@runCatching
             if (ChronoUnit.DAYS.between(today, next.from.toLocalDate()) in 0..PRICE_DAYS && PlannerStore.tellX(ctx, "price $key ${next.from}"))
                 Notifier.post(ctx, NotifyChannels.REPORTS, PRICE_ID, "${r.name.take(40)}: price goes up ${next.from.format(RaceInfo.DAY)}", priceText(f.now(now)?.total, next), TAB)

@@ -232,7 +232,7 @@ internal class RaceInfoSection(private val a: Activity, private val box: LinearL
 
     private fun cost(i: RaceInfo.Info) {
         val c = ui.card(box)
-        ui.label(c, "Cost", "What the race charges now, with the sign-up site's fee. Read again twice a day.")
+        ui.label(c, "Cost", "What the race charges now, with the sign-up site's fee, and every price it had since sign-up opened. Read again when you open this page.")
         val now = LocalDateTime.now(); val f = i.price; val p = f?.now(now); val next = f?.next(now)
         val signed = s.race != null && RaceNotify.signed(a, s.key)
         if (signed) ui.row(c, "Signed up", "✓", GymColors.GOOD)
@@ -244,11 +244,13 @@ internal class RaceInfoSection(private val a: Activity, private val box: LinearL
             ui.row(c, if (p == null) "Sign-up opens" else "Next price", if (p == null) "${next.from.format(RaceInfo.DAY)}, ${RaceFind.usd(next.total)}" else "${RaceFind.usd(next.total)} from ${next.from.format(RaceInfo.DAY)}", if (up) GymColors.WARN else GymColors.TEXT,
                 sub = if (up && s.race != null) "One reminder ${RaceNotify.PRICE_DAYS} days before" else null)
         }
+        if (f != null) runCatching { RacePriceUi.history(ui, c, f, now) }.onFailure { DebugLog.error("price history", it) }
         if (f?.charity == true) ui.text(c, "This is a charity entry: it usually comes with fundraising.", 13f, GymColors.WARN, top = 6)
         val l = ArrayList<Triple<String, Boolean, () -> Unit>>()
         s.link?.let { u -> l += Triple("Sign-up page ↗", false) { RaceInfoUi.web(a, u) } }
         if (s.race != null) l += Triple(if (signed) "Not signed up" else "I've signed up", false) { PlannerStore.saveText(a, "rs_${s.key}", if (signed) null else today.toString()); draw() }
         if (l.isNotEmpty()) ui.smallButtons(c, l)
+        if (!signed) RacePriceUi.button(a, f, s.link) { draw() }?.let { ui.smallButtons(c, listOf(it)) }
     }
 
     // ------------------------------------------------------------------ getting there
