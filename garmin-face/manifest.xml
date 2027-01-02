@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<!-- Training Today's watch face: today's goal rings round the edge, hours with a walk, time sat and one alert line. fenix 8 AMOLED. -->
+<iq:manifest version="3" xmlns:iq="http://www.garmin.com/xml/connectiq">
+    <iq:application id="43a5e93780244983a1d36e93c16dbe83" type="watchface" name="@Strings.AppName" entry="FaceApp" launcherIcon="@Drawables.Launcher" minApiLevel="5.0.0">
+        <iq:products>
+            <iq:product id="fenix843mm"/>
+            <iq:product id="fenix847mm"/>
+        </iq:products>
+        <iq:permissions>
+            <iq:uses-permission id="Background"/>
+            <iq:uses-permission id="Communications"/>
+            <iq:uses-permission id="UserProfile"/>
+        </iq:permissions>
+        <iq:languages>
+            <iq:language>eng</iq:language>
+        </iq:languages>
+        <iq:barrels/>
+    </iq:application>
+</iq:manifest>

@@ -1,0 +1,64 @@
+name: Build Garmin watch face
+
+on:
+  push:
+    paths:
+      - 'garmin-face/**'
+      - '.github/workflows/garmin-face.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write   # to publish the watch files as a GitHub release
+
+concurrency:
+  group: garmin-face-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      # Connect IQ SDK 9.3.0 with the device files, pinned (the same as the Goals app's)
+      image: ghcr.io/matco/connectiq-tester@sha256:802009faf9d65f4c321c059038272e027a79b120cf932abbb00856ae7cc4204f
+    env:
+      HOME: /root   # the device files are under /root/.Garmin
+    defaults:
+      run:
+        shell: bash
+        working-directory: garmin-face
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile for both watch sizes
+        run: |
+          openssl genrsa -out /tmp/k.pem 4096 && openssl pkcs8 -topk8 -inform PEM -outform DER -in /tmp/k.pem -out /tmp/k.der -nocrypt
+          mkdir -p bin out
+          for d in fenix843mm fenix847mm; do
+            monkeyc -f monkey.jungle -d $d -o bin/face-$d.prg -y /tmp/k.der -r -w || exit 1
+            monkeyc -f shots.jungle -d $d -o bin/shot-$d.prg -y /tmp/k.der -w || exit 1
+            monkeyc -f monkey.jungle -d $d -o bin/real-$d.prg -y /tmp/k.der -w || exit 1
+          done
+          cp bin/face-fenix843mm.prg out/Rings-43mm.prg; cp bin/face-fenix847mm.prg out/Rings-47-51mm.prg; ls -la out
+      - name: Screenshots in Garmin's simulator (made-up numbers)
+        continue-on-error: true   # pictures only; the compile step above decides whether the build passes
+        run: |
+          apt-get update -qq && apt-get install -y -qq imagemagick >/dev/null
+          export DISPLAY=:1; Xvfb :1 -screen 0 1280x1024x24 & sleep 2
+          for d in fenix847mm fenix843mm; do
+            simulator >/tmp/sim-$d.log 2>&1 & S=$!; sleep 8
+            timeout 60 monkeydo bin/shot-$d.prg $d >/tmp/run-$d.log 2>&1 & sleep 12
+            for n in 1 2 3 4; do import -window root out/shot-$d-$n.png; sleep 8; done
+            kill $S; sleep 2; echo "== $d"; cat /tmp/run-$d.log
+          done
+          # the real face once, with the simulator's own numbers: does it start, and may it listen to the phone?
+          simulator >/tmp/sim-r.log 2>&1 & S=$!; sleep 8
+          timeout 30 monkeydo bin/real-fenix847mm.prg fenix847mm >/tmp/run-r.log 2>&1 & sleep 16
+          import -window root out/shot-real.png; kill $S; echo "== real"; cat /tmp/run-r.log
+      - name: Publish as "garmin-face-latest"
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: garmin-face-latest
+          name: Training Rings watch face for the fēnix 8 (latest)
+          prerelease: true
+          files: garmin-face/out/*
+          body: "Watch face with today's goal rings. Copy the file for your watch size into GARMIN/Apps over USB."
