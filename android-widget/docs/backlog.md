@@ -1,7 +1,7 @@
 # Queued feedback (not built yet)
 
 ## Queue for the next build
-**On hold: nothing is built until the user has shared screenshots of the chart style they like.**
+**On hold (confirmed 2 Jan): build nothing until the user says go.**
 
 Chosen 1 Jan, not built:
 1. Trip wrap-up card (`TripWrap`): row "Back to your pre-trip N"; new row "Without the trip, that day: about N" (estimate: average daily load of the 4 weeks before, then the same plan); planned runs of past days with no activity don't count in load, Fitness or the back date, with an amber line naming the day; a run done on the day but not linked to its plan counts as done, with its SubT minutes; the card works its numbers out again after each sync instead of keeping them from "Home again?".
@@ -12,7 +12,7 @@ Chosen 1 Jan, not built:
 6. Reports: explanation lines under the charts move under the i; colour keys stay visible.
 7. Log automatic changes. Mockup first.
 
-Mockup shown 2 Jan, waiting for a yes: wheel = W2 + W3 + W5 (steps and sleep fill up, full and bright = reached; runs full colour = plan reached, duller = shorter than planned, dashed yellow = missed; counts for all three under it). Balance = spider with plan and best lines; "All 8 numbers" opens colour tiles under it; a tapped tile opens plan, best and the period before. Open: does a run close to its plan count as full?
+8. Report wheel and balance, approved 2 Jan from the mockup: wheel = W2 + W3 + W5 (steps and sleep fill up, full and bright = reached; runs full colour = plan reached, duller = shorter than planned, dashed yellow = missed; counts for all three under it). Balance = spider with plan and best lines; "All 8 numbers" opens colour tiles under it; a tapped tile opens plan, best and the period before. A run counts as full at 90% or more of its planned load (report only). The top switch replaces the spider's own month buttons; choosing the period before adds its line.
 Not chosen: link from the wheel to the steps and sleep pages; Wattson next-rep cue; ask before hotel lookup.
 
 ## Released (approved 1 Jan, built, in 1.390)
