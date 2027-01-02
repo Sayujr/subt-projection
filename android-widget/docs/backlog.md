@@ -6,8 +6,10 @@ Nothing approved is waiting. Everything else needs a mockup and the user's go.
 Ideas asked 2 Jan:
 - Wattson's audio is buggy (reported 2 Jan); needs the details and a debug log.
 - Widget ideas from r/Garmin screenshots: sleep week (bed and wake times with phases), readiness tiles.
-- Watch face: layout A (rings round the edge) picked. Bars fill up live, alert slot, right arc = 12 hours moved. Mockup shown 2 Jan, no go yet. A face can't vibrate (Garmin forum); whether it can take phone messages in the background is untested.
-- Apple Watch ideas, mockups shown 2 Jan, no go yet: hours moved (100 steps in an hour), sleep week, last night against the usual range, awards.
+- Approved 2 Jan, not built yet (one build, once the move display is picked): watch face A (rings show today, live bars, alert slot, no phone notice for moving), sleep week (page and widget), last night against the usual range, awards, hours moved.
+- Move display, mockups shown 2 Jan, waiting for a pick: 1 combined (one arc of waking hours), 2 both (hours outside, Garmin's move bar inside), 3 move bar only. Move bar: `ActivityMonitor.Info.moveBarLevel` 0 to 5 (60, 75, 90, 105, 120 min; may be null). Aim = own 2-week average plus one hour, or one long sit fewer.
+- Sleep: any app that writes sleep to Health Connect can be read (Garmin, Sleep as Android); phases to be checked on the phone. Pick one source a night, never add two.
+- To test on the watch: whether a face gets phone messages in the background. A face can't vibrate (Garmin forum).
 
 ## Released after 1.395 (approved 2 Jan)
 1. Goal page (`GoalMath`, `GoalData`, `GoalUi`): own rate against the needed rate for SubT pace, CP and 5K; two goal dates; CP path; weekly work; race equivalents. The "endurance" line was dropped. The line to each date is kept in prefs (`goal_line_0/1`) and drawn again when the date changes.
