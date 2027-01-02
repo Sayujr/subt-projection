@@ -5,7 +5,13 @@ Approved 2 Jan, for the next build:
 - Both units everywhere, miles first: "6.8 mi (10.9 km)" where only miles show (calendar tiles, week bars and band rows, zones calendar, shoes, routes, build page, race finder radius). Two lines on half-width tiles. Not on map mile markers, spoken directions or pace.
 - Plan page, "This week": the estimated distance of the week in place of "no planned distance".
 
-Mocked up, waiting for the user's answers: a Goal page on the SubT tab (own rate against the rate needed for SubT pace, CP and 5K, a likely date, the weekly work), a "towards the goal" card on SubT workouts, a line between reps, and notices after SubT, after a 5K test and monthly.
+Approved 2 Jan, for the next build (goal page):
+- Goal page on the SubT tab: own rate against the rate needed for SubT pace, CP and 5K, a likely date, the CP path, the weekly work. Two goal dates: November 2027 and spring 2028.
+- Race times at the goal level: plain VDOT. A section closed by default opens to the times adjusted to the user's bests beside them.
+- "Towards the goal" card on SubT workouts. After-SubT line in the run-done notice, every SubT. A notice after a 5K test and one check a month.
+- Not picked: the line between reps.
+
+Waiting for an answer: the threshold-pace column in `SubtModel.VDOT` (copied from `index.html`) is 14 to 26 s/km slower than the VDOT formula from 5:00 /km and faster; its race columns are close to it. Fixing it moves the forecast and plan pages, so show before and after first.
 
 Everything else needs a mockup and the user's go.
 
