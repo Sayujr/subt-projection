@@ -4,7 +4,11 @@
 Nothing approved yet. Each idea needs a mockup and the user's go.
 
 Ideas asked 2 Jan:
-- Warn when to charge the watch, the HR strap and the Stryd pod. Checked in real files: the activity FIT (intervals.icu `/activity/{id}/file`) has the strap's `battery_level` in `device_info`, and message 104 field 2 (undocumented) looks like the watch's own %. Stryd reports 0 there; try its Bluetooth battery level while Wattson is connected, else count run hours since the last charge.
+- Battery warnings (mockup shown 2 Jan, waiting for a yes). Notices only when something is low: 2h after a run, 14:00 the next day if still low, 20:00 the evening before a run; at most one a day; "Charged" stops them until the next run. A Batteries page under More.
+  - Strap: `battery_level` in the FIT `device_info` (intervals.icu `/activity/{id}/file`). Keep straps apart by serial number, and use the lowest value of the run (it starts higher and falls).
+  - Watch: message 104 field 2, undocumented, matches the watch's %.
+  - Stryd: 0 in the file. Read it over Bluetooth after a run syncs, without Wattson. Stryd says its Bluetooth is always on and takes one connection at a time, so connect, read, disconnect. Untested whether it answers the standard battery service; 0% means it is on the charger. Backup: run hours since the last charge.
+- Wattson's audio is buggy (reported 2 Jan); needs the details and a debug log.
 - Widget ideas from r/Garmin screenshots: sleep week (bed and wake times with phases), readiness tiles.
 
 ## Built 2 Jan (approved: "build all 10 now")
