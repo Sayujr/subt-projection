@@ -14,6 +14,9 @@ Ideas asked 2 Jan:
 - Test page: highlight "Lighter week" only when the planned day isn't already the best option.
 - Wattson's audio is buggy (reported 2 Jan); needs the details and a debug log.
 - Widget ideas from r/Garmin screenshots: sleep week (bed and wake times with phases), readiness tiles.
+- **Race price tracker** (mockup sent, not approved). Cost card: step chart of prices since sign-up opened, steps already announced, same day last year. Races page: "Price watch" list (next rise first) and "Nearby, price goes up" with one-tap Watch. RunSignup's `registration_periods` holds every past and future step and earlier years (`/Rest/race/{id}?future_events_only=F&most_recent_events_only=F`), so no history of our own is needed there. Other sign-up sites show only today's price: read daily, keep each price seen. Watched races live on the phone, never in this repo.
+- **Notices in order of importance** (mockup sent, not approved). One group with a sort key: do today, this week, can wait (folded into one). Take a notice away when it no longer applies, keep it in Past notices. Re-posting must be silent.
+- **Strap test**: the strap trend should also flag a level that rises again at rest (weak cell), not only a low one.
 
 ## Released in 1.392 (approved 2 Jan: "build all 10 now")
 1. Trip wrap-up card (`TripWrap`): row "Back to your pre-trip N"; new row "Without the trip, that day: about N" (estimate: average daily load of the 4 weeks before, then the same plan); planned runs of past days with no activity don't count in load, Fitness or the back date, with an amber line naming the day; a run done on the day but not linked to its plan counts as done, with its SubT minutes; the card works its numbers out again after each sync instead of keeping them from "Home again?".
