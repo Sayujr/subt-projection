@@ -17,6 +17,7 @@ class RingsView extends WatchUi.View {
         // while the app is open, new numbers show at once
         Communications.registerForPhoneAppMessages(method(:onPhone));
         // the phone's Devices page shows how full the watch is now
+        if (Rings.sample() != null) { return; }   // no phone in the simulator
         try { Communications.transmit({ "bat" => System.getSystemStats().battery.toNumber() }, null, new Sent()); } catch (e) { }
     }
     function onHide() as Void { Communications.registerForPhoneAppMessages(null); }
