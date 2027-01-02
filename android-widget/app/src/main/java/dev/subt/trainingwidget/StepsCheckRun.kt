@@ -136,6 +136,7 @@ object StepsCheckRun {
         if (r.status == HcStepsSource.Status.OK) {
             val a = JSONArray(); r.days.values.forEach { a.put(it.toJson()) }
             e.putString("days", a.toString()).putLong("read_at", atMs).putString("timelines", timelinesJson(r.timelines))
+            runCatching { MoveStore.add(ctx, r.timelines) }.onFailure { DebugLog.error("hours with a walk not kept", it) }
         }
         e.apply()
     }

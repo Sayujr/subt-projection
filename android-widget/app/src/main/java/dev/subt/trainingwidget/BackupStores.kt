@@ -98,7 +98,8 @@ object BackupStores {
         // saved hikes and plans, the rule for a long drive, when Today shows them; the note is read again
         Store("hikes", rules = rules(Keep.SKIP to listOf("note_*"))),
         // Goals page: rings, their order at home and travelling, words, your own goals; not which closings were already celebrated
-        Store("goals", rules = rules(Keep.SKIP to listOf("party_*", "synced_*", "watch_key", "watch_line", "watch_retry", "watch_fails"))),
+        Store("goals", rules = rules(Keep.SKIP to listOf("party_*", "synced_*", "watch_key", "watch_line", "watch_retry", "watch_fails", "face_key", "face_line", "face_retry", "face_fails"))),
+        Store("awards", default = Keep.ADD),                                              // badges earned on the Streaks page
         Store("phases", rules = rules(Keep.ADD to listOf("pre_trip_fit*"))),
         Store("long_run", rules = rules(Keep.ADD to listOf("stomach_*", "skip_*"),
             Keep.SKIP to listOf("runs_at", "engine", "engine_at", "notify_checked", "notified", "notify_init"))),
@@ -185,6 +186,8 @@ object BackupStores {
         "goals_zones.json" to "minutes per zone, worked out again from intervals.icu",
         "goals_year.json" to "copy of intervals.icu week loads",
         "goals_beds.json" to "sleep start times, read again from Health Connect",
+        "goals_nights.json" to "your nights, read again from Health Connect",
+        "goals_moves.json" to "hours with a walk, worked out from Health Connect's steps",
         "compare_list.json" to "names and dates of your intervals.icu workouts, read again",
         "crashes.txt" to "crash reports of this phone",
         "debug.log" to "debug log of this phone",

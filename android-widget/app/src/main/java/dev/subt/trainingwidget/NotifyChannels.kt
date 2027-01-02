@@ -55,7 +55,7 @@ object NotifyChannels {
         Channel(WATTSON_LIVE, "Wattson live run", IMP_LOW, "The live coach while you run"),
         Channel(NAV, "Navigation", IMP_LOW, "Next-turn card while the phone navigates · navigation stopped"),
         Channel(NAV_ALERT, "Navigation alerts", IMP_DEFAULT, "Turn, off route or turnaround when the voice can't speak over your book"),
-        Channel(RECOVERY, "Recovery & daily checks", IMP_LOW, "Morning check · steps week at risk · food check"),
+        Channel(RECOVERY, "Recovery & daily checks", IMP_LOW, "Morning check · last night · steps week at risk · food check"),
         Channel(CHANGES, "Changes & data fixes", IMP_LOW, "Numbers differ · notices of the app's own changes (Undo)"),
         Channel(REPORTS, "Reports & insights", IMP_LOW, "Long-run report · eFTP high · Stryd CP · weekly streak · wins · your report · mechanics report · last week's food · backup reminders"),
         Channel(MOTIVATION, "Motivation", IMP_LOW, "Why it matters · lift progress · missed-day recovery · usual gym time"),
@@ -104,6 +104,7 @@ object NotifyChannels {
         141 -> WATTSON_END                        // run ended with Undo ([WattsonService.END_NOTE_ID]) and watch prompts ([WattsonWatchPrompt.ID])
         140 -> WATTSON_LIVE                       // [WattsonService.NOTE_ID]
         // Recovery & daily checks
+        LastNight.ID -> RECOVERY                  // last night outside your usual range
         1 -> RECOVERY                             // morning check
         116 -> RECOVERY                           // 10k steps week at risk
         121 -> RECOVERY                           // food check
@@ -163,7 +164,7 @@ object NotifyChannels {
     }
 
     /** Every notification id the app posts today (see [channelOrNull]). */
-    val KNOWN_IDS: List<Int> = listOf(1, 2, 3, 4, 5, 6, 7, 8, 20, 21, 22, 23, 24, 25, 40, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69,
+    val KNOWN_IDS: List<Int> = listOf(LastNight.ID, 1, 2, 3, 4, 5, 6, 7, 8, 20, 21, 22, 23, 24, 25, 40, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69,
         70, 71, 72, 73, 74, 75, 76, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129,
         130, 131, 140, 141, 150, 160, 161, 177, 178, 191, 192, 193, 194, 195, XFactorNotify.ID, RaceNotify.TAPER_ID, RaceNotify.PRICE_ID, PriceWatch.ID, DeviceNotify.ID, DeviceNotify.STRAP_ID, NoticeOrder.NOW_ID, NoticeOrder.LATER_ID, NoticeOrder.ASK_ID, GoalNotify.SUBT_ID, GoalNotify.TEST_ID, GoalNotify.MONTH_ID, 0x4E41, 0x4E44, 0x4E45, 0x4E51)
 

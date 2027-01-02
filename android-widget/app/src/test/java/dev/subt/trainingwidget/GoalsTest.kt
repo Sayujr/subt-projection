@@ -139,7 +139,8 @@ class GoalsTest {
     @Test fun orderDropAndSwap() {
         assertEquals(Goals.MAIN, Goals.parse(null)); assertEquals(Goals.MAIN, Goals.parse("nonsense"))
         assertEquals(listOf(G.FOOD, G.LOAD), Goals.parse("FOOD,LOAD,FOOD"))
-        val seven = Goals.drop(Goals.MAIN, G.GYM, G.LOAD); assertEquals(Goals.MAIN + G.GYM, seven)
+        assertEquals("a set saved before Move gets it after Steps", Goals.MAIN, Goals.withMove(Goals.MAIN - G.MOVE)); assertEquals(listOf(G.LOAD, G.MOVE), Goals.withMove(listOf(G.LOAD)))
+        val six = Goals.MAIN - G.MOVE; val seven = Goals.drop(six, G.GYM, G.LOAD); assertEquals(six + G.GYM, seven)
         val eight = Goals.drop(seven, G.LONG, null)
         assertEquals("full: takes the place of the ring under the finger", G.RACE, Goals.drop(eight, G.RACE, G.STEPS)[1])
         assertEquals(8, Goals.drop(eight, G.RACE, null).size); assertEquals(eight, Goals.drop(eight, G.GYM, G.LOAD))

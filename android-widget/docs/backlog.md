@@ -12,7 +12,8 @@ Ideas asked 2 Jan:
 - Alert slot, one message at a time, "+1" only when the waiting one is about something else. Order: leave by / charge before a run; run window and gym closing (first to run out); bed by (big nights only, 30 min before); walk soon, weigh in, close the day; hours to go (evening, only while 12 is possible); today's run or gym. The phone sends the day's messages ahead with their times; the watch hides the run ones once a run is recorded.
 - Glance: second line shows the message only in its last hour, else the first goal as now. Watch app: opens on Today, then the week pages. No Move ring on the watch.
 - Fair days: flight hours and the day before a race are not judged, no walk nudges the day before a race.
-- Build started 2 Jan, all in one build.
+- Built 2 Jan in one build (Move ring, hours and sitting card, fair days, sleep week and widget, last night, awards, watch face, Goals watch app, glance). To confirm on the watch: whether the face gets phone messages; if not, through the Goals watch app (Complications), after showing it first.
+- Later: does moving help (Habits page); Move and bedtime in the monthly report.
 - Sleep source picked: Garmin, then Sleep as Android for missing nights.
 - Sleep: any app that writes sleep to Health Connect can be read (Garmin, Sleep as Android); phases to be checked on the phone. Pick one source a night, never add two.
 - To test on the watch: whether a face gets phone messages in the background. A face can't vibrate (Garmin forum).

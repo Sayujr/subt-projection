@@ -579,6 +579,9 @@ class ScreensTest {
         widget("workouts_4x1", 350, 90) { WidgetRenderer.buildWorkouts(ctx, 5) }
         widget("week_4x2", 350, 180) { ExtraWidgets.buildWeek(ctx, 350, 180) }
         widget("race_2x2", 170, 180) { ExtraWidgets.buildRace(ctx, 170, 180) }
+        SleepNights.add(ctx, (0L..6L).associate { k -> val a = 320 + (k * 23 % 60).toInt(); Fixture.today.minusDays(k) to SleepNights.Night(a, a + 440, listOf(SleepNights.Part(a, a + 80, SleepNights.Stage.DEEP), SleepNights.Part(a + 80, a + 300, SleepNights.Stage.LIGHT), SleepNights.Part(a + 300, a + 430, SleepNights.Stage.REM), SleepNights.Part(a + 430, a + 440, SleepNights.Stage.AWAKE))) }, Fixture.today)
+        GoalsStore.setBedGoal(ctx, 285)
+        widget("sleep_week_4x2", 350, 180) { ExtraWidgets.buildSleepWeek(ctx, 350, 180, today = Fixture.today) }
         widget("recovery_4x2", 350, 180) { ExtraWidgets.buildRecovery(ctx, 6, 350, 180) }
         widget("subt_2x2", 170, 180) { ExtraWidgets.buildSubt(ctx, 170, 180) }
         widget("runwindows_4x2", 350, 180) { RwWidgets.build(ctx, 350, 180) }

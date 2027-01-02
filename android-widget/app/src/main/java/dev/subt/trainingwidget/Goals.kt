@@ -20,10 +20,11 @@ import kotlin.math.roundToInt
 object Goals {
     enum class View(val label: String) { DAY("Day"), WEEK("Week"), MONTH("Month") }
 
-    /** Every goal: name, icon and the two ends of its ring's colour. The first six are the big ring's own; the rest start under More goals. */
+    /** Every goal: name, icon and the two ends of its ring's colour. The first seven are the big ring's own; the rest start under More goals. */
     enum class G(val label: String, val icon: String, val a: Int, val b: Int) {
         LOAD("Load", "⚡", 0xFFE10014.toInt(), 0xFFFF3287.toInt()),
         STEPS("Steps", "👟", 0xFF00BAE1.toInt(), 0xFF00FAD0.toInt()),
+        MOVE("Move", "🚶", 0xFFB9C3D6.toInt(), 0xFFFFFFFF.toInt()),
         SUBT("SubT", "⏱️", 0xFFFF4B00.toInt(), 0xFFFFA100.toInt()),
         SLEEP("Sleep", "🌙", 0xFF5A1EFF.toInt(), 0xFFA95CFF.toInt()),
         FOOD("Food", "🍎", 0xFF37DC00.toInt(), 0xFFB7FF00.toInt()),
@@ -43,7 +44,7 @@ object Goals {
         ALL("Weeks all closed", "🏆", 0xFF7E8AA3.toInt(), 0xFFFFFFFF.toInt()),
     }
 
-    val MAIN = listOf(G.LOAD, G.STEPS, G.SUBT, G.SLEEP, G.FOOD, G.WEIGHT)
+    val MAIN = listOf(G.LOAD, G.STEPS, G.MOVE, G.SUBT, G.SLEEP, G.FOOD, G.WEIGHT)
     const val MAX_RINGS = 8
 
     enum class Tone { GOOD, WARN, OVER, BAD, DIM }
@@ -169,6 +170,8 @@ object Goals {
         val beds: Map<LocalDate, Int> = emptyMap(), val bedGoal: Int? = null,
         val easyGoal: Int? = null, val cadence: Map<LocalDate, Double> = emptyMap(),
         val order: List<G> = MAIN,
+        /** Hours with a walk, per day; [nowMin]: the minute of today. */
+        val moves: Map<LocalDate, Moves.Day> = emptyMap(), val nowMin: Int? = null,
     )
 
     data class RaceInfo(val name: String, val date: LocalDate, val fitness: Double?, val projected: Double?)
@@ -297,7 +300,7 @@ object Goals {
         fun big(v: View, d: LocalDate): List<Ring> = i.order.map { ring(it, v, d) }
 
         fun ring(g: G, v: View, d: LocalDate): Ring = when (g) {
-            G.LOAD -> load(v, d); G.STEPS -> steps(v, d); G.SUBT -> subt(v, d); G.SLEEP -> sleep(v, d); G.FOOD -> food(v, d); G.WEIGHT -> weight(v, d)
+            G.LOAD -> load(v, d); G.STEPS -> steps(v, d); G.MOVE -> move(v, d); G.SUBT -> subt(v, d); G.SLEEP -> sleep(v, d); G.FOOD -> food(v, d); G.WEIGHT -> weight(v, d)
             G.GYM -> gym(d); G.MUSCLES -> muscles(d); G.WORKOUTS -> workouts(v, d); G.STREAK -> streak(); G.RACE -> race(); G.WHOLE -> whole(View.MONTH, d, G.WHOLE)
             G.LONG -> longRun(d); G.WEIGHINS -> counted(G.WEIGHINS, d) { it in i.weight.weighIns }; G.CLOSED -> counted(G.CLOSED, d) { it in i.food }
             G.BED -> bed(d); G.EASY -> easy(d); G.CADENCE -> cadence(d); G.ALL -> allWeeks()
@@ -387,6 +390,35 @@ object Goals {
                 out += Ring("Without runs", "🚶", G.FOOD.a, G.FOOD.b, min(1.0, f), "avg ${kSteps(n.roundToInt())} / ${PlanCalc.kTarget(NonRunSteps.LINE)}", "Without runs ${kSteps(n.roundToInt())}", if (f >= 1) "✓" else "", if (f >= 1) Tone.GOOD else Tone.WARN)
             }
             return out
+        }
+
+        // ---- hours with a walk
+        fun nowOf(d: LocalDate): Int? = if (d == today) i.nowMin else null
+        private fun hours(d: LocalDate): Pair<Int, Int>? = i.moves[d]?.takeIf { !it.quiet && !d.isAfter(today) }?.let { it.count(nowOf(d)) to it.aim }
+        fun move(v: View, d: LocalDate): Ring {
+            val (a, b) = range(v, d)
+            if (v == View.DAY && i.moves[d]?.quiet == true) return ring(G.MOVE, 0.0, "day before a race", "Move", na = true)
+            val l = span(a, minOf(b, today)).mapNotNull { x -> hours(x)?.let { x to it } }
+            if (l.isEmpty()) return ring(G.MOVE, 0.0, "no steps read yet", "Move", na = true)
+            val open = today in a..b
+            if (v == View.DAY) {
+                val (n, aim) = l[0].second; val left = aim - n
+                return ring(G.MOVE, n / aim.toDouble(), "$n / $aim hours", "Move $n h", if (left <= 0) "✓" else if (open) "$left to go" else "", if (left <= 0) Tone.GOOD else if (open) Tone.DIM else Tone.WARN, big = "$n h")
+            }
+            // today joins once it lifts the average, as for steps
+            val past = l.filter { it.first != today }.ifEmpty { l }
+            fun f(x: List<Pair<LocalDate, Pair<Int, Int>>>) = x.sumOf { it.second.first } / x.sumOf { it.second.second }.toDouble()
+            val use = if (f(l) > f(past)) l else past
+            val t = use.map { it.second.first }.average().let { String.format(Locale.US, "%.1f", it).removeSuffix(".0") }; val aim = use.map { it.second.second }.average().roundToInt()
+            return ring(G.MOVE, f(use), "avg $t / $aim hours", "Move $t h", if (f(use) >= 1) "✓" else "", if (f(use) >= 1) Tone.GOOD else Tone.WARN, big = "$t h")
+        }
+        fun moveSub(v: View, d: LocalDate): List<Ring> {
+            val per = if (v == View.MONTH) View.MONTH else View.WEEK; val (a, b) = range(per, d); val day = if (v == View.DAY) d else if (today in a..b) today else b
+            val l = span(a, minOf(b, today)).mapNotNull { hours(it) }; val n = l.count { it.first >= it.second }
+            return listOf(move(View.DAY, day).let { it.copy(label = if (day == today) "Today" else dm(day), icon = "☀️", word = if (it.na) "" else "${if (day == today) "Today" else "Day"} ${it.big}") },
+                move(per, d).let { it.copy(label = if (per == View.MONTH) "Month average" else "Week average", icon = "📅", word = if (it.na) "" else "Average ${it.big}", a = G.SLEEP.a, b = G.SLEEP.b) },
+                if (l.isEmpty()) Ring("Days reached", "✅", GREEN.first, GREEN.second, 0.0, "no days yet", na = true)
+                else Ring("Days reached", "✅", GREEN.first, GREEN.second, n / l.size.toDouble(), "$n of ${l.size}", "$n of ${l.size} days", if (n == l.size) "✓" else "", if (n == l.size) Tone.GOOD else Tone.DIM))
         }
 
         // ---- SubT, easy, LT1
@@ -634,13 +666,13 @@ object Goals {
         }
 
         fun sub(g: G, v: View, d: LocalDate): List<Ring> = when (g) {
-            G.LOAD -> loadSub(v, d); G.STEPS -> stepsSub(v, d); G.SUBT -> subtSub(v, d); G.SLEEP -> sleepSub(v, d); G.FOOD -> foodSub(v, d)
+            G.LOAD -> loadSub(v, d); G.STEPS -> stepsSub(v, d); G.MOVE -> moveSub(v, d); G.SUBT -> subtSub(v, d); G.SLEEP -> sleepSub(v, d); G.FOOD -> foodSub(v, d)
             G.WEIGHT, G.WHOLE -> weightSub(v, d); G.GYM, G.MUSCLES -> gymSub(d); G.LONG -> longSub(d); else -> emptyList()
         }
     }
 
     /** Goals that make sense for one single day (the week's and the month's small rings). */
-    val DAILY = setOf(G.LOAD, G.STEPS, G.SUBT, G.SLEEP, G.FOOD, G.WEIGHT, G.WORKOUTS)
+    val DAILY = setOf(G.LOAD, G.STEPS, G.MOVE, G.SUBT, G.SLEEP, G.FOOD, G.WEIGHT, G.WORKOUTS)
 
     fun closedCount(l: List<Ring>): Pair<Int, Int> = l.count { it.closed } to l.size
     /** Every ring that can be judged is closed (a rest day doesn't hold the others back), and at least one is. */
@@ -663,6 +695,8 @@ object Goals {
 
     fun parse(s: String?): List<G> = if (s == null) MAIN else s.split(',').mapNotNull { k -> G.entries.firstOrNull { it.name == k.trim() } }.distinct().take(MAX_RINGS).ifEmpty { MAIN }
     fun text(l: List<G>): String = l.joinToString(",") { it.name }
+    /** An order saved before there was a Move ring: it joins right after Steps, when there is room. */
+    fun withMove(l: List<G>): List<G> = if (G.MOVE in l || l.size >= MAX_RINGS) l else (l.indexOf(G.STEPS).takeIf { it >= 0 } ?: (l.size - 1)).let { k -> l.take(k + 1) + G.MOVE + l.drop(k + 1) }
     /** [g] joins as the innermost ring; with all places taken it swaps with [under] (the innermost when none is under the finger). */
     fun drop(l: List<G>, g: G, under: G?): List<G> = when {
         g in l -> l

@@ -92,6 +92,11 @@ class RaceWidgetProvider : BaseWidgetProvider() {
 }
 
 /** HRV, resting HR and sleep trends. */
+/** The last seven nights on the clock. */
+class SleepWeekWidgetProvider : BaseWidgetProvider() {
+    override fun render(ctx: Context, mgr: AppWidgetManager, id: Int) = ExtraWidgets.renderSleepWeek(ctx, mgr, id)
+}
+
 class RecoveryWidgetProvider : BaseWidgetProvider() {
     override fun render(ctx: Context, mgr: AppWidgetManager, id: Int) = ExtraWidgets.renderRecovery(ctx, mgr, id)
 }

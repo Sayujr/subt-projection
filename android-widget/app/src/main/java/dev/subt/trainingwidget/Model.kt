@@ -60,6 +60,8 @@ data class Day(
     val icuForm: Double? = null,
     /** intervals.icu wellness `carbohydrates` (g); null when empty. */
     val carbs: Double? = null,
+    /** intervals.icu wellness `respiration`: breaths a minute while asleep; null when empty. */
+    val breath: Double? = null,
 ) {
     /** Fetched Form when intervals.icu has supplied it for the day, else from the wellness Fitness / Fatigue. */
     val form: Double get() = if (icuFit != null && icuFat != null && icuForm != null) FormCalc.shown(icuFit, icuFat, icuForm) else FormCalc.of(ctl, atl)
@@ -201,7 +203,7 @@ data class Snapshot(
                 put(
                     JSONObject().put("d", it.date).put("c", it.ctl).put("a", it.atl)
                         .putOpt("h", it.hrv).putOpt("r", it.rhr).putOpt("s", it.sleepSecs).putOpt("l", it.load)
-                        .putOpt("rr", it.rampRate).putOpt("ef", it.runEftp).putOpt("cb", it.carbs)
+                        .putOpt("rr", it.rampRate).putOpt("ef", it.runEftp).putOpt("cb", it.carbs).putOpt("br", it.breath)
                 )
             }
         })
@@ -287,7 +289,7 @@ data class Snapshot(
                     Day(
                         x.getString("d"), x.getDouble("c"), x.getDouble("a"),
                         x.optNullableDouble("h"), x.optNullableDouble("r"), x.optNullableDouble("s"),
-                        x.optNullableDouble("l"), x.optNullableDouble("rr"), x.optNullableDouble("ef"), carbs = x.optNullableDouble("cb"),
+                        x.optNullableDouble("l"), x.optNullableDouble("rr"), x.optNullableDouble("ef"), carbs = x.optNullableDouble("cb"), breath = x.optNullableDouble("br"),
                     )
                 },
                 workouts = parseWorkouts(o.getJSONArray("workouts")),

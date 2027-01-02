@@ -336,6 +336,18 @@
         </receiver>
 
         <receiver
+            android:name=".SleepWeekWidgetProvider"
+            android:exported="true"
+            android:label="@string/sleep_week_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/sleep_week_widget_info" />
+        </receiver>
+
+        <receiver
             android:name=".SubtWidgetProvider"
             android:exported="true"
             android:label="@string/subt_widget_label">

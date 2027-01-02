@@ -55,6 +55,15 @@ class GoalsScreensTest {
         GoalsData.saveDays(ctx, days); GoalsData.saveZones(ctx, zones); StepsStore.save(ctx, steps)
         Prefs.saveLoadIndex(ctx, (1L..52L).associate { mon.minusWeeks(it).toString() to (if (it in 3..7) 410 else 300) }, emptyMap())
         weight(-0.05)
+        // invented days: hours with a walk, nights with stages (one from Sleep as Android)
+        MoveStore.add(ctx, (0L..13L).associate { k -> today.minusDays(k) to WalkSplit.Timeline((7..21).filter { h -> (h * 7 + k) % 4 != 0L }.map { h -> WalkSplit.Piece(h * 3600 + 600, h * 3600 + 1000, 180.0 + h * 40) }, "x") }, today)
+        SleepNights.add(ctx, (0L..6L).associate { k -> today.minusDays(k) to night(330 + (k * 17 % 50).toInt(), if (k == 3L) SleepNights.SLEEP_AS else SleepNights.GARMIN) }, today)
+        GoalsStore.setBedGoal(ctx, 285)
+    }
+    private fun night(a: Int, src: String): SleepNights.Night {
+        val S = SleepNights.Stage.entries; var t = a; val p = ArrayList<SleepNights.Part>()
+        for ((s, m) in listOf(1 to 20, 0 to 60, 1 to 50, 2 to 20, 1 to 60, 0 to 30, 1 to 50, 2 to 40, 3 to 8, 1 to 60, 2 to 50)) { p += SleepNights.Part(t, t + m, S[s]); t += m }
+        return SleepNights.Night(a, t, p, src)
     }
 
     /** Closed days up to yesterday: a trend moving [perDay] kg a day from 80, to 75 kg. */
@@ -98,16 +107,16 @@ class GoalsScreensTest {
         assertTrue("More goals are all there", listOf("🏋️ Gym", "🏆 Weeks all closed", "👣 Cadence").all { it in t })
         save("goals_week", a)
         val rings = all(root, GoalRingsView::class.java).single()
-        assertEquals(6, rings.rings.size)
+        assertEquals(7, rings.rings.size)
         assertEquals("the outermost ring is load", 0, rings.ringAt(rings.width / 2f, 14f))
-        assertEquals("the middle is the innermost one", 5, rings.ringAt(rings.width / 2f, rings.height / 2f))
-        rings.onTap!!(2); settle()
+        assertEquals("the middle is the innermost one", 6, rings.ringAt(rings.width / 2f, rings.height / 2f))
+        rings.onTap!!(3); settle()
         t = texts(root); assertTrue("$t", "Easy" in t && "LT1" in t && "‹ All" in t)
         byText(root, "Details ⌄")!!.performClick(); settle()
         assertTrue(texts(root).any { it.startsWith("Best five weeks") })
         save("goals_subt", a)
         byText(root, "‹ All")!!.performClick(); settle()
-        for ((i, n) in listOf(0 to "load", 1 to "steps", 3 to "sleep", 4 to "food", 5 to "weight")) {
+        for ((i, n) in listOf(0 to "load", 1 to "steps", 2 to "move", 4 to "sleep", 5 to "food", 6 to "weight")) {
             all(root, GoalRingsView::class.java).single().onTap!!(i); settle(); save("goals_$n", a); byText(root, "‹ All")!!.performClick(); settle()
         }
     }
@@ -115,9 +124,10 @@ class GoalsScreensTest {
     @Test fun dayMonthAndTheKey() {
         weight(0.05)   // going up: the thin strip
         val a = page().get(); val root = a.window.decorView
-        assertNotNull(all(root, GoalRingsView::class.java).single().rings[5].dots ?: 0.0)
+        assertNotNull(all(root, GoalRingsView::class.java).single().rings[6].dots ?: 0.0)
         save("goals_week_up", a)
         byText(root, "Day")!!.performClick(); settle(); byDesc(root, "Earlier")!!.performClick(); settle(); save("goals_day", a)
+        assertTrue("${texts(root)}", texts(root).any { it.equals("Minutes sat in a row", true) })
         byText(root, "Month")!!.performClick(); settle()
         assertTrue("Whole goal" in texts(root)); assertTrue(texts(root).any { it.equals("Calendar", true) })
         byDesc(root, "What the rings and colours mean")!!.performClick(); settle()

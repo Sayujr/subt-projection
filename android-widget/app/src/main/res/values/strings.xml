@@ -12,6 +12,8 @@
     <string name="week_widget_description">Load per day this week: done, still planned and missed, vs last week</string>
     <string name="race_widget_label">Training Today · Race countdown</string>
     <string name="race_widget_description">Days to your next race with projected race-day Fitness and Form</string>
+    <string name="sleep_week_widget_label">Training Today · Sleep week</string>
+    <string name="sleep_week_widget_description">Your last seven nights on the clock, with deep, light and REM sleep</string>
     <string name="recovery_widget_label">Training Today · Recovery</string>
     <string name="recovery_widget_description">HRV, resting heart rate and sleep trends</string>
     <string name="subt_widget_label">Training Today · SubT pace</string>

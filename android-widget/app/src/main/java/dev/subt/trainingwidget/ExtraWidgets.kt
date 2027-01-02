@@ -44,6 +44,7 @@ object ExtraWidgets {
         ids(WeekWidgetProvider::class.java).forEach { renderWeek(ctx, mgr, it) }
         ids(RaceWidgetProvider::class.java).forEach { renderRace(ctx, mgr, it) }
         ids(RecoveryWidgetProvider::class.java).forEach { renderRecovery(ctx, mgr, it) }
+        ids(SleepWeekWidgetProvider::class.java).forEach { renderSleepWeek(ctx, mgr, it) }
         ids(SubtWidgetProvider::class.java).forEach { renderSubt(ctx, mgr, it) }
     }
 
@@ -257,6 +258,25 @@ object ExtraWidgets {
 
 
     // ---------------------------------------------------------------- Recovery
+
+    /** The last seven nights from Health Connect, one bar each on the clock. */
+    fun buildSleepWeek(ctx: Context, wDp: Int, hDp: Int, inApp: Boolean = false, today: java.time.LocalDate = java.time.LocalDate.now()): RemoteViews {
+        val s = R0.State(ctx); val v = RemoteViews(ctx.packageName, R.layout.widget_sleep_week); val days = Goals.span(today.minusDays(6), today); val all = SleepNights.load(ctx); val l = days.mapNotNull { all[it] }
+        header(ctx, v, s, "SLEEP WEEK", SleepWeekWidgetProvider::class.java, "https://intervals.icu/", "RECOVERY", inApp)
+        if (!inApp && s.creds != null) v.setOnClickPendingIntent(R.id.root, android.app.PendingIntent.getActivity(ctx, 4160, android.content.Intent(ctx, GoalsActivity::class.java).putExtra(GoalsActivity.EXTRA_SUB, Goals.G.SLEEP.name).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE))
+        val u = SleepNights.usual(l)
+        if (u == null) { v.setTextViewText(R.id.sleep_line, "No nights in Health Connect yet. Garmin Connect or Sleep as Android can write them there."); v.setViewVisibility(R.id.sleep_art, View.GONE); return v }
+        val goal = GoalsStore.bedGoal(ctx); val d = ctx.resources.displayMetrics.density
+        v.setTextViewText(R.id.sleep_line, SleepNights.clock(u) + " " + SleepNights.against(u, goal))
+        val w = px(ctx, (wDp - 24).coerceAtLeast(80)); val h = px(ctx, (hDp - 24 - 46).coerceAtLeast(50))
+        val b = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        SleepNights.Art(days, all, goal).draw(android.graphics.Canvas(b), w.toFloat(), h.toFloat(), d)
+        v.setImageViewBitmap(R.id.sleep_art, b); v.setViewVisibility(R.id.sleep_art, View.VISIBLE)
+        v.setContentDescription(R.id.sleep_art, days.joinToString(". ") { SleepNights.words(it, all[it]) })
+        return v
+    }
+    fun renderSleepWeek(ctx: Context, mgr: AppWidgetManager, id: Int) { val (w, h) = R0.sizeDp(mgr, id, 300, 150); mgr.updateAppWidget(id, buildSleepWeek(ctx, w, h)) }
 
     fun buildRecovery(ctx: Context, id: Int, wDp: Int, hDp: Int, inApp: Boolean = false): RemoteViews {
         val s = R0.State(ctx)

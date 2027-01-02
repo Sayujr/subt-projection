@@ -102,8 +102,10 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         runCatching { WidgetNudge.run(ctx) }.onFailure { DebugLog.error("widget reminder failed", it) }
         runCatching { PriceWatch.run(ctx) }.onFailure { DebugLog.error("race price watch failed", it) }
         runCatching { DeviceNotify.run(ctx) }.onFailure { DebugLog.error("battery notice failed", it) }
+        runCatching { LastNight.run(ctx) }.onFailure { DebugLog.error("last night notice failed", it) }
         runCatching { IcuUndo.notifyChanges(ctx) }
         runCatching { NoticeOrder.sweep(ctx) }.onFailure { DebugLog.error("notices not tidied", it) }
+        runCatching { Awards.update(ctx) }.onFailure { DebugLog.error("awards not worked out", it) }
         runCatching { WatchGoals.sendIfChanged(ctx) }.onFailure { DebugLog.error("goals to the watch failed", it) }
         Result.success()
     }
@@ -111,6 +113,7 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
     /** Health Connect's steps (read only, only when allowed): the walk from steps uses the lower number, and Check Steps compares them. */
     private fun healthConnect(ctx: Context, force: Boolean) {
         runCatching { if (StepsCheckRun.status(ctx) != HcStepsSource.Status.UNAVAILABLE || force) StepsCheckRun.refreshIfStale(ctx, 10 * 60_000L) }
+        GoalsData.nightsIfDue(ctx)
     }
 
     /**

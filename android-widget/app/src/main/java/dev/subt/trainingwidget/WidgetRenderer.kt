@@ -57,6 +57,7 @@ object WidgetRenderer {
         WeekWidgetProvider::class.java,
         RaceWidgetProvider::class.java,
         RecoveryWidgetProvider::class.java,
+        SleepWeekWidgetProvider::class.java,
         SubtWidgetProvider::class.java,
         RunWindowsWidgetProvider::class.java,
         WattsonWidget::class.java,

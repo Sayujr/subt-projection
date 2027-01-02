@@ -31,6 +31,8 @@ import kotlin.math.roundToInt
 class GoalsActivity : Activity() {
     companion object {
         fun open(ctx: Context) = ctx.startActivity(Intent(ctx, GoalsActivity::class.java).apply { if (ctx !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+        /** Opens with the rings inside one goal (its [G] name). */
+        const val EXTRA_SUB = "goal_sub"
         fun tone(t: Goals.Tone) = when (t) {
             Goals.Tone.GOOD -> GymColors.GOOD; Goals.Tone.WARN -> GymColors.WARN; Goals.Tone.OVER -> 0xFFB58CFF.toInt(); Goals.Tone.BAD -> GymColors.BAD; Goals.Tone.DIM -> GymColors.DIM
         }
@@ -54,6 +56,7 @@ class GoalsActivity : Activity() {
         super.onCreate(savedInstanceState)
         ui = GymUi(this)
         view = GoalsStore.view(this)
+        if (savedInstanceState == null) sub = intent?.getStringExtra(EXTRA_SUB)?.let { n -> G.entries.firstOrNull { it.name == n } }
         savedInstanceState?.let { b ->
             b.getString("date")?.let { date = LocalDate.parse(it) }
             sub = b.getString("sub")?.let { n -> G.entries.firstOrNull { it.name == n } }
@@ -149,7 +152,7 @@ class GoalsActivity : Activity() {
         val c = calc
         if (c == null) { ui.text(col, "Working your goals out…", 14f, GymColors.DIM, top = 20); return }
         val s = sub
-        if (s != null) { subCard(c, s) } else { bigCard(c); if (view == Goals.View.WEEK) weekCard(c); if (view == Goals.View.MONTH) monthCard(c); moreCard(c) }
+        if (s != null) { subCard(c, s); if (s == G.MOVE) moveCard(c); if (s == G.SLEEP) sleepCard(c) } else { bigCard(c); if (view == Goals.View.DAY) moveCard(c); if (view == Goals.View.WEEK) weekCard(c); if (view == Goals.View.MONTH) monthCard(c); moreCard(c) }
         keyCard()
         if (s == null) ui.text(ui.card(col), "Races ›", 14.5f, GymColors.TEXT).setOnClickListener { RacesActivity.open(this) }
     }
@@ -196,7 +199,7 @@ class GoalsActivity : Activity() {
         }
     }
 
-    private fun hasSub(g: G) = g in setOf(G.LOAD, G.STEPS, G.SUBT, G.SLEEP, G.FOOD, G.WEIGHT, G.WHOLE, G.GYM, G.MUSCLES, G.LONG)
+    private fun hasSub(g: G) = g in setOf(G.LOAD, G.STEPS, G.MOVE, G.SUBT, G.SLEEP, G.FOOD, G.WEIGHT, G.WHOLE, G.GYM, G.MUSCLES, G.LONG)
     private fun tap(g: G) { if (hasSub(g)) { sub = g; render(); (col.parent as? ScrollView)?.scrollTo(0, 0) } else when (g) { G.EASY -> askEasy(); G.BED -> askBed(); else -> page(g) } }
 
     private fun bigCard(c: Goals.Calc) {
@@ -303,6 +306,48 @@ class GoalsActivity : Activity() {
         card.addView(v, lp())
         ui.text(card, listOfNotNull(c.timeGone()?.let { "$it % of the goal's time has gone" }, w.lastWeighIn?.takeIf { it.isBefore(LocalDate.now()) }?.let { "no weigh-in since ${Goals.dm(it)}" }).joinToString(" · "), 13f, GymColors.TEXT, top = 6)
         ui.text(card, "Cadence's weight trend. Gold is closer to the goal, red further away, striped a best guess without a weigh-in.", 12.5f, GymColors.DIM, top = 4)
+    }
+
+    /** The day's hours with a walk and the minutes sat in a row; on a week or month: its last day. */
+    private fun moveCard(c: Goals.Calc) {
+        val today = LocalDate.now(); val (a, b) = Goals.range(view, date); val day = if (today in a..b) today else b
+        val m = c.i.moves[day]; val card = ui.card(col); val now = c.nowOf(day)
+        ui.label(card, "Hours with a walk", right = if (view == Goals.View.DAY) null else Goals.dm(day))
+        if (m == null) { ui.text(card, "No steps read for this day. They come from Health Connect, which keeps the detail of the last days only.", 13f, GymColors.DIM, top = 6); return }
+        fun lead(n: String, t: String) = tv(SpannableStringBuilder(n + "  " + t).apply {
+            setSpan(android.text.style.RelativeSizeSpan(1.7f), 0, n.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); setSpan(ForegroundColorSpan(GymColors.TEXT), 0, n.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, n.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }, 13.5f, 0xFFC4CBD7.toInt()).apply { setPadding(0, ui.dp(4), 0, ui.dp(6)) }
+        card.addView(lead("${m.count(now)}", "of ${Moves.HOURS} waking hours" + if (m.quiet) "" else ", aim ${m.aim}"))
+        val say = tv(Moves.line(m, now), 12.5f, GymColors.DIM).apply { setPadding(0, ui.dp(4), 0, 0) }
+        card.addView(MoveHoursView(this, m, now).apply { onPick = { say.text = words(it) } }, lp()); card.addView(say)
+        card.addView(View(this), lp(h = ui.dp(14)))
+        ui.label(card, "Minutes sat in a row")
+        val n = m.long(now)
+        card.addView(lead("$n", if (n == 1) "long sit, an hour or more" else "long sits, an hour or more"))
+        val say2 = tv("Each triangle grows while you sit and drops when you walk. Red: over an hour.", 12.5f, GymColors.DIM).apply { setPadding(0, ui.dp(4), 0, 0) }
+        card.addView(SitView(this, m, now).apply { onPick = { say2.text = words(it) } }, lp()); card.addView(say2)
+        card.addView(View(this), lp(h = ui.dp(14)))
+        ui.label(card, "Long sits, 7 days")
+        val l = (13L downTo 0L).map { k -> day.minusDays(k).let { x -> x to c.i.moves[x]?.long(c.nowOf(x)) } }
+        val say3 = tv(Moves.compare(l.map { it.second }) ?: "", 12.5f, GymColors.DIM).apply { setPadding(0, ui.dp(4), 0, 0) }
+        card.addView(LongSitsView(this, l.takeLast(7)).apply { onPick = { i -> l.takeLast(7)[i].let { (x, k) -> say3.text = "${Goals.dm(x)}: " + if (k == null) "not read" else if (k == 1) "1 long sit" else "$k long sits" } } }, lp()); card.addView(say3)
+    }
+
+    /** The nights of the week, each on the clock. */
+    private fun sleepCard(c: Goals.Calc) {
+        val end = minOf(Goals.range(view, date).second, LocalDate.now()); val days = Goals.span(end.minusDays(6), end); val all = SleepNights.load(this); val l = days.mapNotNull { all[it] }
+        val card = ui.card(col); ui.label(card, "Sleep week", right = "${Goals.dm(days.first())} – ${Goals.dm(end)}")
+        val u = SleepNights.usual(l)
+        if (u == null) { ui.text(card, "No nights read from Health Connect for these days. Garmin Connect and Sleep as Android can both write them there.", 13f, GymColors.DIM, top = 6); return }
+        val t = SleepNights.clock(u)
+        card.addView(tv(SpannableStringBuilder(t + "  " + SleepNights.against(u, c.i.bedGoal)).apply { setSpan(android.text.style.RelativeSizeSpan(1.7f), 0, t.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(ForegroundColorSpan(GymColors.TEXT), 0, t.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, t.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }, 13.5f, 0xFFC4CBD7.toInt()).apply { setPadding(0, ui.dp(4), 0, ui.dp(6)) })
+        val say = tv("Tap a night to read it", 12.5f, GymColors.DIM).apply { setPadding(0, ui.dp(6), 0, 0) }
+        card.addView(SleepWeekView(this, SleepNights.Art(days, all, c.i.bedGoal)).apply { onPick = { say.text = SleepNights.words(days[it], all[days[it]]) } }, lp())
+        val p = SleepNights.Stage.entries.flatMap { listOf("■ " to it.color, it.label + "   " to GymColors.DIM) } + if (c.i.bedGoal != null) listOf("╌ " to 0xFF5CF09A.toInt(), "Asleep by" to GymColors.DIM) else emptyList()
+        card.addView(tv(spans(*p.toTypedArray()), 12f).apply { setPadding(0, ui.dp(4), 0, 0) }); card.addView(say)
+        if (l.any { it.source == SleepNights.SLEEP_AS }) ui.text(card, "SaA: Garmin had no sleep that night, so it is Sleep as Android's.", 12f, GymColors.FAINT, top = 4)
+        if (c.i.bedGoal == null) actionRow(card, "No bedtime set", "Set one ›") { askBed() }
     }
 
     // ---------------------------------------------------------------- week and month
@@ -446,7 +491,7 @@ class GoalsActivity : Activity() {
     private fun main(tab: String, scroll: String? = null) = startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, tab).apply { scroll?.let { putExtra(MainActivity.EXTRA_SCROLL, it) } }.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
     private fun page(g: G) {
         when (g) {
-            G.LOAD, G.WORKOUTS, G.LONG -> main("WEEK"); G.STEPS -> main("STREAKS", MainActivity.SCROLL_STEPS); G.SUBT -> main("SUBT"); G.SLEEP, G.BED -> main("RECOVERY")
+            G.LOAD, G.WORKOUTS, G.LONG -> main("WEEK"); G.STEPS, G.MOVE -> main("STREAKS", MainActivity.SCROLL_STEPS); G.SUBT -> main("SUBT"); G.SLEEP, G.BED -> main("RECOVERY")
             G.FOOD, G.WEIGHT, G.WHOLE, G.WEIGHINS, G.CLOSED -> FoodActivity.open(this); G.GYM, G.MUSCLES -> GymActivity.open(this); G.STREAK -> main("STREAKS"); G.RACE -> main("RACE")
             G.CADENCE -> CadenceActivity.open(this, null); G.EASY -> ZonesCalendarActivity.open(this, false); G.ALL -> go(Goals.View.WEEK, Goals.monday(LocalDate.now()).minusDays(1))
         }

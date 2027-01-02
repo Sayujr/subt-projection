@@ -1,3 +1,10 @@
+- Move ring in Goals, white, third from the outside: hours of the day with a walk of 100 steps or more, goal 12 of your 16 waking hours. A run, a ride or a gym session counts. Take it off or move it with Edit.
+- Goals, Day: your hours with a walk, the minutes you sat in a row (red over an hour) and long sits of the last 7 days. Tap any bar to read it.
+- Fair days: hours in the air and the day before a race aren't judged.
+- Goals, Sleep: your week night by night, with deep, light, REM and awake, against the time you want to be asleep by. Garmin's nights first; Sleep as Android fills in missing ones. Also a new home-screen widget.
+- Recovery: last night's resting HR, HRV, sleep and breathing against your usual range. One morning notice when two or more are off (Settings, Notifications).
+- Streaks: six awards, from a full week of rings to SubT at sub-3 pace.
+- Garmin: a new watch face with today's rings, hours with a walk, sitting time and one line for what matters next. The Goals watch app opens on today, then the week, and its glance shows a message in the last hour before it matters. Both are installed by USB.
 - Goal page (SubT tab, first chip): your likely sub-3 month, and for SubT pace, CP and 5K how fast you improve against how fast you need to. Two goal dates, both changed by tap. Also the CP path, your weekly work and what sub-3 equals in a 5K and half.
 - Towards sub-3: a card on each SubT run. Ahead of or behind the line for both dates, and pace, power as a share of that day's CP and heart rate against the 4 weeks before.
 - Three new notifications: after each SubT run (inside "Run done" when that goes out), after a 5K test or race, and a monthly check. Each has its own switch in Settings, Notifications.

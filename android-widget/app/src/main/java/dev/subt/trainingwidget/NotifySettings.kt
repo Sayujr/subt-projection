@@ -93,6 +93,8 @@ object NotifySettings {
         Cat("reminder", "Workout not done yet", "Only if today's session isn't done by then", false, 16 * 60, group = G_OTHER, example = "Workout waiting: Easy 60"),
         Cat("recovery", "Recovery check", "Today's call with resting HR, HRV, sleep and Form. Waits up to 2 h for today's resting HR", true, 9 * 60, recovery = true, group = G_OTHER,
             example = "Go: Good to train\n• HRV above your normal"),
+        Cat("last_night", "Last night outside your usual", "In the morning, when two or more of resting HR, HRV, sleep and breathing are outside your usual range. One alone stays quiet", true, 8 * 60 + 20, recovery = true, group = G_OTHER,
+            example = "Last night: 2 of 4 outside your usual\nResting HR 57 (usual 49–53) · HRV 48 (usual 55–71)\nToday: Easy 60, load 40. Keep it easy."),
         Cat("rhr", "Resting HR spike", "Resting HR 5+ bpm above your normal", true, null, recovery = true, group = G_OTHER, example = "Resting HR is up 6 bpm"),
         Cat("deviations", "Numbers differ from intervals.icu", "When your entered numbers and intervals.icu disagree", true, null, group = G_OTHER, example = "Your numbers differ from intervals.icu"),
         Cat("eftp", "New eFTP high", "intervals.icu estimates a new best", true, null, group = G_OTHER, example = "New eFTP high: 296 W"),
@@ -178,7 +180,7 @@ object NotifySettings {
 
     /** Which kind a notice is; null for live cards and answers to your taps. */
     fun kind(id: Int): String? = when (id) {
-        1 -> "recovery"; 2 -> "rhr"; 3 -> "eftp"; 4 -> "taper"; 5 -> "streak"; 6 -> "deviations"; 7 -> "reminder"; 8 -> "workout"
+        LastNight.ID -> "last_night"; 1 -> "recovery"; 2 -> "rhr"; 3 -> "eftp"; 4 -> "taper"; 5 -> "streak"; 6 -> "deviations"; 7 -> "reminder"; 8 -> "workout"
         20 -> "rw_tomorrow"; 21 -> "rw_shift"; 22 -> "swap_missed"; 23 -> "swap_risk"; 24 -> "rw_missed"; 25 -> "rw_left"; 40 -> "update"
         60 -> "gym_special"; 61 -> "gym_after"; 62, 65 -> "gym_closing"; 63 -> "gym_last"; 64 -> "mot_usual"; 66 -> "bike_drop"; 67 -> "gym_roll"; 69 -> "icu_changes"
         70 -> "load_wed"; 71 -> "load_gap"; 72 -> "load_trend"; 73 -> "load_outlook"; 75 -> "boost"
@@ -204,7 +206,7 @@ object NotifySettings {
     private val NEW_KEYS = setOf("load_wed", "load_gap", "load_trend", "load_outlook", "gym_after", "gym_closing", "gym_last", "gym_special", "gym_roll",
         "mot_streak", "mot_lift", "mot_why", "mot_wins", "mot_recap", "mot_missed", "mot_usual",
         "travel_plan", "travel_long", "travel_steps", "travel_home", "travel_upnext", "travel_clock", "steps_risk", "hikes_fri", "race_morning", "widget_nudge", "food_weigh", "food_close", "food_goal", "food_week",
-        "food_scale", "food_over", "food_good", "food_one")
+        "food_scale", "food_over", "food_good", "food_one", "last_night")
     /** Added later (default on); kept apart from [NEW_KEYS] so other additions merge cleanly. */
     private val BOOST_KEYS = setOf("boost")
     /** Stryd CP alert and monthly mechanics report (default on). */

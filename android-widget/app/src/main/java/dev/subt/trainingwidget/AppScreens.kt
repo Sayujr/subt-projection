@@ -573,6 +573,13 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         // Summary first (filled after computing signals)
         val summary = card(col)
         HabitsUi.recoveryLink(a, col)   // only while Daily habits is on
+        LastNight.now(a, today)?.let { n ->
+            val c = card(col); label(c, "Last night")
+            text(c, n.title, 20f, if (n.off.isEmpty()) GOOD else WARN, bold = true, top = 2)
+            c.addView(LastNightView(a, n), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            text(c, n.line(), 13f, DIM, top = 4)
+            info(c, "The green band is your usual range: your average of the last ${LastNight.NIGHTS} nights, give or take ${LastNight.WIDE} times how much it normally moves. Amber is outside it on the side that matters: resting HR or breathing high, HRV or sleep low. Two or more together send one notice in the morning.")
+        }
 
         fun dailyCard(
             title: String, color: Int, values: List<Pair<LocalDate, Double>>, unit: String, higherIsBetter: Boolean,
@@ -2049,6 +2056,30 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         return body
     }
 
+    /** Six badges in two rows; the ones still to earn are dimmed and say what is missing. Worked out again in the background while you look. */
+    private fun awards(col: LinearLayout) {
+        val c = card(col); label(c, "Awards")
+        val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }; c.addView(box)
+        fun fill(l: List<Awards.Got>) {
+            box.removeAllViews()
+            if (l.isEmpty()) { text(box, "Working your awards out…", 14f, DIM, top = 4); return }
+            for (r in l.chunked(3)) {
+                val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0) }
+                for (g in r) {
+                    val t = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER_HORIZONTAL; contentDescription = "${g.a.title}: " + (if (g.earned) "earned, " else "not yet, ") + g.line }
+                    t.addView(BadgeView(a, g.a.a, g.a.b, g.badge).apply { alpha = if (g.earned) 1f else 0.45f }, LinearLayout.LayoutParams(dp(68), dp(72)))
+                    text(t, g.a.title, 13.5f, if (g.earned) TEXT else DIM, bold = true, top = 4).gravity = android.view.Gravity.CENTER
+                    text(t, g.line, 12f, DIM).gravity = android.view.Gravity.CENTER
+                    row.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                }
+                box.addView(row)
+            }
+        }
+        val had = Awards.load(a); fill(had)
+        val app = a.applicationContext
+        Thread { runCatching { Awards.update(app); Awards.load(app) }.onSuccess { l -> if (l != had) box.post { fill(l) } }.onFailure { DebugLog.error("awards not worked out", it) } }.start()
+    }
+
     fun streaks(col: LinearLayout) {
         val st = Streaks.compute(a)
         val top = card(col)
@@ -2062,6 +2093,8 @@ class AppScreens(private val a: Activity, private val wDp: Int, private val onCh
         ))
         st.thisWeek?.let { dayDots(top, it.days, LocalDate.now()) }
         text(top, "Day streak ${st.dayStreak} · best ${st.bestDayStreak}", 12f, FAINT, top = 6)
+
+        awards(col)
 
         // Calibrate (up front)
         val cal = card(col)

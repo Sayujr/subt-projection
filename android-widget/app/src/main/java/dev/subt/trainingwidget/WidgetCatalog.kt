@@ -65,6 +65,7 @@ object WidgetCatalog {
         Entry("week", WeekWidgetProvider::class.java, Group.OTHER, R.string.week_widget_label, R.string.week_widget_description, "4×2", R.drawable.preview_week),
         Entry("race", RaceWidgetProvider::class.java, Group.OTHER, R.string.race_widget_label, R.string.race_widget_description, "2×2", R.drawable.preview_race),
         Entry("recovery", RecoveryWidgetProvider::class.java, Group.OTHER, R.string.recovery_widget_label, R.string.recovery_widget_description, "4×2", R.drawable.preview_recovery),
+        Entry("sleep_week", SleepWeekWidgetProvider::class.java, Group.OTHER, R.string.sleep_week_widget_label, R.string.sleep_week_widget_description, "4×2", R.drawable.preview_sleep_week),
         Entry("subt", SubtWidgetProvider::class.java, Group.OTHER, R.string.subt_widget_label, R.string.subt_widget_description, "2×2", R.drawable.preview_subt),
     )
 

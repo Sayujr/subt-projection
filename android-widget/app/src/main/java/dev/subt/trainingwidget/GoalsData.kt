@@ -32,7 +32,14 @@ object GoalsStore {
         }
         e.apply()
     }
-    fun order(ctx: Context, trip: Boolean, v: Goals.View): List<Goals.G> = Goals.parse(sp(ctx).getString(key(trip, if (sync(ctx)) null else v), null))
+    /** Once: the Move ring joins the sets you saved before it existed. Taken off later, it stays off. */
+    private fun addMove(ctx: Context) {
+        if (sp(ctx).getBoolean("move_in", false)) return
+        val e = sp(ctx).edit().putBoolean("move_in", true)
+        for (t in listOf(false, true)) for (v in listOf<Goals.View?>(null) + Goals.View.entries) sp(ctx).getString(key(t, v), null)?.let { e.putString(key(t, v), Goals.text(Goals.withMove(Goals.parse(it)))) }
+        e.apply()
+    }
+    fun order(ctx: Context, trip: Boolean, v: Goals.View): List<Goals.G> = addMove(ctx).let { Goals.parse(sp(ctx).getString(key(trip, if (sync(ctx)) null else v), null)) }
     fun setOrder(ctx: Context, trip: Boolean, v: Goals.View, l: List<Goals.G>) = sp(ctx).edit().putString(key(trip, if (sync(ctx)) null else v), Goals.text(l)).apply()
 
     // ---- words along the rings (all on at first)
@@ -128,22 +135,37 @@ object GoalsData {
         val o = JSONObject(f.readText()); o.keys().asSequence().associate { LocalDate.parse(it) to o.getInt(it) }
     }.getOrDefault(emptyMap())
 
-    /** Sleep starts of the last 35 nights from Health Connect, when it may be read. Naps (under 3 hours) are left out. */
+    /** Reads the nights again when last night isn't here yet (at most every 20 minutes), else every 6 hours. Never throws. */
+    fun nightsIfDue(ctx: Context) {
+        val t = System.currentTimeMillis(); val gone = t - nightsAt
+        if (gone < 20 * 60_000L || (gone < 6 * 3600_000L && LocalDate.now() in SleepNights.load(ctx))) return
+        nightsAt = t
+        runCatching { readBeds(ctx) }.onFailure { DebugLog.error("sleep times not read", it) }
+    }
+    @Volatile private var nightsAt = 0L
+
+    /** The last 35 nights from Health Connect, when it may be read. Naps (under 3 hours) are left out. */
     private fun readBeds(ctx: Context) {
         if (!StepsCheckRun.available(ctx)) return
         val zone = ZoneId.systemDefault(); val now = java.time.Instant.now()
-        val out = HashMap<LocalDate, Int>()
+        val all = HashMap<LocalDate, MutableList<SleepNights.Night>>()
         val read = runBlocking {
             val c = HealthConnectClient.getOrCreate(ctx)
             if (HealthPermission.getReadPermission(SleepSessionRecord::class) !in c.permissionController.getGrantedPermissions()) return@runBlocking false
             for (r in c.readRecords(ReadRecordsRequest(SleepSessionRecord::class, TimeRangeFilter.between(now.minusSeconds(35 * 86400L), now), pageSize = 500)).records) {
                 if (java.time.Duration.between(r.startTime, r.endTime).toHours() < 3) continue
                 val s = r.startTime.atZone(r.startZoneOffset ?: zone); val d = r.endTime.atZone(r.endZoneOffset ?: zone).toLocalDate()
-                val m = java.time.Duration.between(d.minusDays(1).atTime(18, 0), s.toLocalDateTime()).toMinutes().toInt()
-                if (m in 0..(16 * 60)) out[d] = minOf(out[d] ?: m, m)
+                // one clock for the whole night, the one you went to bed by
+                val base = d.minusDays(1).atTime(18, 0); val off = s.offset
+                fun at(i: java.time.Instant) = java.time.Duration.between(base, i.atOffset(off).toLocalDateTime()).toMinutes().toInt()
+                val m = at(r.startTime)
+                if (m in 0..(16 * 60)) all.getOrPut(d) { ArrayList() } += SleepNights.Night(m, at(r.endTime),
+                    r.stages.mapNotNull { x -> SleepNights.stage(x.stage)?.let { SleepNights.Part(at(x.startTime), at(x.endTime), it) } }.filter { it.to > it.from }.sortedBy { it.from }, r.metadata.dataOrigin.packageName)
             }
             true
         }
+        val nights = all.mapNotNull { (d, l) -> SleepNights.choose(l)?.let { d to it } }.toMap(); val out = nights.mapValues { it.value.start }
+        if (read) SleepNights.add(ctx, nights)
         if (read) File(ctx.filesDir, BEDS).writeText(JSONObject().apply { out.forEach { (d, m) -> put(d.toString(), m) } }.toString())
     }
 
@@ -241,7 +263,8 @@ object GoalsData {
             { a, b -> if (hevy.isEmpty()) emptyList() else GymOverload.tally(hevy, a, b, muscles).let { t -> val w = (Goals.span(a, b).size / 7.0); GymOverload.Group.entries.map { Goals.Muscle(it.label, (t.sets[it] ?: 0) / w, aims[it] ?: it.aim) } } },
             runCatching { Streaks.compute(ctx)?.let { it.weekStreak to it.bestWeekStreak } }.getOrNull(),
             s?.races.orEmpty().filter { it.date >= today.toString() }.minByOrNull { it.date }?.let { r -> Goals.RaceInfo(r.name, LocalDate.parse(r.date.take(10)), s?.days?.lastOrNull { it.date <= today.toString() }?.ctl, r.projCtl) },
-            c?.daysSinceLong, c?.let { FocusRings.nextLong(it.planned, today) }, beds(ctx), GoalsStore.bedGoal(ctx), GoalsStore.easyGoal(ctx), cadence(ctx), order,
+            c?.daysSinceLong, c?.let { FocusRings.nextLong(it.planned, today) }, SleepNights.load(ctx).mapValues { it.value.start } + beds(ctx), GoalsStore.bedGoal(ctx), GoalsStore.easyGoal(ctx), cadence(ctx), order,
+            moves = MoveStore.days(ctx), nowMin = java.time.LocalTime.now().let { it.hour * 60 + it.minute },
         )
     }
 
